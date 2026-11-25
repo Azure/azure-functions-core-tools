@@ -28,7 +28,9 @@ public sealed class DotNetWorkload : Workload
         builder.Services.AddSingleton<IProjectStack>(sp => sp.GetRequiredService<DotNetProjectStack>());
         builder.Services.AddSingleton<IProjectInitializer, DotNetProjectInitializer>();
         builder.Services.AddSingleton<IStartHostOptionContributor, DotNetStartOptionContributor>();
+        builder.Services.AddSingleton<IProjectFileLocator, ProjectFileLocator>();
         builder.AddProjectFactory<DotNetProjectFactory>();
         builder.AddTemplateComponent<DotNetRestorePostActionProcessor>();
+        builder.AddTemplateComponent<DotNetAddReferencePostActionProcessor>();
     }
 }
