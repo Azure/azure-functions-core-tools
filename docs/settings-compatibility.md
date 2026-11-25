@@ -34,3 +34,11 @@ separate work.
   The warning includes the parser's line and position. Projects without
   `.func/config.json` instead stop with an error, because their stack is read
   from `FUNCTIONS_WORKER_RUNTIME` in that file.
+- **Non-object `Values`:** if `Values` is an array, string, or `null`,
+  `func start` warns and starts without any values from the file.
+- **Non-string values:** `Values` entries must be strings, as they become
+  environment variables. Numbers, booleans, `null`, nested objects, and arrays
+  are skipped with a single warning that lists their keys. Quote numbers and
+  booleans, and store each nested value as its own string setting. v4 converted
+  numbers and booleans to strings and failed to load the whole file on nested
+  values.
