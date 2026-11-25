@@ -152,6 +152,31 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     }
 
     [Fact]
+    public async Task NonObjectValues_WarnsAndContinuesStartup()
+    {
+        SetLocalSettingsJson("""{ "Values": [] }""");
+        var project = new FakeProject(_projectDir);
+        StartInitializationStepContext context = NewContext(project);
+
+        await NewStep().ExecuteAsync(context, CancellationToken.None);
+
+        project.PrepareCalled.Should().BeTrue();
+        _interaction.Received(1).WriteWarning(Arg.Is<string>(m => m.Contains("Ignoring Values in local.settings.json")));
+    }
+
+    [Fact]
+    public async Task NonStringValues_WarnOnceListingKeysAndContinueStartup()
+    {
+        SetLocalSettingsJson("""{ "Values": { "Kept": "value", "Nested": { "Child": "x" }, "Flag": true } }""");
+        StartInitializationStepContext context = NewContext();
+
+        await NewStep().ExecuteAsync(context, CancellationToken.None);
+
+        context.State.HostRunContext!.EnvironmentVariables["Kept"].Should().Be("value");
+        _interaction.Received(1).WriteWarning(Arg.Is<string>(m => m.Contains("""["Nested","Flag"]""") && m.Contains("must be strings")));
+    }
+
+    [Fact]
     public async Task EmptyKey_IsSkippedAndWarns()
     {
         SetLocalSettings(new() { [string.Empty] = "anything" });

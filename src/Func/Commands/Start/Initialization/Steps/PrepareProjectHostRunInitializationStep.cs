@@ -97,6 +97,20 @@ internal sealed class PrepareProjectHostRunInitializationStep(
                 isUserError: true);
         }
 
+
+        if (localSettings.SkippedNonStringValueNames.Count > 0)
+        {
+            string names = string.Join(",", localSettings.SkippedNonStringValueNames.Select(name => $"\"{name}\""));
+            _interaction.WriteWarning(
+                $"Skipping the following keys [{names}] from local.settings.json: values must be strings. "
+                + "Quote numbers and booleans, and store each nested value as its own string setting.");
+        }
+
+        if (localSettings.HasNonObjectValues)
+        {
+            _interaction.WriteWarning("Ignoring Values in local.settings.json: 'Values' must be a JSON object. Fix the file and try again.");
+        }
+
         var environmentVariables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         MergeLocalSettingsValues(localSettings.Values, environmentVariables);
 
