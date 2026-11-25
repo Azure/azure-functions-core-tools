@@ -167,7 +167,7 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
 // Keep failure diagnostics on stderr and a single machine-readable outcome on stdout.
 if (newJson && exitCode != 0 && !newJsonResultWritten)
 {
-    interaction.WriteJson(new { success = false, exitCode });
+    interaction.WriteJson(new Dictionary<string, object?> { ["success"] = false, ["exit_code"] = exitCode });
 }
 
 if (allowAdvisories && exitCode != 130)

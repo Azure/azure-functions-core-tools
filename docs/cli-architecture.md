@@ -437,4 +437,4 @@ the Functions host still receives `native`.
 5. Dispatch merged post actions and report plain or JSON output, retaining created files if an action fails.
 ```
 
-`--list` reports unavailable before checking initialization. JSON writes one document with `success`, `exitCode`, template/name/language/output-path metadata, `files`, and the overall `postActionStatus`. Dispatcher diagnostics go to stderr; workload reporter output is still discarded. Output visibility, per-action results, and allow/deny/prompt handling remain [post-action follow-ups](templates/architecture.md#func-new-json).
+`--list` reports unavailable before checking initialization. JSON writes one document with `success`, `exit_code`, template/name/language/output-path metadata, `files`, and the overall `post_action_status` (snake_case keys and lowercase status values, matching `func setup`). Dispatcher diagnostics go to stderr; workload reporter output is still discarded. Output visibility, per-action results, and allow/deny/prompt handling remain [post-action follow-ups](templates/architecture.md#func-new-json).

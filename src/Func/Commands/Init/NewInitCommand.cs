@@ -238,7 +238,7 @@ internal sealed class NewInitCommand(InitWorkflow workflow, ITemplaterFactory te
                 && !(context.Force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
             || (!context.Force && HasExistingFileChanges(preflight)))
         {
-            _workflow.Interaction.WriteError(DescribeCreationFailure(template, preflight));
+            _workflow.Interaction.WriteError(DescribeCreationFailure(template, parameters, preflight));
             return 1;
         }
 
@@ -251,7 +251,7 @@ internal sealed class NewInitCommand(InitWorkflow workflow, ITemplaterFactory te
             context.ProjectName, outputPath, parameters, context.Force, dryRun: false, cancellationToken);
         if (result.Status != CreationResultStatus.Success)
         {
-            _workflow.Interaction.WriteError(DescribeCreationFailure(template, result));
+            _workflow.Interaction.WriteError(DescribeCreationFailure(template, parameters, result));
             return 1;
         }
 
@@ -291,7 +291,8 @@ internal sealed class NewInitCommand(InitWorkflow workflow, ITemplaterFactory te
         return 1;
     }
 
-    private static string DescribeCreationFailure(FuncTemplateInfo template, ITemplateCreationResult result)
+    private static string DescribeCreationFailure(
+        FuncTemplateInfo template, IReadOnlyDictionary<string, string> parameters, ITemplateCreationResult result)
     {
         if (HasExistingFileChanges(result) || result.Status == CreationResultStatus.DestructiveChangesDetected)
         {
@@ -300,6 +301,12 @@ internal sealed class NewInitCommand(InitWorkflow workflow, ITemplaterFactory te
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
                 + "Use --force to replace the directory contents.";
+        }
+
+        if (result.Status == CreationResultStatus.InvalidParamValues
+            && TemplateArgumentBinder.DescribeInvalidValues(template, parameters, result.ErrorMessage) is { } invalidValues)
+        {
+            return invalidValues;
         }
 
         return $"Failed to initialize the project from template '{template.Identity}': {result.ErrorMessage ?? result.Status.ToString()}";

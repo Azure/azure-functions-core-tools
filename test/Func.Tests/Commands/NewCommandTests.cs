@@ -362,7 +362,7 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task JsonFormat_WritesOnlyJsonDocument()
+    public async Task JsonFormat_WithoutPostActions_WritesOneSuccessDocument()
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
         await InstallAsync();
@@ -376,13 +376,15 @@ public sealed class NewCommandTests : IDisposable
         line.Should().StartWith("JSON: ");
         using var document = JsonDocument.Parse(line["JSON: ".Length..]);
         JsonElement root = document.RootElement;
+        root.EnumerateObject().Select(property => property.Name).Should().Equal(
+            "success", "exit_code", "template", "name", "language", "output_path", "files", "post_action_status");
         root.GetProperty("success").GetBoolean().Should().BeTrue();
-        root.GetProperty("exitCode").GetInt32().Should().Be(0);
-        root.GetProperty("postActionStatus").GetString().Should().Be(nameof(PostActionExecutionStatus.Success));
+        root.GetProperty("exit_code").GetInt32().Should().Be(0);
+        root.GetProperty("post_action_status").GetString().Should().Be("success");
         root.GetProperty("template").GetString().Should().Be(CSharpHttp);
         root.GetProperty("name").GetString().Should().Be("Orders");
         root.GetProperty("language").GetString().Should().Be("C#");
-        root.GetProperty("outputPath").GetString().Should().Be(_project);
+        root.GetProperty("output_path").GetString().Should().Be(_project);
         root.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
     }
 
@@ -477,6 +479,25 @@ public sealed class NewCommandTests : IDisposable
         File.ReadAllText(file).Should().Be("existing");
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("Bogus")]
+    public async Task InvalidChoiceValue_ListsValidValuesWithoutWriting(string value)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", authLevelChoices: ["Anonymous", "Function", "Admin"]);
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunAsync(CreateCommand(), "--template", "http", "--name", "Orders", "--auth-level", value);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: Invalid value '{value}' for option '--auth-level'. Valid values: Anonymous, Function, Admin.");
+        AssertOnlyProjectConfig();
+        File.ReadAllText(Path.Combine(_project, ".func", "config.json")).Should().Be("{}");
+    }
+
     [Fact]
     public async Task ExistingFile_WithoutForce_FailsWithoutChangingProject()
     {
@@ -530,8 +551,8 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(succeeds ? 0 : 1, _interaction.AllOutput);
         using var document = JsonDocument.Parse(_interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
         document.RootElement.GetProperty("success").GetBoolean().Should().Be(succeeds);
-        document.RootElement.GetProperty("exitCode").GetInt32().Should().Be(exitCode);
-        document.RootElement.GetProperty("postActionStatus").GetString().Should().Be(succeeds ? "Success" : "Failure");
+        document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(exitCode);
+        document.RootElement.GetProperty("post_action_status").GetString().Should().Be(succeeds ? "success" : "failure");
         document.RootElement.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
         await processor.Received(1).ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>());

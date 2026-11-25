@@ -243,7 +243,7 @@ Creation proceeds as follows:
 
 1. Resolve the project and effective language, then discover installed item templates using native item-type and language filters.
 2. Match `--template` against eligible identities before short names; otherwise prompt with stable, unique display labels when interactive prompting is available.
-3. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens, and require a nonblank function name. Blank interactive input is prompted again.
+3. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens, and require a nonblank function name. Blank interactive input is prompted again. The binder rejects an empty or whitespace value for a choice parameter unless the template lists that choice, because the Template Engine would accept it; when preflight rejects a choice value, the error lists the template's valid values.
 4. Run native template dry-run preflight before creation. Without `--force`, any existing item-template output blocks creation. With `--force`, only files the item template changes may be overwritten; the project directory is never cleared.
 5. Instantiate the selected template, dispatch merged post-action processing, and report generated files. A failed or unsupported action leaves those files intact and returns exit code 1 in either output mode.
 
@@ -252,7 +252,7 @@ An exact-identity failure cannot fall back to a sibling. Malformed template host
 <a id="func-new-json"></a>
 ### `func new` JSON output
 
-`--format json` writes exactly one JSON document to stdout. After successful file creation it contains `success`, `exitCode`, `template` (identity), `name`, `language`, `outputPath`, `files` (template-relative paths), and `postActionStatus`. The last field uses the dispatcher's `PostActionExecutionStatus` names: `Success`, `Failure`, or `Cancelled` (comma-separated if flags are combined). No actions means `Success`. Failed or unsupported actions produce `success: false`, exit code 1, and the created-file list. A failure before creation instead returns only `success: false` and `exitCode`, with the diagnostic on stderr.
+`--format json` writes exactly one JSON document to stdout, using the snake_case keys and lowercase status values of `func setup` and `func start` JSON. After successful file creation it contains `success`, `exit_code`, `template` (identity), `name`, `language`, `output_path`, `files` (template-relative paths), and `post_action_status`. The last field is the dispatcher's `PostActionExecutionStatus` name in lowercase: `success`, `failure`, or `cancelled` (comma-separated if flags are combined, for example `failure, cancelled`). No actions means `success`. Failed or unsupported actions produce `success: false`, exit code 1, and the created-file list. A failure before creation instead returns only `success: false` and `exit_code`, with the diagnostic on stderr.
 
 Dispatcher progress, descriptions, manual instructions, and diagnostics go to stderr in JSON mode. Workload processors' reporter output, including subprocess output such as `dotnet add package`, is currently **discarded**, not redirected. Three post-action dependencies remain:
 
