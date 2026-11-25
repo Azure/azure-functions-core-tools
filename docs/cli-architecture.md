@@ -438,9 +438,11 @@ selection is `--features go`, and the profile worker key remains `go`.
 ### `func new`
 
 ```
-1. Resolve the owning workload from the directory (IWorkloadResolver: --stack → FUNCTIONS_WORKER_RUNTIME → IProjectDetector pass)
-2. If no project detected, run func init first (interactive flow)
-3. Select template (--template or prompt)
-4. Get function name (--name or prompt with editable default)
-5. Scaffold the function
+1. Resolve the existing Functions project and its effective language.
+2. Filter installed item templates by language and item type, then select by identity, short name, or interactive prompt.
+3. Bind template-owned options and require a nonblank function name.
+4. Run native dry-run preflight and create only the selected item's files.
+5. Dispatch merged post actions and report plain or JSON output, retaining created files if an action fails.
 ```
+
+`--list` reports unavailable before checking initialization. JSON writes one document with `success`, `exitCode`, template/name/language/output-path metadata, `files`, and the overall `postActionStatus`. Dispatcher diagnostics go to stderr; workload reporter output is still discarded. Output visibility, per-action results, and allow/deny/prompt handling remain [post-action follow-ups](templates/architecture.md#func-new-json).

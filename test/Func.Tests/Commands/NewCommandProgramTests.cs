@@ -1,13 +1,21 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Tests.Templates;
+using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.DotNet;
 using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
 public sealed class NewCommandProgramTests(ITestOutputHelper output)
 {
+    private const string DotNetConfig = """{"stack":{"runtime":"dotnet"}}""";
+
     [Theory]
     [Trait("Category", "Integration")]
     [InlineData(false, false, false)]
@@ -18,7 +26,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]
     [InlineData(true, true, true)]
-    public async Task Program_New_Unavailable_LeavesTargetUnchanged(bool exists, bool force, bool list)
+    public async Task Program_New_WithoutProject_LeavesTargetUnchanged(bool exists, bool force, bool list)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"func-new-process-{Guid.NewGuid():N}");
         string project = Path.Combine(directory, "project");
@@ -65,7 +73,9 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 directory, paths.Home, workloads.Home, directory, args, cancellation.Token);
 
             result.ExitCode.Should().Be(1, "stdout: {0}; stderr: {1}", result.StandardOutput, result.StandardError);
-            result.StandardError.Should().Contain("temporarily unavailable").And.Contain("new templating engine");
+            string expectedError = !exists ? "The specified path does not exist"
+                : list ? "temporarily unavailable" : "does not identify an installed";
+            result.StandardError.Should().Contain(expectedError);
             Directory.Exists(project).Should().Be(exists);
             if (exists)
             {
@@ -82,6 +92,207 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             {
                 Directory.Delete(directory, recursive: true);
             }
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData("http", false, 0)]
+    [InlineData("missing", false, 1)]
+    [InlineData("http", true, 1)]
+    public async Task Program_New_JsonContainsOnlyResultDespiteCachedUpdate(string template, bool missingNameValue, int expectedExit)
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-advisory-");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        try
+        {
+            CliConfigurationPathsOptions paths = new(Path.Combine(root.FullName, "home"));
+            WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
+            DirectoryInfo project = root.CreateSubdirectory("project");
+            project.CreateSubdirectory(".func");
+            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
+            await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
+            Directory.CreateDirectory(paths.Home);
+            await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
+
+            Type stack = typeof(DotNetWorkload);
+            string assembly = Path.GetFileName(stack.Assembly.Location);
+            WorkloadEntry entry = new()
+            {
+                PackageId = "Test.DotNet",
+                PackageVersion = "1.0.0",
+                EntryPoint = new EntryPointSpec { AssemblyPath = assembly, Type = stack.FullName! },
+                Stack = new StackDescriptor("dotnet", "dotnet-isolated", ".NET"),
+                TemplateRoot = "templates",
+            };
+            string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
+            Directory.CreateDirectory(payload);
+            File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
+            TemplateFixtures.WriteFunctionTemplate(Path.Combine(payload, entry.TemplateRoot), "Test.Http", "C#");
+            await new WorkloadStore(workloads).SaveWorkloadAsync(entry, token);
+            List<string> args = ["new", "--format=JSON", "--template", template, "--name"];
+            if (!missingNameValue)
+            {
+                args.Add("Orders");
+            }
+
+            CliProcessTestRunner.CliResult result = await new CliProcessTestRunner(output)
+                .RunAsync(root.FullName, paths.Home, workloads.Home, project.FullName, args, token);
+
+            result.ExitCode.Should().Be(expectedExit, "stderr: {0}", result.StandardError);
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            if (expectedExit == 0)
+            {
+                document.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                document.RootElement.GetProperty("exitCode").GetInt32().Should().Be(0);
+                document.RootElement.GetProperty("template").GetString().Should().Be("Test.Http");
+                File.ReadAllText(Path.Combine(project.FullName, "Orders.cs")).Should().Be("class Orders { Function }");
+            }
+            else
+            {
+                document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+                document.RootElement.GetProperty("exitCode").GetInt32().Should().Be(expectedExit);
+                result.StandardError.Should().Contain(missingNameValue ? "--name" : "No function template");
+                File.Exists(Path.Combine(project.FullName, "Orders.cs")).Should().BeFalse();
+            }
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public async Task Program_New_JsonPostActions_EmitsOneResultAndKeepsFiles(bool registered, bool succeeds)
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-post-actions-");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        try
+        {
+            CliConfigurationPathsOptions paths = new(Path.Combine(root.FullName, "home"));
+            WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
+            DirectoryInfo project = root.CreateSubdirectory("project");
+            project.CreateSubdirectory(".func");
+            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
+            await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
+            Directory.CreateDirectory(paths.Home);
+            await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
+            WorkloadStore store = new(workloads);
+
+            Type stack = typeof(DotNetWorkload);
+            string assembly = Path.GetFileName(stack.Assembly.Location);
+            WorkloadEntry entry = new()
+            {
+                PackageId = "Test.DotNet",
+                PackageVersion = "1.0.0",
+                EntryPoint = new EntryPointSpec { AssemblyPath = assembly, Type = stack.FullName! },
+                Stack = new StackDescriptor("dotnet", "dotnet-isolated", ".NET"),
+                TemplateRoot = "templates",
+            };
+            string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
+            Directory.CreateDirectory(payload);
+            File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
+            Guid actionId = new("B5E7292B-D023-4BD0-B02F-4F271FBD8A74");
+            string templates = Path.Combine(payload, entry.TemplateRoot);
+            TemplateFixtures.WriteFunctionTemplate(templates, "Test.Http", "C#", postActionId: actionId);
+            string configPath = Path.Combine(templates, "Test.Http", ".template.config", "template.json");
+            JsonNode config = JsonNode.Parse(await File.ReadAllTextAsync(configPath, token))!;
+            config["postActions"]![0]!["args"] = new JsonObject { ["succeeds"] = succeeds ? "true" : "false" };
+            await File.WriteAllTextAsync(configPath, config.ToJsonString(), token);
+            await store.SaveWorkloadAsync(entry, token);
+
+            if (registered)
+            {
+                const string fixtureAssembly = "Azure.Functions.Cli.Workloads.Tests.Fixtures.Default.dll";
+                WorkloadEntry fixture = new()
+                {
+                    PackageId = "Test.PostActions",
+                    PackageVersion = "1.0.0",
+                    EntryPoint = new EntryPointSpec
+                    {
+                        AssemblyPath = fixtureAssembly,
+                        Type = "Azure.Functions.Cli.Workloads.Tests.Fixtures.Default.NewCommandPostActionWorkload",
+                    },
+                };
+                string fixturePayload = workloads.GetInstallDirectory(fixture.PackageId, fixture.PackageVersion);
+                Directory.CreateDirectory(fixturePayload);
+                File.Copy(Path.Combine(AppContext.BaseDirectory, "tools", "any", fixtureAssembly),
+                    Path.Combine(fixturePayload, fixtureAssembly));
+                await store.SaveWorkloadAsync(fixture, token);
+            }
+
+            CliProcessTestRunner runner = new(output);
+            CliProcessTestRunner.CliResult result = await runner.RunAsync(
+                root.FullName, paths.Home, workloads.Home, project.FullName,
+                ["new", "--format", "json", "--template", "http", "--name", "Orders"], token);
+
+            int expectedExit = registered && succeeds ? 0 : 1;
+            result.ExitCode.Should().Be(expectedExit, "stderr: {0}", result.StandardError);
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            JsonElement json = document.RootElement;
+            json.GetProperty("success").GetBoolean().Should().Be(expectedExit == 0);
+            json.GetProperty("exitCode").GetInt32().Should().Be(expectedExit);
+            json.GetProperty("postActionStatus").GetString().Should().Be(expectedExit == 0 ? "Success" : "Failure");
+            json.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
+            File.ReadAllText(Path.Combine(project.FullName, "Orders.cs")).Should().Be("class Orders { Function }");
+            result.StandardError.Should().Contain("Processing post-creation actions...");
+            if (expectedExit != 0)
+            {
+                result.StandardError.Should().Contain(registered ? "Post action failed." : $"Post action '{actionId}' is not supported.")
+                    .And.Contain("Register the function manually.")
+                    .And.Contain("post-creation actions did not");
+            }
+
+            // The bridge still drops the processor reporter; only dispatcher diagnostics reach stderr.
+            result.StandardOutput.Should().NotContain("Fixture processor output.");
+            result.StandardError.Should().NotContain("Fixture processor output.");
+            CliProcessTestRunner.CliResult plain = await runner.RunAsync(
+                root.FullName, paths.Home, workloads.Home, project.FullName,
+                ["new", "--template", "http", "--name", "PlainOrders"], token);
+            plain.ExitCode.Should().Be(result.ExitCode);
+            File.Exists(Path.Combine(project.FullName, "PlainOrders.cs")).Should().BeTrue();
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
+    [InlineData("plain")]
+    [InlineData("json")]
+    public async Task Program_New_ListWithoutInitialization_ReportsUnavailable(string format)
+    {
+        DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-list-");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        try
+        {
+            CliConfigurationPathsOptions paths = new(Path.Combine(root.FullName, "home"));
+            WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
+            DirectoryInfo project = root.CreateSubdirectory("project");
+            Directory.CreateDirectory(paths.Home);
+            await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
+            CliProcessTestRunner.CliResult result = await new CliProcessTestRunner(output).RunAsync(
+                root.FullName, paths.Home, workloads.Home, project.FullName, ["new", "--list", "--format", format], token);
+
+            result.ExitCode.Should().Be(1);
+            result.StandardError.Should().Contain("temporarily unavailable").And.NotContain("func init");
+            Directory.EnumerateFileSystemEntries(project.FullName).Should().BeEmpty();
+            if (format == "json")
+            {
+                using var document = JsonDocument.Parse(result.StandardOutput);
+                document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+                document.RootElement.GetProperty("exitCode").GetInt32().Should().Be(1);
+            }
+        }
+        finally
+        {
+            root.Delete(recursive: true);
         }
     }
 

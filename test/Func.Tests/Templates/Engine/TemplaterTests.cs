@@ -70,6 +70,24 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
+    public async Task ListItemTemplatesAsync_UsesEngineTypeAndLanguageFilters()
+    {
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteBasicPackage(_root), _hive);
+        string functions = Path.Combine(_root, "functions");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.Tests.Http.CSharp", "C#");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.Tests.Http.FSharp", "F#");
+        await TemplateFixtures.InstallAsync(functions, _hive);
+        using Templater templater = CreateTemplater();
+
+        TemplateResolutionResult result = await templater.ListItemTemplatesAsync("C#", CancellationToken.None);
+
+        result.Templates.Select(template => template.Identity).Should().Equal("Func.Tests.Http.CSharp");
+        result.Matches[result.Templates[0]].MatchDisposition.Should()
+            .Contain(info => info.Name == MatchInfo.BuiltIn.Type && info.Kind == MatchKind.Exact)
+            .And.Contain(info => info.Name == MatchInfo.BuiltIn.Language && info.Kind == MatchKind.Exact);
+    }
+
+    [Fact]
     public async Task ListProjectTemplatesAsync_ReturnsMultipleApplicableTemplates()
     {
         string packageDirectory = TemplateFixtures.WriteInitProjectPackage(_root);

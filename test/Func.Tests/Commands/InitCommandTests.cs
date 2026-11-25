@@ -789,7 +789,8 @@ public class InitCommandTests
     [Theory]
     [InlineData("--no-http=garbage")]
     [InlineData("--no-telemetry=garbage")]
-    public async Task InitCommand_InvalidInlineTemplateBooleanValueIsReportedBeforeCreation(string option)
+    [InlineData("--force=garbage", "--target-framework")]
+    public async Task InitCommand_InvalidInlineBooleanValueIsReportedBeforeCreation(string option, params string[] precedingTokens)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -805,7 +806,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                extraArgs: [option],
+                extraArgs: [.. precedingTokens, option],
                 templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
