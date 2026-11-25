@@ -823,6 +823,41 @@ public class InitCommandTests
         }
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("bogus")]
+    public async Task InitCommand_InvalidChoiceValueIsReportedBeforeCreation(string value)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            string package = TemplateFixtures.WriteInitProjectPackage(root);
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            FakeProjectInitializer initializer = new("python", [_python]);
+
+            int exitCode = await RunInitAsync(
+                output,
+                initializer,
+                language: "python",
+                stack: "python",
+                extraArgs: ["--target-framework", value],
+                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+            exitCode.Should().Be(1);
+            _interaction.Lines.Should().Equal(
+                $"ERROR: Invalid value '{value}' for option '--target-framework'. Valid values: net10.0, net11.0.");
+            Directory.Exists(output).Should().BeFalse();
+            initializer.WasInvoked.Should().BeFalse();
+            initializer.ConfigureCount.Should().Be(0);
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
     [Fact]
     public async Task InitCommand_LegacyScaffolding_InvalidInlineStackBooleanValueIsReportedBeforeCreation()
     {

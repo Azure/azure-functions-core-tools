@@ -100,7 +100,9 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [InlineData("http", false, 0)]
     [InlineData("missing", false, 1)]
     [InlineData("http", true, 1)]
-    public async Task Program_New_JsonContainsOnlyResultDespiteCachedUpdate(string template, bool missingNameValue, int expectedExit)
+    [InlineData("http", false, 1, "")]
+    public async Task Program_New_JsonContainsOnlyResultDespiteCachedUpdate(
+        string template, bool missingNameValue, int expectedExit, string? authLevel = null)
     {
         DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-advisory-");
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -128,9 +130,15 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
             Directory.CreateDirectory(payload);
             File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
-            TemplateFixtures.WriteFunctionTemplate(Path.Combine(payload, entry.TemplateRoot), "Test.Http", "C#");
+            TemplateFixtures.WriteFunctionTemplate(Path.Combine(payload, entry.TemplateRoot), "Test.Http", "C#", authLevelChoices: ["Anonymous", "Function", "Admin"]);
             await new WorkloadStore(workloads).SaveWorkloadAsync(entry, token);
-            List<string> args = ["new", "--format=JSON", "--template", template, "--name"];
+            List<string> args = ["new", "--format=JSON", "--template", template];
+            if (authLevel is not null)
+            {
+                args.AddRange(["--auth-level", authLevel]);
+            }
+
+            args.Add("--name");
             if (!missingNameValue)
             {
                 args.Add("Orders");
@@ -144,16 +152,20 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             if (expectedExit == 0)
             {
                 document.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
-                document.RootElement.GetProperty("exitCode").GetInt32().Should().Be(0);
+                document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(0);
+                document.RootElement.GetProperty("post_action_status").GetString().Should().Be("success");
                 document.RootElement.GetProperty("template").GetString().Should().Be("Test.Http");
                 File.ReadAllText(Path.Combine(project.FullName, "Orders.cs")).Should().Be("class Orders { Function }");
             }
             else
             {
                 document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
-                document.RootElement.GetProperty("exitCode").GetInt32().Should().Be(expectedExit);
-                result.StandardError.Should().Contain(missingNameValue ? "--name" : "No function template");
+                document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(expectedExit);
+                result.StandardError.Should().Contain(
+                    authLevel is not null ? "Invalid value" : missingNameValue ? "--name" : "No function template");
                 File.Exists(Path.Combine(project.FullName, "Orders.cs")).Should().BeFalse();
+                Directory.EnumerateFiles(project.FullName, "*", SearchOption.AllDirectories).Should().HaveCount(2);
+                File.ReadAllText(CliConfigurationPathsOptions.GetProjectConfigPath(project)).Should().Be(DotNetConfig);
             }
         }
         finally
@@ -235,8 +247,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             using var document = JsonDocument.Parse(result.StandardOutput);
             JsonElement json = document.RootElement;
             json.GetProperty("success").GetBoolean().Should().Be(expectedExit == 0);
-            json.GetProperty("exitCode").GetInt32().Should().Be(expectedExit);
-            json.GetProperty("postActionStatus").GetString().Should().Be(expectedExit == 0 ? "Success" : "Failure");
+            json.GetProperty("exit_code").GetInt32().Should().Be(expectedExit);
+            json.GetProperty("post_action_status").GetString().Should().Be(expectedExit == 0 ? "success" : "failure");
             json.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
             File.ReadAllText(Path.Combine(project.FullName, "Orders.cs")).Should().Be("class Orders { Function }");
             result.StandardError.Should().Contain("Processing post-creation actions...");
@@ -287,7 +299,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             {
                 using var document = JsonDocument.Parse(result.StandardOutput);
                 document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
-                document.RootElement.GetProperty("exitCode").GetInt32().Should().Be(1);
+                document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(1);
             }
         }
         finally

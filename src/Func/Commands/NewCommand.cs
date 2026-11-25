@@ -225,7 +225,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                 && !(force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
             || (!force && HasExistingFileChanges(preflight)))
         {
-            _interaction.WriteError(DescribeCreationFailure(template, name, preflight));
+            _interaction.WriteError(DescribeCreationFailure(template, name, parameters, preflight));
             return 1;
         }
 
@@ -233,7 +233,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             name, outputPath, parameters, force, dryRun: false, cancellationToken);
         if (result.Status != CreationResultStatus.Success)
         {
-            _interaction.WriteError(DescribeCreationFailure(template, name, result));
+            _interaction.WriteError(DescribeCreationFailure(template, name, parameters, result));
             return 1;
         }
 
@@ -266,16 +266,16 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         int exitCode = status == PostActionExecutionStatus.Success ? 0 : 1;
         if (json)
         {
-            _interaction.WriteJson(new
+            _interaction.WriteJson(new Dictionary<string, object?>
             {
-                success = exitCode == 0,
-                exitCode,
-                template = template.Identity,
-                name,
-                language = languageDescriptor.LanguageIdentifier,
-                outputPath,
-                files,
-                postActionStatus = status.ToString(),
+                ["success"] = exitCode == 0,
+                ["exit_code"] = exitCode,
+                ["template"] = template.Identity,
+                ["name"] = name,
+                ["language"] = languageDescriptor.LanguageIdentifier,
+                ["output_path"] = outputPath,
+                ["files"] = files,
+                ["post_action_status"] = status.ToString().ToLowerInvariant(),
             });
             JsonResultWritten = true;
         }
@@ -382,7 +382,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         return 1;
     }
 
-    private static string DescribeCreationFailure(FuncTemplateInfo template, string name, ITemplateCreationResult result)
+    private static string DescribeCreationFailure(
+        FuncTemplateInfo template, string name, IReadOnlyDictionary<string, string> parameters, ITemplateCreationResult result)
     {
         if (HasExistingFileChanges(result) || result.Status == CreationResultStatus.DestructiveChangesDetected)
         {
@@ -390,6 +391,12 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                 .Where(change => change.ChangeKind != ChangeKind.Create)
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot create function '{name}' because these files already exist: {files}. Use --force to overwrite them.";
+        }
+
+        if (result.Status == CreationResultStatus.InvalidParamValues
+            && TemplateArgumentBinder.DescribeInvalidValues(template, parameters, result.ErrorMessage) is { } invalidValues)
+        {
+            return invalidValues;
         }
 
         return $"Failed to create function '{name}' from template '{template.Identity}': {result.ErrorMessage ?? result.Status.ToString()}";

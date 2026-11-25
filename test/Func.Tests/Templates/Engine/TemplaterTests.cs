@@ -11,6 +11,8 @@ using Microsoft.TemplateEngine.Abstractions.TemplateFiltering;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Edge.Settings;
 using NSubstitute;
+using CreationResultStatus = Microsoft.TemplateEngine.Edge.Template.CreationResultStatus;
+using ITemplateCreationResult = Microsoft.TemplateEngine.Edge.Template.ITemplateCreationResult;
 
 namespace Azure.Functions.Cli.Tests.Templates.Engine;
 
@@ -123,6 +125,39 @@ public sealed class TemplaterTests : IDisposable
             match.MatchDisposition.Should().Contain(info =>
                 info.Name == MatchInfo.BuiltIn.Language && info.Kind == MatchKind.Exact);
         });
+    }
+
+    [Fact]
+    public async Task InstantiateAsync_EmptyChoiceValue_IsAcceptedByTheTemplateEngine()
+    {
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(_root), _hive);
+        using Templater templater = CreateTemplater();
+        FuncTemplateInfo template = await GetInitProjectTemplateAsync(templater);
+        string output = Path.Combine(_root, "output");
+
+        ITemplateCreationResult result = await template.InstantiateAsync(
+            "App", output, new Dictionary<string, string> { ["TargetFramework"] = string.Empty },             force: false, dryRun: false, TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(Path.Combine(output, "App.txt")).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("bogus")]
+    [InlineData("  ")]
+    public async Task InstantiateAsync_UnknownChoiceValue_ReportsOnlyTheParameterName(string value)
+    {
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(_root), _hive);
+        using Templater templater = CreateTemplater();
+        FuncTemplateInfo template = await GetInitProjectTemplateAsync(templater);
+        string output = Path.Combine(_root, "output");
+
+        ITemplateCreationResult result = await template.InstantiateAsync(
+            "App", output, new Dictionary<string, string> { ["TargetFramework"] = value }, force: false, dryRun: true, TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.InvalidParamValues);
+        result.ErrorMessage.Should().Be("TargetFramework");
+        Directory.Exists(output).Should().BeFalse();
     }
 
     [Fact]
@@ -411,6 +446,12 @@ public sealed class TemplaterTests : IDisposable
     }
 
     private TemplateEngineContext Context() => new(WorkingDirectory.FromExplicit(_root));
+
+    private async Task<FuncTemplateInfo> GetInitProjectTemplateAsync(Templater templater)
+    {
+        TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
+        return result.Templates.Single(template => template.Identity == TemplateFixtures.InitProjectTemplateIdentity);
+    }
 
     private Templater CreateTemplater()
         => new(Context(), _hive, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());

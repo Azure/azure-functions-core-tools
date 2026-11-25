@@ -238,7 +238,8 @@ internal static class TemplateFixtures
     /// </summary>
     /// <remarks>
     /// The template renames <c>Function1.cs</c> to the function name and replaces <c>AuthLevelValue</c> with its
-    /// <c>--auth-level</c> option.
+    /// <c>--auth-level</c> option. With <paramref name="authLevelChoices"/>, the option is a choice of those values,
+    /// in that order.
     /// </remarks>
     public static void WriteFunctionTemplate(
         string packageDirectory,
@@ -247,8 +248,12 @@ internal static class TemplateFixtures
         string name = "HTTP trigger",
         string shortName = "http",
         string? hostJson = null,
-        Guid? postActionId = null)
+        Guid? postActionId = null,
+        IReadOnlyList<string>? authLevelChoices = null)
     {
+        string authLevelType = authLevelChoices is null
+            ? "\"datatype\": \"text\""
+            : $"\"datatype\": \"choice\", \"choices\": [ {string.Join(", ", authLevelChoices.Select(choice => $"{{ \"choice\": \"{choice}\" }}"))} ]";
         string postActions = postActionId is null
             ? string.Empty
             : $$"""
@@ -275,7 +280,7 @@ internal static class TemplateFixtures
               "symbols": {
                 "AuthLevel": {
                   "type": "parameter",
-                  "datatype": "text",
+                  {{authLevelType}},
                   "defaultValue": "Function",
                   "replaces": "AuthLevelValue"
                 }
