@@ -26,3 +26,11 @@ remove it if it is no longer needed. This guard does not decrypt, migrate,
 rewrite, or remove local settings, access key stores, or write project
 configuration. Encryption management and broader settings compatibility remain
 separate work.
+
+## Other differences from v4
+
+- **Malformed files:** if `local.settings.json` is not valid JSON, or its root
+  is not a JSON object, `func start` warns, ignores the file, and continues.
+  The warning includes the parser's line and position. Projects without
+  `.func/config.json` instead stop with an error, because their stack is read
+  from `FUNCTIONS_WORKER_RUNTIME` in that file.

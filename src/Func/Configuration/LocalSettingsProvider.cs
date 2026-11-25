@@ -39,7 +39,11 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
             using var document = JsonDocument.Parse(stream, _documentOptions);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return new() { WorkerRuntimeReadError = "local.settings.json must contain a JSON object." };
+                return new()
+                {
+                    WorkerRuntimeReadError = "local.settings.json must contain a JSON object.",
+                    LoadError = "The file must contain a JSON object.",
+                };
             }
 
             bool isEncrypted = ReadNullableBoolean(document.RootElement, "IsEncrypted") == true;
@@ -56,7 +60,11 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            return new() { WorkerRuntimeReadError = $"Could not read {ProjectStackSettings.WorkerRuntimeSource}: {ex.Message}" };
+            return new()
+            {
+                WorkerRuntimeReadError = $"Could not read {ProjectStackSettings.WorkerRuntimeSource}: {ex.Message}",
+                LoadError = ex.Message,
+            };
         }
     }
 
