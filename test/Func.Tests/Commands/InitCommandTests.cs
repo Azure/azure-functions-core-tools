@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Init;
@@ -970,6 +971,67 @@ public class InitCommandTests
             initializer.ConfigureCount.Should().Be(1);
             initializer.WasInvoked.Should().BeFalse();
             _interaction.AllOutput.Should().Contain("Project initialized for");
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InitCommand_TemplateCreation_DeclinedScriptDoesNotMaskPostActionFailures(bool otherActionFails)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: PostActionDispatcher.RunScriptActionId);
+            string templatePath = Path.Combine(package, "project", ".template.config", "template.json");
+            JsonNode template = JsonNode.Parse(File.ReadAllText(templatePath))!;
+            JsonArray actions = template["postActions"]!.AsArray();
+            actions[0]!["args"] = new JsonObject { ["executable"] = "setup", ["args"] = "--restore" };
+            if (otherActionFails)
+            {
+                actions.Add(new JsonObject
+                {
+                    ["actionId"] = Guid.NewGuid().ToString(),
+                    ["description"] = "Unsupported action",
+                    ["continueOnError"] = true,
+                });
+            }
+
+            File.WriteAllText(templatePath, template.ToJsonString());
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            FakeProjectInitializer initializer = new("python", [_python]);
+            ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
+            processor.Id.Returns(PostActionDispatcher.RunScriptActionId);
+            ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+            component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
+            component.Instance.Returns(processor);
+
+            int exitCode = await RunInitAsync(
+                output, initializer, language: "python", stack: "python",
+                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction));
+
+            exitCode.Should().Be(otherActionFails ? 1 : 0, _interaction.AllOutput);
+            initializer.ConfigureCount.Should().Be(1);
+            await processor.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
+            _interaction.AllOutput.Should().Contain("Execution of 'Run script' post action is not allowed.");
+            _interaction.AllOutput.Should().Contain("Restore dependencies manually.");
+            _interaction.AllOutput.Should().Contain("Actual command: setup --restore");
+            if (otherActionFails)
+            {
+                _interaction.AllOutput.Should().Contain("post-creation actions did not complete successfully");
+                _interaction.AllOutput.Should().NotContain("Project initialized for");
+            }
+            else
+            {
+                _interaction.AllOutput.Should().NotContain("post-creation actions did not complete successfully");
+                _interaction.AllOutput.Should().Contain("Project initialized for");
+            }
         }
         finally
         {

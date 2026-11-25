@@ -184,7 +184,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         PostActionExecutionStatus postActionStatus = await templater.ProcessPostActionsAsync(
             template, result, isDryRun: false, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        if (postActionStatus != PostActionExecutionStatus.Success)
+        if ((postActionStatus & PostActionExecutionStatus.Failure) != 0)
         {
             _workflow.Interaction.WriteError(
                 "The project was created, but post-creation actions did not complete successfully. " +
@@ -206,7 +206,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         // Stack setup may observe cancellation and return normally; a cancelled init never reports success.
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (postActionStatus != PostActionExecutionStatus.Success)
+        if ((postActionStatus & PostActionExecutionStatus.Failure) != 0)
         {
             return 1;
         }
