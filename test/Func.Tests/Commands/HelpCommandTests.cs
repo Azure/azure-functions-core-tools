@@ -328,9 +328,11 @@ public class HelpCommandTests
         var dotnetStack = Substitute.For<IProjectStack>();
         dotnetStack.Stack.Returns("dotnet");
         dotnetStack.DisplayName.Returns(".NET");
+        dotnetStack.SupportedLanguages.Returns(["C#"]);
         var nodeStack = Substitute.For<IProjectStack>();
         nodeStack.Stack.Returns("node");
         nodeStack.DisplayName.Returns("Node.js");
+        nodeStack.SupportedLanguages.Returns(["JavaScript"]);
         var provider = TestParser.BuildServiceProviderWith(_interaction, services =>
         {
             services.AddSingleton(node);

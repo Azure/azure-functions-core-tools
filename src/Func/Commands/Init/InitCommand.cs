@@ -129,6 +129,12 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
+        if (GetInvalidBooleanValueError(parseResult) is { } booleanError)
+        {
+            _workflow.Interaction.WriteError(booleanError);
+            return 1;
+        }
+
         // Two workloads claiming the same stack is unrecoverable: `--stack`
         // would be ambiguous and auto-select would silently pick whichever
         // DI returned first. Validated lazily here (rather than in the ctor)

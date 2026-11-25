@@ -225,6 +225,59 @@ internal static class TemplateFixtures
     }
 
     /// <summary>
+    /// Writes a language-tagged item template into its own folder under <paramref name="packageDirectory"/>.
+    /// </summary>
+    /// <remarks>
+    /// The template renames <c>Function1.cs</c> to the function name and replaces <c>AuthLevelValue</c> with its
+    /// <c>--auth-level</c> option.
+    /// </remarks>
+    public static void WriteFunctionTemplate(
+        string packageDirectory,
+        string identity,
+        string language,
+        string name = "HTTP trigger",
+        string shortName = "http",
+        string? hostJson = null,
+        Guid? postActionId = null)
+    {
+        string postActions = postActionId is null
+            ? string.Empty
+            : $$"""
+              ,
+              "postActions": [
+                {
+                  "actionId": "{{postActionId}}",
+                  "description": "Register the function",
+                  "manualInstructions": [ { "text": "Register the function manually." } ],
+                  "continueOnError": false
+                }
+              ]
+              """;
+        WriteTemplate(
+            Path.Combine(packageDirectory, identity),
+            $$"""
+            {
+              "identity": "{{identity}}",
+              "name": "{{name}}",
+              "shortName": "{{shortName}}",
+              "defaultName": "HttpFunction",
+              "sourceName": "Function1",
+              "tags": { "type": "item", "language": "{{language}}" },
+              "symbols": {
+                "AuthLevel": {
+                  "type": "parameter",
+                  "datatype": "text",
+                  "defaultValue": "Function",
+                  "replaces": "AuthLevelValue"
+                }
+              }{{postActions}}
+            }
+            """,
+            ("Function1.cs", "class Function1 { AuthLevelValue }"),
+            ("func.host.json", hostJson ?? """{"symbolInfo":{"AuthLevel":{"longName":"auth-level","shortName":"a"}}}"""));
+    }
+
+    /// <summary>
     /// Installs a folder package into the template engine settings at <paramref name="settingsLocation"/>.
     /// </summary>
     public static async Task InstallAsync(string packageDirectory, string settingsLocation)

@@ -62,7 +62,18 @@ internal sealed class Templater : IDisposable
     /// Lists project templates for <paramref name="language"/> using the engine's package-manager filters, keeping
     /// the engine's match details for each candidate.
     /// </summary>
-    public async Task<TemplateResolutionResult> ListProjectTemplatesAsync(string language, CancellationToken cancellationToken = default)
+    public Task<TemplateResolutionResult> ListProjectTemplatesAsync(string language, CancellationToken cancellationToken = default)
+        => ListTemplatesAsync("project", language, cancellationToken);
+
+    /// <summary>
+    /// Lists item templates for <paramref name="language"/> using the engine's package-manager filters, keeping
+    /// the engine's match details for each candidate.
+    /// </summary>
+    public Task<TemplateResolutionResult> ListItemTemplatesAsync(string language, CancellationToken cancellationToken = default)
+        => ListTemplatesAsync("item", language, cancellationToken);
+
+    private async Task<TemplateResolutionResult> ListTemplatesAsync(
+        string type, string language, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(language);
@@ -70,7 +81,7 @@ internal sealed class Templater : IDisposable
         IReadOnlyList<ITemplateMatchInfo> matches = await _packageManager.GetTemplatesAsync(
             WellKnownSearchFilters.MatchesAllCriteria,
             [
-                WellKnownSearchFilters.TypeFilter("project"),
+                WellKnownSearchFilters.TypeFilter(type),
                 WellKnownSearchFilters.LanguageFilter(language)
             ],
             cancellationToken);

@@ -80,6 +80,7 @@ internal static class TestParser
                 new FuncTemplateComponentsProvider([], [], provider.GetRequiredService<IInteractionService>())));
         services.AddProfiles();
         services.AddSingleton(Substitute.For<Cli.Projects.IFunctionsProjectResolver>());
+        services.AddSingleton<Cli.Projects.InstalledProjectStackCatalog>();
         services.AddSingleton(Substitute.For<Cli.Workloads.Storage.IWorkloadPaths>());
         services.AddSingleton(Substitute.For<Cli.Bundles.IHostJsonBundleSectionReader>());
         services.AddSingleton(Substitute.For<Cli.Bundles.IInstalledBundleWorkloads>());

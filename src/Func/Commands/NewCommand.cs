@@ -2,16 +2,32 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.Text.Json;
+using Azure.Functions.Cli.Commands.Init;
+using Azure.Functions.Cli.Commands.Templating;
+using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// Retains the function scaffolding command surface during the template engine migration.
+/// Creates a function in an existing project from an installed item template for the project's language.
 /// </summary>
-internal sealed class NewCommand : FuncCliCommand, IBuiltInCommand
+/// <remarks>
+/// Options this command does not own belong to the selected template and are bound once it is selected.
+/// </remarks>
+internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 {
+    private const string ListUnavailableMessage =
+        "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new templating engine.";
+
     public Option<string?> NameOption { get; } = new("--name", "-n")
     {
         Description = "Function name.",
@@ -19,12 +35,12 @@ internal sealed class NewCommand : FuncCliCommand, IBuiltInCommand
 
     public Option<string?> TemplateOption { get; } = new("--template", "-t")
     {
-        Description = "Template ID.",
+        Description = "Template identity or short name.",
     };
 
     public Option<bool> ForceOption { get; } = new("--force")
     {
-        Description = "Overwrite existing files.",
+        Description = "Overwrite files the template creates.",
     };
 
     public Option<bool> NonInteractiveOption { get; } = new("--non-interactive")
@@ -43,11 +59,23 @@ internal sealed class NewCommand : FuncCliCommand, IBuiltInCommand
     };
 
     private readonly IInteractionService _interaction;
+    private readonly IFunctionsProjectResolver _projectResolver;
+    private readonly ITemplaterFactory _templaterFactory;
+    private readonly InstalledProjectStackCatalog _stackCatalog;
 
-    public NewCommand(IInteractionService interaction)
-        : base("new", "Create a new function from a template (temporarily unavailable).")
+    internal bool JsonResultWritten { get; private set; }
+
+    public NewCommand(
+        IInteractionService interaction,
+        IFunctionsProjectResolver projectResolver,
+        ITemplaterFactory templaterFactory,
+        InstalledProjectStackCatalog stackCatalog)
+        : base("new", "Create a new function from a template.")
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
+        _projectResolver = projectResolver ?? throw new ArgumentNullException(nameof(projectResolver));
+        _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
+        _stackCatalog = stackCatalog ?? throw new ArgumentNullException(nameof(stackCatalog));
 
         AddPathArgument();
         Options.Add(NameOption);
@@ -58,9 +86,301 @@ internal sealed class NewCommand : FuncCliCommand, IBuiltInCommand
         Options.Add(FormatOption);
     }
 
-    protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
+    protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        _interaction.WriteError("Scaffolding and template listing are temporarily unavailable while the Azure Functions CLI migrates to the new templating engine.");
-        return Task.FromResult(1);
+        JsonResultWritten = false;
+        string? format = parseResult.GetValue(FormatOption);
+        string outputMode = string.IsNullOrWhiteSpace(format) ? "plain" : format.Trim().ToLowerInvariant();
+        if (outputMode is not ("plain" or "json"))
+        {
+            _interaction.WriteError($"--format must be one of: plain, json. Got '{format}'.");
+            return 1;
+        }
+
+        bool json = outputMode == "json";
+        WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
+        if (!workingDirectory.Exists)
+        {
+            _interaction.WriteError($"The specified path does not exist: '{workingDirectory.OriginalPath ?? workingDirectory.Info.FullName}'");
+            return 1;
+        }
+
+        if (GetInvalidBooleanValueError(parseResult) is { } booleanError)
+        {
+            _interaction.WriteError(booleanError);
+            return 1;
+        }
+
+        IReadOnlyList<string> templateTokens = GetTemplateTokens(parseResult, []);
+        if (parseResult.GetValue(ListOption))
+        {
+            if (templateTokens.Count > 0)
+            {
+                return RejectUnrecognizedTokens(templateTokens);
+            }
+
+            _interaction.WriteError(ListUnavailableMessage);
+            return 1;
+        }
+
+        if (InitWorkflow.DetectInitializationState(workingDirectory.Info) != InitializationState.FullyInitialized)
+        {
+            _interaction.WriteError(
+                $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. Run 'func init' in the project directory first.");
+            return 1;
+        }
+
+        ProjectResolutionResult resolution = await _projectResolver.ResolveProjectAsync(
+            new ProjectResolutionContext(workingDirectory), cancellationToken);
+        if (resolution is ProjectResolutionResult.NotResolved notResolved)
+        {
+            _interaction.WriteError(notResolved.Message);
+            return 1;
+        }
+
+        FunctionsProject project = ((ProjectResolutionResult.Resolved)resolution).Project;
+
+        // Single-language stacks leave the project language unset because the stack implies it.
+        string? language = project.Language
+            ?? (_stackCatalog.FindStack(project.StackName)?.SupportedLanguages is [string stackLanguage] ? stackLanguage : null);
+        if (string.IsNullOrWhiteSpace(language))
+        {
+            _interaction.WriteError(
+                $"Cannot determine the language of this {project.StackDisplayName} project, so no function template can be selected.");
+            return 1;
+        }
+
+        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
+            workingDirectory,
+            new TemplateEngineProjectContext(project.WorkingDirectory, project.StackName, language)));
+        IReadOnlyList<FuncTemplateInfo> candidates;
+        try
+        {
+            TemplateResolutionResult discovered = await templater.ListItemTemplatesAsync(language, cancellationToken);
+            candidates = [.. discovered.Templates.OrderBy(template => template.Identity, StringComparer.Ordinal)];
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
+        {
+            _interaction.WriteError(ex.Message);
+            return 1;
+        }
+
+        if (candidates.Count == 0)
+        {
+            _interaction.WriteError($"No function templates are installed for language '{language}'.");
+            return 1;
+        }
+
+        bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
+        FuncTemplateInfo? template = await SelectTemplateAsync(
+            candidates, parseResult.GetValue(TemplateOption), language, canPrompt, cancellationToken);
+        if (template is null)
+        {
+            return 1;
+        }
+
+        IReadOnlyDictionary<string, string> parameters;
+        try
+        {
+            parameters = TemplateArgumentBinder.Bind(
+                template, templateTokens, GetReservedOptions([]), out IReadOnlyList<string> unrecognizedTokens);
+            if (unrecognizedTokens.Count > 0)
+            {
+                return RejectUnrecognizedTokens(unrecognizedTokens);
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            _interaction.WriteError(ex.Message);
+            return 1;
+        }
+
+        string? name = await ResolveNameAsync(template, parseResult.GetValue(NameOption), canPrompt, cancellationToken);
+        if (name is null)
+        {
+            return 1;
+        }
+
+        // Item templates add files to an existing project, so --force only lets the template overwrite the files it
+        // creates; the rest of the project is never cleared.
+        bool force = parseResult.GetValue(ForceOption);
+        string outputPath = project.WorkingDirectory.Info.FullName;
+        ITemplateCreationResult preflight = await template.InstantiateAsync(
+            name, outputPath, parameters, force, dryRun: true, cancellationToken);
+        if ((preflight.Status != CreationResultStatus.Success
+                && !(force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
+            || (!force && HasExistingFileChanges(preflight)))
+        {
+            _interaction.WriteError(DescribeCreationFailure(template, name, preflight));
+            return 1;
+        }
+
+        ITemplateCreationResult result = await template.InstantiateAsync(
+            name, outputPath, parameters, force, dryRun: false, cancellationToken);
+        if (result.Status != CreationResultStatus.Success)
+        {
+            _interaction.WriteError(DescribeCreationFailure(template, name, result));
+            return 1;
+        }
+
+        string[] files = [.. result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? []];
+        if (!json)
+        {
+            _interaction.WriteSuccess($"Created function '{name}' from template '{template.Identity}'.");
+            foreach (string file in files)
+            {
+                _interaction.WriteLine($"  {file}");
+            }
+        }
+
+        PostActionExecutionStatus status = PostActionExecutionStatus.Success;
+        if (result.CreationResult?.PostActions.Count > 0)
+        {
+            // TODO (#6002): workload post-action output, including child processes, is discarded until
+            // WorkloadPostActionProcessor accepts and forwards an IFunctionsReporter; then route it to stderr for JSON.
+            // TODO (#6002/#6008): include per-action results when the post-action stack exposes them.
+            // TODO (#5963): follow PostActionDispatcher's allow/deny/prompt handling when that policy is implemented.
+            status = await templater.ProcessPostActionsAsync(
+                template, result, isDryRun: false, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (status != PostActionExecutionStatus.Success)
+            {
+                _interaction.WriteError($"Function '{name}' was created, but its post-creation actions did not complete.");
+            }
+        }
+
+        int exitCode = status == PostActionExecutionStatus.Success ? 0 : 1;
+        if (json)
+        {
+            _interaction.WriteJson(new
+            {
+                success = exitCode == 0,
+                exitCode,
+                template = template.Identity,
+                name,
+                language,
+                outputPath,
+                files,
+                postActionStatus = status.ToString(),
+            });
+            JsonResultWritten = true;
+        }
+
+        return exitCode;
     }
+
+    private async Task<FuncTemplateInfo?> SelectTemplateAsync(
+        IReadOnlyList<FuncTemplateInfo> candidates,
+        string? reference,
+        string language,
+        bool canPrompt,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(reference))
+        {
+            reference = reference.Trim();
+            FuncTemplateInfo[] matches = [.. candidates.Where(template =>
+                string.Equals(template.Identity, reference, StringComparison.OrdinalIgnoreCase))];
+            if (matches.Length == 0)
+            {
+                matches = [.. candidates.Where(template =>
+                    template.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase))];
+            }
+
+            if (matches.Length == 1)
+            {
+                return matches[0];
+            }
+
+            _interaction.WriteError(matches.Length == 0
+                ? $"No function template '{reference}' is installed for language '{language}'. "
+                    + $"Available templates: {string.Join(", ", candidates.Select(template => template.Identity))}."
+                : $"Multiple function templates match '{reference}': {string.Join(", ", matches.Select(template => template.Identity))}. "
+                    + "Pass a template identity to --template.");
+            return null;
+        }
+
+        if (!canPrompt)
+        {
+            _interaction.WriteError("Specify a function template with --template when prompting is unavailable.");
+            return null;
+        }
+
+        // Template names are display labels, not identities: duplicate names are qualified by identity, and a label
+        // that still collides with another template's name gets a numeric suffix. Sorting first keeps labels stable.
+        List<(string Label, FuncTemplateInfo Template)> choices = [];
+        HashSet<string> labels = [with(StringComparer.Ordinal)];
+        foreach (FuncTemplateInfo candidate in candidates
+            .OrderBy(template => template.Name, StringComparer.Ordinal)
+            .ThenBy(template => template.Identity, StringComparer.Ordinal))
+        {
+            string label = candidates.Count(other => string.Equals(other.Name, candidate.Name, StringComparison.Ordinal)) > 1
+                ? $"{candidate.Name} ({candidate.Identity})"
+                : candidate.Name;
+            string unique = label;
+            for (int suffix = 2; !labels.Add(unique); suffix++)
+            {
+                unique = $"{label} #{suffix}";
+            }
+
+            choices.Add((unique, candidate));
+        }
+
+        string selected = await _interaction.PromptForSelectionAsync(
+            "Select a template", choices.Select(choice => choice.Label), cancellationToken);
+        return choices.Single(choice => string.Equals(choice.Label, selected, StringComparison.Ordinal)).Template;
+    }
+
+    private async Task<string?> ResolveNameAsync(
+        FuncTemplateInfo template, string? name, bool canPrompt, CancellationToken cancellationToken)
+    {
+        name = name?.Trim();
+        if (!string.IsNullOrEmpty(name))
+        {
+            return name;
+        }
+
+        if (!canPrompt)
+        {
+            _interaction.WriteError("Specify a function name with --name when prompting is unavailable.");
+            return null;
+        }
+
+        string? defaultName = string.IsNullOrWhiteSpace(template.DefaultName) ? null : template.DefaultName.Trim();
+        while (true)
+        {
+            name = (await _interaction.PromptForInputAsync("Function name", defaultName, cancellationToken)).Trim();
+            if (name.Length > 0)
+            {
+                return name;
+            }
+
+            _interaction.WriteWarning("The function name cannot be blank.");
+        }
+    }
+
+    private int RejectUnrecognizedTokens(IReadOnlyList<string> tokens)
+    {
+        string token = tokens[0];
+        _interaction.WriteError(token.StartsWith('-')
+            ? $"Unrecognized option '{token}'."
+            : $"Unrecognized argument '{token}'. Specify the project path before template options.");
+        return 1;
+    }
+
+    private static string DescribeCreationFailure(FuncTemplateInfo template, string name, ITemplateCreationResult result)
+    {
+        if (HasExistingFileChanges(result) || result.Status == CreationResultStatus.DestructiveChangesDetected)
+        {
+            string files = string.Join(", ", result.CreationEffects?.FileChanges
+                .Where(change => change.ChangeKind != ChangeKind.Create)
+                .Select(change => change.TargetRelativePath) ?? []);
+            return $"Cannot create function '{name}' because these files already exist: {files}. Use --force to overwrite them.";
+        }
+
+        return $"Failed to create function '{name}' from template '{template.Identity}': {result.ErrorMessage ?? result.Status.ToString()}";
+    }
+
+    private static bool HasExistingFileChanges(ITemplateCreationResult result)
+        => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
 }

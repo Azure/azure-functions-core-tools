@@ -13,6 +13,29 @@ namespace Azure.Functions.Cli.Tests.Console;
 public class SpectreInteractionServiceTests
 {
     [Fact]
+    public void RedirectTextToStandardError_RoutesDispatcherTextWithoutChangingPromptCapability()
+    {
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: true, ansi: true, noColor: true);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+        service.WriteRawLine("before");
+
+        service.RedirectTextToStandardError();
+        service.WriteBlankLine();
+        service.WriteLine("Processing post-creation actions...");
+        service.WriteLine(line => line.Plain("Manual instructions: ").Command("complete manually"));
+        service.WriteError("Post action failed.");
+        service.WriteRawLine("after");
+
+        stdout.Output.Should().Be("before" + Environment.NewLine);
+        stderr.Output.Should().Contain("Processing post-creation actions...")
+            .And.Contain("Manual instructions: complete manually")
+            .And.Contain("Post action failed.")
+            .And.EndWith("after" + Environment.NewLine);
+        service.IsInteractive.Should().BeFalse();
+    }
+
+    [Fact]
     public void WriteRawLine_LongText_WritesVerbatimToInjectedStdout()
     {
         using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);

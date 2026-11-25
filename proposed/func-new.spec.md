@@ -4,8 +4,12 @@ Navigation gateway, not a competing specification. Start with [Templates Archite
 
 ## Current behavior
 
-[NewCommand](../src/Func/Commands/NewCommand.cs) retains one positional `[path]`, `--name` / `-n`, `--template` / `-t`, `--force`, `--non-interactive`, `--list` / `-l`, and `--format`, plus inherited/global options. It has no positional template selector, `--path`, `--output` or public dry-run. Its migration handler reports scaffolding and listing unavailable and returns 1 before project file/configuration writes.
+[NewCommand](../src/Func/Commands/NewCommand.cs) retains one positional `[path]`, `--name` / `-n`, `--template` / `-t`, `--force`, `--non-interactive`, `--list` / `-l`, and `--format`, plus inherited/global options. It has no positional template selector, `--path`, `--output` or public dry-run. It creates functions from installed item templates in an initialized project; `--list` remains unavailable.
 
-`func new` skips first-run setup. Its unavailable-command handler returns exit code 1 without running setup.
+`func new` skips first-run setup. Unrecognized projects fail without running setup or modifying the target.
 
-The existing [Templater](../src/Func/Templates/Engine/Templater.cs) lists installed templates, including those exposed from workload `templateRoot` paths. Command-facing resolution, parameter evaluation, selection and invocation are not wired. Public generation, package lifecycle and grammar changes remain unauthorized; historical specifications and checkboxes are evidence only.
+The existing [Templater](../src/Func/Templates/Engine/Templater.cs) lists installed templates, including those exposed from workload `templateRoot` paths. `func new` filters by item type and effective project language before matching identities or short names, binds selected-template options, performs native preflight, creates files, and dispatches merged post actions in plain and JSON modes. Output format is validated before writes. `--list` reports unavailable before the initialization check. Public dry-run, package lifecycle, and grammar changes remain out of scope; historical specifications and checkboxes are evidence only.
+
+JSON stdout is exactly one document. After creation it includes `success`, `exitCode`, `template`, `name`, `language`, `outputPath`, `files`, and `postActionStatus` (the dispatcher's combined enum name). A failed or unsupported action returns `success: false` and exit code 1 while retaining the created files. Pre-creation failures contain only `success: false` and `exitCode`. Dispatcher diagnostics go to stderr.
+
+Three dependencies remain: workload and child-process output is discarded until #6002's `WorkloadPostActionProcessor` forwards an `IFunctionsReporter` (then JSON mode should send it to stderr); #6002/#6008's post-action stack must expose per-action results before JSON can list them; and #5963's dispatcher must implement its allow/deny/prompt TODO before post-action approval is available. See the [JSON contract](../docs/templates/architecture.md#func-new-json).
