@@ -59,6 +59,12 @@ Workload additions, including Java, Go, and PowerShell, require only defaults, c
 declarations; the CLI never interprets stack IDs or attribute meanings. `--model` is not added. A future workload
 option must canonicalize any-case input to lowercase facts before the snapshot and constraint evaluation.
 
+The Python workload declares `programmingModel: "v2"` for new projects. Detection requires `function_app.py`
+and no `function.json` anywhere in the project; a linked entry keeps the result unknown instead of following it.
+I/O failures remain visible, and directory traversal honors cancellation.
+The existing shipped Python Timer item requires only `programmingModel: "v2"` in addition to the Python stack ID.
+It does not constrain the interpreter version.
+
 The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter; these require command integration before they can be used in `func new`.
 
 Microsoft.TemplateEngine accepts an explicitly empty choice value even when it is not a declared choice. For the .NET HTTP trigger template this produces an incomplete `AuthorizationLevel` member, so command integration must reject empty explicit choices before invocation.
