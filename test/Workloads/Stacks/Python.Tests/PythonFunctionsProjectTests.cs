@@ -30,6 +30,77 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Fact]
+    public async Task DetectAttributes_V2EntryPoint_ReturnsDeclaredDefaults()
+    {
+        File.WriteAllText(Path.Combine(_projectDir.FullName, "function_app.py"), "import azure.functions as func");
+        PythonFunctionsProject project = new(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack);
+
+        IReadOnlyDictionary<string, string> attributes = await project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        attributes.Should().Equal(PythonProjectStack.V2Attributes);
+        attributes.Should().Contain("programmingModel", "v2");
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(false, "Timer/function.json")]
+    [InlineData(true, "function.json")]
+    [InlineData(true, "Timer/function.json")]
+    [InlineData(true, "functions/nested/function.json")]
+    public async Task DetectAttributes_InsufficientOrMixedEvidence_ReturnsNoAttributes(bool entryPoint, string? legacy)
+    {
+        if (entryPoint)
+        {
+            File.WriteAllText(Path.Combine(_projectDir.FullName, "function_app.py"), string.Empty);
+        }
+
+        if (legacy is not null)
+        {
+            string path = Path.Combine(_projectDir.FullName, legacy);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "{}");
+        }
+
+        PythonFunctionsProject project = new(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack);
+
+        IReadOnlyDictionary<string, string> attributes = await project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        attributes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DetectAttributes_ReadFailure_PropagatesWithToken()
+    {
+        IOException failure = new("Cannot enumerate project");
+        AttributeProject project = new(WorkingDirectory.FromExplicit(_projectDir.FullName), token =>
+        {
+            token.Should().Be(TestContext.Current.CancellationToken);
+            throw failure;
+        });
+        Func<Task<IReadOnlyDictionary<string, string>>> detect = () => project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        (await detect.Should().ThrowAsync<IOException>()).Which.Should().BeSameAs(failure);
+    }
+
+    [Fact]
+    public async Task DetectAttributes_Cancelled_DoesNotInspectFiles()
+    {
+        AttributeProject project = new(WorkingDirectory.FromExplicit(_projectDir.FullName),
+            _ => throw new InvalidOperationException("Should not inspect"));
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+        Func<Task<IReadOnlyDictionary<string, string>>> detect = () => project.DetectAttributesAsync(cancellation.Token);
+
+        await detect.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private sealed class AttributeProject(WorkingDirectory directory, Func<CancellationToken, bool> inspect)
+        : PythonFunctionsProject(directory, PythonWorkloadTests.Stack)
+    {
+        internal override bool HasV2EntryPoint(CancellationToken cancellationToken) => inspect(cancellationToken);
+    }
+
+    [Fact]
     public async Task PrepareForHostRun_creates_venv_and_installs_requirements()
     {
         File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
