@@ -91,6 +91,10 @@ internal sealed class PythonProjectInitializer(PythonProjectStack stack) : IProj
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlyDictionary<string, string>> GetNewProjectAttributesAsync(
+        InitContext context, CancellationToken cancellationToken = default)
+        => Task.FromResult(PythonProjectStack.V2Attributes);
+
     private static void EnsureExtensionBundle(JsonObject host, BundleChannel channel)
     {
         // Only fill in when missing so a user-customised bundle survives `--force`.
