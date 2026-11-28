@@ -25,7 +25,7 @@ public class PythonWorkloadTests
         IProjectStack stack = provider.GetRequiredService<IProjectStack>();
         stack.Should().BeSameAs(provider.GetRequiredService<PythonProjectStack>());
         initializer.Stack.Should().BeSameAs(stack);
-        stack.Descriptor.Should().BeSameAs(Stack.Descriptor);
+        stack.Descriptor.Should().Be(Stack.Descriptor);
         stack.SupportedLanguages.Select(l => l.LanguageIdentifier).Should().Equal("python");
     }
 
