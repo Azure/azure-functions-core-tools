@@ -12,6 +12,8 @@
     <ProjectReference Include="$(SrcRoot)Func/Func.csproj" />
     <!-- Real .NET stack and its shipped templates (under content/templates) for the func init integration test. -->
     <ProjectReference Include="$(SrcRoot)Workloads/Stacks/DotNet/Workloads.DotNet.csproj" />
+    <ProjectReference Include="$(SrcRoot)Workloads/Templates/Node/Workloads.Templates.Node.csproj"
+                      ReferenceOutputAssembly="false" TargetPathPrefix="node-templates" />
   </ItemGroup>
 
   <Target Name="RecordCliProductOutput" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveProjectReferences">
