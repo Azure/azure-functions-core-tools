@@ -1828,7 +1828,8 @@ public class InitCommandTests
                     Arg.Any<DirectoryInfo>(),
                     Arg.Any<IProjectStack>(),
                     Arg.Any<LanguageDescriptor?>(),
-                    Arg.Any<CancellationToken>())
+                    Arg.Any<CancellationToken>(),
+                    initializationPending: true)
                 .Returns(
                     _ => Task.FromException(new ProjectStackConfigurationException(
                         "Could not create 'x': The disk is full.", new IOException("The disk is full."))),
@@ -1993,7 +1994,8 @@ public class InitCommandTests
                 Arg.Is<DirectoryInfo>(directory => directory.FullName == Path.GetFullPath(project)),
                 initializer.Stack,
                 _python,
-                Arg.Any<CancellationToken>());
+                Arg.Any<CancellationToken>(),
+                initializationPending: route is "template" or "legacy");
             await configuration.Received(1 - creates).CompleteLanguageAsync(
                 Arg.Any<DirectoryInfo>(), initializer.Stack, _python, Arg.Any<CancellationToken>());
             Directory.Exists(Path.Combine(project, ".func")).Should().BeFalse();
@@ -2952,7 +2954,9 @@ public class InitCommandTests
             _interaction.AllOutput);
         lines.Should().NotContain(line => line.Contains("adopted", StringComparison.OrdinalIgnoreCase));
         lines.Should().NotContain(line => line.Contains("Project initialized for"));
-        lines.Should().NotContain(line => line.Contains("partly created"));
+        lines.Should().Contain(
+            "HINT: The previous initialization did not finish. Repair cannot complete a partly created project. " +
+            "--force deletes everything in the folder except .git.");
     }
 
     private void AssertConfigSaveFailureReported(bool force)
@@ -3572,9 +3576,12 @@ public class InitCommandTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Init_FailedCreateOrSetupWithAttributes_PlainRerunIsStillRefused(bool templated)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Init_FailedCreateOrSetupWithAttributes_PlainRerunIsStillRefused(
+        bool templated, bool detectsAdditionalFact)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string project = Path.Combine(root.Path, "app");
@@ -3595,9 +3602,11 @@ public class InitCommandTests
         }
         FakeProjectInitializer initializer = new("python", [_python], onInitialize: (_, _) => Fail(),
             onConfigure: _ => Fail(), attributes: attributes);
+        Dictionary<string, string> detected = detectsAdditionalFact
+            ? new(attributes) { ["additional"] = "certain" } : attributes;
         _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(
-                new StubFunctionsProject("python", _python, attributes), "test"));
+                new StubFunctionsProject("python", _python, detected), "test"));
         ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home);
 
         int first = await RunInitAsync(project, [initializer], stack: "python", templaterFactory: factory);

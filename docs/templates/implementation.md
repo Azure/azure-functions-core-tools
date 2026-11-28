@@ -44,8 +44,10 @@ are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of 
 is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
 immutable attribute snapshot. The first configuration write includes defaults before any new project content.
 Adoption writes detected facts, not defaults. Plain init repairs missing facts, preserves existing values and other
-configuration, and reports conflicts without changes. Failed creation/setup retains defaults, so a plain rerun is
-not mistaken for attribute repair. Missing language and attributes are completed in a single configuration write.
+configuration, and reports conflicts without changes. New-project writes also set `initializationPending: true`;
+`CompleteInitializationAsync` removes it only after creation and setup succeed. A failed or cancelled initialization
+cannot become attribute repair, even if partial files reveal additional facts. Adoption never sets the marker.
+Missing language and attributes are completed in a single configuration write.
 
 `IProjectStackConfiguration.ReadAttributes`, `CreateWithAttributesAsync`, and `CompleteAsync` own attribute I/O.
 `OpenConfigurationWithoutAttributes` excludes only attributes from general startup configuration, so the standard

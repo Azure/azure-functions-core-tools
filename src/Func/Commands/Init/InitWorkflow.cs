@@ -114,6 +114,18 @@ internal sealed class InitWorkflow(
         WorkingDirectory directory = request.WorkingDirectory;
         ProjectStackSettings settings = request.Force ? new() : Configuration.Read(directory.Info);
 
+        if (settings.InitializationPending)
+        {
+            _interaction.WriteError(
+                "This directory already contains a Functions project " +
+                $"('{CliConfigurationPathsOptions.ProjectConfigDisplayPath}' is present). " +
+                "Pass --force to re-initialize.");
+            _interaction.WriteHint(
+                "The previous initialization did not finish. Repair cannot complete a partly created project. " +
+                "--force deletes everything in the folder except .git.");
+            return null;
+        }
+
         // No project content is created for an existing project, so options only a template or stack scaffolding
         // consumes are rejected before any prompt or write.
         if (settings.IsAdoptable && request.UnmatchedTokens.Count > 0)
@@ -349,11 +361,20 @@ internal sealed class InitWorkflow(
         _interaction.WriteLine(l => l.Success("✓ ").Muted(action).Code(stack.Descriptor.DisplayName).Muted("."));
     }
 
-    public async Task<int> ReportInitializedAsync(DirectoryInfo projectDirectory,
+    public async Task<int> CompleteInitializationAsync(InitRequest request,
         IProjectStack stack, CancellationToken cancellationToken)
     {
+        try
+        {
+            await Configuration.CompleteInitializationAsync(request.WorkingDirectory.Info, stack, cancellationToken);
+        }
+        catch (ProjectStackConfigurationException ex)
+        {
+            return ReportCreationFailed(request, $"Couldn't finish project initialization: {ex.Message}");
+        }
+
         WriteSuccess("Project initialized for ", stack);
-        await WarnIfBundleChannelNotInstalledAsync(projectDirectory, cancellationToken);
+        await WarnIfBundleChannelNotInstalledAsync(request.WorkingDirectory.Info, cancellationToken);
         return 0;
     }
 
@@ -472,9 +493,10 @@ internal sealed class InitWorkflow(
     internal Task CreateConfigurationAsync(DirectoryInfo directory, InitResolution resolution,
         CancellationToken cancellationToken)
         => resolution.Attributes.Count == 0
-            ? Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken)
+            ? Configuration.CreateAsync(directory, resolution.Stack, resolution.Language,
+                cancellationToken, initializationPending: resolution.Mode == InitMode.Create)
             : Configuration.CreateWithAttributesAsync(directory, resolution.Stack, resolution.Language,
-                resolution.Attributes, cancellationToken);
+                resolution.Attributes, cancellationToken, initializationPending: resolution.Mode == InitMode.Create);
 
     private async Task<(LanguageDescriptor? Language, FunctionsProject? Project)> DetectProjectAsync(
         WorkingDirectory directory,

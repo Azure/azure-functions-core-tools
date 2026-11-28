@@ -72,7 +72,6 @@ internal sealed class LegacyInitCommand(InitWorkflow workflow)
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        return await _workflow.ReportInitializedAsync(
-            request.WorkingDirectory.Info, resolution.Stack, cancellationToken);
+        return await _workflow.CompleteInitializationAsync(request, resolution.Stack, cancellationToken);
     }
 }

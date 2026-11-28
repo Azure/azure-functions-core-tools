@@ -234,7 +234,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         // Template post-actions aren't run yet; tracked in #6023.
 
-        return await _workflow.ReportInitializedAsync(request.WorkingDirectory.Info, stack, cancellationToken);
+        return await _workflow.CompleteInitializationAsync(request, stack, cancellationToken);
     }
 
     private static string DescribeCreationFailure(IProjectStack stack, FuncTemplateInfo template,
