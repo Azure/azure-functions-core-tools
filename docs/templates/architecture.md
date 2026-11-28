@@ -245,20 +245,21 @@ Creation proceeds as follows:
 2. Match `--template` against eligible identities before short names; otherwise prompt with stable, unique display labels when interactive prompting is available.
 3. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens, and require a nonblank function name. Blank interactive input is prompted again. The binder rejects an empty or whitespace value for a choice parameter unless the template lists that choice, because the Template Engine would accept it; when preflight rejects a choice value, the error lists the template's valid values.
 4. Run native template dry-run preflight before creation. Without `--force`, any existing item-template output blocks creation. With `--force`, only files the item template changes may be overwritten; the project directory is never cleared.
-5. Instantiate the selected template, dispatch merged post-action processing, and report generated files. A failed or unsupported action leaves those files intact and returns exit code 1 in either output mode.
+5. Instantiate the selected template, dispatch merged post-action processing, and report generated files. A failed, unsupported, or throwing action leaves those files intact and returns exit code 1 in either output mode; cancellation still stops the command.
 
 An exact-identity failure cannot fall back to a sibling. Malformed template host metadata is reported as a discovery failure. `func new` does not write `func init` configuration or acquire packages during discovery.
 
 <a id="func-new-json"></a>
 ### `func new` JSON output
 
-`--format json` writes exactly one JSON document to stdout, using the snake_case keys and lowercase status values of `func setup` and `func start` JSON. After successful file creation it contains `success`, `exit_code`, `template` (identity), `name`, `language`, `output_path`, `files` (template-relative paths), and `post_action_status`. The last field is the dispatcher's `PostActionExecutionStatus` name in lowercase: `success`, `failure`, or `cancelled` (comma-separated if flags are combined, for example `failure, cancelled`). No actions means `success`. Failed or unsupported actions produce `success: false`, exit code 1, and the created-file list. A failure before creation instead returns only `success: false` and `exit_code`, with the diagnostic on stderr.
+`--format json` writes exactly one JSON document to stdout, using the snake_case keys and lowercase status values of `func setup` and `func start` JSON. After file creation it contains `success`, `exit_code`, `error` (failures only), `template` (identity), `name`, `language`, `output_path`, `files` (template-relative paths), and `post_action_status`. `post_action_status` is a single value: `success` when every action succeeds or there are none; `failure` when any action fails, is unsupported, or throws, even if others were declined; otherwise `cancelled`. Any status other than `success` produces `success: false`, exit code 1, `error`, and the created-file list. A failure before creation instead returns only `success: false`, `exit_code`, and `error`. `error` is the one-line diagnostic also written to stderr.
 
-Dispatcher progress, descriptions, manual instructions, and diagnostics go to stderr in JSON mode. Workload processors' reporter output, including subprocess output such as `dotnet add package`, is currently **discarded**, not redirected. Three post-action dependencies remain:
+Dispatcher progress, descriptions, manual instructions, and diagnostics go to stderr in JSON mode. Workload processors' reporter output, including subprocess output such as `dotnet add package`, is currently **discarded**, not redirected. Four post-action dependencies remain:
 
 - **Output visibility (#6002):** `WorkloadPostActionProcessor` must accept and forward an `IFunctionsReporter`; `func new` can then route that output to stderr in JSON mode.
-- **Per-action results (#6002/#6008):** the stack currently returns only a combined status; JSON cannot yet describe each action's outcome.
+- **Per-action results (#6002/#6008):** the stack currently returns only a combined status; JSON cannot yet describe each action's outcome or name the action that threw.
 - **Allow/deny/prompt (#5963):** the dispatcher still has a policy TODO. This command adds no confirmation policy; JSON disables template/name prompts, but does not implement post-action approval.
+- **Run-script policy (#6011):** once the dispatcher accepts `AllowRunScripts`, JSON mode should pass `AllowRunScripts.No` so run-script actions never prompt.
 
 ## Filesystem and failure behavior
 

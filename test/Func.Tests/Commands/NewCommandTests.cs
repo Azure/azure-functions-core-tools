@@ -587,8 +587,71 @@ public sealed class NewCommandTests : IDisposable
         document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(exitCode);
         document.RootElement.GetProperty("post_action_status").GetString().Should().Be(succeeds ? "success" : "failure");
         document.RootElement.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
+        if (succeeds)
+        {
+            document.RootElement.TryGetProperty("error", out _).Should().BeFalse();
+        }
+        else
+        {
+            document.RootElement.EnumerateObject().Select(property => property.Name).Should().StartWith(["success", "exit_code", "error"]);
+            document.RootElement.GetProperty("error").GetString()
+                .Should().Be("Function 'Orders' was created, but its post-creation actions did not complete.");
+        }
+
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
         await processor.Received(1).ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("Success", "success")]
+    [InlineData("Failure", "failure")]
+    [InlineData("Cancelled", "cancelled")]
+    [InlineData("Failure, Cancelled", "failure")]
+    public void PostActionStatus_IsReportedAsOneValue(string status, string expected)
+        => NewCommand.ToPostActionStatusText(Enum.Parse<PostActionExecutionStatus>(status)).Should().Be(expected);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ThrowingPostAction_KeepsFilesAndReportsFailure(bool json, bool processorTimeout)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: _postActionId);
+        await InstallAsync();
+        ResolveProject();
+        ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds: true);
+        Exception failure = processorTimeout ? new TaskCanceledException("The package feed timed out.") : new InvalidOperationException("The package feed is unavailable.");
+        processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<bool>(failure));
+        List<string> args = ["--template", "http", "--name", "Orders"];
+        if (json)
+        {
+            args.AddRange(["--format", "json"]);
+        }
+
+        NewCommand command = CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor));
+        int exitCode = await RunAsync(command, [.. args]);
+
+        string expectedError = $"Function 'Orders' was created, but its post-creation actions failed: {failure.Message}";
+        exitCode.Should().Be(1, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        _interaction.Lines.Should().Contain($"ERROR: {expectedError}");
+        command.FailureMessage.Should().Be(expectedError);
+        command.JsonResultWritten.Should().Be(json);
+        if (json)
+        {
+            using var document = JsonDocument.Parse(_interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
+            JsonElement root = document.RootElement;
+            root.GetProperty("success").GetBoolean().Should().BeFalse();
+            root.GetProperty("exit_code").GetInt32().Should().Be(1);
+            root.GetProperty("error").GetString().Should().Be(expectedError);
+            root.GetProperty("post_action_status").GetString().Should().Be("failure");
+            root.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
+        }
+        else
+        {
+            _interaction.Lines.Should().NotContain(line => line.StartsWith("JSON: ", StringComparison.Ordinal));
+        }
     }
 
     [Fact]
@@ -609,8 +672,10 @@ public sealed class NewCommandTests : IDisposable
             .And.EndWith("ERROR: Function 'Orders' was created, but its post-creation actions did not complete.");
     }
 
-    [Fact]
-    public async Task CancellationDuringPostAction_PropagatesAfterFileCreation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationDuringPostAction_PropagatesAfterFileCreation(bool processorThrows)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: _postActionId);
         await InstallAsync();
@@ -620,7 +685,13 @@ public sealed class NewCommandTests : IDisposable
         processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             cancellation.Cancel();
-            call.Arg<CancellationToken>().IsCancellationRequested.Should().BeTrue();
+            CancellationToken token = call.Arg<CancellationToken>();
+            token.IsCancellationRequested.Should().BeTrue();
+            if (processorThrows)
+            {
+                token.ThrowIfCancellationRequested();
+            }
+
             return true;
         });
         NewCommand command = CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor));

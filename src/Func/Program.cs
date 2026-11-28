@@ -51,6 +51,7 @@ Task<string?> versionCheckTask = Task.FromResult<string?>(null);
 bool allowAdvisories = false;
 bool newJson = false;
 bool newJsonResultWritten = false;
+string? newJsonError = null;
 
 var stopwatch = Stopwatch.StartNew();
 int exitCode = 0;
@@ -135,11 +136,13 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     {
         // SIGINT — not a failure to record on the activity.
         exitCode = 130;
+        newJsonError = "The operation was cancelled.";
     }
     catch (GracefulException ex)
     {
         activity?.Fail(ex);
         interaction.WriteError(ex.Message);
+        newJsonError = ex.Message;
 
         if (!newJson && ex.VerboseMessage is not null
             && rootCommand is not null
@@ -153,12 +156,17 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     catch (Exception ex)
     {
         activity?.Fail(ex);
-        unexpectedErrors.Report(ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
+        newJsonError = unexpectedErrors.Report(ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
         exitCode = 1;
     }
     finally
     {
-        newJsonResultWritten = commandParseResult?.CommandResult.Command is NewCommand { JsonResultWritten: true };
+        if (commandParseResult?.CommandResult.Command is NewCommand executedNew)
+        {
+            newJsonResultWritten = executedNew.JsonResultWritten;
+            newJsonError ??= executedNew.FailureMessage;
+        }
+
         stopwatch.Stop();
         CliTelemetry.Metric.RecordCommand(commandName, exitCode, stopwatch.ElapsedMilliseconds);
     }
@@ -167,7 +175,12 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
 // Keep failure diagnostics on stderr and a single machine-readable outcome on stdout.
 if (newJson && exitCode != 0 && !newJsonResultWritten)
 {
-    interaction.WriteJson(new Dictionary<string, object?> { ["success"] = false, ["exit_code"] = exitCode });
+    interaction.WriteJson(new Dictionary<string, object?>
+    {
+        ["success"] = false,
+        ["exit_code"] = exitCode,
+        ["error"] = newJsonError,
+    });
 }
 
 if (allowAdvisories && exitCode != 130)

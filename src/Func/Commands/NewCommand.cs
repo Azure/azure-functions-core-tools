@@ -64,6 +64,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
     internal bool JsonResultWritten { get; private set; }
 
+    internal string? FailureMessage { get; private set; }
+
     public NewCommand(
         IInteractionService interaction,
         IFunctionsProjectResolver projectResolver,
@@ -88,11 +90,12 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         JsonResultWritten = false;
+        FailureMessage = null;
         string? format = parseResult.GetValue(FormatOption);
         string outputMode = string.IsNullOrWhiteSpace(format) ? "plain" : format.Trim().ToLowerInvariant();
         if (outputMode is not ("plain" or "json"))
         {
-            _interaction.WriteError($"--format must be one of: plain, json. Got '{format}'.");
+            WriteError($"--format must be one of: plain, json. Got '{format}'.");
             return 1;
         }
 
@@ -100,13 +103,13 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
         if (!workingDirectory.Exists)
         {
-            _interaction.WriteError($"The specified path does not exist: '{workingDirectory.OriginalPath ?? workingDirectory.Info.FullName}'");
+            WriteError($"The specified path does not exist: '{workingDirectory.OriginalPath ?? workingDirectory.Info.FullName}'");
             return 1;
         }
 
         if (GetInvalidBooleanValueError(parseResult) is { } booleanError)
         {
-            _interaction.WriteError(booleanError);
+            WriteError(booleanError);
             return 1;
         }
 
@@ -118,13 +121,13 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                 return RejectUnrecognizedTokens(templateTokens);
             }
 
-            _interaction.WriteError(ListUnavailableMessage);
+            WriteError(ListUnavailableMessage);
             return 1;
         }
 
         if (!File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Info)))
         {
-            _interaction.WriteError(
+            WriteError(
                 $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. Run 'func init' in the project directory first.");
             return 1;
         }
@@ -133,7 +136,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             new ProjectResolutionContext(workingDirectory), cancellationToken);
         if (resolution is ProjectResolutionResult.NotResolved notResolved)
         {
-            _interaction.WriteError(notResolved.Message);
+            WriteError(notResolved.Message);
             return 1;
         }
 
@@ -151,14 +154,14 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
         catch (Exception ex) when (ex is ProjectStackConfigurationException or ProjectStackResolutionException)
         {
-            _interaction.WriteError(ex.Message);
+            WriteError(ex.Message);
             return 1;
         }
 
         languageDescriptor ??= stack.SupportedLanguages is [LanguageDescriptor only] ? only : null;
         if (languageDescriptor is null)
         {
-            _interaction.WriteError(
+            WriteError(
                 $"Cannot determine the language of this {stack.Descriptor.DisplayName} project, so no function template can be selected.");
             return 1;
         }
@@ -175,13 +178,13 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
         {
-            _interaction.WriteError(ex.Message);
+            WriteError(ex.Message);
             return 1;
         }
 
         if (candidates.Count == 0)
         {
-            _interaction.WriteError($"No function templates are installed for language '{language}'.");
+            WriteError($"No function templates are installed for language '{language}'.");
             return 1;
         }
 
@@ -205,7 +208,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
         catch (InvalidOperationException ex)
         {
-            _interaction.WriteError(ex.Message);
+            WriteError(ex.Message);
             return 1;
         }
 
@@ -225,7 +228,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                 && !(force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
             || (!force && HasExistingFileChanges(preflight)))
         {
-            _interaction.WriteError(DescribeCreationFailure(template, name, parameters, preflight));
+            WriteError(DescribeCreationFailure(template, name, parameters, preflight));
             return 1;
         }
 
@@ -233,7 +236,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             name, outputPath, parameters, force, dryRun: false, cancellationToken);
         if (result.Status != CreationResultStatus.Success)
         {
-            _interaction.WriteError(DescribeCreationFailure(template, name, parameters, result));
+            WriteError(DescribeCreationFailure(template, name, parameters, result));
             return 1;
         }
 
@@ -252,35 +255,68 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         {
             // TODO (#6002): workload post-action output, including child processes, is discarded until
             // WorkloadPostActionProcessor accepts and forwards an IFunctionsReporter; then route it to stderr for JSON.
-            // TODO (#6002/#6008): include per-action results when the post-action stack exposes them.
+            // TODO (#6002/#6008): include per-action results, and name the action that failed or threw, when the
+            // post-action stack exposes them.
             // TODO (#5963): follow PostActionDispatcher's allow/deny/prompt handling when that policy is implemented.
-            status = await templater.ProcessPostActionsAsync(
-                template, result, isDryRun: false, cancellationToken);
+            // TODO (#6011): pass AllowRunScripts.No in JSON mode once the dispatcher accepts a run-script policy.
+            string? postActionError = null;
+            try
+            {
+                status = await templater.ProcessPostActionsAsync(
+                    template, result, isDryRun: false, cancellationToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                // The function's files already exist, so report the failed step instead of an unexpected error.
+                status = PostActionExecutionStatus.Failure;
+                postActionError = $"Function '{name}' was created, but its post-creation actions failed: {ex.Message}";
+            }
+
             cancellationToken.ThrowIfCancellationRequested();
             if (status != PostActionExecutionStatus.Success)
             {
-                _interaction.WriteError($"Function '{name}' was created, but its post-creation actions did not complete.");
+                WriteError(postActionError ?? $"Function '{name}' was created, but its post-creation actions did not complete.");
             }
         }
 
         int exitCode = status == PostActionExecutionStatus.Success ? 0 : 1;
         if (json)
         {
-            _interaction.WriteJson(new Dictionary<string, object?>
+            Dictionary<string, object?> document = new()
             {
                 ["success"] = exitCode == 0,
                 ["exit_code"] = exitCode,
-                ["template"] = template.Identity,
-                ["name"] = name,
-                ["language"] = languageDescriptor.LanguageIdentifier,
-                ["output_path"] = outputPath,
-                ["files"] = files,
-                ["post_action_status"] = status.ToString().ToLowerInvariant(),
-            });
+            };
+            if (exitCode != 0)
+            {
+                document["error"] = FailureMessage;
+            }
+
+            document["template"] = template.Identity;
+            document["name"] = name;
+            document["language"] = languageDescriptor.LanguageIdentifier;
+            document["output_path"] = outputPath;
+            document["files"] = files;
+            document["post_action_status"] = ToPostActionStatusText(status);
+            _interaction.WriteJson(document);
             JsonResultWritten = true;
         }
 
         return exitCode;
+    }
+
+    // One outcome per run: any failure, including one alongside declined actions, reports "failure".
+    internal static string ToPostActionStatusText(PostActionExecutionStatus status) => status switch
+    {
+        PostActionExecutionStatus.Success => "success",
+        PostActionExecutionStatus.Cancelled => "cancelled",
+        _ => "failure",
+    };
+
+    private void WriteError(string message)
+    {
+        FailureMessage = message;
+        _interaction.WriteError(message);
     }
 
     private async Task<FuncTemplateInfo?> SelectTemplateAsync(
@@ -306,7 +342,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                 return matches[0];
             }
 
-            _interaction.WriteError(matches.Length == 0
+            WriteError(matches.Length == 0
                 ? $"No function template '{reference}' is installed for language '{language}'. "
                     + $"Available templates: {string.Join(", ", candidates.Select(template => template.Identity))}."
                 : $"Multiple function templates match '{reference}': {string.Join(", ", matches.Select(template => template.Identity))}. "
@@ -316,7 +352,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         if (!canPrompt)
         {
-            _interaction.WriteError("Specify a function template with --template when prompting is unavailable.");
+            WriteError("Specify a function template with --template when prompting is unavailable.");
             return null;
         }
 
@@ -356,7 +392,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         if (!canPrompt)
         {
-            _interaction.WriteError("Specify a function name with --name when prompting is unavailable.");
+            WriteError("Specify a function name with --name when prompting is unavailable.");
             return null;
         }
 
@@ -376,7 +412,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     private int RejectUnrecognizedTokens(IReadOnlyList<string> tokens)
     {
         string token = tokens[0];
-        _interaction.WriteError(token.StartsWith('-')
+        WriteError(token.StartsWith('-')
             ? $"Unrecognized option '{token}'."
             : $"Unrecognized argument '{token}'. Specify the project path before template options.");
         return 1;
