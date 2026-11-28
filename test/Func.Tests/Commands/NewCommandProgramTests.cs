@@ -157,8 +157,9 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             {
                 document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
                 document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(expectedExit);
-                result.StandardError.Should().Contain(
-                    authLevel is not null ? "Invalid value" : missingNameValue ? "--name" : "No function template");
+                string expectedError = authLevel is not null ? "Invalid value" : missingNameValue ? "--name" : "No function template";
+                result.StandardError.Should().Contain(expectedError);
+                document.RootElement.GetProperty("error").GetString().Should().Contain(expectedError);
                 File.Exists(Path.Combine(project.FullName, "Orders.cs")).Should().BeFalse();
                 Directory.EnumerateFiles(project.FullName, "*", SearchOption.AllDirectories).Should().HaveCount(2);
                 File.ReadAllText(CliConfigurationPathsOptions.GetProjectConfigPath(project)).Should().Be("{}");
@@ -172,10 +173,11 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
 
     [Theory]
     [Trait("Category", "Integration")]
-    [InlineData(true, true)]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    public async Task Program_New_JsonPostActions_EmitsOneResultAndKeepsFiles(bool registered, bool succeeds)
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, true)]
+    public async Task Program_New_JsonPostActions_EmitsOneResultAndKeepsFiles(bool registered, bool succeeds, bool throws)
     {
         DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-post-actions-");
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -208,7 +210,11 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             TemplateFixtures.WriteFunctionTemplate(templates, "Test.Http", "C#", postActionId: actionId);
             string configPath = Path.Combine(templates, "Test.Http", ".template.config", "template.json");
             JsonNode config = JsonNode.Parse(await File.ReadAllTextAsync(configPath, token))!;
-            config["postActions"]![0]!["args"] = new JsonObject { ["succeeds"] = succeeds ? "true" : "false" };
+            config["postActions"]![0]!["args"] = new JsonObject
+            {
+                ["succeeds"] = succeeds ? "true" : "false",
+                ["throws"] = throws ? "true" : "false",
+            };
             await File.WriteAllTextAsync(configPath, config.ToJsonString(), token);
             await store.SaveWorkloadAsync(entry, token);
 
@@ -237,7 +243,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 root.FullName, paths.Home, workloads.Home, project.FullName,
                 ["new", "--format", "json", "--template", "http", "--name", "Orders"], token);
 
-            int expectedExit = registered && succeeds ? 0 : 1;
+            int expectedExit = registered && succeeds && !throws ? 0 : 1;
             result.ExitCode.Should().Be(expectedExit, "stderr: {0}", result.StandardError);
             using var document = JsonDocument.Parse(result.StandardOutput);
             JsonElement json = document.RootElement;
@@ -247,11 +253,23 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             json.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
             File.ReadAllText(Path.Combine(project.FullName, "Orders.cs")).Should().Be("class Orders { Function }");
             result.StandardError.Should().Contain("Processing post-creation actions...");
-            if (expectedExit != 0)
+            if (throws)
+            {
+                const string thrown = "Function 'Orders' was created, but its post-creation actions failed: Fixture processor failed.";
+                result.StandardError.Should().Contain("post-creation actions failed:").And.Contain("Fixture processor failed.")
+                    .And.NotContain("An unexpected error occurred");
+                json.GetProperty("error").GetString().Should().Be(thrown);
+            }
+            else if (expectedExit != 0)
             {
                 result.StandardError.Should().Contain(registered ? "Post action failed." : $"Post action '{actionId}' is not supported.")
                     .And.Contain("Register the function manually.")
                     .And.Contain("post-creation actions did not");
+                json.GetProperty("error").GetString().Should().Contain("post-creation actions did not complete");
+            }
+            else
+            {
+                json.TryGetProperty("error", out _).Should().BeFalse();
             }
 
             // The bridge still drops the processor reporter; only dispatcher diagnostics reach stderr.
@@ -295,6 +313,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 using var document = JsonDocument.Parse(result.StandardOutput);
                 document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
                 document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(1);
+                document.RootElement.GetProperty("error").GetString().Should().Contain("temporarily unavailable");
             }
         }
         finally

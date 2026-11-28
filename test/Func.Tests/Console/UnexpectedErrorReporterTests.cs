@@ -15,8 +15,9 @@ public sealed class UnexpectedErrorReporterTests
         var reporter = new UnexpectedErrorReporter(interaction);
         var exception = new FileNotFoundException(string.Empty, "System.Diagnostics.Process");
 
-        reporter.Report(exception, verbose: false);
+        string reported = reporter.Report(exception, verbose: false);
 
+        reported.Should().Be("An unexpected error occurred: FileNotFoundException");
         interaction.Received().WriteError("An unexpected error occurred: FileNotFoundException");
         interaction.DidNotReceive().WriteHint(Arg.Any<string>());
     }
