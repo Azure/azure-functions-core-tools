@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
@@ -17,7 +18,7 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// <c>.venv</c>), installs <c>requirements.txt</c> into it, and points the
 /// worker at the venv interpreter so the user's deps are resolvable.
 /// </summary>
-internal sealed class PythonFunctionsProject : FunctionsProject
+internal class PythonFunctionsProject : FunctionsProject
 {
     internal const string DefaultVenvFolderName = ".venv";
     internal const string IsolateWorkerDepsEnvVar = "PYTHON_ISOLATE_WORKER_DEPENDENCIES";
@@ -57,6 +58,47 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     public override bool SupportsExtensionBundles => true;
 
     public override FunctionsWorkerReference WorkerReference => _workerReference;
+
+    /// <inheritdoc />
+    /// <exception cref="IOException">A project folder cannot be enumerated.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to a project folder is denied.</exception>
+    public override Task<IReadOnlyDictionary<string, string>> DetectAttributesAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(HasV2EntryPoint(cancellationToken)
+            ? PythonProjectStack.V2Attributes : ReadOnlyDictionary<string, string>.Empty);
+    }
+
+    internal virtual bool HasV2EntryPoint(CancellationToken cancellationToken)
+    {
+        if (!File.Exists(Path.Combine(_workingDirectory.Info.FullName, "function_app.py")))
+        {
+            return false;
+        }
+
+        Stack<DirectoryInfo> directories = new();
+        directories.Push(_workingDirectory.Info);
+        while (directories.TryPop(out DirectoryInfo? directory))
+        {
+            foreach (FileSystemInfo entry in directory.EnumerateFileSystemInfos())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0
+                    || entry.Name.Equals("function.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Do not infer a model from mixed projects or follow links outside the project.
+                    return false;
+                }
+
+                if (entry is DirectoryInfo child)
+                {
+                    directories.Push(child);
+                }
+            }
+        }
+
+        return true;
+    }
 
     public override async Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
     {
