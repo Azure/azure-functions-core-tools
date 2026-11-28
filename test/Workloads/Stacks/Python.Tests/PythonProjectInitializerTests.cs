@@ -80,6 +80,20 @@ public class PythonProjectInitializerTests : IDisposable
     }
 
     [Fact]
+    public async Task InitializeAsync_FreshProject_DetectsDeclaredAttributes()
+    {
+        await RunAsync(force: false);
+        PythonFunctionsProject project = new(
+            WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack);
+
+        IReadOnlyDictionary<string, string> attributes =
+            await project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        attributes.Should().Equal(project.Stack.Descriptor.NewProjectAttributes);
+        attributes.Should().Contain("programmingModel", "v2");
+    }
+
+    [Fact]
     public async Task InitializeAsync_WritesExpectedFiles()
     {
         await RunAsync(force: false);
