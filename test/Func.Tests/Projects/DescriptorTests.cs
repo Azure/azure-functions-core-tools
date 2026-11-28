@@ -11,12 +11,28 @@ public class DescriptorTests
     public void StackEquality_UsesOnlyTheCaseInsensitiveCliId()
     {
         StackDescriptor stable = new("comet", "native", "Comet");
-        StackDescriptor preview = new("CoMeT", "comet-worker", "Comet Preview", "New description");
+        StackDescriptor preview = new("CoMeT", "comet-worker", "Comet Preview", "New description")
+        {
+            NewProjectAttributes = new Dictionary<string, string> { ["model"] = "v4" },
+        };
         StackDescriptor other = new("other", "native", "Comet");
 
         (stable == preview).Should().BeTrue();
         (stable != other).Should().BeTrue();
         new HashSet<StackDescriptor> { stable, preview, other }.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void StackAttributes_AreRuntimeDataNotWorkloadManifestFields()
+    {
+        StackDescriptor stack = new("comet", "native", "Comet")
+        {
+            NewProjectAttributes = new Dictionary<string, string> { ["model"] = "v4" },
+        };
+
+        string json = System.Text.Json.JsonSerializer.Serialize(stack);
+
+        json.Should().NotContain("NewProjectAttributes").And.NotContain("model");
     }
 
     [Fact]
