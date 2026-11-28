@@ -232,6 +232,26 @@ public class NodeProjectInitializerTests : IDisposable
         File.Exists(Path.Combine(_projectDir.FullName, "package.json")).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("javascript")]
+    [InlineData("typescript")]
+    public async Task InitializeAsync_FreshProject_DetectsDeclaredAttributes(string language)
+    {
+        await RunAsync(language, force: false);
+        LanguageDescriptor descriptor = NodeWorkloadTests.Stack.SupportedLanguages.Single(value => value.IsMatch(language));
+        var directory = WorkingDirectory.FromExplicit(_projectDir.FullName);
+        NodeFunctionsProject project = new(directory, NodeWorkloadTests.Stack, descriptor, NSubstitute.Substitute.For<INpmCliRunner>());
+        InitContext context = new(directory, ProjectName: null, Language: descriptor, Force: false);
+        NodeProjectInitializer initializer = new(NodeWorkloadTests.Stack);
+        IReadOnlyDictionary<string, string> declared =
+            await initializer.GetNewProjectAttributesAsync(context, TestContext.Current.CancellationToken);
+
+        IReadOnlyDictionary<string, string> attributes = await project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        attributes.Should().Equal(declared);
+        attributes.Should().Contain("programmingModel", "v4");
+    }
+
     private Task RunAsync(
         string? language,
         bool force,

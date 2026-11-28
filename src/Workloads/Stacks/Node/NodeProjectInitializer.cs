@@ -125,6 +125,10 @@ internal sealed class NodeProjectInitializer(NodeProjectStack stack) : IProjectI
         }
     }
 
+    public Task<IReadOnlyDictionary<string, string>> GetNewProjectAttributesAsync(
+        InitContext context, CancellationToken cancellationToken = default)
+        => Task.FromResult(NodeProjectStack.V4Attributes);
+
     private static string ResolveProjectName(InitContext context)
     {
         // Prefer --name; fall back to the directory name. Sanitised to npm-name shape.

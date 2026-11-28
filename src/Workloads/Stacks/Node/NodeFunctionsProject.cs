@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
@@ -14,7 +15,7 @@ namespace Azure.Functions.Cli.Workloads.Node;
 /// <c>node_modules</c> (when missing) and runs the project's <c>build</c>
 /// script (when defined) so the host can launch compiled output.
 /// </summary>
-internal sealed class NodeFunctionsProject(
+internal class NodeFunctionsProject(
     WorkingDirectory workingDirectory,
     NodeProjectStack stack,
     LanguageDescriptor language,
@@ -38,6 +39,91 @@ internal sealed class NodeFunctionsProject(
 
     public override LanguageDescriptor Language { get; }
         = language ?? throw new ArgumentNullException(nameof(language));
+
+    /// <inheritdoc />
+    /// <exception cref="InvalidDataException">
+    /// <c>package.json</c> is not valid JSON, is not an object, or has a dependency section that is not an object.
+    /// </exception>
+    /// <exception cref="IOException"><c>package.json</c> exists but cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to <c>package.json</c> is denied.</exception>
+    public override async Task<IReadOnlyDictionary<string, string>> DetectAttributesAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string? json = await ReadPackageJsonAsync(cancellationToken);
+        if (json is null)
+        {
+            return ReadOnlyDictionary<string, string>.Empty;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new JsonException("The package must be a JSON object.");
+            }
+
+            bool found = false;
+            string[] sections = ["dependencies", "devDependencies"];
+            foreach (string section in sections)
+            {
+                if (!document.RootElement.TryGetProperty(section, out JsonElement dependencies))
+                {
+                    continue;
+                }
+
+                if (dependencies.ValueKind != JsonValueKind.Object)
+                {
+                    throw new JsonException($"'{section}' must be a JSON object.");
+                }
+
+                if (!dependencies.TryGetProperty("@azure/functions", out JsonElement version))
+                {
+                    continue;
+                }
+
+                if (version.ValueKind != JsonValueKind.String || !IsV4Version(version.GetString()!))
+                {
+                    return ReadOnlyDictionary<string, string>.Empty;
+                }
+
+                found = true;
+            }
+
+            return found ? NodeProjectStack.V4Attributes : ReadOnlyDictionary<string, string>.Empty;
+        }
+        catch (JsonException ex)
+        {
+            string path = Path.Combine(WorkingDirectory.Info.FullName, PackageJsonFileName);
+            throw new InvalidDataException($"Cannot detect programmingModel from '{path}'. Fix the invalid package.json: {ex.Message}", ex);
+        }
+    }
+
+    internal virtual async Task<string?> ReadPackageJsonAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await File.ReadAllTextAsync(Path.Combine(WorkingDirectory.Info.FullName, PackageJsonFileName), cancellationToken);
+        }
+        catch (FileNotFoundException)
+        {
+            // A project can have JavaScript files without declaring its programming model.
+            return null;
+        }
+    }
+
+    private static bool IsV4Version(string specification)
+    {
+        if (specification.StartsWith('^') || specification.StartsWith('~'))
+        {
+            specification = specification[1..];
+        }
+
+        return specification is "4" or "4.x" or "4.*"
+            || (Version.TryParse(specification, out Version? version)
+                && version.Major == 4 && version.Revision == -1
+                && string.Equals(version.ToString(), specification, StringComparison.Ordinal));
+    }
 
     public override async Task PrepareForHostRunAsync(
         FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
