@@ -148,7 +148,8 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         await WriteUpdateAsync(path, root, cancellationToken);
     }
 
-    public async Task CompleteLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor language, CancellationToken cancellationToken)
+    public async Task CompleteLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
+        LanguageDescriptor language, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(language);
         await CompleteAsync(projectDirectory, stack, language, ReadOnlyDictionary<string, string>.Empty,
