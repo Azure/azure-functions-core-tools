@@ -181,6 +181,116 @@ public class NodeFunctionsProjectTests : IDisposable
         js.Language!.DisplayName.Should().Be("JavaScript");
     }
 
+    [Theory]
+    [InlineData("4")]
+    [InlineData("4.x")]
+    [InlineData("4.*")]
+    [InlineData("4.0.0")]
+    [InlineData("^4.0.0")]
+    [InlineData("~4.8.1")]
+    [InlineData("^4.8.1")]
+    public async Task DetectAttributes_CertainV4Dependency_ReturnsDeclaredDefaults(string version)
+    {
+        AttributeProject project = Detector(_ => Task.FromResult<string?>(
+            $$$"""{"dependencies":{"@azure/functions":"{{{version}}}"}}"""));
+
+        IReadOnlyDictionary<string, string> attributes =
+            await project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        attributes.Should().Equal(NodeWorkloadTests.Stack.Descriptor.NewProjectAttributes);
+        attributes.Should().Contain("programmingModel", "v4");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{}")]
+    [InlineData("""{"dependencies":{"@azure/functions":"^3.5.0"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":"*"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":">=4"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":"^4.0.0 || ^5.0.0"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":"4.0.0-preview.1"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":4}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":"4.0.0.0"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":"4.00.0"}}""")]
+    [InlineData("""
+        {"dependencies":{"@azure/functions":"^4.0.0"},"devDependencies":{"@azure/functions":"^3.0.0"}}
+        """)]
+    public async Task DetectAttributes_UncertainModel_ReturnsNoAttributes(string? json)
+    {
+        AttributeProject project = Detector(_ => Task.FromResult(json));
+
+        IReadOnlyDictionary<string, string> attributes =
+            await project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        attributes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DetectAttributes_DevDependency_IdentifiesV4()
+    {
+        AttributeProject project = Detector(_ => Task.FromResult<string?>(
+            """{"devDependencies":{"@azure/functions":"^4.0.0"}}"""));
+
+        IReadOnlyDictionary<string, string> attributes =
+            await project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        attributes.Should().Contain("programmingModel", "v4");
+    }
+
+    [Theory]
+    [InlineData("{")]
+    [InlineData("[]")]
+    [InlineData("""{"dependencies":[]}""")]
+    public async Task DetectAttributes_InvalidJson_ReportsFileAndCorrection(string json)
+    {
+        AttributeProject project = Detector(_ => Task.FromResult<string?>(json));
+
+        Func<Task<IReadOnlyDictionary<string, string>>> detect =
+            () => project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        await detect.Should().ThrowAsync<InvalidDataException>()
+            .WithMessage($"*{_projectDir.FullName}*package.json*Fix*");
+    }
+
+    [Fact]
+    public async Task DetectAttributes_ReadFailure_PropagatesWithCancellationToken()
+    {
+        IOException failure = new("Cannot read package");
+        AttributeProject project = Detector(token =>
+        {
+            token.Should().Be(TestContext.Current.CancellationToken);
+            return Task.FromException<string?>(failure);
+        });
+
+        Func<Task<IReadOnlyDictionary<string, string>>> detect =
+            () => project.DetectAttributesAsync(TestContext.Current.CancellationToken);
+
+        (await detect.Should().ThrowAsync<IOException>()).Which.Should().BeSameAs(failure);
+    }
+
+    [Fact]
+    public async Task DetectAttributes_Cancelled_DoesNotRead()
+    {
+        AttributeProject project = Detector(_ => throw new InvalidOperationException("Should not read"));
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+
+        Func<Task<IReadOnlyDictionary<string, string>>> detect =
+            () => project.DetectAttributesAsync(cancellation.Token);
+
+        await detect.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private AttributeProject Detector(Func<CancellationToken, Task<string?>> read)
+        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), read);
+
+    private sealed class AttributeProject(WorkingDirectory directory, Func<CancellationToken, Task<string?>> read)
+        : NodeFunctionsProject(directory, NodeWorkloadTests.Stack, NodeProjectStack.JavaScript)
+    {
+        internal override Task<string?> ReadPackageJsonAsync(CancellationToken cancellationToken)
+            => read(cancellationToken);
+    }
+
     private NodeFunctionsProject CreateProject(Func<string, IReadOnlyList<string>, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
         => new(WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.JavaScript)
         {
