@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
 using Microsoft.Extensions.Configuration;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Configuration;
 
@@ -38,6 +39,79 @@ public sealed class ProjectStackConfigurationTests : IDisposable
         await _config.CreateAsync(Directory, _stack, _stack.SupportedLanguages[0], TestContext.Current.CancellationToken);
 
         _config.Read(Directory).Should().Be(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "go"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Initialization_PendingCreationRefusesRepairUntilCompleted(bool hasAttributes)
+    {
+        Dictionary<string, string> attributes = hasAttributes ? new() { ["model"] = "v4" } : [];
+        await _config.CreateWithAttributesAsync(Directory, _stack, null, attributes,
+            TestContext.Current.CancellationToken, initializationPending: true);
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
+        string pending = File.ReadAllText(path);
+        _config.Read(Directory).InitializationPending.Should().BeTrue();
+        var repair = () => _config.CompleteAsync(Directory, _stack, null,
+            new Dictionary<string, string> { ["additional"] = "certain" }, TestContext.Current.CancellationToken);
+
+        await repair.Should().ThrowAsync<ProjectStackConfigurationException>().WithMessage("*partly created project*");
+        File.ReadAllText(path).Should().Be(pending);
+        await _config.CompleteInitializationAsync(Directory, _stack, TestContext.Current.CancellationToken);
+
+        _config.Read(Directory).InitializationPending.Should().BeFalse();
+        File.ReadAllText(path).Should().NotContain("initializationPending");
+        _config.ReadAttributes(Directory).Should().BeEquivalentTo(attributes);
+    }
+
+    [Theory]
+    [InlineData("\"true\"")]
+    [InlineData("null")]
+    public void Read_InvalidInitializationMarker_NamesFileAndRule(string value)
+    {
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
+        System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, $$"""{"stack":{"runtime":"go"},"initializationPending":{{value}}}""");
+
+        var read = () => _config.Read(Directory);
+
+        read.Should().Throw<ProjectStackConfigurationException>()
+            .WithMessage($"*initializationPending*{path}*must be a boolean*");
+    }
+
+    [Fact]
+    public async Task CompleteInitialization_WriteFailureRetainsPendingMarker()
+    {
+        await _config.CreateAsync(Directory, _stack, null, TestContext.Current.CancellationToken,
+            initializationPending: true);
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
+        string pending = File.ReadAllText(path);
+        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.OpenReadIfExists(path).Returns(_ => File.OpenRead(path));
+        fileSystem.WriteAllTextAsync(path, Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("disk full")));
+        ProjectStackConfiguration config = new(fileSystem, new LocalSettingsProvider());
+
+        var complete = () => config.CompleteInitializationAsync(
+            Directory, _stack, TestContext.Current.CancellationToken);
+
+        await complete.Should().ThrowAsync<ProjectStackConfigurationException>().WithMessage("*disk full*");
+        File.ReadAllText(path).Should().Be(pending);
+        _config.Read(Directory).InitializationPending.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task CompleteInitialization_CancellationRetainsPendingMarker()
+    {
+        await _config.CreateAsync(Directory, _stack, null, TestContext.Current.CancellationToken,
+            initializationPending: true);
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+
+        var complete = () => _config.CompleteInitializationAsync(Directory, _stack, cancellation.Token);
+
+        await complete.Should().ThrowAsync<OperationCanceledException>();
+        _config.Read(Directory).InitializationPending.Should().BeTrue();
     }
 
     [Fact]

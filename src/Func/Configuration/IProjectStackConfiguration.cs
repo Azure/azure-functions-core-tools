@@ -22,10 +22,19 @@ internal interface IProjectStackConfiguration
     /// </summary>
     public Stream? OpenConfigurationWithoutAttributes(DirectoryInfo projectDirectory);
 
-    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, CancellationToken cancellationToken);
+    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
+        CancellationToken cancellationToken, bool initializationPending = false);
 
     public Task CreateWithAttributesAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
-        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
+        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken,
+        bool initializationPending = false);
+
+    /// <summary>
+    /// Marks a newly created project complete only after its scaffolding and setup have succeeded.
+    /// </summary>
+    /// <exception cref="ProjectStackConfigurationException">The config changed or could not be updated.</exception>
+    public Task CompleteInitializationAsync(DirectoryInfo directory, IProjectStack stack,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Adds detected attributes and an optional missing language without replacing existing values.
@@ -36,7 +45,8 @@ internal interface IProjectStackConfiguration
     public Task CompleteLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor language, CancellationToken cancellationToken);
 }
 
-internal sealed record ProjectStackSettings(bool HasProjectConfig = false, string? StackIdentifier = null, string? Language = null, string? WorkerRuntime = null, bool IsAdoptable = false)
+internal sealed record ProjectStackSettings(bool HasProjectConfig = false, string? StackIdentifier = null,
+    string? Language = null, string? WorkerRuntime = null, bool IsAdoptable = false, bool InitializationPending = false)
 {
     public const string StackSource = "stack.runtime in .func/config.json";
     public const string LanguageSource = "stack.language in .func/config.json";

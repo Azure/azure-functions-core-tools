@@ -206,8 +206,11 @@ first configuration write, before either template or legacy creation. Adoption c
 `FunctionsProject.DetectAttributesAsync` hook, empty by default, and persists only certain facts from existing files.
 Plain init repairs missing attributes without creating or deleting project content. Existing values are preserved;
 conflicts name both values and leave the configuration unchanged. Missing language and attributes complete together.
-When no facts are missing, an initialized project is still refused. In particular, a failed create/setup already
-saved its declared defaults, so a plain rerun does not adopt that partly created project.
+When no facts are missing, an initialized project is still refused. The first write for a new project includes
+`initializationPending: true` at the configuration root. Init removes it only after creation and stack setup succeed.
+A failed or cancelled creation keeps that marker, so a plain rerun cannot repair/adopt the partly created project,
+even if its files reveal additional attributes. Adoption does not set the marker. Configuration updates use the
+existing temp-file-and-rename writer; there is no new metadata file or cross-process locking.
 
 Templates bind facts using native `host:` binding, for example:
 
