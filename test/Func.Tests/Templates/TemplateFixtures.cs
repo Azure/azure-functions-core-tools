@@ -139,12 +139,14 @@ internal static class TemplateFixtures
         string targetFrameworkAlias = "target-framework",
         string targetFrameworkShortName = "tfm",
         bool alternateFirst = false,
-        string? binding = null)
+        string? binding = null,
+        string? constraints = null)
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
             ? string.Empty
             : $$""", "Binding": { "type": "bind", "binding": "{{binding}}" }""";
+        string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
         string templateDirectory = Path.Combine(packageDirectory, alternateFirst ? "z-project" : "project");
         void WriteAlternativeTemplate() => WriteTemplate(
             Path.Combine(packageDirectory, alternateFirst ? "a-project-alternative" : "project-alternative"),
@@ -172,7 +174,7 @@ internal static class TemplateFixtures
               "name": "Func Tests Init Project",
               "shortName": "{{shortName}}",
               "sourceName": "FunctionsProject",
-              "tags": { "type": "project", "language": "{{language}}" },
+              "tags": { "type": "project", "language": "{{language}}" },{{constraintsJson}}
               "symbols": {
                 "TargetFramework": {
                   "type": "parameter",

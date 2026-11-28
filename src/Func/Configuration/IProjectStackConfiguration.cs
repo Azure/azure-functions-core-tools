@@ -12,7 +12,26 @@ internal interface IProjectStackConfiguration
 {
     public ProjectStackSettings Read(DirectoryInfo projectDirectory);
 
+    /// <summary>
+    /// Reads and validates attributes only when a command needs them.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> ReadAttributes(DirectoryInfo projectDirectory);
+
+    /// <summary>
+    /// Opens configuration without attributes for the general configuration provider. The caller owns the stream.
+    /// </summary>
+    public Stream? OpenConfigurationWithoutAttributes(DirectoryInfo projectDirectory);
+
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, CancellationToken cancellationToken);
+
+    public Task CreateWithAttributesAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
+        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Adds detected attributes and an optional missing language without replacing existing values.
+    /// </summary>
+    public Task<bool> CompleteAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
+        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
 
     public Task CompleteLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor language, CancellationToken cancellationToken);
 }

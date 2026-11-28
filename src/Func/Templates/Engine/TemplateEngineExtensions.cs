@@ -48,6 +48,70 @@ internal static class TemplateEngineExtensions
     extension(IEngineEnvironmentSettings settings)
     {
         /// <summary>
+        /// Detects malformed declarations that native discovery otherwise omits from constraint metadata.
+        /// </summary>
+        public async Task<string?> FindMalformedConstraintsAsync(
+            ITemplateInfo template, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(template);
+            if (!settings.TryGetMountPoint(template.MountPointUri, out IMountPoint? mount) || mount is null)
+            {
+                throw new IOException($"Could not mount template source '{template.MountPointUri}'.");
+            }
+
+            using (mount)
+            {
+                IFile? file = mount.FileInfo(template.ConfigPlace);
+                if (file is null || !file.Exists)
+                {
+                    throw new FileNotFoundException("The template configuration was not found.", template.ConfigPlace);
+                }
+
+                using Stream stream = file.OpenRead();
+                using JsonDocument document = await JsonDocument.ParseAsync(stream,
+                    new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip },
+                    cancellationToken);
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    return "template.json must be an object.";
+                }
+
+                bool found = false;
+                foreach (JsonProperty property in document.RootElement.EnumerateObject())
+                {
+                    if (!property.Name.Equals("constraints", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (found || property.Value.ValueKind != JsonValueKind.Object)
+                    {
+                        return "'constraints' must be declared once as an object.";
+                    }
+
+                    found = true;
+                    foreach (JsonProperty entry in property.Value.EnumerateObject())
+                    {
+                        if (entry.Value.ValueKind != JsonValueKind.Object)
+                        {
+                            return $"Constraint '{entry.Name}' must be an object with a non-empty 'type'.";
+                        }
+
+                        JsonProperty[] types = [.. entry.Value.EnumerateObject()
+                            .Where(field => field.Name.Equals("type", StringComparison.OrdinalIgnoreCase))];
+                        if (types.Length != 1 || types[0].Value.ValueKind != JsonValueKind.String
+                            || string.IsNullOrWhiteSpace(types[0].Value.GetString()))
+                        {
+                            return $"Constraint '{entry.Name}' must declare one non-empty string 'type'.";
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
         /// Reads the host configuration for the specified template and returns it as a FuncTemplateHostData instance.
         /// </summary>
         /// <param name="template">The template to read host data for.</param>
