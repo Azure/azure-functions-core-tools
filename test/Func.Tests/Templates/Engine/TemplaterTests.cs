@@ -136,7 +136,12 @@ public sealed class TemplaterTests : IDisposable
         string output = Path.Combine(_root, "output");
 
         ITemplateCreationResult result = await template.InstantiateAsync(
-            "App", output, new Dictionary<string, string> { ["TargetFramework"] = string.Empty },             force: false, dryRun: false, TestContext.Current.CancellationToken);
+            "App",
+            output,
+            new Dictionary<string, string> { ["TargetFramework"] = string.Empty },
+            force: false,
+            dryRun: false,
+            TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         File.ReadAllText(Path.Combine(output, "App.txt")).Should().BeEmpty();
@@ -153,7 +158,12 @@ public sealed class TemplaterTests : IDisposable
         string output = Path.Combine(_root, "output");
 
         ITemplateCreationResult result = await template.InstantiateAsync(
-            "App", output, new Dictionary<string, string> { ["TargetFramework"] = value }, force: false, dryRun: true, TestContext.Current.CancellationToken);
+            "App",
+            output,
+            new Dictionary<string, string> { ["TargetFramework"] = value },
+            force: false,
+            dryRun: true,
+            TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(CreationResultStatus.InvalidParamValues);
         result.ErrorMessage.Should().Be("TargetFramework");

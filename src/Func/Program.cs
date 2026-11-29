@@ -103,7 +103,8 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         if (newJson && commandParseResult.Errors.Count > 0)
         {
             // The default parse-error action also prints human-readable help on stdout.
-            throw new CommandParsingException(string.Join(Environment.NewLine, commandParseResult.Errors.Select(error => error.Message)));
+            throw new CommandParsingException(
+                string.Join(Environment.NewLine, commandParseResult.Errors.Select(error => error.Message)));
         }
 
         IFirstRunCoordinator firstRunCoordinator = host.Services.GetRequiredService<IFirstRunCoordinator>();
@@ -156,7 +157,8 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     catch (Exception ex)
     {
         activity?.Fail(ex);
-        newJsonError = unexpectedErrors.Report(ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
+        newJsonError = unexpectedErrors.Report(
+            ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
         exitCode = 1;
     }
     finally

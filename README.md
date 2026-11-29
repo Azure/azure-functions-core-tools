@@ -93,9 +93,12 @@ clipboard behavior, and terminal compatibility.
 
 ## Architecture
 
-The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`. `func new` filters installed item templates by the project's effective language, binds template options, and uses native preflight before adding files.
+The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`.
+`func new` filters installed item templates by the project's effective language, binds template options, and uses native
+preflight before adding files.
 
-`func new --list` remains unavailable. `func new` skips first-run setup and fails without modifying a directory that is not a recognized Functions project.
+`func new --list` remains unavailable. `func new` skips first-run setup and fails without modifying a directory that is
+not a recognized Functions project.
 
 `func init`, setup, and Functions runtime execution remain available.
 

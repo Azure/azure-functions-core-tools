@@ -112,7 +112,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
             DirectoryInfo project = root.CreateSubdirectory("project");
             project.CreateSubdirectory(".func");
-            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
+            await File.WriteAllTextAsync(
+                CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
             await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
             Directory.CreateDirectory(paths.Home);
             await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
@@ -130,7 +131,11 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
             Directory.CreateDirectory(payload);
             File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
-            TemplateFixtures.WriteFunctionTemplate(Path.Combine(payload, entry.TemplateRoot), "Test.Http", "C#", authLevelChoices: ["Anonymous", "Function", "Admin"]);
+            TemplateFixtures.WriteFunctionTemplate(
+                Path.Combine(payload, entry.TemplateRoot),
+                "Test.Http",
+                "C#",
+                authLevelChoices: ["Anonymous", "Function", "Admin"]);
             await new WorkloadStore(workloads).SaveWorkloadAsync(entry, token);
             List<string> args = ["new", "--format=JSON", "--template", template];
             if (authLevel is not null)
@@ -161,7 +166,9 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             {
                 document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
                 document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(expectedExit);
-                string expectedError = authLevel is not null ? "Invalid value" : missingNameValue ? "--name" : "No function template";
+                string expectedError = authLevel is not null ? "Invalid value"
+                    : missingNameValue ? "--name"
+                    : "No function template";
                 result.StandardError.Should().Contain(expectedError);
                 document.RootElement.GetProperty("error").GetString().Should().Contain(expectedError);
                 File.Exists(Path.Combine(project.FullName, "Orders.cs")).Should().BeFalse();
@@ -181,7 +188,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [InlineData(true, false, false)]
     [InlineData(false, false, false)]
     [InlineData(true, true, true)]
-    public async Task Program_New_JsonPostActions_EmitsOneResultAndKeepsFiles(bool registered, bool succeeds, bool throws)
+    public async Task Program_New_JsonPostActions_EmitsOneResultAndKeepsFiles(
+        bool registered, bool succeeds, bool throws)
     {
         DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-post-actions-");
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -191,7 +199,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
             DirectoryInfo project = root.CreateSubdirectory("project");
             project.CreateSubdirectory(".func");
-            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
+            await File.WriteAllTextAsync(
+                CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
             await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
             Directory.CreateDirectory(paths.Home);
             await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
@@ -260,14 +269,17 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             result.StandardError.Should().Contain("Processing post-creation actions...");
             if (throws)
             {
-                const string thrown = "Function 'Orders' was created, but its post-creation actions failed: Fixture processor failed.";
-                result.StandardError.Should().Contain("post-creation actions failed:").And.Contain("Fixture processor failed.")
+                const string thrown =
+                    "Function 'Orders' was created, but its post-creation actions failed: Fixture processor failed.";
+                result.StandardError.Should().Contain("post-creation actions failed:")
+                    .And.Contain("Fixture processor failed.")
                     .And.NotContain("An unexpected error occurred");
                 json.GetProperty("error").GetString().Should().Be(thrown);
             }
             else if (expectedExit != 0)
             {
-                result.StandardError.Should().Contain(registered ? "Post action failed." : $"Post action '{actionId}' is not supported.")
+                result.StandardError.Should()
+                    .Contain(registered ? "Post action failed." : $"Post action '{actionId}' is not supported.")
                     .And.Contain("Register the function manually.")
                     .And.Contain("post-creation actions did not");
                 json.GetProperty("error").GetString().Should().Contain("post-creation actions did not complete");
@@ -308,7 +320,12 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             Directory.CreateDirectory(paths.Home);
             await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
             CliProcessTestRunner.CliResult result = await new CliProcessTestRunner(output).RunAsync(
-                root.FullName, paths.Home, workloads.Home, project.FullName, ["new", "--list", "--format", format], token);
+                root.FullName,
+                paths.Home,
+                workloads.Home,
+                project.FullName,
+                ["new", "--list", "--format", format],
+                token);
 
             result.ExitCode.Should().Be(1);
             result.StandardError.Should().Contain("temporarily unavailable").And.NotContain("func init");

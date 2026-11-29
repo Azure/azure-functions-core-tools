@@ -790,7 +790,8 @@ public class InitCommandTests
     [InlineData("--no-http=garbage")]
     [InlineData("--no-telemetry=garbage")]
     [InlineData("--force=garbage", "--target-framework")]
-    public async Task InitCommand_InvalidInlineBooleanValueIsReportedBeforeCreation(string option, params string[] precedingTokens)
+    public async Task InitCommand_InvalidInlineBooleanValueIsReportedBeforeCreation(
+        string option, params string[] precedingTokens)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");

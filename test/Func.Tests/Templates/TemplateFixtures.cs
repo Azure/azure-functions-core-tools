@@ -253,7 +253,8 @@ internal static class TemplateFixtures
     {
         string authLevelType = authLevelChoices is null
             ? "\"datatype\": \"text\""
-            : $"\"datatype\": \"choice\", \"choices\": [ {string.Join(", ", authLevelChoices.Select(choice => $"{{ \"choice\": \"{choice}\" }}"))} ]";
+            : "\"datatype\": \"choice\", \"choices\": [ "
+                + string.Join(", ", authLevelChoices.Select(choice => $"{{ \"choice\": \"{choice}\" }}")) + " ]";
         string postActions = postActionId is null
             ? string.Empty
             : $$"""
@@ -288,7 +289,8 @@ internal static class TemplateFixtures
             }
             """,
             ("Function1.cs", "class Function1 { AuthLevelValue }"),
-            ("func.host.json", hostJson ?? """{"symbolInfo":{"AuthLevel":{"longName":"auth-level","shortName":"a"}}}"""));
+            ("func.host.json",
+                hostJson ?? """{"symbolInfo":{"AuthLevel":{"longName":"auth-level","shortName":"a"}}}"""));
     }
 
     /// <summary>

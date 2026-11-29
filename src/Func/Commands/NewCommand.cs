@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
@@ -25,7 +26,8 @@ namespace Azure.Functions.Cli.Commands;
 internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 {
     private const string ListUnavailableMessage =
-        "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new templating engine.";
+        "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new "
+            + "templating engine.";
 
     public Option<string?> NameOption { get; } = new("--name", "-n")
     {
@@ -103,7 +105,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
         if (!workingDirectory.Exists)
         {
-            WriteError($"The specified path does not exist: '{workingDirectory.OriginalPath ?? workingDirectory.Info.FullName}'");
+            string path = workingDirectory.OriginalPath ?? workingDirectory.Info.FullName;
+            WriteError($"The specified path does not exist: '{path}'");
             return 1;
         }
 
@@ -128,7 +131,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         if (!File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Info)))
         {
             WriteError(
-                $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. Run 'func init' in the project directory first.");
+                $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
+                    + "Run 'func init' in the project directory first.");
             return 1;
         }
 
@@ -162,7 +166,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         if (languageDescriptor is null)
         {
             WriteError(
-                $"Cannot determine the language of this {stack.Descriptor.DisplayName} project, so no function template can be selected.");
+                $"Cannot determine the language of this {stack.Descriptor.DisplayName} project, "
+                    + "so no function template can be selected.");
             return 1;
         }
 
@@ -176,7 +181,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             TemplateResolutionResult discovered = await templater.ListItemTemplatesAsync(language, cancellationToken);
             candidates = [.. discovered.Templates.OrderBy(template => template.Identity, StringComparer.Ordinal)];
         }
-        catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException
+            or UnauthorizedAccessException)
         {
             WriteError(ex.Message);
             return 1;
@@ -241,15 +247,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
 
         string[] files = [.. result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? []];
-        if (!json)
-        {
-            _interaction.WriteSuccess($"Created function '{name}' from template '{template.Identity}'.");
-            foreach (string file in files)
-            {
-                _interaction.WriteLine($"  {file}");
-            }
-        }
-
         PostActionExecutionStatus status = PostActionExecutionStatus.Success;
         if (result.CreationResult?.PostActions.Count > 0)
         {
@@ -260,46 +257,55 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             // TODO (#5963): follow PostActionDispatcher's allow/deny/prompt handling when that policy is implemented.
             // TODO (#6011): pass AllowRunScripts.No in JSON mode once the dispatcher accepts a run-script policy.
             string? postActionError = null;
+            Exception? postActionException = null;
             try
             {
                 status = await templater.ProcessPostActionsAsync(
                     template, result, isDryRun: false, cancellationToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            catch (Exception ex) when (ex is not OperationCanceledException
+                || !cancellationToken.IsCancellationRequested)
             {
                 // The function's files already exist, so report the failed step instead of an unexpected error.
                 status = PostActionExecutionStatus.Failure;
                 postActionError = $"Function '{name}' was created, but its post-creation actions failed: {ex.Message}";
+                postActionException = ex;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
             if (status != PostActionExecutionStatus.Success)
             {
-                WriteError(postActionError ?? $"Function '{name}' was created, but its post-creation actions did not complete.");
+                WriteError(postActionError
+                    ?? $"Function '{name}' was created, but its post-creation actions did not complete.");
+                if (postActionException is not null && IsVerbose(parseResult))
+                {
+                    _interaction.WriteError(postActionException.ToString());
+                }
             }
         }
 
         int exitCode = status == PostActionExecutionStatus.Success ? 0 : 1;
         if (json)
         {
-            Dictionary<string, object?> document = new()
-            {
-                ["success"] = exitCode == 0,
-                ["exit_code"] = exitCode,
-            };
-            if (exitCode != 0)
-            {
-                document["error"] = FailureMessage;
-            }
-
-            document["template"] = template.Identity;
-            document["name"] = name;
-            document["language"] = languageDescriptor.LanguageIdentifier;
-            document["output_path"] = outputPath;
-            document["files"] = files;
-            document["post_action_status"] = ToPostActionStatusText(status);
-            _interaction.WriteJson(document);
+            _interaction.WriteJson(new NewResult(
+                Success: exitCode == 0,
+                ExitCode: exitCode,
+                Error: exitCode == 0 ? null : FailureMessage,
+                Template: template.Identity,
+                Name: name,
+                Language: languageDescriptor.LanguageIdentifier,
+                OutputPath: outputPath,
+                Files: files,
+                PostActionStatus: ToPostActionStatusText(status)));
             JsonResultWritten = true;
+        }
+        else if (exitCode == 0)
+        {
+            _interaction.WriteSuccess($"Created function '{name}' from template '{template.Identity}'.");
+            foreach (string file in files)
+            {
+                _interaction.WriteLine($"  {file}");
+            }
         }
 
         return exitCode;
@@ -345,7 +351,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             WriteError(matches.Length == 0
                 ? $"No function template '{reference}' is installed for language '{language}'. "
                     + $"Available templates: {string.Join(", ", candidates.Select(template => template.Identity))}."
-                : $"Multiple function templates match '{reference}': {string.Join(", ", matches.Select(template => template.Identity))}. "
+                : $"Multiple function templates match '{reference}': "
+                    + $"{string.Join(", ", matches.Select(template => template.Identity))}. "
                     + "Pass a template identity to --template.");
             return null;
         }
@@ -364,7 +371,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             .OrderBy(template => template.Name, StringComparer.Ordinal)
             .ThenBy(template => template.Identity, StringComparer.Ordinal))
         {
-            string label = candidates.Count(other => string.Equals(other.Name, candidate.Name, StringComparison.Ordinal)) > 1
+            string label = candidates.Count(other =>
+                    string.Equals(other.Name, candidate.Name, StringComparison.Ordinal)) > 1
                 ? $"{candidate.Name} ({candidate.Identity})"
                 : candidate.Name;
             string unique = label;
@@ -419,25 +427,42 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     }
 
     private static string DescribeCreationFailure(
-        FuncTemplateInfo template, string name, IReadOnlyDictionary<string, string> parameters, ITemplateCreationResult result)
+        FuncTemplateInfo template,
+        string name,
+        IReadOnlyDictionary<string, string> parameters,
+        ITemplateCreationResult result)
     {
         if (HasExistingFileChanges(result) || result.Status == CreationResultStatus.DestructiveChangesDetected)
         {
             string files = string.Join(", ", result.CreationEffects?.FileChanges
                 .Where(change => change.ChangeKind != ChangeKind.Create)
                 .Select(change => change.TargetRelativePath) ?? []);
-            return $"Cannot create function '{name}' because these files already exist: {files}. Use --force to overwrite them.";
+            return $"Cannot create function '{name}' because these files already exist: {files}. "
+                + "Use --force to overwrite them.";
         }
 
         if (result.Status == CreationResultStatus.InvalidParamValues
-            && TemplateArgumentBinder.DescribeInvalidValues(template, parameters, result.ErrorMessage) is { } invalidValues)
+            && TemplateArgumentBinder.DescribeInvalidValues(template, parameters, result.ErrorMessage) is { } invalid)
         {
-            return invalidValues;
+            return invalid;
         }
 
-        return $"Failed to create function '{name}' from template '{template.Identity}': {result.ErrorMessage ?? result.Status.ToString()}";
+        return $"Failed to create function '{name}' from template '{template.Identity}': "
+            + (result.ErrorMessage ?? result.Status.ToString());
     }
 
     private static bool HasExistingFileChanges(ITemplateCreationResult result)
         => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
+
+    private sealed record NewResult(
+        [property: JsonPropertyName("success")] bool Success,
+        [property: JsonPropertyName("exit_code")] int ExitCode,
+        [property: JsonPropertyName("error"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        string? Error,
+        [property: JsonPropertyName("template")] string Template,
+        [property: JsonPropertyName("name")] string Name,
+        [property: JsonPropertyName("language")] string Language,
+        [property: JsonPropertyName("output_path")] string OutputPath,
+        [property: JsonPropertyName("files")] IReadOnlyList<string> Files,
+        [property: JsonPropertyName("post_action_status")] string PostActionStatus);
 }

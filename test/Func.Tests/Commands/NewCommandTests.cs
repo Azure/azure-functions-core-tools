@@ -104,8 +104,10 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunAsync(CreateCommand(), "--list", "--format", format);
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:").And.Contain("temporarily unavailable");
-        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
+            .And.Contain("temporarily unavailable");
+        await _projectResolver.DidNotReceiveWithAnyArgs()
+            .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         Directory.EnumerateFileSystemEntries(_project).Should().BeEmpty();
     }
 
@@ -136,7 +138,8 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal("ERROR: --format must be one of: plain, json. Got 'xml'.");
-        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        await _projectResolver.DidNotReceiveWithAnyArgs()
+            .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         Directory.EnumerateFileSystemEntries(_project).Should().BeEmpty();
     }
 
@@ -149,7 +152,8 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal($"ERROR: The specified path does not exist: '{missing}'");
-        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        await _projectResolver.DidNotReceiveWithAnyArgs()
+            .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         Directory.Exists(missing).Should().BeFalse();
     }
 
@@ -180,7 +184,8 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunAsync(CreateCommand(), "--template", "http", "--name", "Orders", "--non-interactive");
 
         exitCode.Should().Be(0, _interaction.AllOutput);
-        _interaction.Lines.Should().Equal($"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs");
+        _interaction.Lines.Should().Equal(
+            $"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs");
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
     }
 
@@ -200,7 +205,8 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: No function template '{reference}' is installed for language 'C#'. Available templates: {CSharpHttp}.");
+            $"ERROR: No function template '{reference}' is installed for language 'C#'. "
+                + $"Available templates: {CSharpHttp}.");
         AssertOnlyProjectConfig();
     }
 
@@ -303,7 +309,8 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            "ERROR: Multiple function templates match 'http': Func.Tests.A, Func.Tests.B. Pass a template identity to --template.");
+            "ERROR: Multiple function templates match 'http': Func.Tests.A, Func.Tests.B. "
+                + "Pass a template identity to --template.");
         AssertOnlyProjectConfig();
     }
 
@@ -330,7 +337,8 @@ public sealed class NewCommandTests : IDisposable
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.B", "C#", shortName: "b");
         TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.A", "C#", shortName: "a");
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.C", "C#", name: "HTTP trigger (Func.Tests.A)", shortName: "c");
+        TemplateFixtures.WriteFunctionTemplate(
+            _packages, "Func.Tests.C", "C#", name: "HTTP trigger (Func.Tests.A)", shortName: "c");
         await InstallAsync();
         ResolveProject();
         ScriptedInteractionService interaction = new(selections: ["HTTP trigger (Func.Tests.A) #2"]);
@@ -339,7 +347,8 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(0, interaction.AllOutput);
         interaction.Lines[0].Should().Be(
-            "SELECT: Select a template [HTTP trigger (Func.Tests.A), HTTP trigger (Func.Tests.B), HTTP trigger (Func.Tests.A) #2]");
+            "SELECT: Select a template "
+                + "[HTTP trigger (Func.Tests.A), HTTP trigger (Func.Tests.B), HTTP trigger (Func.Tests.A) #2]");
         interaction.Lines[1].Should().Be("SUCCESS: Created function 'Orders' from template 'Func.Tests.C'.");
     }
 
@@ -354,7 +363,8 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunAsync(CreateCommand(interaction), "--non-interactive", "--name", "Orders");
 
         exitCode.Should().Be(1);
-        interaction.Lines.Should().Equal("ERROR: Specify a function template with --template when prompting is unavailable.");
+        interaction.Lines.Should().Equal(
+            "ERROR: Specify a function template with --template when prompting is unavailable.");
     }
 
     [Fact]
@@ -402,7 +412,8 @@ public sealed class NewCommandTests : IDisposable
         ResolveProject();
         ScriptedInteractionService interaction = new();
 
-        int exitCode = await RunAsync(CreateCommand(interaction), "--format", "JSON", "--template", "http", "--name", "Orders");
+        int exitCode = await RunAsync(
+            CreateCommand(interaction), "--format", "JSON", "--template", "http", "--name", "Orders");
 
         exitCode.Should().Be(0, interaction.AllOutput);
         string line = interaction.Lines.Should().ContainSingle().Subject;
@@ -505,10 +516,12 @@ public sealed class NewCommandTests : IDisposable
         string file = Path.Combine(_project, "Orders.cs");
         File.WriteAllText(file, "existing");
 
-        int exitCode = await RunAsync(CreateCommand(), "--template", "http", "--name", "Orders", "--auth-level", "--force=garbage");
+        int exitCode = await RunAsync(
+            CreateCommand(), "--template", "http", "--name", "Orders", "--auth-level", "--force=garbage");
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().Equal("ERROR: Invalid value 'garbage' for option '--force'. Expected 'true' or 'false'.");
+        _interaction.Lines.Should().Equal(
+            "ERROR: Invalid value 'garbage' for option '--force'. Expected 'true' or 'false'.");
         File.ReadAllText(file).Should().Be("existing");
     }
 
@@ -518,7 +531,8 @@ public sealed class NewCommandTests : IDisposable
     [InlineData("Bogus")]
     public async Task InvalidChoiceValue_ListsValidValuesWithoutWriting(string value)
     {
-        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", authLevelChoices: ["Anonymous", "Function", "Admin"]);
+        TemplateFixtures.WriteFunctionTemplate(
+            _packages, CSharpHttp, "C#", authLevelChoices: ["Anonymous", "Function", "Admin"]);
         await InstallAsync();
         ResolveProject();
 
@@ -544,7 +558,8 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            "ERROR: Cannot create function 'Orders' because these files already exist: ./Orders.cs. Use --force to overwrite them.");
+            "ERROR: Cannot create function 'Orders' because these files already exist: ./Orders.cs. "
+                + "Use --force to overwrite them.");
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("existing");
         File.ReadAllText(Path.Combine(_project, "keep.txt")).Should().Be("keep");
         Directory.EnumerateFileSystemEntries(_project).Should().HaveCount(3);
@@ -582,18 +597,22 @@ public sealed class NewCommandTests : IDisposable
             "--format", "json", "--template", "http", "--name", "Orders");
 
         exitCode.Should().Be(succeeds ? 0 : 1, _interaction.AllOutput);
-        using var document = JsonDocument.Parse(_interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
+        using var document = JsonDocument.Parse(
+            _interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
         document.RootElement.GetProperty("success").GetBoolean().Should().Be(succeeds);
         document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(exitCode);
-        document.RootElement.GetProperty("post_action_status").GetString().Should().Be(succeeds ? "success" : "failure");
-        document.RootElement.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
+        document.RootElement.GetProperty("post_action_status").GetString()
+            .Should().Be(succeeds ? "success" : "failure");
+        document.RootElement.GetProperty("files").EnumerateArray().Select(file => file.GetString())
+            .Should().Equal("./Orders.cs");
         if (succeeds)
         {
             document.RootElement.TryGetProperty("error", out _).Should().BeFalse();
         }
         else
         {
-            document.RootElement.EnumerateObject().Select(property => property.Name).Should().StartWith(["success", "exit_code", "error"]);
+            document.RootElement.EnumerateObject().Select(property => property.Name)
+                .Should().StartWith(["success", "exit_code", "error"]);
             document.RootElement.GetProperty("error").GetString()
                 .Should().Be("Function 'Orders' was created, but its post-creation actions did not complete.");
         }
@@ -621,26 +640,42 @@ public sealed class NewCommandTests : IDisposable
         await InstallAsync();
         ResolveProject();
         ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds: true);
-        Exception failure = processorTimeout ? new TaskCanceledException("The package feed timed out.") : new InvalidOperationException("The package feed is unavailable.");
-        processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(Task.FromException<bool>(failure));
+        Exception failure = processorTimeout
+            ? new TaskCanceledException("The package feed timed out.")
+            : new InvalidOperationException("The package feed is unavailable.");
+        processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<bool>(failure));
         List<string> args = ["--template", "http", "--name", "Orders"];
         if (json)
         {
             args.AddRange(["--format", "json"]);
         }
 
+        // Only the non-timeout cases pass --verbose, which adds the exception details.
+        bool verbose = !processorTimeout;
+        if (verbose)
+        {
+            args.Add("--verbose");
+        }
+
         NewCommand command = CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor));
+        command.Options.Add(new Option<bool>("--verbose"));
         int exitCode = await RunAsync(command, [.. args]);
 
-        string expectedError = $"Function 'Orders' was created, but its post-creation actions failed: {failure.Message}";
+        string expectedError =
+            $"Function 'Orders' was created, but its post-creation actions failed: {failure.Message}";
         exitCode.Should().Be(1, _interaction.AllOutput);
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
         _interaction.Lines.Should().Contain($"ERROR: {expectedError}");
+        string verboseDetail = $"ERROR: {failure.GetType().FullName}: {failure.Message}";
+        _interaction.Lines.Count(line => line.StartsWith(verboseDetail, StringComparison.Ordinal))
+            .Should().Be(verbose ? 1 : 0);
         command.FailureMessage.Should().Be(expectedError);
         command.JsonResultWritten.Should().Be(json);
         if (json)
         {
-            using var document = JsonDocument.Parse(_interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
+            using var document = JsonDocument.Parse(
+            _interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
             JsonElement root = document.RootElement;
             root.GetProperty("success").GetBoolean().Should().BeFalse();
             root.GetProperty("exit_code").GetInt32().Should().Be(1);
@@ -696,7 +731,8 @@ public sealed class NewCommandTests : IDisposable
         });
         NewCommand command = CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor));
 
-        Func<Task> invoke = () => command.Parse([_project, "--template", "http", "--name", "Orders"], _parserConfiguration)
+        Func<Task> invoke = () => command
+            .Parse([_project, "--template", "http", "--name", "Orders"], _parserConfiguration)
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
         await invoke.Should().ThrowAsync<OperationCanceledException>();
@@ -719,23 +755,25 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(succeeds ? 0 : 1, _interaction.AllOutput);
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
-        _interaction.Lines.Should().StartWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs"]);
         _interaction.Lines.Should().Contain("Processing post-creation actions...");
         await processor.Received(1).ProcessAsync(
             Arg.Is<EnginePostActionContext>(context => context.Action.ActionId == _postActionId),
             Arg.Any<CancellationToken>());
         if (succeeds)
         {
-            _interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal));
+            _interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal))
+                .And.EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs"]);
         }
         else
         {
+            _interaction.Lines.Should().NotContain(line => line.StartsWith("SUCCESS:", StringComparison.Ordinal));
             _interaction.Lines.Should().Contain("ERROR: Post action failed.")
                 .And.EndWith("ERROR: Function 'Orders' was created, but its post-creation actions did not complete.");
         }
     }
 
-    private NewCommand CreateCommand(IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
+    private NewCommand CreateCommand(
+        IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
         => new(
             interaction ?? _interaction,
             _projectResolver,
@@ -771,7 +809,8 @@ public sealed class NewCommandTests : IDisposable
     }
 
     private void AssertOnlyProjectConfig()
-        => Directory.EnumerateFiles(_project, "*", SearchOption.AllDirectories).Should().Equal(Path.Combine(_project, ".func", "config.json"));
+        => Directory.EnumerateFiles(_project, "*", SearchOption.AllDirectories)
+            .Should().Equal(Path.Combine(_project, ".func", "config.json"));
 
     private Task<int> RunAsync(NewCommand command, params string[] args) => InvokeAsync(command, [_project, .. args]);
 
@@ -790,13 +829,15 @@ public sealed class NewCommandTests : IDisposable
 
     private TemplaterFactory CreatePostActionTemplaterFactory(ICorePostActionProcessor? processor = null)
     {
-        List<ICoreTemplateComponent> components = [CreateComponent(typeof(PostActionDispatcher), new PostActionDispatcher(_interaction))];
+        List<ICoreTemplateComponent> components =
+            [CreateComponent(typeof(PostActionDispatcher), new PostActionDispatcher(_interaction))];
         if (processor is not null)
         {
             components.Add(CreateComponent(typeof(ICorePostActionProcessor), processor));
         }
 
-        return new(new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], _interaction));
+        return new(
+            new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], _interaction));
     }
 
     private static ICoreTemplateComponent CreateComponent(Type interfaceType, IIdentifiedComponent instance)
@@ -807,7 +848,8 @@ public sealed class NewCommandTests : IDisposable
         return component;
     }
 
-    private sealed class ScriptedInteractionService(IEnumerable<string>? inputs = null, IEnumerable<string>? selections = null)
+    private sealed class ScriptedInteractionService(
+        IEnumerable<string>? inputs = null, IEnumerable<string>? selections = null)
         : TestInteractionService
     {
         private readonly Queue<string> _inputs = new(inputs ?? []);

@@ -126,7 +126,8 @@ public sealed class FirstRunCoordinatorTests
             commandName.Should().Be("new");
             FirstRunCoordinator coordinator = CreateCoordinator();
 
-            int? firstRunExitCode = await coordinator.EnsureFirstRunPromptedAsync(commandName, parseResult, CancellationToken.None);
+            int? firstRunExitCode = await coordinator.EnsureFirstRunPromptedAsync(
+                commandName, parseResult, CancellationToken.None);
             int exitCode = firstRunExitCode ?? await parseResult.InvokeAsync(
                 new InvocationConfiguration { EnableDefaultExceptionHandler = false },
                 TestContext.Current.CancellationToken);
@@ -137,7 +138,8 @@ public sealed class FirstRunCoordinatorTests
             Directory.GetFileSystemEntries(directory.FullName).Should().Equal(file);
             File.ReadAllText(file).Should().Be("<Project />");
             _interaction.ConfirmCalls.Should().Be(0);
-            await projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+            await projectResolver.DidNotReceiveWithAnyArgs()
+                .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
             await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
             await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
             await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
