@@ -111,6 +111,15 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     [InlineData("""{"stack":"func-stack"}""")]
     [InlineData("[]")]
     [InlineData("null")]
+    [InlineData("""
+        {"stack":{"type":"func-stack","args":{"name":"node","version":"v4"},"args":{"name":"node"}}}
+        """)]
+    [InlineData("""
+        {"stack":{"type":"func-stack","args":{"name":"node","version":"v4"},"Args":{"name":"node"}}}
+        """)]
+    [InlineData("""
+        {"stack":{"type":"func-stack","args":{"name":"python"}},"stack":{"type":"func-stack","args":{"name":"node"}}}
+        """)]
     public async Task Evaluate_MalformedDeclaration_BlocksWithAuthorGuidance(string constraints)
     {
         WriteTemplate(constraints);
@@ -123,6 +132,24 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         result.EvaluationStatus.Should().Be(Status.NotEvaluated);
         $"{result.LocalizedErrorMessage} {result.CallToAction}".Should()
             .Contain("Report this to the template author.");
+    }
+
+    [Theory]
+    [InlineData("""{"stack":{"Type":"func-stack","Args":{"name":"node"}}}""", Status.Allowed)]
+    [InlineData("""{"stack":{"Type":"func-stack","args":{"name":"python"}}}""", Status.Restricted)]
+    [InlineData("""
+        {"stack":{"type":"func-stack","args":{"name":"node"}},"Stack":{"type":"func-stack","args":{"name":"python"}}}
+        """, Status.Restricted)]
+    public async Task Evaluate_NativeFieldCasing_IsSupported(string constraints, Status expected)
+    {
+        WriteTemplate(constraints);
+        using Templater templater = CreateTemplater("node");
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        results.Should().Contain(result => result.EvaluationStatus == expected);
+        results.Should().NotContain(result => result.EvaluationStatus == Status.NotEvaluated);
     }
 
     [Theory]

@@ -3731,6 +3731,12 @@ public class InitCommandTests
     [Theory]
     [InlineData("""{"stack":{"args":{"name":"python"}}}""")]
     [InlineData("""{"stack":{"type":"func-stack","args":{"name":"python","version":"v4"}}}""")]
+    [InlineData("""
+        {"stack":{"type":"func-stack","args":{"name":"python","version":"v4"},"args":{"name":"python"}}}
+        """)]
+    [InlineData("""
+        {"stack":{"type":"func-stack","args":{"name":"node"}},"stack":{"type":"func-stack","args":{"name":"python"}}}
+        """)]
     public async Task Init_MalformedProjectConstraint_BlocksWithoutLegacyFallback(string constraints)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
