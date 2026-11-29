@@ -643,12 +643,9 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     public void SelectionContext_IsCompatibleWith_MatchesStackAndLanguage(string stack, string language, bool expected)
     {
         IProjectStack projectStack = Substitute.For<IProjectStack>();
-        projectStack.Stack.Returns("dotnet");
-        projectStack.SupportedLanguages.Returns(["C#", "VB"]);
-        projectStack.SupportedLanguageAliases.Returns(new Dictionary<string, IReadOnlyList<string>>
-        {
-            ["C#"] = ["csharp"],
-        });
+        projectStack.Descriptor.Returns(new StackDescriptor("dotnet", "dotnet", ".NET"));
+        projectStack.SupportedLanguages.Returns(
+            [new LanguageDescriptor("csharp", "C#"), new LanguageDescriptor("vb", "VB")]);
 
         new PostActionSelectionContext(stack, language).IsCompatibleWith(projectStack).Should().Be(expected);
     }

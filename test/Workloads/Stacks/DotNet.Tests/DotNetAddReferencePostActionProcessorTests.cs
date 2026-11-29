@@ -272,11 +272,13 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     [Fact]
     public void Constructor_NullArguments_Throw()
     {
-        FluentActions.Invoking(() => new DotNetAddReferencePostActionProcessor(null!, new(), _locator))
+        FluentActions.Invoking(() => new DotNetAddReferencePostActionProcessor(
+                null!, DotNetWorkloadTests.Stack, _locator))
             .Should().Throw<ArgumentNullException>();
         FluentActions.Invoking(() => new DotNetAddReferencePostActionProcessor(_runner, null!, _locator))
             .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new DotNetAddReferencePostActionProcessor(_runner, new(), null!))
+        FluentActions.Invoking(() => new DotNetAddReferencePostActionProcessor(
+                _runner, DotNetWorkloadTests.Stack, null!))
             .Should().Throw<ArgumentNullException>();
     }
 
@@ -297,7 +299,8 @@ public sealed class DotNetAddReferencePostActionProcessorTests
         return arguments;
     }
 
-    private DotNetAddReferencePostActionProcessor CreateProcessor() => new(_runner, new(), _locator);
+    private DotNetAddReferencePostActionProcessor CreateProcessor()
+        => new(_runner, DotNetWorkloadTests.Stack, _locator);
 
     private PostActionContext Context(
         IReadOnlyDictionary<string, string> arguments, IPostActionFileMatcher? matcher = null)

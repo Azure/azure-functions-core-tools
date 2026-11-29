@@ -278,7 +278,7 @@ public sealed class DotNetRestorePostActionProcessorTests
     [Fact]
     public async Task NullArguments_Throw()
     {
-        FluentActions.Invoking(() => new DotNetRestorePostActionProcessor(null!, new()))
+        FluentActions.Invoking(() => new DotNetRestorePostActionProcessor(null!, DotNetWorkloadTests.Stack))
             .Should().Throw<ArgumentNullException>();
         FluentActions.Invoking(() => new DotNetRestorePostActionProcessor(_runner, null!))
             .Should().Throw<ArgumentNullException>();
@@ -288,7 +288,7 @@ public sealed class DotNetRestorePostActionProcessorTests
             .Should().ThrowAsync<ArgumentNullException>();
     }
 
-    private DotNetRestorePostActionProcessor CreateProcessor() => new(_runner, new());
+    private DotNetRestorePostActionProcessor CreateProcessor() => new(_runner, DotNetWorkloadTests.Stack);
 
     private PostActionContext Context(
         IReadOnlyList<string> outputs,

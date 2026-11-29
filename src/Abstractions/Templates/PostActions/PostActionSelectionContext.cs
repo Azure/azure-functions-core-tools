@@ -43,14 +43,13 @@ public sealed class PostActionSelectionContext
     public bool IsCompatibleWith(IProjectStack stack)
     {
         ArgumentNullException.ThrowIfNull(stack);
-        if (Language.Length == 0 || !string.Equals(Stack, stack.Stack, StringComparison.OrdinalIgnoreCase))
+        if (Language.Length == 0
+            || !string.Equals(Stack, stack.Descriptor.Identifier, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }
 
-        return stack.SupportedLanguages.Contains(Language, StringComparer.OrdinalIgnoreCase)
-            || stack.SupportedLanguageAliases.Any(language =>
-                string.Equals(Language, language.Key, StringComparison.OrdinalIgnoreCase)
-                || language.Value.Contains(Language, StringComparer.OrdinalIgnoreCase));
+        return stack.SupportedLanguages.Any(l =>
+            l.IsMatch(Language) || string.Equals(l.DisplayName, Language, StringComparison.OrdinalIgnoreCase));
     }
 }
