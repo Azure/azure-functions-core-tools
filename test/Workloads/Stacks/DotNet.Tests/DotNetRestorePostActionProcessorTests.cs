@@ -32,6 +32,16 @@ public sealed class DotNetRestorePostActionProcessorTests
     }
 
     [Fact]
+    public void CanProcess_StackDescriptor_UsesConfiguredIdentifier()
+    {
+        DotNetProjectStack stack = new(new("custom-dotnet", "dotnet-isolated", ".NET"));
+        var processor = new DotNetRestorePostActionProcessor(_runner, stack);
+
+        processor.CanProcess(new("CUSTOM-DOTNET", "C#")).Should().BeTrue();
+        processor.CanProcess(new("dotnet", "C#")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ProcessAsync_MixedPrimaryOutputs_RestoresUniqueOutputsInOrderAndStreamsOutput()
     {
         string csharp = Path.Combine("nested folder", "My App.csproj");
@@ -278,7 +288,7 @@ public sealed class DotNetRestorePostActionProcessorTests
     [Fact]
     public async Task NullArguments_Throw()
     {
-        FluentActions.Invoking(() => new DotNetRestorePostActionProcessor(null!, new()))
+        FluentActions.Invoking(() => new DotNetRestorePostActionProcessor(null!, DotNetWorkloadTests.Stack))
             .Should().Throw<ArgumentNullException>();
         FluentActions.Invoking(() => new DotNetRestorePostActionProcessor(_runner, null!))
             .Should().Throw<ArgumentNullException>();
@@ -288,7 +298,7 @@ public sealed class DotNetRestorePostActionProcessorTests
             .Should().ThrowAsync<ArgumentNullException>();
     }
 
-    private DotNetRestorePostActionProcessor CreateProcessor() => new(_runner, new());
+    private DotNetRestorePostActionProcessor CreateProcessor() => new(_runner, DotNetWorkloadTests.Stack);
 
     private PostActionContext Context(
         IReadOnlyList<string> outputs,

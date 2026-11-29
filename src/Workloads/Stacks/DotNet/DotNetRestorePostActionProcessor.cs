@@ -20,10 +20,8 @@ internal sealed class DotNetRestorePostActionProcessor(IDotnetCliRunner dotnetCl
     public override bool CanProcess(PostActionSelectionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return string.Equals(context.Stack, _stack.Stack, StringComparison.OrdinalIgnoreCase)
-            && _stack.SupportedLanguageAliases.Any(language =>
-                string.Equals(context.Language, language.Key, StringComparison.OrdinalIgnoreCase)
-                || language.Value.Contains(context.Language, StringComparer.OrdinalIgnoreCase));
+        return string.Equals(context.Stack, _stack.Descriptor.Identifier, StringComparison.OrdinalIgnoreCase)
+            && _stack.SupportedLanguages.Any(language => language.IsMatch(context.Language));
     }
 
     /// <inheritdoc />

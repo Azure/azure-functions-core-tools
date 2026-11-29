@@ -69,7 +69,7 @@ public class DotNetWorkloadTests
         FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
         builder.Services.Returns(services);
 
-        new DotNetWorkload().Configure(builder);
+        new DotNetWorkload(Stack.Descriptor).Configure(builder);
 
         builder.Received(1).AddTemplateComponent<DotNetRestorePostActionProcessor>();
     }
