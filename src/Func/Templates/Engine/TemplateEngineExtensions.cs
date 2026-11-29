@@ -90,25 +90,42 @@ internal static class TemplateEngineExtensions
                     }
 
                     found = true;
+
+                    // Native parsing keeps one of each repeated entry name and one case-insensitive 'type' or 'args',
+                    // silently dropping the rest.
+                    HashSet<string> entries = [with(StringComparer.Ordinal)];
                     foreach (JsonProperty entry in property.Value.EnumerateObject())
                     {
+                        if (!entries.Add(entry.Name))
+                        {
+                            return $"Constraint '{entry.Name}' is declared more than once.";
+                        }
+
                         if (entry.Value.ValueKind != JsonValueKind.Object)
                         {
                             return $"Constraint '{entry.Name}' must be an object with a non-empty 'type'.";
                         }
 
-                        JsonProperty[] types = [.. entry.Value.EnumerateObject()
-                            .Where(field => field.Name.Equals("type", StringComparison.OrdinalIgnoreCase))];
+                        JsonProperty[] types = FieldsIgnoringCase(entry.Value, "type");
                         if (types.Length != 1 || types[0].Value.ValueKind != JsonValueKind.String
                             || string.IsNullOrWhiteSpace(types[0].Value.GetString()))
                         {
                             return $"Constraint '{entry.Name}' must declare one non-empty string 'type'.";
+                        }
+
+                        if (FieldsIgnoringCase(entry.Value, "args").Length > 1)
+                        {
+                            return $"Constraint '{entry.Name}' must declare 'args' at most once.";
                         }
                     }
                 }
             }
 
             return null;
+
+            static JsonProperty[] FieldsIgnoringCase(JsonElement element, string name) =>
+                [.. element.EnumerateObject()
+                    .Where(field => field.Name.Equals(name, StringComparison.OrdinalIgnoreCase))];
         }
 
         /// <summary>
