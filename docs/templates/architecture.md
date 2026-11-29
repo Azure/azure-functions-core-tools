@@ -103,7 +103,8 @@ The workload provider does not watch for mutations during an existing command. I
 The engine's native scanner validates its template format and filters invalid templates while reporting diagnostics;
 cached listing is not a fail-closed package-validation API. `WorkloadTemplateSource` checks declared directories, not
 their definitions. Before evaluating a selected template, `Templater` reads its mounted `template.json` to catch
-malformed constraint shapes, including missing `type` entries that native discovery otherwise drops.
+malformed constraint shapes, including missing `type` entries that native discovery otherwise drops and repeated
+declarations that native normalization would collapse.
 
 The planned command integration supplies the relevant project or Stack context. The command-facing API should return usable template choices and meaningful reasons when candidates are unavailable. Prefer a straightforward call that accepts context and returns the relevant collection; do not require the CLI to orchestrate multiple discovery passes merely to obtain that list. Whether filtering happens internally during discovery or in a subsequent resolution operation is an API detail for the CLI team to settle.
 
@@ -163,7 +164,9 @@ A project or item template declares the native `func-stack` constraint in `.temp
 The entry key (`stack` above) is arbitrary. `name` is the CLI stack ID, matched ignoring case, not its worker runtime.
 `attributes` is optional. Only required attributes are compared; additional project attributes are allowed.
 Unknown arguments such as `version`, missing `type`, non-object `args` or `attributes`, and non-string attribute
-values block the selected template with **"Report this to the template author."**
+values block the selected template with **"Report this to the template author."** So do repeated declarations
+that native parsing would otherwise collapse: an entry key declared twice, or `type` or `args` repeated in one
+entry. Their casing is ignored, as in native parsing, so `Type` and `Args` are supported spellings.
 
 Project facts are stored only in `.func/config.json`:
 
@@ -190,8 +193,11 @@ Project facts are stored only in `.func/config.json`:
   `The template requires attribute 'programmingModel' = 'v4'; this project has 'V4'.`
 
 `Allowed` proceeds without a constraint error. A stack or value mismatch is `Restricted` and names the required
-and actual values. No project configuration produces `NotEvaluated` and **"Run 'func init' first."** A missing
-attribute produces `NotEvaluated` and **"Run 'func init' to detect missing project attributes."** Init prints the
+and actual values. `NotEvaluated` with **"Run 'func init' first."** means there are neither saved project facts
+nor a new-project context. A new `func init` has that context: before its first configuration write, it evaluates
+project templates with the selected stack, language, and the workload's default attributes, so a matching
+constraint is `Allowed` with no `.func/config.json` yet. A missing attribute produces `NotEvaluated` and
+**"Run 'func init' to detect missing project attributes."** Init prints the
 template identity, constraint type, native status, reason, and available guidance, then exits 1.
 **`--force` never bypasses a constraint.**
 
