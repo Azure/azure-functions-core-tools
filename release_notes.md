@@ -13,3 +13,4 @@
 
 #### Changes
 - Fixed `func kubernetes deploy` not completing for LoadBalancer services whose ingress reports only a hostname (such as Docker Desktop). The command now falls back to the ingress hostname when no IP is set, and keeps polling until an ingress entry has an address. (#3215)
+- Fixed `func azure functionapp publish --no-zip` on Windows apps still being deployed as Run-From-Package when `WEBSITE_RUN_FROM_PACKAGE` was set to `1`. The setting is now removed before the zipdeploy. (#3352)
