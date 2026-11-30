@@ -4,6 +4,7 @@
 using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Invocation;
+using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Commands;
@@ -51,6 +52,17 @@ internal abstract class FuncCliCommand : Command
     /// parse some options only on a selected route add them here so they stay documented.
     /// </summary>
     internal virtual IEnumerable<Option> GetHelpOptions() => Options;
+
+    internal static bool UsesJsonFormat(ParseResult parseResult, Option<string?> formatOption)
+        => parseResult.GetResult(formatOption) is { } format && CanReadValue(format)
+            && string.Equals(format.GetValueOrDefault<string?>()?.Trim(), "json", StringComparison.OrdinalIgnoreCase);
+
+    // Version and completion actions can clear parse errors without fixing arity.
+    // Reading such a value would add errors and preempt their action.
+    protected static bool CanReadValue(OptionResult result)
+        => !result.Errors.Any()
+            && result.Tokens.Count >= result.Option.Arity.MinimumNumberOfValues
+            && result.Tokens.Count <= result.Option.Arity.MaximumNumberOfValues;
 
     internal StackDescriptor? GetOptionHelpStack(Option option)
     {

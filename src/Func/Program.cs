@@ -49,6 +49,9 @@ AppDomain.CurrentDomain.ProcessExit += (_, _) => interrupts.RestoreTerminal();
 // Leave advisories disabled until the parsed command establishes its output contract.
 Task<string?> versionCheckTask = Task.FromResult<string?>(null);
 bool allowAdvisories = false;
+bool newJson = false;
+bool newJsonResultWritten = false;
+string? newJsonError = null;
 
 var stopwatch = Stopwatch.StartNew();
 int exitCode = 0;
@@ -81,7 +84,14 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         var parserConfiguration = new ParserConfiguration { EnablePosixBundling = false };
         commandParseResult = rootCommand.Parse(normalizedArgs, parserConfiguration);
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
-        allowAdvisories = !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
+        newJson = commandParseResult.CommandResult.Command is NewCommand newCommand
+            && FuncCliCommand.UsesJsonFormat(commandParseResult, newCommand.FormatOption);
+        if (newJson)
+        {
+            interaction.RedirectTextToStandardError();
+        }
+
+        allowAdvisories = !newJson && !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
             && !SetupCommand.ShouldSuppressAdvisories(commandParseResult);
         if (allowAdvisories)
         {
@@ -89,6 +99,13 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         }
 
         activity?.SetCommandName(commandName);
+
+        if (newJson && commandParseResult.Errors.Count > 0)
+        {
+            // The default parse-error action also prints human-readable help on stdout.
+            throw new CommandParsingException(
+                string.Join(Environment.NewLine, commandParseResult.Errors.Select(error => error.Message)));
+        }
 
         IFirstRunCoordinator firstRunCoordinator = host.Services.GetRequiredService<IFirstRunCoordinator>();
         int? firstRunExitCode = await firstRunCoordinator.EnsureFirstRunPromptedAsync(commandName, commandParseResult, cts.Token);
@@ -120,13 +137,15 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     {
         // SIGINT — not a failure to record on the activity.
         exitCode = 130;
+        newJsonError = "The operation was cancelled.";
     }
     catch (GracefulException ex)
     {
         activity?.Fail(ex);
         interaction.WriteError(ex.Message);
+        newJsonError = ex.Message;
 
-        if (ex.VerboseMessage is not null
+        if (!newJson && ex.VerboseMessage is not null
             && rootCommand is not null
             && commandParseResult?.GetValue(rootCommand.VerboseOption) is true)
         {
@@ -138,18 +157,34 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     catch (Exception ex)
     {
         activity?.Fail(ex);
-        unexpectedErrors.Report(ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
+        newJsonError = unexpectedErrors.Report(
+            ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
         exitCode = 1;
     }
     finally
     {
+        if (commandParseResult?.CommandResult.Command is NewCommand executedNew)
+        {
+            newJsonResultWritten = executedNew.JsonResultWritten;
+            newJsonError ??= executedNew.FailureMessage;
+        }
+
         stopwatch.Stop();
         CliTelemetry.Metric.RecordCommand(commandName, exitCode, stopwatch.ElapsedMilliseconds);
     }
 } // activity disposed (and stopped) here, before host shutdown flushes
 
-// Skip trailing advisories for check/JSON setup, including after failures.
-// Other commands retain the bounded version notice unless cancelled.
+// Keep failure diagnostics on stderr and a single machine-readable outcome on stdout.
+if (newJson && exitCode != 0 && !newJsonResultWritten)
+{
+    interaction.WriteJson(new Dictionary<string, object?>
+    {
+        ["success"] = false,
+        ["exit_code"] = exitCode,
+        ["error"] = newJsonError,
+    });
+}
+
 if (allowAdvisories && exitCode != 130)
 {
     await PrintVersionNotice(interaction, versionCheckTask, cts.Token);
