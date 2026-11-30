@@ -70,6 +70,41 @@ public sealed class CliUpdaterTests
     }
 
     [Fact]
+    public async Task UpdateAsync_SymlinkedExecutable_UpdatesAndVerifiesResolvedTarget()
+    {
+        string linkedProcessPath = Path.GetFullPath(Path.Combine("/fake", "links", "func"));
+        string resolvedProcessPath = Path.GetFullPath(Path.Combine("/fake", "packages", "func", "func"));
+        string resolvedInstallDir = Path.GetDirectoryName(resolvedProcessPath)!;
+        string resolvedTempWorkDir = Path.Combine(resolvedInstallDir, ".func-update-work");
+        string resolvedExtractDir = Path.Combine(resolvedInstallDir, ".func-update-extract");
+        string extractedBinary = Path.Combine(resolvedExtractDir, Path.GetFileName(resolvedProcessPath));
+        IUpdateLockProvider updateLockProvider = Substitute.For<IUpdateLockProvider>();
+        updateLockProvider.Acquire(resolvedInstallDir).Returns(Substitute.For<IDisposable>());
+        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
+            SuccessDownloadHandler(),
+            updateLockProvider,
+            linkedProcessPath);
+
+        fileSystem.ResolveFinalLinkTarget(linkedProcessPath).Returns(resolvedProcessPath);
+        fileSystem.CreateTempDirectory(resolvedInstallDir)
+            .Returns(new TempDirectory(resolvedTempWorkDir, fileSystem), new TempDirectory(resolvedExtractDir, fileSystem));
+        fileSystem.GetFiles(resolvedExtractDir).Returns([extractedBinary]);
+        fileSystem.FileExists(resolvedProcessPath).Returns(true);
+
+        await updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None);
+
+        updateLockProvider.Received(1).Acquire(resolvedInstallDir);
+        fileSystem.Received(2).CreateTempDirectory(resolvedInstallDir);
+        fileSystem.Received(1).MoveFile(resolvedProcessPath, resolvedProcessPath + ".old", true);
+        fileSystem.Received(1).CopyFile(extractedBinary, resolvedProcessPath);
+        fileSystem.DidNotReceive().MoveFile(linkedProcessPath, Arg.Any<string>(), Arg.Any<bool>());
+        fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), linkedProcessPath);
+        await processRunner.Received(2).RunAsync(
+            Arg.Is<ProcessRunRequest>(request => request.FileName == resolvedProcessPath && request.WorkingDirectory == resolvedInstallDir),
+            CancellationToken.None);
+    }
+
+    [Fact]
     public async Task UpdateAsync_VerificationOutputWithBuildMetadata_Succeeds()
     {
         (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
@@ -593,10 +628,11 @@ public sealed class CliUpdaterTests
     // ── helpers ──────────────────────────────────────────────────────────────
 
     private static (CliUpdater Updater, IFileSystem FileSystem, IProcessRunner ProcessRunner, CliEnvironmentOptions Environment)
-        CreateUpdater(StubHttpMessageHandler httpHandler, IUpdateLockProvider? updateLockProvider = null)
+        CreateUpdater(StubHttpMessageHandler httpHandler, IUpdateLockProvider? updateLockProvider = null, string? processPath = null)
     {
         IFileSystem fileSystem = Substitute.For<IFileSystem>();
-        var environment = new CliEnvironmentOptions { ProcessPath = _fakeProcessPath };
+        var environment = new CliEnvironmentOptions { ProcessPath = processPath ?? _fakeProcessPath };
+        fileSystem.ResolveFinalLinkTarget(Arg.Any<string>()).Returns((string?)null);
         IProcessRunner processRunner = Substitute.For<IProcessRunner>();
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>()).Returns(OkOutcome("5.1.0\n"));
         fileSystem.ComputeSha256Async(Arg.Any<string>(), Arg.Any<CancellationToken>())

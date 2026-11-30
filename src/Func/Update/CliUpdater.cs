@@ -127,7 +127,7 @@ internal sealed partial class CliUpdater(
             }
 
             progress?.Report(new UpdateProgress(UpdatePhase.Verifying));
-            await VerifyAsync(release, installDir, cancellationToken);
+            await VerifyAsync(release, binaryPath, installDir, cancellationToken);
 
             // Best-effort removal of backups; on Windows the running exe may
             // still be locked, in which case it gets overwritten on the next update.
@@ -243,10 +243,10 @@ internal sealed partial class CliUpdater(
         Log.ChecksumVerified(_logger, release.Version);
     }
 
-    private async Task VerifyAsync(Release release, string installDir, CancellationToken cancellationToken)
+    private async Task VerifyAsync(Release release, string binaryPath, string installDir, CancellationToken cancellationToken)
     {
         ProcessOutcome outcome = await _processRunner.RunAsync(
-            new ProcessRunRequest(_environment.ProcessPath, ["--version"], installDir, TimeSpan.FromSeconds(30)),
+            new ProcessRunRequest(binaryPath, ["--version"], installDir, TimeSpan.FromSeconds(30)),
             cancellationToken);
 
         if (outcome.ExitCode is not 0 || !VersionOutputMatches(outcome.StandardOutput, release.Version))
@@ -266,7 +266,9 @@ internal sealed partial class CliUpdater(
             throw new GracefulException("Could not determine the current func installation path.", isUserError: true);
         }
 
-        return processPath;
+        return Path.IsPathFullyQualified(processPath)
+            ? _fileSystem.ResolveFinalLinkTarget(processPath) ?? processPath
+            : processPath;
     }
 
     private static bool VersionOutputMatches(string output, SemVersion expectedVersion)
