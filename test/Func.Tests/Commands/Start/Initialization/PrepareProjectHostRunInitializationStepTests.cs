@@ -26,7 +26,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         + "or remove it if it is no longer needed.";
 
     private readonly string _projectDir;
-    private readonly IInteractionService _interaction = Substitute.For<IInteractionService>();
+    private readonly RecordingRenderer _renderer = new();
     private readonly IProcessEnvironment _processEnv = Substitute.For<IProcessEnvironment>();
     private readonly ILocalSettingsProvider _localSettings = Substitute.For<ILocalSettingsProvider>();
     private readonly IHostSecretsDirectory _hostSecrets = Substitute.For<IHostSecretsDirectory>();
@@ -55,7 +55,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables["MyKey"].Should().Be("MyValue");
-        _interaction.DidNotReceiveWithAnyArgs().WriteWarning(default!);
+        Warnings.Should().BeEmpty();
     }
 
     [Fact]
@@ -99,7 +99,6 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         project.PrepareCalled.Should().BeFalse();
         context.State.HostRunContext.Should().BeNull();
         renderer.Events.Should().BeEmpty();
-        _interaction.ReceivedCalls().Should().BeEmpty();
         File.ReadAllBytes(settingsPath).Should().Equal(originalBytes);
         File.GetLastWriteTimeUtc(settingsPath).Should().Be(originalWriteTime);
         Directory.Exists(Path.Combine(_projectDir, CliConfigurationNames.ProjectConfigFolderName)).Should().BeFalse();
@@ -135,7 +134,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         (await action.Should().ThrowExactlyAsync<GracefulException>()).Which.Message.Should().Be(EncryptedSettingsError);
         project.PrepareCalled.Should().BeFalse();
         context.State.HostRunContext.Should().BeNull();
-        _interaction.ReceivedCalls().Should().BeEmpty();
+        _renderer.Events.Should().BeEmpty();
     }
 
     [Theory]
@@ -152,7 +151,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         (await action.Should().ThrowExactlyAsync<GracefulException>()).Which.Message.Should().Be(EncryptedSettingsError);
         project.PrepareCalled.Should().BeFalse();
         context.State.HostRunContext.Should().BeNull();
-        _interaction.ReceivedCalls().Should().BeEmpty();
+        _renderer.Events.Should().BeEmpty();
     }
 
     [Fact]
@@ -179,7 +178,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         project.PrepareCalled.Should().BeTrue();
-        _interaction.Received(1).WriteWarning(Arg.Is<string>(m => m.Contains("Ignoring local.settings.json") && m.Contains("LineNumber")));
+        Warnings.Should().ContainSingle(m => m.Contains("Ignoring local.settings.json") && m.Contains("LineNumber"));
     }
 
     [Fact]
@@ -192,7 +191,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         project.PrepareCalled.Should().BeTrue();
-        _interaction.Received(1).WriteWarning(Arg.Is<string>(m => m.Contains("Ignoring Values in local.settings.json")));
+        Warnings.Should().ContainSingle(m => m.Contains("Ignoring Values in local.settings.json"));
     }
 
     [Fact]
@@ -204,7 +203,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables["Kept"].Should().Be("value");
-        _interaction.Received(1).WriteWarning(Arg.Is<string>(m => m.Contains("""["Nested","Flag"]""") && m.Contains("must be strings")));
+        Warnings.Should().ContainSingle(m => m.Contains("""["Nested","Flag"]""") && m.Contains("must be strings"));
     }
 
     [Theory]
@@ -218,7 +217,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables["DbPassword"].Should().Be(reference);
-        _interaction.Received(1).WriteWarning(Arg.Is<string>(m => m.Contains("'DbPassword'") && m.Contains("Key Vault reference")));
+        Warnings.Should().ContainSingle(m => m.Contains("'DbPassword'") && m.Contains("Key Vault reference"));
     }
 
     [Fact]
@@ -230,7 +229,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
 
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
-        _interaction.DidNotReceive().WriteWarning(Arg.Is<string>(m => m.Contains("Key Vault reference")));
+        Warnings.Should().NotContain(m => m.Contains("Key Vault reference"));
     }
 
     [Fact]
@@ -242,7 +241,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables.ContainsKey(string.Empty).Should().BeFalse();
-        _interaction.Received(1).WriteWarning(Arg.Is<string>(m => m.Contains("empty key", StringComparison.OrdinalIgnoreCase)));
+        Warnings.Should().ContainSingle(m => m.Contains("empty key", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -255,7 +254,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
 
         context.State.HostRunContext!.EnvironmentVariables.TryGetValue("ClearMe", out string? value).Should().BeTrue();
         value.Should().Be(string.Empty);
-        _interaction.DidNotReceiveWithAnyArgs().WriteWarning(default!);
+        Warnings.Should().BeEmpty();
     }
 
     [Fact]
@@ -268,7 +267,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables.ContainsKey("MyKey").Should().BeFalse();
-        _interaction.Received(1).WriteWarning(Arg.Is<string>(m => m.Contains("MyKey") && m.Contains("already set", StringComparison.OrdinalIgnoreCase)));
+        Warnings.Should().ContainSingle(m => m.Contains("MyKey") && m.Contains("already set", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -294,7 +293,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables["KeyA"].Should().Be("valueA");
-        _interaction.DidNotReceiveWithAnyArgs().WriteWarning(default!);
+        Warnings.Should().BeEmpty();
     }
 
     [Fact]
@@ -307,7 +306,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables.ContainsKey("KeyB").Should().BeFalse();
-        _interaction.Received(1).WriteWarning(Arg.Is<string>(s => s.Contains("KeyB")));
+        Warnings.Should().ContainSingle(s => s.Contains("KeyB"));
     }
 
     [Fact]
@@ -483,8 +482,13 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         _localSettings.Get(Arg.Any<IDirectory>()).Returns(snapshot);
     }
 
+    private IEnumerable<string> Warnings => _renderer.Events
+        .OfType<StartInitializationLogEvent>()
+        .Where(log => log.Severity == FunctionsReportSeverity.Warning)
+        .Select(log => log.Line);
+
     private PrepareProjectHostRunInitializationStep NewStep()
-        => new(_localSettings, _processEnv, _interaction, _hostSecrets);
+        => new(_localSettings, _processEnv, _hostSecrets);
 
     private StartInitializationStepContext NewContext(
         FunctionsProject? project = null,
@@ -510,7 +514,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
             Worker = CreateWorker(),
             ProfileName = "none",
         };
-        renderer ??= Substitute.For<IStartInitializationRenderer>();
+        renderer ??= _renderer;
         IStartInitializationStep stepStub = Substitute.For<IStartInitializationStep>();
         stepStub.Id.Returns(stepId ?? PrepareProjectHostRunInitializationStep.StepId);
         return new StartInitializationStepContext(init, state, stepStub, renderer, TimeProvider.System);
