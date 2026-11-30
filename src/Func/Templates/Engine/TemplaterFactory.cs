@@ -21,12 +21,11 @@ internal sealed class TemplaterFactory(
     /// </summary>
     private const string SettingsDirectoryName = "templates";
 
-    private readonly CliConfigurationPathsOptions _configurationPaths = configurationPaths
-        ?? throw new ArgumentNullException(nameof(configurationPaths));
     private readonly IFuncTemplateComponentProvider _componentProvider = componentProvider
         ?? throw new ArgumentNullException(nameof(componentProvider));
 
-    public string HivePath => Path.Combine(_configurationPaths.Home, SettingsDirectoryName);
+    public string HivePath { get; } = Path.Combine(
+        (configurationPaths ?? throw new ArgumentNullException(nameof(configurationPaths))).Home, SettingsDirectoryName);
 
     public Templater Create(TemplateEngineContext context)
     {
