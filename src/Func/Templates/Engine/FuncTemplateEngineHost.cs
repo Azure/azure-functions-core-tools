@@ -37,6 +37,13 @@ internal class FuncTemplateEngineHost(
     /// <inheritdoc />
     public override bool TryGetHostParamDefault(string paramName, out string? value)
     {
+        if (paramName.StartsWith(FuncTemplateEngineHostParameters.StackAttributePrefix, StringComparison.Ordinal))
+        {
+            value = null;
+            return _context.Project?.Attributes.TryGetValue(
+                paramName[FuncTemplateEngineHostParameters.StackAttributePrefix.Length..], out value) == true;
+        }
+
         // The base host answers WorkingDirectory with the process current directory before it consults defaults.
         if (string.Equals(paramName, WorkingDirectoryParameter, StringComparison.Ordinal))
         {

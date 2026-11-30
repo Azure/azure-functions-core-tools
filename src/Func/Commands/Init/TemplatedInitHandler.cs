@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Commands.Init;
@@ -45,16 +46,29 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         switch (resolution.Mode)
         {
             case InitMode.Complete:
-                await _workflow.Configuration.CompleteLanguageAsync(
-                    directory, resolution.Stack, resolution.Language, cancellationToken);
+                if (resolution.Attributes.Count == 0)
+                {
+                    await _workflow.Configuration.CompleteLanguageAsync(
+                        directory, resolution.Stack, resolution.Language, cancellationToken);
+                }
+                else
+                {
+                    await _workflow.Configuration.CompleteAsync(directory, resolution.Stack, resolution.Language,
+                        resolution.Attributes, cancellationToken);
+                }
                 _workflow.WriteSuccess("Existing project completed for ", resolution.Stack);
                 return 0;
 
             case InitMode.Adopt:
-                await _workflow.Configuration.CreateAsync(
-                    directory, resolution.Stack, resolution.Language, cancellationToken);
+                await _workflow.CreateConfigurationAsync(directory, resolution, cancellationToken);
                 _workflow.WriteConfigWritten();
                 _workflow.WriteSuccess("Existing project adopted for ", resolution.Stack);
+                return 0;
+
+            case InitMode.Repair:
+                await _workflow.Configuration.CompleteAsync(directory, resolution.Stack, null,
+                    resolution.Attributes, cancellationToken);
+                _workflow.WriteSuccess("Existing project attributes completed for ", resolution.Stack);
                 return 0;
 
             default:
@@ -80,7 +94,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         string language = TemplateLanguage.ToTemplateTag(resolution.Language);
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             request.WorkingDirectory,
-            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language)));
+            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, resolution.Attributes)));
         IReadOnlyList<FuncTemplateInfo> candidates;
         try
         {
@@ -112,6 +126,31 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         }
 
         FuncTemplateInfo template = defaults[0];
+        IReadOnlyList<TemplateConstraintResult> results;
+        try
+        {
+            results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _workflow.Interaction.WriteError(DescribeTemplateFailure(resolution.Stack, template, ex.Message));
+            return 1;
+        }
+
+        TemplateConstraintResult[] failures = [.. results
+            .Where(result => result.EvaluationStatus != TemplateConstraintResult.Status.Allowed)];
+        if (failures.Length > 0)
+        {
+            foreach (TemplateConstraintResult failure in failures)
+            {
+                _workflow.Interaction.WriteError(
+                    $"Template '{template.Identity}': {failure.ConstraintType} ({failure.EvaluationStatus}): " +
+                    $"{failure.LocalizedErrorMessage} {failure.CallToAction}".TrimEnd());
+            }
+
+            return 1;
+        }
+
         IReadOnlyDictionary<string, string> parameters;
         try
         {
@@ -206,12 +245,8 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         // Stack setup may observe cancellation and return normally; a cancelled init never reports success.
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (postActionStatus != PostActionExecutionStatus.Success)
-        {
-            return 1;
-        }
-
-        return await _workflow.ReportInitializedAsync(request.WorkingDirectory.Info, stack, cancellationToken);
+        return await _workflow.CompleteInitializationAsync(
+            request, stack, cancellationToken, reportSuccess: postActionStatus == PostActionExecutionStatus.Success);
     }
 
     private static string DescribeCreationFailure(IProjectStack stack, FuncTemplateInfo template,

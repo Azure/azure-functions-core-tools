@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Bundles;
@@ -32,6 +33,11 @@ internal enum InitMode
     /// Adds the missing language to <c>.func/config.json</c> for a multi-language stack.
     /// </summary>
     Complete,
+
+    /// <summary>
+    /// Adds missing, detected attributes without recreating project content.
+    /// </summary>
+    Repair,
 }
 
 /// <summary>
@@ -40,6 +46,8 @@ internal enum InitMode
 internal sealed record InitResolution(IProjectInitializer Initializer, LanguageDescriptor Language, InitMode Mode)
 {
     public IProjectStack Stack => Initializer.Stack;
+
+    public IReadOnlyDictionary<string, string> Attributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
 }
 
 /// <summary>
@@ -106,6 +114,18 @@ internal sealed class InitWorkflow(
         WorkingDirectory directory = request.WorkingDirectory;
         ProjectStackSettings settings = request.Force ? new() : Configuration.Read(directory.Info);
 
+        if (settings.InitializationPending)
+        {
+            _interaction.WriteError(
+                "This directory already contains a Functions project " +
+                $"('{CliConfigurationPathsOptions.ProjectConfigDisplayPath}' is present). " +
+                "Pass --force to re-initialize.");
+            _interaction.WriteHint(
+                "The previous initialization did not finish. Repair cannot complete a partly created project. " +
+                "--force deletes everything in the folder except .git.");
+            return null;
+        }
+
         // No project content is created for an existing project, so options only a template or stack scaffolding
         // consumes are rejected before any prompt or write.
         if (settings.IsAdoptable && request.UnmatchedTokens.Count > 0)
@@ -136,10 +156,63 @@ internal sealed class InitWorkflow(
                     $"--language '{explicitLanguage}' conflicts with {ProjectStackSettings.LanguageSource} " +
                     $"'{persistedLanguage}'.");
             }
+
+            language ??= persisted;
         }
 
         bool complete = settings.HasProjectConfig && settings.Language is null && stack.SupportedLanguages.Count > 1;
-        if (settings.HasProjectConfig && !complete)
+        if (settings.HasProjectConfig && request.UnmatchedTokens.Count > 0)
+        {
+            RejectExistingProjectTokens(request);
+            return null;
+        }
+
+        IReadOnlyDictionary<string, string> attributes = stack.Descriptor.NewProjectAttributes;
+        IReadOnlyDictionary<string, string> stored = ReadOnlyDictionary<string, string>.Empty;
+        if (settings.IsAdoptable || settings.HasProjectConfig)
+        {
+            stored = settings.HasProjectConfig
+                ? Configuration.ReadAttributes(directory.Info) : ReadOnlyDictionary<string, string>.Empty;
+            (LanguageDescriptor? detected, FunctionsProject? project) = await DetectProjectAsync(
+                directory, stack, cancellationToken);
+            attributes = ReadOnlyDictionary<string, string>.Empty;
+            if (project is not null)
+            {
+                try
+                {
+                    attributes = await project.DetectAttributesAsync(cancellationToken);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new ProjectStackResolutionException(
+                        $"Could not detect project attributes in '{directory.Info.FullName}': {ex.Message}", ex);
+                }
+            }
+            if (language is not null && detected is not null && detected != language)
+            {
+                string source = explicitLanguage is null ? ProjectStackSettings.LanguageSource : "--language";
+                throw new ProjectStackResolutionException(
+                    $"{source} '{explicitLanguage ?? settings.Language}' conflicts with detected project language " +
+                    $"'{detected.LanguageIdentifier}' for stack '{stack.Descriptor.Identifier}'.");
+            }
+
+            language ??= detected;
+        }
+
+        try
+        {
+            attributes = StackAttributeRules.Validate(
+                attributes, CliConfigurationPathsOptions.GetProjectConfigPath(directory.Info));
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ProjectStackConfigurationException(ex.Message, ex);
+        }
+
+        bool repair = settings.HasProjectConfig && attributes.Any(pair =>
+            !stored.TryGetValue(pair.Key, out string? value)
+            || !string.Equals(value, pair.Value, StringComparison.Ordinal));
+        if (settings.HasProjectConfig && !complete && !repair)
         {
             _interaction.WriteError(
                 "This directory already contains a Functions project " +
@@ -148,30 +221,12 @@ internal sealed class InitWorkflow(
             return null;
         }
 
-        if (complete && request.UnmatchedTokens.Count > 0)
-        {
-            RejectExistingProjectTokens(request);
-            return null;
-        }
-
-        if (settings.IsAdoptable || complete)
-        {
-            LanguageDescriptor? detected = await DetectProjectLanguageAsync(directory, stack, cancellationToken);
-            if (language is not null && detected is not null && detected != language)
-            {
-                throw new ProjectStackResolutionException(
-                    $"--language '{explicitLanguage}' conflicts with detected project language " +
-                    $"'{detected.LanguageIdentifier}' for stack '{stack.Descriptor.Identifier}'.");
-            }
-
-            language ??= detected;
-        }
-
         language ??= await SelectLanguageAsync(stack, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        InitMode mode = complete ? InitMode.Complete : settings.IsAdoptable ? InitMode.Adopt : InitMode.Create;
-        return new InitResolution(initializer, language, mode);
+        InitMode mode = complete ? InitMode.Complete : repair ? InitMode.Repair
+            : settings.IsAdoptable ? InitMode.Adopt : InitMode.Create;
+        return new InitResolution(initializer, language, mode) { Attributes = attributes };
     }
 
     /// <summary>
@@ -238,7 +293,7 @@ internal sealed class InitWorkflow(
         DirectoryInfo directory = request.WorkingDirectory.Info;
         try
         {
-            await Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+            await CreateConfigurationAsync(directory, resolution, cancellationToken);
         }
         catch (Exception ex)
             when (ex is ProjectStackConfigurationException or IOException or UnauthorizedAccessException)
@@ -306,11 +361,25 @@ internal sealed class InitWorkflow(
         _interaction.WriteLine(l => l.Success("✓ ").Muted(action).Code(stack.Descriptor.DisplayName).Muted("."));
     }
 
-    public async Task<int> ReportInitializedAsync(DirectoryInfo projectDirectory,
-        IProjectStack stack, CancellationToken cancellationToken)
+    public async Task<int> CompleteInitializationAsync(InitRequest request,
+        IProjectStack stack, CancellationToken cancellationToken, bool reportSuccess = true)
     {
+        try
+        {
+            await Configuration.CompleteInitializationAsync(request.WorkingDirectory.Info, stack, cancellationToken);
+        }
+        catch (ProjectStackConfigurationException ex)
+        {
+            return ReportCreationFailed(request, $"Couldn't finish project initialization: {ex.Message}");
+        }
+
+        if (!reportSuccess)
+        {
+            return 1;
+        }
+
         WriteSuccess("Project initialized for ", stack);
-        await WarnIfBundleChannelNotInstalledAsync(projectDirectory, cancellationToken);
+        await WarnIfBundleChannelNotInstalledAsync(request.WorkingDirectory.Info, cancellationToken);
         return 0;
     }
 
@@ -426,14 +495,24 @@ internal sealed class InitWorkflow(
         return eligible[picked.Identifier];
     }
 
-    private async Task<LanguageDescriptor?> DetectProjectLanguageAsync(WorkingDirectory directory,
+    internal Task CreateConfigurationAsync(DirectoryInfo directory, InitResolution resolution,
+        CancellationToken cancellationToken)
+        => resolution.Attributes.Count == 0
+            ? Configuration.CreateAsync(directory, resolution.Stack, resolution.Language,
+                cancellationToken, initializationPending: resolution.Mode == InitMode.Create)
+            : Configuration.CreateWithAttributesAsync(directory, resolution.Stack, resolution.Language,
+                resolution.Attributes, cancellationToken, initializationPending: resolution.Mode == InitMode.Create);
+
+    private async Task<(LanguageDescriptor? Language, FunctionsProject? Project)> DetectProjectAsync(
+        WorkingDirectory directory,
         IProjectStack stack, CancellationToken cancellationToken)
     {
         ProjectResolutionResult result = await _projectResolver.ResolveProjectAsync(
             new ProjectResolutionContext(directory, stack), cancellationToken);
         if (result is ProjectResolutionResult.NotResolved notResolved)
         {
-            return notResolved.IsUnrecognized ? null : throw new ProjectStackResolutionException(notResolved.Message);
+            return notResolved.IsUnrecognized ? (null, null)
+                : throw new ProjectStackResolutionException(notResolved.Message);
         }
 
         FunctionsProject project = ((ProjectResolutionResult.Resolved)result).Project;
@@ -444,12 +523,13 @@ internal sealed class InitWorkflow(
                 $"'{project.Stack.Descriptor.Identifier}'.");
         }
 
-        return project.Language is not { } language
+        LanguageDescriptor? detected = project.Language is not { } language
             ? null
             : stack.SupportedLanguages.SingleOrDefault(l => l == language)
                 ?? throw new ProjectStackResolutionException(
                     $"Detected project language '{language.LanguageIdentifier}' is not supported by stack " +
                     $"'{stack.Descriptor.Identifier}'.");
+        return (detected, project);
     }
 
     private async Task<LanguageDescriptor> SelectLanguageAsync(IProjectStack stack, CancellationToken cancellationToken)
