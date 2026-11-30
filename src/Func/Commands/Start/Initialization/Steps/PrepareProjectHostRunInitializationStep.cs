@@ -99,11 +99,6 @@ internal sealed class PrepareProjectHostRunInitializationStep(
                 isUserError: true);
         }
 
-        if (localSettings.Host?.HasLocalHttpAddress == true)
-        {
-            _interaction.WriteWarning("Ignoring Host.LocalHttpAddress in local.settings.json: the Functions Host listens on all IPv4 interfaces (0.0.0.0).");
-        }
-
         if (localSettings.SkippedNonStringValueNames.Count > 0)
         {
             string names = string.Join(",", localSettings.SkippedNonStringValueNames.Select(name => $"\"{name}\""));
