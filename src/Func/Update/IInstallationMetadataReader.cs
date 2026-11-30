@@ -14,6 +14,7 @@ internal interface IInstallationMetadataReader
     /// schema versions, and wire values are rejected to prevent a newer
     /// contract from being interpreted with older update semantics.
     /// </summary>
+    /// <returns>The update policy and executable path, resolving symbolic links when present.</returns>
     /// <exception cref="InvalidOperationException">
     /// The application base directory is unavailable or is not fully qualified.
     /// </exception>

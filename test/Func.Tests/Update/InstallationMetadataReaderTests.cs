@@ -56,7 +56,8 @@ public sealed class InstallationMetadataReaderTests
         string targetDirectory = Path.GetFullPath(Path.Combine("fake", "packages", "func"));
         string targetMetadataPath = Path.Combine(targetDirectory, InstallationMetadataReader.MetadataFileName);
         (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader(linkPath);
-        fileSystem.ResolveFinalLinkTarget(linkPath).Returns(Path.Combine(targetDirectory, "func.exe"));
+        string targetPath = Path.Combine(targetDirectory, "func.exe");
+        fileSystem.ResolveFinalLinkTarget(linkPath).Returns(targetPath);
         fileSystem.OpenReadIfExists(targetMetadataPath)
             .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(ValidJson("external"))));
 
@@ -65,6 +66,8 @@ public sealed class InstallationMetadataReaderTests
 
         // Assert
         metadata.UpdatePolicy.Should().Be(InstallationUpdatePolicy.External);
+        metadata.ExecutablePath.Should().Be(targetPath);
+        fileSystem.Received(1).ResolveFinalLinkTarget(linkPath);
         fileSystem.DidNotReceive().OpenReadIfExists(_metadataPath);
     }
 
@@ -120,6 +123,7 @@ public sealed class InstallationMetadataReaderTests
 
             // Assert
             metadata.UpdatePolicy.Should().Be(InstallationUpdatePolicy.External);
+            metadata.ExecutablePath.Should().Be(targetPath);
         }
         finally
         {
@@ -141,11 +145,12 @@ public sealed class InstallationMetadataReaderTests
             Options.Create(new CliEnvironmentOptions { BaseDirectory = _baseDirectory, ProcessPath = processPath }));
 
         // Act
-        await reader.ReadAsync(CancellationToken.None);
+        InstallationMetadata metadata = await reader.ReadAsync(CancellationToken.None);
 
         // Assert
         fileSystem.DidNotReceiveWithAnyArgs().ResolveFinalLinkTarget(default!);
         fileSystem.Received(1).OpenReadIfExists(_metadataPath);
+        metadata.ExecutablePath.Should().Be(processPath);
     }
 
     [Fact]
@@ -182,7 +187,7 @@ public sealed class InstallationMetadataReaderTests
         InstallationMetadata metadata = await reader.ReadAsync(CancellationToken.None);
 
         // Assert
-        metadata.Should().Be(new InstallationMetadata(InstallationUpdatePolicy.InPlace));
+        metadata.Should().Be(new InstallationMetadata(InstallationUpdatePolicy.InPlace, Path.Combine(_baseDirectory, "func.exe")));
     }
 
     [Fact]

@@ -6,7 +6,6 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
 using Azure.Functions.Cli.Update;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using Semver;
@@ -36,7 +35,7 @@ public sealed class CliUpdaterTests
     public async Task UpdateAsync_HappyPath_PreloadsProcessRunnerBeforeUpdateAndVerifiesAfterSwap()
     {
         // Arrange
-        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
@@ -46,7 +45,7 @@ public sealed class CliUpdaterTests
         fileSystem.FileExists(_fakeProcessPath).Returns(true);
 
         // Act
-        await updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None);
+        await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None);
 
         // Assert: binary renamed to .old, new binary copied in
         fileSystem.Received(1).MoveFile(_fakeProcessPath, _fakeBackupPath, true);
@@ -70,7 +69,7 @@ public sealed class CliUpdaterTests
     }
 
     [Fact]
-    public async Task UpdateAsync_SymlinkedExecutable_UpdatesAndVerifiesResolvedTarget()
+    public async Task UpdateAsync_ResolvedExecutablePath_UpdatesAndVerifiesTarget()
     {
         string linkedProcessPath = Path.GetFullPath(Path.Combine("/fake", "links", "func"));
         string resolvedProcessPath = Path.GetFullPath(Path.Combine("/fake", "packages", "func", "func"));
@@ -80,18 +79,16 @@ public sealed class CliUpdaterTests
         string extractedBinary = Path.Combine(resolvedExtractDir, Path.GetFileName(resolvedProcessPath));
         IUpdateLockProvider updateLockProvider = Substitute.For<IUpdateLockProvider>();
         updateLockProvider.Acquire(resolvedInstallDir).Returns(Substitute.For<IDisposable>());
-        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             SuccessDownloadHandler(),
-            updateLockProvider,
-            linkedProcessPath);
+            updateLockProvider);
 
-        fileSystem.ResolveFinalLinkTarget(linkedProcessPath).Returns(resolvedProcessPath);
         fileSystem.CreateTempDirectory(resolvedInstallDir)
             .Returns(new TempDirectory(resolvedTempWorkDir, fileSystem), new TempDirectory(resolvedExtractDir, fileSystem));
         fileSystem.GetFiles(resolvedExtractDir).Returns([extractedBinary]);
         fileSystem.FileExists(resolvedProcessPath).Returns(true);
 
-        await updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None);
+        await updater.UpdateAsync(_stableRelease, resolvedProcessPath, progress: null, CancellationToken.None);
 
         updateLockProvider.Received(1).Acquire(resolvedInstallDir);
         fileSystem.Received(2).CreateTempDirectory(resolvedInstallDir);
@@ -99,6 +96,7 @@ public sealed class CliUpdaterTests
         fileSystem.Received(1).CopyFile(extractedBinary, resolvedProcessPath);
         fileSystem.DidNotReceive().MoveFile(linkedProcessPath, Arg.Any<string>(), Arg.Any<bool>());
         fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), linkedProcessPath);
+        fileSystem.DidNotReceiveWithAnyArgs().ResolveFinalLinkTarget(default!);
         await processRunner.Received(2).RunAsync(
             Arg.Is<ProcessRunRequest>(request => request.FileName == resolvedProcessPath && request.WorkingDirectory == resolvedInstallDir),
             CancellationToken.None);
@@ -107,7 +105,7 @@ public sealed class CliUpdaterTests
     [Fact]
     public async Task UpdateAsync_VerificationOutputWithBuildMetadata_Succeeds()
     {
-        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
@@ -115,7 +113,7 @@ public sealed class CliUpdaterTests
         fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
         fileSystem.FileExists(_fakeProcessPath).Returns(true);
 
-        await updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None);
+        await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None);
 
         fileSystem.Received(1).CopyFile(_fakeExtractedBinary, _fakeProcessPath);
     }
@@ -123,7 +121,7 @@ public sealed class CliUpdaterTests
     [Fact]
     public async Task UpdateAsync_WithProgress_ReportsDownloadBytesAndPipelinePhases()
     {
-        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
         RecordingProgress progress = new();
         List<int> downloadReadSizes = [];
@@ -145,7 +143,7 @@ public sealed class CliUpdaterTests
         fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
         fileSystem.FileExists(_fakeProcessPath).Returns(true);
 
-        await updater.UpdateAsync(_stableRelease, progress, CancellationToken.None);
+        await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress, CancellationToken.None);
 
         Assert.Collection(
             progress.Values.Where(value => value.BytesRead is null),
@@ -171,11 +169,11 @@ public sealed class CliUpdaterTests
     {
         // Arrange
         var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
-        (CliUpdater updater, _, _, _) = CreateUpdater(httpHandler: handler);
+        (CliUpdater updater, _, _) = CreateUpdater(httpHandler: handler);
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.Contains("503", ex.Message, StringComparison.Ordinal);
         Assert.Contains("again", ex.Message, StringComparison.OrdinalIgnoreCase);
@@ -185,10 +183,10 @@ public sealed class CliUpdaterTests
     public async Task UpdateAsync_DownloadTimeout_ThrowsGracefulWithRetryHint()
     {
         var handler = new StubHttpMessageHandler((_, _) => throw new OperationCanceledException("timeout"));
-        (CliUpdater updater, _, _, _) = CreateUpdater(httpHandler: handler);
+        (CliUpdater updater, _, _) = CreateUpdater(httpHandler: handler);
 
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.True(ex.IsUserError);
         Assert.Contains("Timed out", ex.Message, StringComparison.Ordinal);
@@ -199,12 +197,12 @@ public sealed class CliUpdaterTests
     [Fact]
     public async Task UpdateAsync_CallerCancellation_PropagatesCancellation()
     {
-        (CliUpdater updater, _, _, _) = CreateUpdater(httpHandler: SuccessDownloadHandler());
+        (CliUpdater updater, _, _) = CreateUpdater(httpHandler: SuccessDownloadHandler());
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, cancellation.Token));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, cancellation.Token));
     }
 
     [Fact]
@@ -213,12 +211,12 @@ public sealed class CliUpdaterTests
         IUpdateLockProvider updateLockProvider = Substitute.For<IUpdateLockProvider>();
         updateLockProvider.Acquire(_fakeInstallDir).Returns(_ =>
             throw new GracefulException("another update", isUserError: true));
-        (CliUpdater updater, IFileSystem fileSystem, _, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(
             httpHandler: SuccessDownloadHandler(),
             updateLockProvider);
 
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.Equal("another update", ex.Message);
         fileSystem.DidNotReceive().CreateTempDirectory(Arg.Any<string>());
@@ -237,11 +235,11 @@ public sealed class CliUpdaterTests
         IUpdateLockProvider lockProvider = Substitute.For<IUpdateLockProvider>();
         IDisposable updateLock = Substitute.For<IDisposable>();
         lockProvider.Acquire(_fakeInstallDir).Returns(updateLock);
-        (CliUpdater updater, IFileSystem fileSystem, _, _) = CreateUpdater(handler, lockProvider);
+        (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(handler, lockProvider);
         ReadDownloadBody(fileSystem);
 
         var ex = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.True(ex.IsUserError);
         Assert.Contains("Timed out", ex.Message, StringComparison.Ordinal);
@@ -262,11 +260,11 @@ public sealed class CliUpdaterTests
         {
             Content = new FailingHttpContent(failure, failOnOpen, cancellation.Cancel),
         });
-        (CliUpdater updater, IFileSystem fileSystem, _, _) = CreateUpdater(handler);
+        (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(handler);
         ReadDownloadBody(fileSystem);
 
         var ex = await Assert.ThrowsAsync<OperationCanceledException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, cancellation.Token));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, cancellation.Token));
 
         Assert.Same(failure, ex);
         Assert.Equal(cancellation.Token, ex.CancellationToken);
@@ -275,13 +273,13 @@ public sealed class CliUpdaterTests
     [Fact]
     public async Task UpdateAsync_DownloadWriteFailure_PreservesIoError()
     {
-        (CliUpdater updater, IFileSystem fileSystem, _, _) = CreateUpdater(SuccessDownloadHandler());
+        (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(SuccessDownloadHandler());
         var failure = new IOException("disk full");
         fileSystem.SaveStreamToFileAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
             .ThrowsAsync(failure);
 
         var ex = await Assert.ThrowsAsync<IOException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.Same(failure, ex);
     }
@@ -290,7 +288,7 @@ public sealed class CliUpdaterTests
     public async Task UpdateAsync_VerificationOutputMismatch_RollsBackInstallation()
     {
         // Arrange
-        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
@@ -302,7 +300,7 @@ public sealed class CliUpdaterTests
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.Contains("Verification failed", ex.Message, StringComparison.OrdinalIgnoreCase);
 
@@ -316,7 +314,7 @@ public sealed class CliUpdaterTests
     public async Task UpdateAsync_SwapRenameFileFails_DoesNotRollbackAndRethrows()
     {
         // Arrange
-        (CliUpdater updater, IFileSystem fileSystem, _, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
@@ -328,7 +326,7 @@ public sealed class CliUpdaterTests
 
         // Act + Assert
         await Assert.ThrowsAsync<IOException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         // Swap never completed, so rollback should NOT attempt to restore backup
         fileSystem.DidNotReceive().MoveFile(_fakeBackupPath, _fakeProcessPath);
@@ -341,7 +339,7 @@ public sealed class CliUpdaterTests
         Release releaseWithChecksum = _stableRelease;
         string actualChecksum = new('b', 64);
 
-        (CliUpdater updater, IFileSystem fileSystem, _, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         fileSystem.ComputeSha256Async(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -349,7 +347,7 @@ public sealed class CliUpdaterTests
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(releaseWithChecksum, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(releaseWithChecksum, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.Contains("Checksum mismatch", ex.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(releaseWithChecksum.Sha256Checksum, ex.Message, StringComparison.Ordinal);
@@ -364,7 +362,7 @@ public sealed class CliUpdaterTests
     [Fact]
     public async Task UpdateAsync_MatchingChecksum_VerifiesBeforeExtraction()
     {
-        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
@@ -374,7 +372,7 @@ public sealed class CliUpdaterTests
         fileSystem.FileExists(_fakeProcessPath).Returns(true);
 
         // Act
-        await updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None);
+        await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None);
 
         string archivePath = Path.Combine(_fakeTempWorkDir, $"func-update.{Release.ArchiveExtension}");
         await fileSystem.Received(1).ComputeSha256Async(archivePath, CancellationToken.None);
@@ -400,7 +398,7 @@ public sealed class CliUpdaterTests
         string targetLib = Path.Combine(_fakeInstallDir, "libgrpc.so");
         string backupLib = targetLib + ".old";
 
-        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
@@ -414,7 +412,7 @@ public sealed class CliUpdaterTests
 
         // Act + Assert
         await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         // Both files were swapped
         fileSystem.Received(1).MoveFile(_fakeProcessPath, _fakeBackupPath, true);
@@ -436,7 +434,7 @@ public sealed class CliUpdaterTests
         // Arrange — MoveFile succeeds (original renamed to .old) but CopyFile
         // throws (e.g. disk full). The entry is tracked before CopyFile so
         // rollback knows to restore the backup.
-        (CliUpdater updater, IFileSystem fileSystem, _, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
@@ -448,7 +446,7 @@ public sealed class CliUpdaterTests
 
         // Act + Assert
         await Assert.ThrowsAsync<IOException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         // The original was renamed to .old successfully
         fileSystem.Received(1).MoveFile(_fakeProcessPath, _fakeBackupPath, true);
@@ -462,14 +460,14 @@ public sealed class CliUpdaterTests
     public async Task UpdateAsync_EmptyArchive_ThrowsGraceful()
     {
         // Arrange
-        (CliUpdater updater, IFileSystem fileSystem, _, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         fileSystem.GetFiles(_fakeExtractDir).Returns([]);
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.Contains("empty", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
@@ -480,14 +478,14 @@ public sealed class CliUpdaterTests
         // Arrange — simulate an extracted file that escapes the extract directory
         string maliciousPath = Path.GetFullPath(Path.Combine(_fakeExtractDir, "..", "etc", "crontab"));
 
-        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner, _) = CreateUpdater(
+        (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
         fileSystem.GetFiles(_fakeExtractDir).Returns([maliciousPath]);
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, progress: null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.Contains("escapes the install directory", ex.Message, StringComparison.OrdinalIgnoreCase);
 
@@ -503,13 +501,13 @@ public sealed class CliUpdaterTests
     [InlineData(null, false, true)]
     public async Task UpdateAsync_PreflightProcessFailure_DoesNotStageOrSwap(int? exitCode, bool timedOut, bool executableNotFound)
     {
-        var (updater, fileSystem, processRunner, _) = CreateUpdater(SuccessDownloadHandler());
+        var (updater, fileSystem, processRunner) = CreateUpdater(SuccessDownloadHandler());
         fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
             .Returns(new ProcessOutcome(exitCode, "5.1.0", "failed", timedOut, executableNotFound));
 
         var exception = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, CancellationToken.None));
 
         Assert.Contains("before updating", exception.Message, StringComparison.Ordinal);
         fileSystem.DidNotReceive().CreateTempDirectory(Arg.Any<string>());
@@ -524,7 +522,7 @@ public sealed class CliUpdaterTests
     [InlineData(null, false, true)]
     public async Task UpdateAsync_VerificationProcessFailure_RollsBack(int? exitCode, bool timedOut, bool executableNotFound)
     {
-        var (updater, fileSystem, processRunner, _) = CreateUpdater(SuccessDownloadHandler());
+        var (updater, fileSystem, processRunner) = CreateUpdater(SuccessDownloadHandler());
         fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
         fileSystem.FileExists(_fakeProcessPath).Returns(true);
         fileSystem.FileExists(_fakeBackupPath).Returns(true);
@@ -532,7 +530,7 @@ public sealed class CliUpdaterTests
             .Returns(OkOutcome("5.0.0\n"), new ProcessOutcome(exitCode, "5.1.0", "failed", timedOut, executableNotFound));
 
         var exception = await Assert.ThrowsAsync<GracefulException>(
-            () => updater.UpdateAsync(_stableRelease, null, CancellationToken.None));
+            () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, CancellationToken.None));
 
         Assert.Contains("after installing", exception.Message, StringComparison.Ordinal);
         fileSystem.Received(1).CopyFile(_fakeExtractedBinary, _fakeProcessPath);
@@ -545,7 +543,7 @@ public sealed class CliUpdaterTests
         var lockProvider = Substitute.For<IUpdateLockProvider>();
         var updateLock = Substitute.For<IDisposable>();
         lockProvider.Acquire(_fakeInstallDir).Returns(updateLock);
-        var (updater, fileSystem, processRunner, _) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
+        var (updater, fileSystem, processRunner) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
         fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
         using var cancellation = new CancellationTokenSource();
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), cancellation.Token).Returns(_ =>
@@ -554,7 +552,7 @@ public sealed class CliUpdaterTests
             return Task.FromCanceled<ProcessOutcome>(cancellation.Token);
         });
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.UpdateAsync(_stableRelease, null, cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, cancellation.Token));
 
         fileSystem.DidNotReceive().CreateTempDirectory(Arg.Any<string>());
         fileSystem.DidNotReceive().MoveFile(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>());
@@ -570,7 +568,7 @@ public sealed class CliUpdaterTests
         var lockProvider = Substitute.For<IUpdateLockProvider>();
         var updateLock = Substitute.For<IDisposable>();
         lockProvider.Acquire(_fakeInstallDir).Returns(updateLock);
-        var (updater, fileSystem, processRunner, _) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
+        var (updater, fileSystem, processRunner) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
         fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
         fileSystem.FileExists(_fakeProcessPath).Returns(true);
         fileSystem.FileExists(_fakeBackupPath).Returns(true);
@@ -586,11 +584,11 @@ public sealed class CliUpdaterTests
 
         if (cancelled)
         {
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.UpdateAsync(_stableRelease, null, cancellation.Token));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, cancellation.Token));
         }
         else
         {
-            await Assert.ThrowsAsync<IOException>(() => updater.UpdateAsync(_stableRelease, null, cancellation.Token));
+            await Assert.ThrowsAsync<IOException>(() => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, cancellation.Token));
         }
 
         fileSystem.Received(1).MoveFile(_fakeBackupPath, _fakeProcessPath);
@@ -600,7 +598,7 @@ public sealed class CliUpdaterTests
     [Fact]
     public async Task UpdateAsync_CancelledBetweenCopies_RollsBackChangedFilesOnly()
     {
-        var (updater, fileSystem, _, _) = CreateUpdater(SuccessDownloadHandler());
+        var (updater, fileSystem, _) = CreateUpdater(SuccessDownloadHandler());
         string secondFile = Path.Combine(_fakeExtractDir, "second-file");
         fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary, secondFile]);
         fileSystem.FileExists(_fakeProcessPath).Returns(true);
@@ -608,7 +606,7 @@ public sealed class CliUpdaterTests
         using var cancellation = new CancellationTokenSource();
         fileSystem.When(fs => fs.CopyFile(_fakeExtractedBinary, _fakeProcessPath)).Do(_ => cancellation.Cancel());
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.UpdateAsync(_stableRelease, null, cancellation.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, cancellation.Token));
 
         fileSystem.Received(1).MoveFile(_fakeBackupPath, _fakeProcessPath);
         fileSystem.DidNotReceive().CopyFile(secondFile, Arg.Any<string>());
@@ -618,21 +616,44 @@ public sealed class CliUpdaterTests
     public async Task UpdateAsync_NullRelease_ThrowsBeforeAcquiringLock()
     {
         var lockProvider = Substitute.For<IUpdateLockProvider>();
-        var (updater, _, _, _) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
+        var (updater, _, _) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
 
-        await Assert.ThrowsAsync<ArgumentNullException>(() => updater.UpdateAsync(null!, null, CancellationToken.None));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => updater.UpdateAsync(null!, _fakeProcessPath, null, CancellationToken.None));
 
+        lockProvider.DidNotReceive().Acquire(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task UpdateAsync_NullBinaryPath_ThrowsBeforeAcquiringLock()
+    {
+        var lockProvider = Substitute.For<IUpdateLockProvider>();
+        var (updater, _, _) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => updater.UpdateAsync(_stableRelease, null!, null, CancellationToken.None));
+
+        lockProvider.DidNotReceive().Acquire(Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task UpdateAsync_EmptyBinaryPath_ThrowsBeforeAcquiringLock()
+    {
+        var lockProvider = Substitute.For<IUpdateLockProvider>();
+        var (updater, _, _) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
+
+        var exception = await Assert.ThrowsAsync<GracefulException>(
+            () => updater.UpdateAsync(_stableRelease, string.Empty, null, CancellationToken.None));
+
+        Assert.True(exception.IsUserError);
         lockProvider.DidNotReceive().Acquire(Arg.Any<string>());
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
 
-    private static (CliUpdater Updater, IFileSystem FileSystem, IProcessRunner ProcessRunner, CliEnvironmentOptions Environment)
-        CreateUpdater(StubHttpMessageHandler httpHandler, IUpdateLockProvider? updateLockProvider = null, string? processPath = null)
+    private static (CliUpdater Updater, IFileSystem FileSystem, IProcessRunner ProcessRunner)
+        CreateUpdater(StubHttpMessageHandler httpHandler, IUpdateLockProvider? updateLockProvider = null)
     {
         IFileSystem fileSystem = Substitute.For<IFileSystem>();
-        var environment = new CliEnvironmentOptions { ProcessPath = processPath ?? _fakeProcessPath };
-        fileSystem.ResolveFinalLinkTarget(Arg.Any<string>()).Returns((string?)null);
         IProcessRunner processRunner = Substitute.For<IProcessRunner>();
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>()).Returns(OkOutcome("5.1.0\n"));
         fileSystem.ComputeSha256Async(Arg.Any<string>(), Arg.Any<CancellationToken>())
@@ -658,11 +679,10 @@ public sealed class CliUpdaterTests
         CliUpdater updater = new(
             httpClientFactory,
             fileSystem,
-            Options.Create(environment),
             processRunner,
             updateLockProvider,
             NullLogger<CliUpdater>.Instance);
-        return (updater, fileSystem, processRunner, environment);
+        return (updater, fileSystem, processRunner);
     }
 
     private static void ReadDownloadBody(IFileSystem fileSystem)
