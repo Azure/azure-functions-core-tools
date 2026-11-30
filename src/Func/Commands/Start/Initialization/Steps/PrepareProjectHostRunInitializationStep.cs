@@ -98,12 +98,12 @@ internal sealed class PrepareProjectHostRunInitializationStep(
                 isUserError: true);
         }
 
-        if (localSettings.SkippedNonStringValueNames.Count > 0)
+        if (localSettings.SkippedValueNames.Count > 0)
         {
-            string names = string.Join(", ", localSettings.SkippedNonStringValueNames.Select(name => $"'{name}'"));
+            string names = string.Join(", ", localSettings.SkippedValueNames.Select(name => $"'{name}'"));
             await context.ReportLogAsync(
-                $"Skipping {names} from local.settings.json: values must be strings. "
-                    + "Quote numbers and booleans, and store each nested value as its own string setting.",
+                $"Skipping {names} from local.settings.json: values must be strings, numbers, or booleans. "
+                    + "Store each nested value as its own setting.",
                 FunctionsReportSeverity.Warning,
                 cancellationToken);
         }

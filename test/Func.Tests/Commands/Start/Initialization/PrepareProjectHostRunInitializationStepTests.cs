@@ -164,15 +164,16 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     }
 
     [Fact]
-    public async Task NonStringValues_WarnOnceListingKeysAndContinueStartup()
+    public async Task UnsupportedValues_WarnOnceListingKeysAndContinueStartup()
     {
-        SetLocalSettingsJson("""{ "Values": { "Kept": "value", "Nested": { "Child": "x" }, "Flag": true } }""");
+        SetLocalSettingsJson("""{ "Values": { "Kept": "value", "Port": 7071, "Nested": { "Child": "x" }, "List": [] } }""");
         StartInitializationStepContext context = NewContext();
 
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables["Kept"].Should().Be("value");
-        Warnings.Should().ContainSingle(m => m.Contains("Skipping 'Nested', 'Flag' from local.settings.json") && m.Contains("must be strings"));
+        context.State.HostRunContext!.EnvironmentVariables["Port"].Should().Be("7071");
+        Warnings.Should().ContainSingle(m => m.Contains("Skipping 'Nested', 'List' from local.settings.json"));
     }
 
     [Theory]

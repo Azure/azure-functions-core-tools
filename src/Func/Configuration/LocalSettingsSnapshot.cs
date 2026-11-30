@@ -18,7 +18,7 @@ internal sealed class LocalSettingsSnapshot
 
     public string? LoadError { get; init; }
 
-    public IReadOnlyList<string> SkippedNonStringValueNames { get; init; } = [];
+    public IReadOnlyList<string> SkippedValueNames { get; init; } = [];
 
     public bool HasNonObjectValues { get; init; }
 
