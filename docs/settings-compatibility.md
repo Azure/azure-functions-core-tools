@@ -46,6 +46,12 @@ separate work.
   `@Microsoft.KeyVault(SecretUri=...)` are not resolved. `func run` warns and
   passes the reference text to the app unchanged. v4 resolved them with the
   signed-in Azure identity.
+- **`ConnectionStrings`:** not loaded. v4 exposed each entry to the host as
+  `ConnectionStrings:<name>`; v5 reads only `Values` and `Host`, so code that
+  calls `GetConnectionString` gets nothing locally. Until
+  [#5804](https://github.com/Azure/azure-functions-core-tools/issues/5804) is
+  resolved, set each one as `ConnectionStrings__<name>` in `Values` or the
+  environment, which .NET configuration reads as `ConnectionStrings:<name>`.
 - **File location:** `func run` reads `local.settings.json` only from the
   project folder. v4 searched parent folders; v5 does not, and the project
   itself is not resolved from a subfolder. Run `func run` from the project
