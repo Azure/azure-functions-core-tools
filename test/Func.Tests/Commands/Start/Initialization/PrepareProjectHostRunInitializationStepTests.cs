@@ -172,7 +172,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables["Kept"].Should().Be("value");
-        Warnings.Should().ContainSingle(m => m.Contains("""["Nested","Flag"]""") && m.Contains("must be strings"));
+        Warnings.Should().ContainSingle(m => m.Contains("Skipping 'Nested', 'Flag' from local.settings.json") && m.Contains("must be strings"));
     }
 
     [Theory]

@@ -100,9 +100,9 @@ internal sealed class PrepareProjectHostRunInitializationStep(
 
         if (localSettings.SkippedNonStringValueNames.Count > 0)
         {
-            string names = string.Join(",", localSettings.SkippedNonStringValueNames.Select(name => $"\"{name}\""));
+            string names = string.Join(", ", localSettings.SkippedNonStringValueNames.Select(name => $"'{name}'"));
             await context.ReportLogAsync(
-                $"Skipping the following keys [{names}] from local.settings.json: values must be strings. "
+                $"Skipping {names} from local.settings.json: values must be strings. "
                     + "Quote numbers and booleans, and store each nested value as its own string setting.",
                 FunctionsReportSeverity.Warning,
                 cancellationToken);
