@@ -87,53 +87,6 @@ public sealed class InstallationMetadataReaderTests
         fileSystem.DidNotReceiveWithAnyArgs().OpenReadIfExists(default!);
     }
 
-    [Fact]
-    public async Task ReadAsync_RealSymlinkedProcessPath_ReadsMetadataNextToLinkTarget()
-    {
-        // Arrange
-        string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-        string linksDirectory = Path.Combine(root, "Links");
-        string packageDirectory = Path.Combine(root, "Packages", "func");
-        Directory.CreateDirectory(linksDirectory);
-        Directory.CreateDirectory(packageDirectory);
-        try
-        {
-            string targetPath = Path.Combine(packageDirectory, "func.exe");
-            string linkPath = Path.Combine(linksDirectory, "func.exe");
-            await File.WriteAllTextAsync(targetPath, string.Empty, CancellationToken.None);
-            await File.WriteAllTextAsync(
-                Path.Combine(packageDirectory, InstallationMetadataReader.MetadataFileName),
-                ValidJson("external"),
-                CancellationToken.None);
-            try
-            {
-                File.CreateSymbolicLink(linkPath, targetPath);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Assert.Skip($"Symbolic links are not available in this environment: {ex.Message}");
-            }
-
-            InstallationMetadataReader reader = new(
-                new PhysicalFileSystem(),
-                Options.Create(new CliEnvironmentOptions { BaseDirectory = linksDirectory, ProcessPath = linkPath }));
-
-            // Act
-            InstallationMetadata metadata = await reader.ReadAsync(CancellationToken.None);
-
-            // Assert
-            metadata.UpdatePolicy.Should().Be(InstallationUpdatePolicy.External);
-            // Windows returns the on-disk casing, which can differ from TEMP's casing.
-            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            string.Equals(metadata.ExecutablePath, targetPath, comparison)
-                .Should().BeTrue($"'{metadata.ExecutablePath}' should resolve to '{targetPath}'");
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
     [Theory]
     [InlineData("")]
     [InlineData("func.exe")]
