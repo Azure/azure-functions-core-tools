@@ -104,6 +104,14 @@ internal sealed class InstallationMetadataReader(
 
     private string GetMetadataPath()
     {
+        // Windows apphosts don't resolve file symlinks (e.g. WinGet portable aliases), so
+        // AppContext.BaseDirectory points at the link's folder instead of the install.
+        string processPath = _environment.ProcessPath;
+        if (Path.IsPathFullyQualified(processPath) && _fileSystem.ResolveFinalLinkTarget(processPath) is { } linkTarget)
+        {
+            return Path.Combine(Path.GetDirectoryName(linkTarget)!, MetadataFileName);
+        }
+
         string baseDirectory = _environment.BaseDirectory;
         if (string.IsNullOrWhiteSpace(baseDirectory) || !Path.IsPathFullyQualified(baseDirectory))
         {

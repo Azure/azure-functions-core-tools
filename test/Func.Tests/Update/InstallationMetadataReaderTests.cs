@@ -49,10 +49,111 @@ public sealed class InstallationMetadataReaderTests
     }
 
     [Fact]
+    public async Task ReadAsync_ProcessPathIsSymlink_ReadsMetadataNextToLinkTarget()
+    {
+        // Arrange
+        string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "func.exe"));
+        string targetDirectory = Path.GetFullPath(Path.Combine("fake", "packages", "func"));
+        string targetMetadataPath = Path.Combine(targetDirectory, InstallationMetadataReader.MetadataFileName);
+        (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader(linkPath);
+        fileSystem.ResolveFinalLinkTarget(linkPath).Returns(Path.Combine(targetDirectory, "func.exe"));
+        fileSystem.OpenReadIfExists(targetMetadataPath)
+            .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(ValidJson("external"))));
+
+        // Act
+        InstallationMetadata metadata = await reader.ReadAsync(CancellationToken.None);
+
+        // Assert
+        metadata.UpdatePolicy.Should().Be(InstallationUpdatePolicy.External);
+        fileSystem.DidNotReceive().OpenReadIfExists(_metadataPath);
+    }
+
+    [Fact]
+    public async Task ReadAsync_ProcessPathLinkCannotBeResolved_PropagatesIOException()
+    {
+        // Arrange
+        string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "func.exe"));
+        (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader(linkPath);
+        fileSystem.ResolveFinalLinkTarget(linkPath).Returns<string?>(_ => throw new IOException("broken link"));
+
+        // Act
+        Func<Task> act = () => reader.ReadAsync(CancellationToken.None);
+
+        // Assert
+        await act.Should().ThrowAsync<IOException>().WithMessage("*broken link*");
+        fileSystem.DidNotReceiveWithAnyArgs().OpenReadIfExists(default!);
+    }
+
+    [Fact]
+    public async Task ReadAsync_RealSymlinkedProcessPath_ReadsMetadataNextToLinkTarget()
+    {
+        // Arrange
+        string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        string linksDirectory = Path.Combine(root, "Links");
+        string packageDirectory = Path.Combine(root, "Packages", "func");
+        Directory.CreateDirectory(linksDirectory);
+        Directory.CreateDirectory(packageDirectory);
+        try
+        {
+            string targetPath = Path.Combine(packageDirectory, "func.exe");
+            string linkPath = Path.Combine(linksDirectory, "func.exe");
+            await File.WriteAllTextAsync(targetPath, string.Empty, CancellationToken.None);
+            await File.WriteAllTextAsync(
+                Path.Combine(packageDirectory, InstallationMetadataReader.MetadataFileName),
+                ValidJson("external"),
+                CancellationToken.None);
+            try
+            {
+                File.CreateSymbolicLink(linkPath, targetPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Assert.Skip($"Symbolic links are not available in this environment: {ex.Message}");
+            }
+
+            InstallationMetadataReader reader = new(
+                new PhysicalFileSystem(),
+                Options.Create(new CliEnvironmentOptions { BaseDirectory = linksDirectory, ProcessPath = linkPath }));
+
+            // Act
+            InstallationMetadata metadata = await reader.ReadAsync(CancellationToken.None);
+
+            // Assert
+            metadata.UpdatePolicy.Should().Be(InstallationUpdatePolicy.External);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("func.exe")]
+    public async Task ReadAsync_ProcessPathNotFullyQualified_ReadsFromApplicationBaseDirectory(string processPath)
+    {
+        // Arrange
+        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.OpenReadIfExists(_metadataPath)
+            .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(ValidJson("in-place"))));
+        InstallationMetadataReader reader = new(
+            fileSystem,
+            Options.Create(new CliEnvironmentOptions { BaseDirectory = _baseDirectory, ProcessPath = processPath }));
+
+        // Act
+        await reader.ReadAsync(CancellationToken.None);
+
+        // Assert
+        fileSystem.DidNotReceiveWithAnyArgs().ResolveFinalLinkTarget(default!);
+        fileSystem.Received(1).OpenReadIfExists(_metadataPath);
+    }
+
+    [Fact]
     public async Task ReadAsync_DefaultEnvironmentOptions_ReadsFromAppContextBaseDirectory()
     {
         // Arrange
         IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.ResolveFinalLinkTarget(Arg.Any<string>()).Returns((string?)null);
         string metadataPath = Path.Combine(AppContext.BaseDirectory, InstallationMetadataReader.MetadataFileName);
         fileSystem.OpenReadIfExists(metadataPath)
             .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(ValidJson("in-place"))));
@@ -205,6 +306,7 @@ public sealed class InstallationMetadataReaderTests
     {
         // Arrange
         IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.ResolveFinalLinkTarget(Arg.Any<string>()).Returns((string?)null);
         InstallationMetadataReader reader = new(
             fileSystem,
             Options.Create(new CliEnvironmentOptions { BaseDirectory = baseDirectory }));
@@ -272,13 +374,18 @@ public sealed class InstallationMetadataReaderTests
         _invalidUtf8,
     ];
 
-    private static (InstallationMetadataReader Reader, IFileSystem FileSystem) CreateReader()
+    private static (InstallationMetadataReader Reader, IFileSystem FileSystem) CreateReader(string? processPath = null)
     {
         IFileSystem fileSystem = Substitute.For<IFileSystem>();
         fileSystem.OpenReadIfExists(Arg.Any<string>()).Returns((Stream?)null);
+        fileSystem.ResolveFinalLinkTarget(Arg.Any<string>()).Returns((string?)null);
         InstallationMetadataReader reader = new(
             fileSystem,
-            Options.Create(new CliEnvironmentOptions { BaseDirectory = _baseDirectory }));
+            Options.Create(new CliEnvironmentOptions
+            {
+                BaseDirectory = _baseDirectory,
+                ProcessPath = processPath ?? Path.Combine(_baseDirectory, "func.exe"),
+            }));
         return (reader, fileSystem);
     }
 

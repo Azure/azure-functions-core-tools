@@ -156,6 +156,14 @@ internal sealed class PhysicalFileSystem : IFileSystem
     public DateTime GetLastWriteTimeUtc(string path) =>
         Directory.Exists(path) ? Directory.GetLastWriteTimeUtc(path) : File.GetLastWriteTimeUtc(path);
 
+    /// <inheritdoc />
+    public string? ResolveFinalLinkTarget(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+        return File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName;
+    }
+
     // ── Archive operations ──────────────────────────────────────────────────
 
     /// <inheritdoc />

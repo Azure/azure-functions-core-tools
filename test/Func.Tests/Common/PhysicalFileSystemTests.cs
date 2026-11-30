@@ -50,4 +50,43 @@ public sealed class PhysicalFileSystemTests : IDisposable
         // Assert
         stream.Should().BeNull();
     }
+
+    [Fact]
+    public void ResolveFinalLinkTarget_ChainedSymlinks_ReturnsFinalTarget()
+    {
+        // Arrange
+        string targetPath = Path.Combine(_tempDirectory, "func.exe");
+        File.WriteAllText(targetPath, string.Empty);
+        string intermediatePath = Path.Combine(_tempDirectory, "intermediate.exe");
+        string linkPath = Path.Combine(_tempDirectory, "link.exe");
+        try
+        {
+            File.CreateSymbolicLink(intermediatePath, targetPath);
+            File.CreateSymbolicLink(linkPath, intermediatePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip($"Symbolic links are not available in this environment: {ex.Message}");
+        }
+
+        // Act
+        string? resolved = _fileSystem.ResolveFinalLinkTarget(linkPath);
+
+        // Assert
+        resolved.Should().Be(targetPath);
+    }
+
+    [Fact]
+    public void ResolveFinalLinkTarget_RegularFile_ReturnsNull()
+    {
+        // Arrange
+        string path = Path.Combine(_tempDirectory, "func.exe");
+        File.WriteAllText(path, string.Empty);
+
+        // Act
+        string? resolved = _fileSystem.ResolveFinalLinkTarget(path);
+
+        // Assert
+        resolved.Should().BeNull();
+    }
 }

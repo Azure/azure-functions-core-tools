@@ -145,6 +145,14 @@ internal interface IFileSystem
     /// <returns>The last write time in UTC.</returns>
     public DateTime GetLastWriteTimeUtc(string path);
 
+    /// <summary>
+    /// Follows the file symbolic link at <paramref name="path"/> to its final target.
+    /// </summary>
+    /// <param name="path">The file path that may be a symbolic link.</param>
+    /// <returns>The full path of the final link target, or <see langword="null"/> if the path is not a link.</returns>
+    /// <exception cref="IOException">The link chain could not be resolved.</exception>
+    public string? ResolveFinalLinkTarget(string path);
+
     // ── Archive operations ──────────────────────────────────────────────────
 
     /// <summary>
