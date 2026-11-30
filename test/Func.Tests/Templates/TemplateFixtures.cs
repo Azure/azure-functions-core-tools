@@ -41,7 +41,19 @@ internal static class TemplateFixtures
         dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction));
+            new FuncTemplateComponentsProvider(
+                [dispatcher, .. components ?? [], JsonReaderComponent()], [], interaction));
+    }
+
+    /// <summary>
+    /// Creates the template JSON reader component that <c>AddTemplating</c> registers in production.
+    /// </summary>
+    public static ICoreTemplateComponent JsonReaderComponent()
+    {
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ITemplateJsonReader));
+        component.Instance.Returns(new TemplateJsonReader());
+        return component;
     }
 
     /// <summary>
@@ -146,7 +158,8 @@ internal static class TemplateFixtures
         string targetFrameworkAlias = "target-framework",
         string targetFrameworkShortName = "tfm",
         string? binding = null,
-        Guid? postActionId = null)
+        Guid? postActionId = null,
+        string? constraints = null)
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
@@ -164,6 +177,7 @@ internal static class TemplateFixtures
                   }
                 ]
                 """;
+        string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
         string templateDirectory = Path.Combine(packageDirectory, "project");
         WriteTemplate(
             Path.Combine(packageDirectory, "project-alternative"),
@@ -186,7 +200,7 @@ internal static class TemplateFixtures
               "name": "Func Tests Init Project",
               "shortName": "{{shortName}}",
               "sourceName": "FunctionsProject",
-              "tags": { "type": "project", "language": "{{language}}" },
+              "tags": { "type": "project", "language": "{{language}}" },{{constraintsJson}}
               "symbols": {
                 "TargetFramework": {
                   "type": "parameter",

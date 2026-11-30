@@ -170,4 +170,5 @@ internal sealed class InstalledProjectStackCatalog
 
 internal sealed record ProjectStackRegistrationOwners(IReadOnlyList<RuntimeWorkloadInfo?> Packages);
 
-internal sealed class ProjectStackResolutionException(string message) : InvalidOperationException(message);
+internal sealed class ProjectStackResolutionException(string message, Exception? innerException = null)
+    : InvalidOperationException(message, innerException);

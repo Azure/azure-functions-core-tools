@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
 using Azure.Functions.Cli.Common;
 
 namespace Azure.Functions.Cli.Templates.Engine;
@@ -37,7 +38,8 @@ internal sealed record TemplateEngineContext
 /// </summary>
 internal sealed record TemplateEngineProjectContext
 {
-    public TemplateEngineProjectContext(WorkingDirectory rootDirectory, string? stack, string? language = null)
+    public TemplateEngineProjectContext(WorkingDirectory rootDirectory, string? stack, string? language = null,
+        IReadOnlyDictionary<string, string>? attributes = null)
     {
         ArgumentNullException.ThrowIfNull(rootDirectory);
         if (stack is not null)
@@ -53,6 +55,9 @@ internal sealed record TemplateEngineProjectContext
         RootDirectory = rootDirectory;
         Stack = stack;
         Language = language;
+        Attributes = new ReadOnlyDictionary<string, string>(attributes is null
+            ? [with(StringComparer.OrdinalIgnoreCase)]
+            : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
     }
 
     public WorkingDirectory RootDirectory { get; }
@@ -66,6 +71,32 @@ internal sealed record TemplateEngineProjectContext
     /// Project language, or <c>null</c> when the command did not resolve one.
     /// </summary>
     public string? Language { get; }
+
+    public IReadOnlyDictionary<string, string> Attributes { get; }
+
+    public bool Equals(TemplateEngineProjectContext? other)
+        => other is not null
+            && EqualityComparer<WorkingDirectory>.Default.Equals(RootDirectory, other.RootDirectory)
+            && string.Equals(Stack, other.Stack, StringComparison.Ordinal)
+            && string.Equals(Language, other.Language, StringComparison.Ordinal)
+            && Attributes.Count == other.Attributes.Count
+            && Attributes.All(pair => other.Attributes.TryGetValue(pair.Key, out string? value)
+                && string.Equals(pair.Value, value, StringComparison.Ordinal));
+
+    public override int GetHashCode()
+    {
+        HashCode hash = new();
+        hash.Add(RootDirectory);
+        hash.Add(Stack, StringComparer.Ordinal);
+        hash.Add(Language, StringComparer.Ordinal);
+        foreach ((string key, string value) in Attributes.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase))
+        {
+            hash.Add(key, StringComparer.OrdinalIgnoreCase);
+            hash.Add(value, StringComparer.Ordinal);
+        }
+
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>
