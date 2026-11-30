@@ -54,78 +54,12 @@ internal static class TemplateEngineExtensions
             ITemplateInfo template, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(template);
-            if (!settings.TryGetMountPoint(template.MountPointUri, out IMountPoint? mount) || mount is null)
-            {
-                throw new IOException($"Could not mount template source '{template.MountPointUri}'.");
-            }
+            ITemplateJsonReader reader = settings.Components.OfType<ITemplateJsonReader>().FirstOrDefault()
+                ?? throw new InvalidOperationException(
+                    "The template JSON reader is not registered. Register templating services with AddTemplating.");
 
-            using (mount)
-            {
-                IFile? file = mount.FileInfo(template.ConfigPlace);
-                if (file is null || !file.Exists)
-                {
-                    throw new FileNotFoundException("The template configuration was not found.", template.ConfigPlace);
-                }
-
-                using Stream stream = file.OpenRead();
-                using JsonDocument document = await JsonDocument.ParseAsync(stream,
-                    new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip },
-                    cancellationToken);
-                if (document.RootElement.ValueKind != JsonValueKind.Object)
-                {
-                    return "template.json must be an object.";
-                }
-
-                bool found = false;
-                foreach (JsonProperty property in document.RootElement.EnumerateObject())
-                {
-                    if (!property.Name.Equals("constraints", StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    if (found || property.Value.ValueKind != JsonValueKind.Object)
-                    {
-                        return "'constraints' must be declared once as an object.";
-                    }
-
-                    found = true;
-
-                    // Native parsing keeps one of each repeated entry name and one case-insensitive 'type' or 'args',
-                    // silently dropping the rest.
-                    HashSet<string> entries = [with(StringComparer.Ordinal)];
-                    foreach (JsonProperty entry in property.Value.EnumerateObject())
-                    {
-                        if (!entries.Add(entry.Name))
-                        {
-                            return $"Constraint '{entry.Name}' is declared more than once.";
-                        }
-
-                        if (entry.Value.ValueKind != JsonValueKind.Object)
-                        {
-                            return $"Constraint '{entry.Name}' must be an object with a non-empty 'type'.";
-                        }
-
-                        JsonProperty[] types = FieldsIgnoringCase(entry.Value, "type");
-                        if (types.Length != 1 || types[0].Value.ValueKind != JsonValueKind.String
-                            || string.IsNullOrWhiteSpace(types[0].Value.GetString()))
-                        {
-                            return $"Constraint '{entry.Name}' must declare one non-empty string 'type'.";
-                        }
-
-                        if (FieldsIgnoringCase(entry.Value, "args").Length > 1)
-                        {
-                            return $"Constraint '{entry.Name}' must declare 'args' at most once.";
-                        }
-                    }
-                }
-            }
-
-            return null;
-
-            static JsonProperty[] FieldsIgnoringCase(JsonElement element, string name) =>
-                [.. element.EnumerateObject()
-                    .Where(field => field.Name.Equals(name, StringComparison.OrdinalIgnoreCase))];
+            using JsonDocument document = await reader.ReadAsync(settings, template, cancellationToken);
+            return FindMalformedConstraints(document.RootElement);
         }
 
         /// <summary>
@@ -194,5 +128,63 @@ internal static class TemplateEngineExtensions
                     $"Could not read host configuration for template '{template.Identity}' at '{template.HostConfigPlace}'.", exception);
             }
         }
+    }
+
+    private static string? FindMalformedConstraints(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            return "template.json must be an object.";
+        }
+
+        bool found = false;
+        foreach (JsonProperty property in root.EnumerateObject())
+        {
+            if (!property.Name.Equals("constraints", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (found || property.Value.ValueKind != JsonValueKind.Object)
+            {
+                return "'constraints' must be declared once as an object.";
+            }
+
+            found = true;
+
+            // Native parsing keeps one of each repeated entry name and one case-insensitive 'type' or 'args',
+            // silently dropping the rest.
+            HashSet<string> entries = [with(StringComparer.Ordinal)];
+            foreach (JsonProperty entry in property.Value.EnumerateObject())
+            {
+                if (!entries.Add(entry.Name))
+                {
+                    return $"Constraint '{entry.Name}' is declared more than once.";
+                }
+
+                if (entry.Value.ValueKind != JsonValueKind.Object)
+                {
+                    return $"Constraint '{entry.Name}' must be an object with a non-empty 'type'.";
+                }
+
+                JsonProperty[] types = FieldsIgnoringCase(entry.Value, "type");
+                if (types.Length != 1 || types[0].Value.ValueKind != JsonValueKind.String
+                    || string.IsNullOrWhiteSpace(types[0].Value.GetString()))
+                {
+                    return $"Constraint '{entry.Name}' must declare one non-empty string 'type'.";
+                }
+
+                if (FieldsIgnoringCase(entry.Value, "args").Length > 1)
+                {
+                    return $"Constraint '{entry.Name}' must declare 'args' at most once.";
+                }
+            }
+        }
+
+        return null;
+
+        static JsonProperty[] FieldsIgnoringCase(JsonElement element, string name) =>
+            [.. element.EnumerateObject()
+                .Where(field => field.Name.Equals(name, StringComparison.OrdinalIgnoreCase))];
     }
 }

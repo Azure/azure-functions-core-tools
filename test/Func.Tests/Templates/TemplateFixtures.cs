@@ -35,7 +35,19 @@ internal static class TemplateFixtures
         string home, IEnumerable<ICoreTemplateComponent>? components = null)
         => new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider(components ?? [], [], Substitute.For<IInteractionService>()));
+            new FuncTemplateComponentsProvider(
+                [.. components ?? [], JsonReaderComponent()], [], Substitute.For<IInteractionService>()));
+
+    /// <summary>
+    /// Creates the template JSON reader component that <c>AddTemplating</c> registers in production.
+    /// </summary>
+    public static ICoreTemplateComponent JsonReaderComponent()
+    {
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ITemplateJsonReader));
+        component.Instance.Returns(new TemplateJsonReader());
+        return component;
+    }
 
     /// <summary>
     /// Writes a folder package with one item template, one basic project template, and two templates without an item

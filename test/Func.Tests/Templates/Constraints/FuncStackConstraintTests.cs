@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.ObjectModel;
+using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -170,6 +171,24 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         File.ReadAllText(Path.Combine(output, "Function.txt")).Should().Be("model=v4");
+    }
+
+    [Fact]
+    public async Task FindMalformedConstraints_RepeatedDeclarationFromReader_IsRejected()
+    {
+        using var document = JsonDocument.Parse("""
+            {"constraints":{"stack":{"type":"func-stack","args":{"name":"python"}},
+            "stack":{"type":"func-stack","args":{"name":"node"}}}}
+            """);
+        ITemplateInfo template = Substitute.For<ITemplateInfo>();
+        IEngineEnvironmentSettings settings = Substitute.For<IEngineEnvironmentSettings>();
+        ITemplateJsonReader reader = Substitute.For<ITemplateJsonReader>();
+        reader.ReadAsync(settings, template, Arg.Any<CancellationToken>()).Returns(document);
+        settings.Components.OfType<ITemplateJsonReader>().Returns([reader]);
+
+        var error = await settings.FindMalformedConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        error.Should().Be("Constraint 'stack' is declared more than once.");
     }
 
     [Fact]

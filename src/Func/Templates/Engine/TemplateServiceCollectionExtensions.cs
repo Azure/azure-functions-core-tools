@@ -54,6 +54,7 @@ internal static class TemplateServiceCollectionExtensions
             services.TryAddSingleton<IFuncTemplateComponentProvider, FuncTemplateComponentsProvider>();
             services.TryAddSingleton<IWorkloadTemplateSource, WorkloadTemplateSource>();
             services.AddTemplateComponent<ITemplateConstraintFactory, FuncStackConstraintFactory>();
+            services.AddTemplateComponent<ITemplateJsonReader, TemplateJsonReader>();
             services.TryAddSingleton<PostActionDispatcher>();
             services.AddTemplateComponent<PostActionDispatcher, PostActionDispatcher>();
             services.AddTemplateComponent<ITemplatePackageProviderFactory, WorkloadTemplatePackageProviderFactory>();
