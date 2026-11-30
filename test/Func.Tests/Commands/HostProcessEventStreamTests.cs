@@ -35,7 +35,8 @@ public class HostProcessEventStreamTests
         entries.Length.Should().Be(3);
         entries[0].Category.Should().Be("Host.Process");
         entries[0].Level.Should().Be(LogLevel.Information);
-        entries[0].Message.Should().Contain("http://localhost:7071");
+        entries[0].Message.Should().Contain("http://0.0.0.0:7071");
+        entries[0].GetAttribute<string>(HostLogAttributeKeys.HostListenUri).Should().Be("http://0.0.0.0:7071/");
         entries[0].GetAttribute<string>(HostLogAttributeKeys.Stream).Should().Be(HostProcessStreamNames.Cli);
         entries.Should().Contain(entry =>
             entry.Message == "stdout line"
