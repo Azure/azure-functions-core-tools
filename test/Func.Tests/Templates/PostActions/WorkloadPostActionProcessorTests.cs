@@ -454,14 +454,13 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     }
 
     [Fact]
-    public async Task ProcessPostActionsAsync_WorkloadReports_UsesNoOpReporter()
+    public async Task ProcessPostActionsAsync_WorkloadReports_WritesToInteraction()
     {
         ServiceCollection services = Services();
         var processor = Processor();
         processor.ProcessAsync(Arg.Any<PostActionContext>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             PostActionContext context = call.Arg<PostActionContext>();
-            context.Reporter.Should().BeSameAs(NullFunctionsReporter.Instance);
             context.Reporter.ReportStatus("Workload status");
             context.Reporter.WriteLog("Workload error", FunctionsReportSeverity.Error);
             return Task.FromResult(false);
@@ -474,8 +473,8 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
             Template("node", "TypeScript"), Result(), false, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
-        _interaction.DidNotReceive().WriteHint("Workload status");
-        _interaction.DidNotReceive().WriteError("Workload error");
+        _interaction.Received(1).WriteHint("Workload status");
+        _interaction.Received(1).WriteError("Workload error");
         _interaction.Received().WriteError("Post action failed.");
         _interaction.Received().WriteLine("Manual instructions: Complete this manually.");
     }
