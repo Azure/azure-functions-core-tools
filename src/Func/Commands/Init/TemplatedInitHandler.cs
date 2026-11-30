@@ -139,7 +139,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 && !(context.Force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
             || (!context.Force && HasExistingFileChanges(preflight)))
         {
-            _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, preflight));
+            _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, parameters, preflight));
             return 1;
         }
 
@@ -172,7 +172,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             // Files that appeared after the dry run block creation before any project file is written.
             if (IsConflict(result))
             {
-                _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, result));
+                _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, parameters, result));
                 return 1;
             }
 
@@ -199,7 +199,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
     }
 
     private static string DescribeCreationFailure(IProjectStack stack, FuncTemplateInfo template,
-        ITemplateCreationResult result)
+        IReadOnlyDictionary<string, string> parameters, ITemplateCreationResult result)
     {
         if (IsConflict(result))
         {
@@ -208,6 +208,12 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
                 + "Use --force to replace the directory contents.";
+        }
+
+        if (result.Status == CreationResultStatus.InvalidParamValues
+            && TemplateArgumentBinder.DescribeInvalidValues(template, parameters, result.ErrorMessage) is { } invalid)
+        {
+            return invalid;
         }
 
         return DescribeTemplateFailure(stack, template, result.ErrorMessage ?? result.Status.ToString());
