@@ -165,8 +165,10 @@ The entry key (`stack` above) is arbitrary. `name` is the CLI stack ID, matched 
 `attributes` is optional. Only required attributes are compared; additional project attributes are allowed.
 Unknown arguments such as `version`, missing `type`, non-object `args` or `attributes`, and non-string attribute
 values block the selected template with **"Report this to the template author."** So do repeated declarations
-that native parsing would otherwise collapse: an entry key declared twice, or `type` or `args` repeated in one
-entry. Their casing is ignored, as in native parsing, so `Type` and `Args` are supported spellings.
+that native parsing would otherwise collapse. Identical entry keys are rejected; entry keys are compared exactly,
+so `stack` and `Stack` are two distinct entries and both are evaluated. Within an entry, the `type` and `args` field
+names match ignoring case, as in native parsing: repeating either field in any casing is rejected, and `Type` and
+`Args` are supported spellings.
 
 Project facts are stored only in `.func/config.json`:
 
