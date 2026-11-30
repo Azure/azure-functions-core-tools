@@ -19,15 +19,16 @@ extends:
       networkIsolationPolicy: Preferred, NuGet
     stages:
     - stage: EndToEnd
+      displayName: End-to-End Tests
       jobs:
       - job: dotnet_windows_x64
-        displayName: .NET end-to-end pilot (Windows x64)
+        displayName: .NET end-to-end tests (Windows x64)
         timeoutInMinutes: 45
         templateContext:
           outputParentDirectory: $(Build.ArtifactStagingDirectory)
           outputs:
           - output: pipelineArtifact
-            displayName: Retain .NET pilot test results and process output
+            displayName: Retain .NET end-to-end test results and process output
             path: $(Build.ArtifactStagingDirectory)/e2e-dotnet/results
             artifact: e2e_dotnet_windows_x64
             condition: and(succeededOrFailed(), eq(variables['E2eDotNetHasReport'], 'true'))
@@ -84,10 +85,10 @@ extends:
                 throw "Expected one test report in $results; found $($reports.Count)."
             }
             [xml]$report = Get-Content -LiteralPath $reports[0].FullName -Raw
-            $pilot = 'Azure.Functions.Cli.EndToEnd.Tests.DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'
-            $pilotResults = @($report.TestRun.Results.UnitTestResult | Where-Object testName -EQ $pilot)
-            if ($pilotResults.Count -ne 1 -or $pilotResults[0].outcome -ne 'Passed') {
-                throw "Expected $pilot to run and pass exactly once."
+            $journeyTest = 'Azure.Functions.Cli.EndToEnd.Tests.DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'
+            $journeyResults = @($report.TestRun.Results.UnitTestResult | Where-Object testName -EQ $journeyTest)
+            if ($journeyResults.Count -ne 1 -or $journeyResults[0].outcome -ne 'Passed') {
+                throw "Expected $journeyTest to run and pass exactly once."
             }
           displayName: Pack workloads and run the .NET end-to-end tests
           env:

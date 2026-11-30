@@ -16,10 +16,10 @@ public sealed class DotNetJourneyTests(ITestOutputHelper output)
     private const string DotNetPackageId = "Azure.Functions.Cli.Workloads.DotNet";
     private const string HostPackageId = "Azure.Functions.Cli.Workloads.Host";
 
-    public static bool PilotRequested => Environment.GetEnvironmentVariable(DotNetPackageVariable) is not null
+    public static bool HasWorkloadPackageInput => Environment.GetEnvironmentVariable(DotNetPackageVariable) is not null
         || Environment.GetEnvironmentVariable(HostPackageVariable) is not null;
 
-    [Fact(Skip = "Set FUNC_E2E_DOTNET_PACKAGE and FUNC_E2E_HOST_PACKAGE to run the local .NET pilot.", SkipUnless = nameof(PilotRequested))]
+    [Fact(Skip = "Set FUNC_E2E_DOTNET_PACKAGE and FUNC_E2E_HOST_PACKAGE to run the .NET end-to-end test.", SkipUnless = nameof(HasWorkloadPackageInput))]
     public async Task DotNet_InstalledWorkloads_InitAndRunHelloWorld()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -40,15 +40,15 @@ public sealed class DotNetJourneyTests(ITestOutputHelper output)
             [HostPackageId] = GetVersion(hostPackage, HostPackageId),
         });
 
-        await RunAsync(["init", "--stack", "dotnet", "--language", "csharp", "--name", "Pilot", "--no-telemetry"]);
-        File.Exists(Path.Combine(cli.ProjectPath, "Pilot.csproj")).Should().BeTrue();
+        await RunAsync(["init", "--stack", "dotnet", "--language", "csharp", "--name", "EndToEndApp", "--no-telemetry"]);
+        File.Exists(Path.Combine(cli.ProjectPath, "EndToEndApp.csproj")).Should().BeTrue();
         File.Exists(Path.Combine(cli.ProjectPath, "host.json")).Should().BeTrue();
 
         string restoreSource = Environment.GetEnvironmentVariable("FUNC_E2E_NUGET_SOURCE") ?? "https://api.nuget.org/v3/index.json";
         XElement nugetConfig = new("configuration",
             new XElement("packageSources",
                 new XElement("clear"),
-                new XElement("add", new XAttribute("key", "pilot"), new XAttribute("value", restoreSource))));
+                new XElement("add", new XAttribute("key", "end-to-end"), new XAttribute("value", restoreSource))));
         await File.WriteAllTextAsync(Path.Combine(cli.ProjectPath, "NuGet.Config"), nugetConfig.ToString(), cancellationToken);
 
         int port = GetLoopbackPort();

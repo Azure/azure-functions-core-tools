@@ -113,11 +113,13 @@ The CLI end-to-end scaffold builds `func` through a project reference and runs i
 dotnet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release
 ```
 
-The .NET install/init/run pilot is opt-in. Use `dotnet pack` in Release on the .NET stack and Host workload projects from the same checkout. Set `FUNC_E2E_DOTNET_PACKAGE` and `FUNC_E2E_HOST_PACKAGE` to the absolute paths of those local development packages. Select the Host pointer package (no RID in its ID) and keep its matching platform package beside it. Only use packages you built or explicitly trust: the pilot opts out of publisher verification for these local inputs.
+#### .NET end-to-end test
 
-The generated project requires a .NET 10 SDK and ASP.NET Core runtime on the test machine. Ensure `dotnet` on `PATH` can build and run it. The project restores from NuGet.org by default; set `FUNC_E2E_NUGET_SOURCE` to an approved feed or absolute local feed path if needed. Run the same command above with those variables set. Without either package variable, the pilot is reported as skipped and the smoke test still runs. If only one is set, the pilot fails rather than silently skipping.
+.NET is the first stack covered by the end-to-end suite. Its install/init/run test is opt-in for local runs. Use `dotnet pack` in Release on the .NET stack and Host workload projects from the same checkout. Set `FUNC_E2E_DOTNET_PACKAGE` and `FUNC_E2E_HOST_PACKAGE` to the absolute paths of those local development packages. Select the Host pointer package (no RID in its ID) and keep its matching platform package beside it. Only use packages you built or explicitly trust: the test opts out of publisher verification for these local inputs.
 
-For hosted qualification, register [the .NET E2E pipeline YAML](eng/ci/e2e-dotnet.yml) in Azure Pipelines and use **Run pipeline** on a trusted v5 branch containing the pilot. This separate Windows x64 pipeline has no push, PR, or scheduled trigger. It packs the workloads from the selected checkout, fails if the pilot does not pass, and retains the TRX (including captured CLI output when available) as `e2e_dotnet_windows_x64`. It does not publish workload packages or deploy an app.
+The generated project requires a .NET 10 SDK and ASP.NET Core runtime on the test machine. Ensure `dotnet` on `PATH` can build and run it. The project restores from NuGet.org by default; set `FUNC_E2E_NUGET_SOURCE` to an approved feed or absolute local feed path if needed. Run the same command above with those variables set. Without either package variable, the .NET test is reported as skipped and the smoke test still runs. If only one is set, the .NET test fails rather than silently skipping.
+
+For hosted runs, register the [End-to-End Tests pipeline](eng/ci/e2e-tests.yml) in Azure Pipelines and use **Run pipeline** on a trusted v5 branch containing the suite. The pipeline has no push, PR, or scheduled trigger. Its first job, .NET on Windows x64, packs the workloads from the selected checkout, fails if the .NET test does not pass, and retains the TRX (including captured CLI output when available) as `e2e_dotnet_windows_x64`. It does not publish workload packages or deploy an app.
 
 #### Unit Tests
 
