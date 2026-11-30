@@ -14,6 +14,7 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Console;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.DotNet;
@@ -923,6 +924,287 @@ public class InitCommandTests
     }
 
     [Fact]
+    public async Task InitCommand_TemplateCreation_RunsPostActionsBeforeStackSetupAndSuccess()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            var actionId = Guid.NewGuid();
+            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            bool postActionCompleted = false;
+            FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ =>
+                postActionCompleted.Should().BeTrue());
+            ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
+            processor.Id.Returns(actionId);
+            using CancellationTokenSource cancellation = new();
+            processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    var context = call.Arg<EnginePostActionContext>();
+                    initializer.ConfigureCount.Should().Be(0);
+                    File.Exists(Path.Combine(output, "App.txt")).Should().BeTrue();
+                    AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
+                    context.Template.Identity.Should().Be(TemplateFixtures.InitProjectTemplateIdentity);
+                    context.OutputBasePath.Should().Be(output);
+                    context.CreationResult.PostActions.Should().Contain(context.Action);
+                    context.CreationEffects.FileChanges.Should().Contain(change => Path.GetFileName(change.TargetRelativePath) == "App.txt");
+                    call.Arg<CancellationToken>().CanBeCanceled.Should().BeTrue();
+                    _interaction.AllOutput.Should().NotContain("Project initialized for");
+                    postActionCompleted = true;
+                    return true;
+                });
+            ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+            component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
+            component.Instance.Returns(processor);
+            RootCommand command = [CreateCommand([initializer],
+                TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
+
+            int exitCode = await command.Parse(["init", output, "--stack", "python", "--language", "python"])
+                .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
+
+            exitCode.Should().Be(0, _interaction.AllOutput);
+            await processor.Received(1).ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>());
+            initializer.ConfigureCount.Should().Be(1);
+            initializer.WasInvoked.Should().BeFalse();
+            _interaction.AllOutput.Should().Contain("Project initialized for");
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InitCommand_TemplateCreation_FailedOrUnsupportedPostActionRunsSetupWithoutSuccess(bool supported)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            var actionId = Guid.NewGuid();
+            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            FakeProjectInitializer initializer = new("python", [_python]);
+            ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
+            processor.Id.Returns(actionId);
+            processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(false);
+            ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+            component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
+            component.Instance.Returns(processor);
+
+            int exitCode = await RunInitAsync(
+                output, initializer, language: "python", stack: "python",
+                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, supported ? [component] : [], _interaction));
+
+            exitCode.Should().Be(1, _interaction.AllOutput);
+            initializer.ConfigureCount.Should().Be(1);
+            initializer.WasInvoked.Should().BeFalse();
+            File.ReadAllText(Path.Combine(output, "App.txt")).Should().Be("net10.0");
+            AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
+            _interaction.AllOutput.Should().Contain("Restore dependencies manually.");
+            _interaction.AllOutput.Should().Contain("The project was created, but post-creation actions did not complete successfully.");
+            _interaction.AllOutput.Should().NotContain("Project initialized for");
+            await processor.Received(supported ? 1 : 0)
+                .ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>());
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task InitCommand_TemplateCreation_PostActionAndStackSetupFailuresAreBothReported(
+        bool supported, bool unexpectedSetupFailure)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            var actionId = Guid.NewGuid();
+            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ =>
+            {
+                if (unexpectedSetupFailure)
+                {
+                    throw new InvalidOperationException("setup bug");
+                }
+
+                throw new IOException("setup failed");
+            });
+            ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
+            processor.Id.Returns(actionId);
+            processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(false);
+            ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+            component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
+            component.Instance.Returns(processor);
+            RootCommand command = [CreateCommand([initializer],
+                TemplateFixtures.CreateTemplaterFactory(home, supported ? [component] : [], _interaction))];
+
+            Func<Task<int>> invoke = () => command.Parse(["init", output, "--stack", "python", "--language", "python"])
+                .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+
+            if (unexpectedSetupFailure)
+            {
+                await invoke.Should().ThrowAsync<InvalidOperationException>().WithMessage("setup bug");
+            }
+            else
+            {
+                (await invoke()).Should().Be(1);
+                _interaction.Lines.Should().Contain("ERROR: Couldn't set up the python project: setup failed");
+            }
+
+            initializer.ConfigureCount.Should().Be(1);
+            initializer.WasInvoked.Should().BeFalse();
+            File.Exists(Path.Combine(output, "App.txt")).Should().BeTrue();
+            AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
+            _interaction.Lines.Should().Contain(supported
+                ? "ERROR: Post action failed."
+                : $"ERROR: Post action '{actionId}' is not supported.");
+            _interaction.AllOutput.Should().Contain("Restore dependencies manually.");
+            _interaction.Lines.Should().ContainSingle(line =>
+                line.StartsWith("ERROR: The project was created, but post-creation actions did not complete successfully."));
+            _interaction.AllOutput.Should().NotContain("Project initialized for");
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InitCommand_TemplateCreation_PostActionCancellationOrBugPropagatesWithoutSuccess(bool cancel)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            var actionId = Guid.NewGuid();
+            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            FakeProjectInitializer initializer = new("python", [_python]);
+            using CancellationTokenSource cancellation = new();
+            ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
+            processor.Id.Returns(actionId);
+            processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>())
+                .Returns(call =>
+                {
+                    if (cancel)
+                    {
+                        cancellation.Cancel();
+                        call.Arg<CancellationToken>().IsCancellationRequested.Should().BeTrue();
+                        return true;
+                    }
+
+                    throw new NullReferenceException("processor bug");
+                });
+            ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+            component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
+            component.Instance.Returns(processor);
+            RootCommand command = [CreateCommand([initializer],
+                TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
+
+            Func<Task> invoke = () => command.Parse(["init", output, "--stack", "python", "--language", "python"])
+                .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
+
+            if (cancel)
+            {
+                await invoke.Should().ThrowAsync<OperationCanceledException>();
+            }
+            else
+            {
+                await invoke.Should().ThrowAsync<NullReferenceException>().WithMessage("processor bug");
+            }
+            initializer.ConfigureCount.Should().Be(0);
+            initializer.WasInvoked.Should().BeFalse();
+            File.Exists(Path.Combine(output, "App.txt")).Should().BeTrue();
+            File.Exists(Path.Combine(output, ".func", "config.json")).Should().BeTrue();
+            _interaction.AllOutput.Should().NotContain("Project initialized for");
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InitCommand_TemplateCreation_UnsuccessfulSetupOccursAfterPostActions(bool cancel)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            var actionId = Guid.NewGuid();
+            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            using CancellationTokenSource cancellation = new();
+            bool postActionCompleted = false;
+            FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ =>
+            {
+                postActionCompleted.Should().BeTrue();
+                if (cancel)
+                {
+                    cancellation.Cancel();
+                    return;
+                }
+
+                throw new UnauthorizedAccessException("setup failed");
+            });
+            ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
+            processor.Id.Returns(actionId);
+            processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>())
+                .Returns(_ =>
+                {
+                    postActionCompleted = true;
+                    return true;
+                });
+            ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+            component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
+            component.Instance.Returns(processor);
+            RootCommand command = [CreateCommand([initializer],
+                TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
+
+            Func<Task<int>> invoke = () => command.Parse(["init", output, "--stack", "python", "--language", "python"])
+                .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
+
+            if (cancel)
+            {
+                await invoke.Should().ThrowAsync<OperationCanceledException>();
+            }
+            else
+            {
+                (await invoke()).Should().Be(1);
+            }
+            await processor.Received(1).ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>());
+            initializer.ConfigureCount.Should().Be(1);
+            initializer.WasInvoked.Should().BeFalse();
+            _interaction.AllOutput.Should().Contain("Processing post-creation actions");
+            _interaction.AllOutput.Should().NotContain("Project initialized for");
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Fact]
     public async Task InitCommand_TemplateCreation_WritesConfigBeforeCreatingFilesAndRunningStackSetup()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
@@ -1105,7 +1387,6 @@ public class InitCommandTests
             {
                 dotnet.Instance.Configure(builder);
 
-                // The stack's legacy scaffolder shells out to 'dotnet new'; record any use instead.
                 Type dotnetCliType = builder.Services
                     .Single(service => service.ServiceType.Name == "IDotnetCliRunner").ServiceType;
                 dotnetCli = Substitute.For([dotnetCliType], []);
@@ -1123,7 +1404,11 @@ public class InitCommandTests
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
-            dotnetCli!.ReceivedCalls().Should().BeEmpty();
+            var restore = dotnetCli!.ReceivedCalls().Should().ContainSingle().Which;
+            restore.GetMethodInfo().Name.Should().Be("RunStreamingAsync");
+            restore.GetArguments()[0].Should().BeAssignableTo<IReadOnlyList<string>>().Which.Take(2).Should()
+                .Equal("restore", Path.Combine(output, "MyFunctions.csproj"));
+            restore.GetArguments()[1].Should().Be(output);
             var workingDirectory = WorkingDirectory.FromExplicit(output);
             using (Templater templater = templaterFactory!.Create(new TemplateEngineContext(
                 workingDirectory, new TemplateEngineProjectContext(workingDirectory, "dotnet", "C#"))))
