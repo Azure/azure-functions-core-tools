@@ -32,7 +32,7 @@ directory.
 | Argument | Owner | Description |
 | --- | --- | --- |
 | `--enable-auth` | Host workload shell | Enables the host's full authentication pipeline. When omitted, the shell starts the host with local auth bypassed, matching local Core Tools behavior. This argument is consumed by the shell and is not forwarded to the host. |
-| `--urls <value>` | Azure Functions Host / ASP.NET Core | Listener URL configuration forwarded to the host. By default, the CLI launches with `http://127.0.0.1:<port>` and presents local URLs as `http://localhost:<port>`. |
+| `--urls <value>` | Azure Functions Host / ASP.NET Core | Listener URL configuration forwarded to the host. By default, the CLI launches with `http://127.0.0.1:<port>` and reports the bound address without changing its IP address family. |
 | Any other host-supported argument | Azure Functions Host | Forwarded unchanged. The workload shell does not validate, normalize, or translate host arguments. |
 
 Use `func run . --port 0` (or its `func start` alias) to let the OS assign an
@@ -40,7 +40,8 @@ available port. By default, the host binds directly to `http://127.0.0.1:0`, wit
 and releasing a candidate port first. After binding, the shell reads the
 server's actual listening address and emits `host.listen_uri` in a structured
 log record, before its function metadata snapshot. The CLI uses the selected
-port for local URLs in plain, JSON, and dashboard output. For example:
+port and bound address in plain, JSON, and dashboard output. Scoped IPv6
+addresses retain their zone identifier, URI-encoded in the reported URL. For example:
 
 ```bash
 func run . --no-build --format json --port 0 --no-azurite
@@ -55,13 +56,13 @@ listening URL.
 Use `--address` to specify an IPv4 or IPv6 bind address, or set
 `Host.LocalHttpAddress` in the app's `local.settings.json`. The command-line
 option takes precedence over the setting. `func start` accepts the same option.
-Explicit addresses other than `127.0.0.1`, `::1`, and wildcard addresses are
-preserved in reported URLs rather than rewritten to `localhost`.
+The actual bound IP address is preserved in reported URLs, including loopback
+and wildcard addresses.
 
-**Limitation:** With explicit addresses other than `127.0.0.1`, `::1`, or
-wildcard addresses, the host may generate HTTPS extension webhook URLs even
-though the local listener uses HTTP. This also applies to fixed ports.
-Default fixed-port runs are unaffected. See [#5889](https://github.com/Azure/azure-functions-core-tools/issues/5889).
+**Limitation:** The host may generate HTTPS extension webhook URLs even though
+the local listener uses HTTP when `--port 0` is used, because the authority is
+unknown before binding, or when a non-default `--address` is used. Default
+fixed-port runs are unaffected. See [#5889](https://github.com/Azure/azure-functions-core-tools/issues/5889).
 
 The shell does not support private CLI options such as `--script-root`, `--port`,
 `--address`, `--cors`, `--cors-credentials`, or `--functions`. The CLI should resolve those

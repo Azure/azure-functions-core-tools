@@ -137,7 +137,7 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
 
         if (launchInfo.Port != 0)
         {
-            attributes[HostLogAttributeKeys.HostListenUri] = launchInfo.LocalBaseUri.ToString();
+            attributes[HostLogAttributeKeys.HostListenUri] = launchInfo.ListenUri.ToString();
         }
 
         _channel.Writer.TryWrite(new HostLogEntry(
@@ -147,7 +147,7 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
             default,
             launchInfo.Port == 0
                 ? "Host process started. Waiting for the host to report its listening address."
-                : $"Host process started. Listening on {launchInfo.LocalBaseUri}",
+                : $"Host process started. Listening on {launchInfo.ListenUri}",
             Exception: null,
             attributes));
     }

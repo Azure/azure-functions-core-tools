@@ -14,23 +14,22 @@ internal sealed class HostListeningEventEmitter(BoundHostAddressReader addressRe
 
     public void EmitSnapshot(TextWriter? writer = null)
     {
-        IReadOnlyList<Uri> addresses = _addressReader.ReadListeningUris();
+        IReadOnlyList<string> addresses = _addressReader.ReadListeningUrls();
         if (addresses.Count == 0)
         {
             throw new InvalidOperationException("The started host did not report a resolved listening address.");
         }
 
-        foreach (Uri address in addresses)
+        foreach (string address in addresses)
         {
-            string listenUri = address.ToString();
             HostStructuredEventWriter.WriteLog(
                 "Host.Process",
                 LogLevel.Information,
                 new EventId(1001, "HostListening"),
-                $"Listening on {listenUri}",
+                $"Listening on {address}",
                 new Dictionary<string, object?>
                 {
-                    ["host.listen_uri"] = listenUri,
+                    ["host.listen_uri"] = address,
                 },
                 writer: writer);
         }

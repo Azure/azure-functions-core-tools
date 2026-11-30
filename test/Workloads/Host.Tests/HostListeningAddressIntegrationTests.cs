@@ -16,9 +16,9 @@ namespace Azure.Functions.Cli.Workloads.Host.Tests;
 public sealed class HostListeningAddressIntegrationTests
 {
     [Theory]
-    [InlineData("127.0.0.1", "localhost")]
-    [InlineData("0.0.0.0", "localhost")]
-    public async Task EmitSnapshot_AfterBindingPortZero_ReportsReachableNonzeroPort(string address, string expectedHost)
+    [InlineData("127.0.0.1")]
+    [InlineData("0.0.0.0")]
+    public async Task EmitSnapshot_AfterBindingPortZero_ReportsReachableNonzeroPort(string address)
     {
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using IHost host = new HostBuilder()
@@ -41,13 +41,14 @@ public sealed class HostListeningAddressIntegrationTests
 
             using var document = JsonDocument.Parse(writer.ToString());
             var uri = new Uri(document.RootElement.GetProperty("attributes").GetProperty("host.listen_uri").GetString()!);
-            uri.Host.Should().Be(expectedHost);
+            uri.Host.Should().Be(address);
             uri.Port.Should().BeInRange(1, 65535);
             IServer server = host.Services.GetRequiredService<IServer>();
             string boundAddress = server.Features.Get<IServerAddressesFeature>()!.Addresses.Should().ContainSingle().Subject;
             new Uri(boundAddress).Host.Should().Be(address);
             using var client = new HttpClient(new HttpClientHandler { UseProxy = false });
-            (await client.GetStringAsync(uri, cancellation.Token)).Should().Be("ephemeral-port");
+            Uri requestUri = address == "0.0.0.0" ? new UriBuilder(uri) { Host = "127.0.0.1" }.Uri : uri;
+            (await client.GetStringAsync(requestUri, cancellation.Token)).Should().Be("ephemeral-port");
         }
         finally
         {

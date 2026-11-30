@@ -18,13 +18,13 @@ public sealed class BoundHostAddressReaderTests
     }
 
     [Fact]
-    public void ReadListeningUris_WithoutAddressFeature_ReturnsEmpty()
+    public void ReadListeningUrls_WithoutAddressFeature_ReturnsEmpty()
     {
         IServer server = Substitute.For<IServer>();
         server.Features.Returns(new FeatureCollection());
         var reader = new BoundHostAddressReader(server);
 
-        IReadOnlyList<Uri> addresses = reader.ReadListeningUris();
+        IReadOnlyList<string> addresses = reader.ReadListeningUrls();
 
         addresses.Should().BeEmpty();
     }

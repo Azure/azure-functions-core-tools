@@ -8,14 +8,13 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 namespace Azure.Functions.Cli.Workloads.Host;
 
 /// <summary>
-/// Reads the server's bound addresses and normalizes them for local URL reporting.
-/// For example, http://127.0.0.1:49152 becomes http://localhost:49152/; an explicit address such as 127.0.0.2 is preserved.
+/// Reads the server's bound addresses for local URL reporting.
 /// </summary>
 internal sealed class BoundHostAddressReader(IServer server)
 {
     private readonly IServer _server = server ?? throw new ArgumentNullException(nameof(server));
 
-    internal IReadOnlyList<Uri> ReadListeningUris()
+    internal IReadOnlyList<string> ReadListeningUrls()
     {
         ICollection<string>? addresses = _server.Features.Get<IServerAddressesFeature>()?.Addresses;
         if (addresses is null)
@@ -23,7 +22,7 @@ internal sealed class BoundHostAddressReader(IServer server)
             return [];
         }
 
-        var result = new List<Uri>(addresses.Count);
+        var result = new List<string>(addresses.Count);
         foreach (string address in addresses)
         {
             var boundUri = new Uri(address);
@@ -32,15 +31,17 @@ internal sealed class BoundHostAddressReader(IServer server)
                 continue;
             }
 
-            if (IPAddress.TryParse(boundUri.DnsSafeHost, out IPAddress? ipAddress)
-                && (ipAddress.Equals(IPAddress.Loopback) || ipAddress.Equals(IPAddress.IPv6Loopback)
-                    || ipAddress.Equals(IPAddress.Any) || ipAddress.Equals(IPAddress.IPv6Any)))
+            string hostName = boundUri.DnsSafeHost.Replace("%25", "%", StringComparison.OrdinalIgnoreCase);
+            if (boundUri.HostNameType == UriHostNameType.IPv6
+                && IPAddress.TryParse(hostName, out IPAddress? ipAddress)
+                && ipAddress.ScopeId != 0)
             {
-                result.Add(new UriBuilder(boundUri) { Host = "localhost" }.Uri);
+                string host = ipAddress.ToString().Replace("%", "%25", StringComparison.Ordinal);
+                result.Add($"{boundUri.Scheme}://[{host}]:{boundUri.Port}{boundUri.PathAndQuery}");
             }
             else
             {
-                result.Add(boundUri);
+                result.Add(boundUri.ToString());
             }
         }
 

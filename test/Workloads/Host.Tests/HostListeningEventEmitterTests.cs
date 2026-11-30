@@ -13,11 +13,12 @@ namespace Azure.Functions.Cli.Workloads.Host.Tests;
 public sealed class HostListeningEventEmitterTests
 {
     [Theory]
-    [InlineData("http://0.0.0.0:49152", "http://localhost:49152/")]
-    [InlineData("http://[::]:49153", "http://localhost:49153/")]
-    [InlineData("http://127.0.0.1:7071", "http://localhost:7071/")]
-    [InlineData("http://[::1]:49154", "http://localhost:49154/")]
+    [InlineData("http://0.0.0.0:49152", "http://0.0.0.0:49152/")]
+    [InlineData("http://[::]:49153", "http://[::]:49153/")]
+    [InlineData("http://127.0.0.1:7071", "http://127.0.0.1:7071/")]
+    [InlineData("http://[::1]:49154", "http://[::1]:49154/")]
     [InlineData("http://127.0.0.2:49155", "http://127.0.0.2:49155/")]
+    [InlineData("http://[fe80::1%12]:49156", "http://[fe80::1%2512]:49156/")]
     [InlineData("http://192.0.2.1:7071", "http://192.0.2.1:7071/")]
     public void EmitSnapshot_ReportsActualBoundAddress(string address, string expected)
     {
