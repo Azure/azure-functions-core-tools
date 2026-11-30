@@ -1,0 +1,94 @@
+trigger: none
+pr: none
+
+resources:
+  repositories:
+  - repository: 1es
+    type: git
+    name: 1ESPipelineTemplates/1ESPipelineTemplates
+    ref: refs/tags/release
+
+extends:
+  template: v1/1ES.Unofficial.PipelineTemplate.yml@1es
+  parameters:
+    pool:
+      name: 1es-pool-azfunc-public
+      image: 1es-windows-2022
+      os: windows
+    settings:
+      networkIsolationPolicy: Preferred, NuGet
+    stages:
+    - stage: EndToEnd
+      jobs:
+      - job: dotnet_windows_x64
+        displayName: .NET end-to-end pilot (Windows x64)
+        timeoutInMinutes: 45
+        templateContext:
+          outputParentDirectory: $(Build.ArtifactStagingDirectory)
+          outputs:
+          - output: pipelineArtifact
+            displayName: Retain .NET pilot test results and process output
+            path: $(Build.ArtifactStagingDirectory)/e2e-dotnet/results
+            artifact: e2e_dotnet_windows_x64
+            condition: and(succeededOrFailed(), eq(variables['E2eDotNetHasReport'], 'true'))
+        steps:
+        - task: UseDotNet@2
+          displayName: Install .NET 10 SDK for the generated app
+          inputs:
+            packageType: sdk
+            version: 10.x
+
+        - template: /eng/ci/templates/steps/setup-dependencies.yml@self
+          parameters:
+            sign: false
+
+        - powershell: |
+            $ErrorActionPreference = 'Stop'
+            $root = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'e2e-dotnet'
+            $packages = Join-Path $root 'packages'
+            $results = Join-Path $root 'results'
+            New-Item -ItemType Directory -Path $packages, $results | Out-Null
+
+            function Invoke-DotNet {
+                & dotnet @args
+                if ($LASTEXITCODE -ne 0) {
+                    throw "dotnet $($args[0]) failed with exit code $LASTEXITCODE."
+                }
+            }
+
+            function Get-WorkloadPackage($packageId) {
+                $pattern = '^' + [regex]::Escape($packageId) + '\.[0-9].*\.nupkg$'
+                $candidates = @(Get-ChildItem -LiteralPath $packages -File | Where-Object Name -Match $pattern)
+                if ($candidates.Count -ne 1) {
+                    throw "Expected one $packageId package in $packages; found $($candidates.Count)."
+                }
+                return $candidates[0].FullName
+            }
+
+            Invoke-DotNet --info
+            Invoke-DotNet pack .\src\Workloads\Stacks\DotNet\Workloads.DotNet.csproj -c Release -o $packages
+            Invoke-DotNet pack .\src\Workloads\Host\Workloads.Host.csproj -c Release -p:RuntimeIdentifiers=win-x64 -o $packages
+            $env:FUNC_E2E_DOTNET_PACKAGE = Get-WorkloadPackage 'Azure.Functions.Cli.Workloads.DotNet'
+            $env:FUNC_E2E_HOST_PACKAGE = Get-WorkloadPackage 'Azure.Functions.Cli.Workloads.Host'
+
+            try {
+                Invoke-DotNet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release --report-trx --results-directory $results
+            }
+            finally {
+                $reports = @(Get-ChildItem -LiteralPath $results -Filter '*.trx' -File)
+                if ($reports.Count -gt 0) {
+                    Write-Host '##vso[task.setvariable variable=E2eDotNetHasReport]true'
+                }
+            }
+            if ($reports.Count -ne 1) {
+                throw "Expected one test report in $results; found $($reports.Count)."
+            }
+            [xml]$report = Get-Content -LiteralPath $reports[0].FullName -Raw
+            $pilot = 'Azure.Functions.Cli.EndToEnd.Tests.DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'
+            $pilotResults = @($report.TestRun.Results.UnitTestResult | Where-Object testName -EQ $pilot)
+            if ($pilotResults.Count -ne 1 -or $pilotResults[0].outcome -ne 'Passed') {
+                throw "Expected $pilot to run and pass exactly once."
+            }
+          displayName: Pack workloads and run the .NET end-to-end tests
+          env:
+            CI: 'true'
