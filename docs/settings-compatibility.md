@@ -46,9 +46,6 @@ separate work.
   `@Microsoft.KeyVault(SecretUri=...)` are not resolved. `func start` warns and
   passes the reference text to the app unchanged. v4 resolved them with the
   signed-in Azure identity.
-- **`Host.LocalHttpAddress`:** ignored with a warning; the Functions Host
-  always listens on `localhost`. `LocalHttpPort`, `CORS`, and `CORSCredentials`
-  are still supported.
 - **File location:** `func start` reads `local.settings.json` only from the
   project folder. v4 searched parent folders; v5 does not, and the project
   itself is not resolved from a subfolder. Run `func start` from the project
