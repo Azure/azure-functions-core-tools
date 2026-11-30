@@ -21,6 +21,7 @@ internal static class HostLogSemanticEnricher
     private const string ParentSpanId = "parent_span_id";
     private const string SpanId = "span_id";
     private const string TraceId = "trace_id";
+    private const string WorkerRuntime = "worker.runtime";
 
     public static IReadOnlyDictionary<string, object?> BuildAttributes(
         string category,
@@ -42,6 +43,7 @@ internal static class HostLogSemanticEnricher
         }
 
         AddHostStateAttributes(attributes, category, eventId, state);
+        AddHostFailureAttributes(attributes, eventId, state);
         AddHttpAttributes(attributes, category, eventId, state);
         AddFunctionExecutionAttributes(attributes, message);
 
@@ -70,6 +72,20 @@ internal static class HostLogSemanticEnricher
 
         attributes[CliEventKind] = "host_state_changed";
         attributes[HostState] = normalized;
+    }
+
+    private static void AddHostFailureAttributes(
+        IDictionary<string, object?> attributes,
+        EventId eventId,
+        IReadOnlyDictionary<string, object?> state)
+    {
+        if (eventId.Id != 422 || !string.Equals(eventId.Name, "WorkerRestartRetriesExceeded", StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        attributes[CliEventKind] = "host_failed";
+        AddIfPresent(attributes, WorkerRuntime, ReadString(state, "runtime"));
     }
 
     private static void AddHttpAttributes(
