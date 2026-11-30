@@ -36,11 +36,11 @@ separate work.
   from `FUNCTIONS_WORKER_RUNTIME` in that file.
 - **Non-object `Values`:** if `Values` is an array, string, or `null`,
   `func run` warns and starts without any values from the file.
-- **Non-string values:** `Values` entries must be strings, as they become
-  environment variables. Numbers, booleans, `null`, nested objects, and arrays
-  are skipped with a single warning that lists their keys. Quote numbers and
-  booleans, and store each nested value as its own string setting. v4 converted
-  numbers and booleans to strings and failed to load the whole file on nested
+- **Unsupported values:** `Values` entries become environment variables.
+  Numbers and booleans are converted to strings as written in the file (`7071`,
+  `true`). Nested objects, arrays, and `null` are skipped with a single warning
+  that lists their keys; store each nested value as its own setting. v4 also
+  converted numbers and booleans, and failed to load the whole file on nested
   values.
 - **Key Vault references:** values such as
   `@Microsoft.KeyVault(SecretUri=...)` are not resolved. `func run` warns and

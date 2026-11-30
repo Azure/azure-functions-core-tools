@@ -39,7 +39,8 @@ public sealed class LocalSettingsProviderTests : IDisposable
               "Values": {
                 "FUNCTIONS_WORKER_RUNTIME": "python",
                 "AzureWebJobsStorage": "UseDevelopmentStorage=true",
-                "IgnoredNumber": 42
+                "Port": 7071,
+                "Enabled": true
               },
               "Host": {
                 "LocalHttpPort": 7072,
@@ -56,8 +57,9 @@ public sealed class LocalSettingsProviderTests : IDisposable
         snapshot.LoadError.Should().BeNull();
         snapshot.WorkerRuntime.Should().Be("python");
         snapshot.Values["AzureWebJobsStorage"].Should().Be("UseDevelopmentStorage=true");
-        snapshot.Values.ContainsKey("IgnoredNumber").Should().BeFalse();
-        snapshot.SkippedNonStringValueNames.Should().Equal("IgnoredNumber");
+        snapshot.Values["Port"].Should().Be("7071");
+        snapshot.Values["Enabled"].Should().Be("true");
+        snapshot.SkippedValueNames.Should().BeEmpty();
         snapshot.Host.Should().NotBeNull();
         snapshot.Host!.LocalHttpPort.Should().Be(7072);
         snapshot.Host.LocalHttpAddress.Should().Be("127.0.0.1");
@@ -114,7 +116,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
         snapshot.IsEncrypted.Should().BeTrue();
         snapshot.Values.Should().BeEmpty();
         snapshot.WorkerRuntime.Should().BeNull();
-        snapshot.SkippedNonStringValueNames.Should().BeEmpty();
+        snapshot.SkippedValueNames.Should().BeEmpty();
     }
 
     [Theory]
@@ -132,7 +134,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
     }
 
     [Fact]
-    public void Get_NonStringValues_AreSkippedAndRecorded()
+    public void Get_ObjectArrayAndNullValues_AreSkippedAndRecorded()
     {
         WriteSettings(
             """
@@ -142,6 +144,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
                 "Nested": { "Child": "x" },
                 "List": ["a"],
                 "Flag": true,
+                "Ratio": 1.50,
                 "Missing": null
               }
             }
@@ -149,19 +152,33 @@ public sealed class LocalSettingsProviderTests : IDisposable
 
         LocalSettingsSnapshot snapshot = _provider.Get(_dir);
 
-        snapshot.Values.Keys.Should().Equal("Kept");
-        snapshot.SkippedNonStringValueNames.Should().Equal("Nested", "List", "Flag", "Missing");
+        snapshot.Values.Keys.Should().Equal("Kept", "Flag", "Ratio");
+        snapshot.Values["Flag"].Should().Be("true");
+        snapshot.Values["Ratio"].Should().Be("1.50");
+        snapshot.SkippedValueNames.Should().Equal("Nested", "List", "Missing");
+    }
+
+    [Fact]
+    public void Get_NonStringWorkerRuntime_IsSkippedAndReported()
+    {
+        WriteSettings("""{ "Values": { "FUNCTIONS_WORKER_RUNTIME": 1 } }""");
+
+        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
+
+        snapshot.WorkerRuntime.Should().BeNull();
+        snapshot.WorkerRuntimeReadError.Should().NotBeNull();
+        snapshot.SkippedValueNames.Should().Equal("FUNCTIONS_WORKER_RUNTIME");
     }
 
     [Fact]
     public void Get_DuplicateValueNames_RecordsOnlyUnloadedNamesOnce()
     {
-        WriteSettings("""{ "Values": { "Mixed": 1, "Mixed": "loaded", "Repeated": 1, "repeated": true } }""");
+        WriteSettings("""{ "Values": { "Mixed": {}, "Mixed": "loaded", "Repeated": [], "repeated": null } }""");
 
         LocalSettingsSnapshot snapshot = _provider.Get(_dir);
 
         snapshot.Values["Mixed"].Should().Be("loaded");
-        snapshot.SkippedNonStringValueNames.Should().Equal("Repeated");
+        snapshot.SkippedValueNames.Should().Equal("Repeated");
     }
 
     [Fact]

@@ -66,7 +66,7 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
                 IsEncrypted = isEncrypted,
                 Values = values,
                 WorkerRuntimeReadError = runtimeError,
-                SkippedNonStringValueNames = isEncrypted ? [] : ReadSkippedValueNames(document.RootElement, values),
+                SkippedValueNames = isEncrypted ? [] : ReadSkippedValueNames(document.RootElement, values),
                 HasNonObjectValues = !isEncrypted && ReadHasNonObjectValues(document.RootElement),
                 Host = ReadHost(document.RootElement),
             };
@@ -98,7 +98,8 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
         Dictionary<string, string> result = [with(StringComparer.OrdinalIgnoreCase)];
         foreach (JsonProperty property in values.EnumerateObject())
         {
-            if (string.Equals(property.Name, CliConfigurationNames.WorkerRuntimeSettingName, StringComparison.OrdinalIgnoreCase))
+            bool isWorkerRuntime = string.Equals(property.Name, CliConfigurationNames.WorkerRuntimeSettingName, StringComparison.OrdinalIgnoreCase);
+            if (isWorkerRuntime)
             {
                 if (property.Value.ValueKind != JsonValueKind.String)
                 {
@@ -110,9 +111,16 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
                 }
             }
 
-            if (property.Value.ValueKind == JsonValueKind.String)
+            string? value = property.Value.ValueKind switch
             {
-                result[property.Name] = property.Value.GetString() ?? string.Empty;
+                JsonValueKind.String => property.Value.GetString() ?? string.Empty,
+                JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False when !isWorkerRuntime => property.Value.GetRawText(),
+                _ => null,
+            };
+
+            if (value is not null)
+            {
+                result[property.Name] = value;
             }
         }
 
@@ -130,7 +138,7 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
         return
         [
             .. values.EnumerateObject()
-                .Where(p => p.Value.ValueKind != JsonValueKind.String && !loadedValues.ContainsKey(p.Name))
+                .Where(p => !loadedValues.ContainsKey(p.Name))
                 .Select(p => p.Name)
                 .Distinct(StringComparer.OrdinalIgnoreCase),
         ];
