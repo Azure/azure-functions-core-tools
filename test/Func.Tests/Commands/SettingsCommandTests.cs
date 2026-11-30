@@ -30,19 +30,31 @@ public class SettingsCommandTests
         _interaction.AllOutput.Should().Contain("Edit local.settings.json directly");
     }
 
-    [Theory]
-    [InlineData("encrypt")]
-    [InlineData("decrypt")]
-    public async Task ExecuteAsync_WithEncryptionAction_PointsToV4Decrypt(string action)
+    [Fact]
+    public async Task ExecuteAsync_WithDecryptAction_PointsToV4Decrypt()
     {
         var command = new SettingsCommand(_interaction);
-        var parseResult = command.Parse([action]);
+        var parseResult = command.Parse(["decrypt"]);
 
         var exitCode = await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().NotBe(0);
-        _interaction.AllOutput.Should().Contain($"'func settings {action}' is not supported in v5");
+        _interaction.AllOutput.Should().Contain("'func settings decrypt' is not supported in v5");
         _interaction.AllOutput.Should().Contain("func settings decrypt");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_WithEncryptAction_PointsToEnvironmentVariables()
+    {
+        var command = new SettingsCommand(_interaction);
+        var parseResult = command.Parse(["encrypt"]);
+
+        var exitCode = await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().NotBe(0);
+        _interaction.AllOutput.Should().Contain("'func settings encrypt' is not supported in v5");
+        _interaction.AllOutput.Should().Contain("environment variable");
+        _interaction.AllOutput.Should().NotContain("To decrypt one");
     }
 
     [Fact]

@@ -35,8 +35,11 @@ internal sealed class SettingsCommand : FuncCliCommand, IBuiltInCommand
         _interaction.WriteWarning($"'{commandName}' is not supported in v5 of the Azure Functions CLI.");
         _interaction.WriteBlankLine();
 
-        if (string.Equals(action, "encrypt", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(action, "decrypt", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(action, "encrypt", StringComparison.OrdinalIgnoreCase))
+        {
+            _interaction.WriteLine("Encrypted local.settings.json files are not supported in v5. To keep a secret out of the file, set it as an environment variable instead.");
+        }
+        else if (string.Equals(action, "decrypt", StringComparison.OrdinalIgnoreCase))
         {
             _interaction.WriteLine("Encrypted local.settings.json files are not supported in v5. To decrypt one, use v4 of Core Tools:");
             _interaction.WriteLine(l => l.Muted("  ").Code("func settings decrypt"));
