@@ -88,7 +88,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         if (localSettings.LoadError is { } loadError)
         {
             await context.ReportLogAsync(
-                $"Ignoring local.settings.json: {loadError} Fix the file and try again.",
+                $"Ignoring local.settings.json: {loadError} Fix the file and restart 'func run'.",
                 FunctionsReportSeverity.Warning,
                 cancellationToken);
         }
@@ -115,7 +115,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         if (localSettings.HasNonObjectValues)
         {
             await context.ReportLogAsync(
-                "Ignoring Values in local.settings.json: 'Values' must be a JSON object. Fix the file and try again.",
+                "Ignoring Values in local.settings.json: 'Values' must be a JSON object. Fix the file and restart 'func run'.",
                 FunctionsReportSeverity.Warning,
                 cancellationToken);
         }
