@@ -69,8 +69,40 @@ internal sealed class Templater : IDisposable
     /// Lists project templates for <paramref name="language"/> using the engine's package-manager filters, keeping
     /// the engine's match details for each candidate.
     /// </summary>
-    public async Task<TemplateResolutionResult> ListProjectTemplatesAsync(string language,
-        CancellationToken cancellationToken = default)
+    public Task<TemplateResolutionResult> ListProjectTemplatesAsync(string language, CancellationToken cancellationToken = default)
+        => ListTemplatesAsync("project", language, cancellationToken);
+
+    /// <summary>
+    /// Lists item templates for <paramref name="language"/> using the engine's package-manager filters, keeping
+    /// the engine's match details for each candidate.
+    /// </summary>
+    public Task<TemplateResolutionResult> ListItemTemplatesAsync(string language, CancellationToken cancellationToken = default)
+        => ListTemplatesAsync("item", language, cancellationToken);
+
+    /// <summary>
+    /// Matches an exact item identity first, falling back to exact short names in the same language.
+    /// </summary>
+    public async Task<TemplateResolutionResult> MatchItemTemplatesAsync(
+        string language, string reference, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reference);
+        TemplateResolutionResult matches = await ListTemplatesAsync("item", language, cancellationToken, IdentityFilter);
+        return matches.Templates.Count != 0
+            ? matches
+            : await ListTemplatesAsync("item", language, cancellationToken, ShortNameFilter);
+
+        MatchInfo IdentityFilter(ITemplateInfo template) => new(nameof(ITemplateInfo.Identity), reference,
+            string.Equals(template.Identity, reference, StringComparison.OrdinalIgnoreCase)
+                ? MatchKind.Exact : MatchKind.Mismatch);
+
+        MatchInfo ShortNameFilter(ITemplateInfo template) => new(MatchInfo.BuiltIn.ShortName, reference,
+            template.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase)
+                ? MatchKind.Exact : MatchKind.Mismatch);
+    }
+
+    private async Task<TemplateResolutionResult> ListTemplatesAsync(
+        string type, string language, CancellationToken cancellationToken,
+        params Func<ITemplateInfo, MatchInfo?>[] filters)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(language);
@@ -78,8 +110,9 @@ internal sealed class Templater : IDisposable
         IReadOnlyList<ITemplateMatchInfo> matches = await _packageManager.GetTemplatesAsync(
             WellKnownSearchFilters.MatchesAllCriteria,
             [
-                WellKnownSearchFilters.TypeFilter("project"),
-                WellKnownSearchFilters.LanguageFilter(language)
+                WellKnownSearchFilters.TypeFilter(type),
+                WellKnownSearchFilters.LanguageFilter(language),
+                .. filters
             ],
             cancellationToken);
         return new TemplateResolutionResult(
