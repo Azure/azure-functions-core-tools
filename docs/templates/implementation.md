@@ -20,7 +20,44 @@ The current CLI includes:
 - Test-only local template installation in isolated hives.
 - Real-engine discovery tests cover persistent cache reuse, source addition/removal, missing roots, active-version replacement, same-version timestamp refresh, native duplicate precedence, and aggregation with a managed provider. The cache persists across commands; the workload source list is cached for each engine instance.
 
-The discovery foundation is integrated with `func init` only. `func new`, Functions-specific constraints, selected-content integrity checks, and private rendering remain out of scope, and post-action execution remains out of scope for `func init`; the #5963 dispatcher is merged but not yet wired (#6023). The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
+The discovery foundation and native `func-stack` constraints are integrated with `func init`.
+`func new` filtering, selected-content integrity, private rendering, and post-action execution remain separate;
+the #5963 dispatcher is not yet wired (#6023). No separate constraint catalog, resolver, or evaluator is introduced.
+
+### Constraints and project facts
+
+`AddTemplating` registers `FuncStackConstraintFactory` through `AddTemplateComponent`. Its constraint compares the
+case-insensitive stack ID and attribute names, with exact attribute values, using the existing engine host.
+`Templater.EvaluateConstraintsAsync` first checks mounted raw declarations for shapes the engine could drop, then
+calls `TemplateConstraintManager`. Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
+`TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
+Malformed declarations include author guidance; unavailable facts include init guidance. There is no legacy
+fallback after a project template has been selected, and `--force` does not bypass constraints.
+
+The declaration, configuration example, exact rules, and user-facing result descriptions are in
+[Stack constraints and attributes](architecture.md#stack-constraints-and-attributes).
+In particular, `programmingModel`/`model2` are valid names and names differing only in case cannot coexist.
+`2model`, `programming model`, `programming-model`, and `a:b` are invalid. String values `v4`, `3.11`, and `node-20`
+are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of `v4` restricts `V4`, showing both.
+
+`StackDescriptor.NewProjectAttributes` supplies defaults for new projects. `FunctionsProject.DetectAttributesAsync`
+is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
+immutable attribute snapshot. The first configuration write includes defaults before any new project content.
+Adoption writes detected facts, not defaults. Plain init repairs missing facts, preserves existing values and other
+configuration, and reports conflicts without changes. New-project writes also set `initializationPending: true`;
+`CompleteInitializationAsync` removes it only after creation and setup succeed. A failed or cancelled initialization
+cannot become attribute repair, even if partial files reveal additional facts. Adoption never sets the marker.
+Missing language and attributes are completed in a single configuration write.
+
+`IProjectStackConfiguration.ReadAttributes`, `CreateWithAttributesAsync`, and `CompleteAsync` own attribute I/O.
+`OpenConfigurationWithoutAttributes` excludes only attributes from general startup configuration, so the standard
+JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
+`TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` exposes
+`func:stack:attribute:<name>` through native `host:` binding, with a case-insensitive name suffix.
+
+Workload additions, including Java, Go, and PowerShell, require only defaults, conservative detection, and template
+declarations; the CLI never interprets stack IDs or attribute meanings. `--model` is not added. A future workload
+option must canonicalize any-case input to lowercase facts before the snapshot and constraint evaluation.
 
 The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter; these require command integration before they can be used in `func new`.
 
@@ -38,7 +75,9 @@ Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Comma
 
 `func init` provides one template-driven project initialization route. Remaining work should stay separate from this narrow integration.
 
-The next command slice is .NET 10 isolated/C# using the workload-provided, constraint-free project, HTTP trigger, and Timer trigger templates. Other Stacks, constraints, advanced post-actions, standalone package commands, and remote search are separate increments.
+The next command slice is .NET 10 isolated/C# using workload-provided project, HTTP trigger, and Timer trigger
+templates. Item constraint filtering waits for `func new` integration. Additional Stack content, advanced
+post-actions, standalone package commands, and remote search remain separate increments.
 
 1. **Qualify the init path.** Exercise actual supported Stack templates and verify parameters, generated project resolution, force behavior, cancellation, and `.git` preservation, including Git worktree pointer files, on supported platforms. One CLI test runs the real .NET Stack with the shipped `func-dotnet` template; the remaining routing tests use local fixture templates.
 
@@ -101,7 +140,9 @@ A `host.json` file, successful listing, or basic text-file fixture alone does no
 
 ### Focused correctness cases
 
-- **Discovery and selection:** missing content, native duplicate-identity precedence, and ambiguous aliases between distinct identities. Constraint eligibility and richer variant selection are separate follow-ups; exact selection must not silently substitute another template.
+- **Discovery and selection:** missing content, native duplicate-identity precedence, and ambiguous aliases.
+  Project constraints, malformed shapes, unavailable facts, and force rejection are covered now; item filtering
+  and richer variant selection remain follow-ups. Never substitute another template after an exact selection.
 - **Parameters:** candidate-specific options before final selection; conditional required/disabled/default values; explicit empty and repeated values; interactive and noninteractive errors.
 - **Content integrity:** unsupported engine features fail before destination effects; missing or unreadable selected content fails without substituting another template.
 - **`func init`:** all existing Stack options, adoption/repair, safe occupied non-project directories, write-if-missing behavior, complete-project refusal, force confirmation, `.git` protection, and required configuration failures.

@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
 using System.Text.Json.Serialization;
 
 namespace Azure.Functions.Cli.Projects;
@@ -30,6 +31,13 @@ public sealed record StackDescriptor
     public string DisplayName { get; }
 
     public string? Description { get; }
+
+    /// <summary>
+    /// Gets the attributes persisted before a new project's files are created.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string> NewProjectAttributes { get; init; }
+        = ReadOnlyDictionary<string, string>.Empty;
 
     public bool Equals(StackDescriptor? other)
         => other is not null && StringComparer.OrdinalIgnoreCase.Equals(Identifier, other.Identifier);

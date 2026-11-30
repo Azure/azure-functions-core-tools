@@ -35,7 +35,19 @@ internal static class TemplateFixtures
         string home, IEnumerable<ICoreTemplateComponent>? components = null)
         => new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider(components ?? [], [], Substitute.For<IInteractionService>()));
+            new FuncTemplateComponentsProvider(
+                [.. components ?? [], JsonReaderComponent()], [], Substitute.For<IInteractionService>()));
+
+    /// <summary>
+    /// Creates the template JSON reader component that <c>AddTemplating</c> registers in production.
+    /// </summary>
+    public static ICoreTemplateComponent JsonReaderComponent()
+    {
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ITemplateJsonReader));
+        component.Instance.Returns(new TemplateJsonReader());
+        return component;
+    }
 
     /// <summary>
     /// Writes a folder package with one item template, one basic project template, and two templates without an item
@@ -139,12 +151,14 @@ internal static class TemplateFixtures
         string targetFrameworkAlias = "target-framework",
         string targetFrameworkShortName = "tfm",
         bool alternateFirst = false,
-        string? binding = null)
+        string? binding = null,
+        string? constraints = null)
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
             ? string.Empty
             : $$""", "Binding": { "type": "bind", "binding": "{{binding}}" }""";
+        string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
         string templateDirectory = Path.Combine(packageDirectory, alternateFirst ? "z-project" : "project");
         void WriteAlternativeTemplate() => WriteTemplate(
             Path.Combine(packageDirectory, alternateFirst ? "a-project-alternative" : "project-alternative"),
@@ -172,7 +186,7 @@ internal static class TemplateFixtures
               "name": "Func Tests Init Project",
               "shortName": "{{shortName}}",
               "sourceName": "FunctionsProject",
-              "tags": { "type": "project", "language": "{{language}}" },
+              "tags": { "type": "project", "language": "{{language}}" },{{constraintsJson}}
               "symbols": {
                 "TargetFramework": {
                   "type": "parameter",

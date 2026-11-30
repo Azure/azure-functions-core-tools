@@ -1,10 +1,12 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 
 namespace Azure.Functions.Cli.Templates.Engine;
@@ -51,6 +53,8 @@ internal static class TemplateServiceCollectionExtensions
             services.TryAddSingleton<ITemplaterFactory, TemplaterFactory>();
             services.TryAddSingleton<IFuncTemplateComponentProvider, FuncTemplateComponentsProvider>();
             services.TryAddSingleton<IWorkloadTemplateSource, WorkloadTemplateSource>();
+            services.AddTemplateComponent<ITemplateConstraintFactory, FuncStackConstraintFactory>();
+            services.AddTemplateComponent<ITemplateJsonReader, TemplateJsonReader>();
             services.TryAddSingleton<PostActionDispatcher>();
             services.AddTemplateComponent<PostActionDispatcher, PostActionDispatcher>();
             services.AddTemplateComponent<ITemplatePackageProviderFactory, WorkloadTemplatePackageProviderFactory>();

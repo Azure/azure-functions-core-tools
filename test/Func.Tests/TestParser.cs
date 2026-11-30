@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Update;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Loading;
@@ -77,7 +78,10 @@ internal static class TestParser
         services.AddSingleton<ITemplaterFactory>(provider =>
             new TemplaterFactory(
                 provider.GetRequiredService<CliConfigurationPathsOptions>(),
-                new FuncTemplateComponentsProvider([], [], provider.GetRequiredService<IInteractionService>())));
+                new FuncTemplateComponentsProvider(
+                    [TemplateFixtures.JsonReaderComponent()],
+                    [],
+                    provider.GetRequiredService<IInteractionService>())));
         services.AddProfiles();
         services.AddSingleton(Substitute.For<Cli.Projects.IFunctionsProjectResolver>());
         services.AddSingleton<Cli.Projects.InstalledProjectStackCatalog>();
