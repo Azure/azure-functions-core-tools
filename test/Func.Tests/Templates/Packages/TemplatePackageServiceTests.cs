@@ -260,31 +260,16 @@ public sealed class TemplatePackageServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task Install_MissingTemplateHostMetadataFailsBeforeMutation(bool replacement, bool orphanHost)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Install_HostMetadataIsOptional(bool orphanHost)
     {
-        if (replacement)
-        {
-            await InstallAsync("1.0.0");
-        }
+        _catalog.Archive = MakeArchive(includeHost: false, includeOrphanHost: orphanHost);
 
-        _catalog.Archive = MakeArchive(replacement ? "2.0.0" : "1.0.0", includeHost: false, includeOrphanHost: orphanHost);
-        Func<Task> act = () => InstallAsync(replacement ? "2.0.0" : "1.0.0");
+        await InstallAsync("1.0.0");
 
-        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*func.host.json*alongside*template.json*");
-        _factory.Installations.Should().Be(replacement ? 1 : 0);
-        _factory.Uninstallations.Should().Be(0);
-        if (replacement)
-        {
-            await AssertInstalledVersionAsync("1.0.0");
-        }
-        else
-        {
-            Directory.Exists(_factory.HivePath).Should().BeFalse();
-        }
-
+        await AssertInstalledVersionAsync("1.0.0");
+        _factory.Installations.Should().Be(1);
         AssertTemporaryFilesRemoved();
     }
 

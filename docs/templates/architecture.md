@@ -282,16 +282,17 @@ The CLI would download the exact version to a temporary directory and verify it
 in-process without requiring the .NET SDK. NuGet would verify the integrity of
 signed archives; unsigned packages would be accepted. Before mutation, the CLI
 would validate package identity and version, require the `FuncTemplate` package
-type and reject workload package types, require valid `func.host.json` metadata
-and at least one template identity. NuGet and Microsoft.TemplateEngine would
-handle archive path safety and template-format validation. The engine's
-managed provider would install the local `.nupkg` into the hive and own
-registration and discovery. Because replacement uninstalls the old version
-before installing the new one, the CLI would retain a temporary copy of the old
-package and use the managed provider to restore it if install or discovery
-fails. The engine would record a local NuGet package without `NuGetSource`;
-package identity and version alone would determine no-op or replacement
-behavior. There would be no separate installer or whole-hive snapshot.
+type and reject workload package types, validate optional `func.host.json`
+metadata when present, and require at least one template identity. NuGet and
+Microsoft.TemplateEngine would handle archive path safety and template-format
+validation. The engine's managed provider would install the local `.nupkg`
+into the hive and own registration and discovery. Because replacement
+uninstalls the old version before installing the new one, the CLI would retain
+a temporary copy of the old package and use the managed provider to restore it
+if install or discovery fails. The engine would record a local NuGet package
+without `NuGetSource`; package identity and version alone would determine
+no-op or replacement behavior. There would be no separate installer or
+whole-hive snapshot.
 
 Standalone packages would share the func template hive and discovery path but
 remain separately owned from workload-provided roots. Template package uninstall
