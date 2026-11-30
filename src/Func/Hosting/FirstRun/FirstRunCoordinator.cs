@@ -46,8 +46,9 @@ internal sealed class FirstRunCoordinator(
     // inspection gesture, not a real first command. "update" must inspect its
     // installation metadata before any setup activity. "workload" covers every
     // `func workload ...` subcommand: a user reaching for those is already
-    // managing their setup directly. `init` still prompts, but the unavailable
-    // `new` command must report its failure without running setup.
+    // managing their setup directly. `init` still prompts, but `new` targets
+    // an existing project, so its own errors explain what to do instead of
+    // running setup first.
     private static readonly HashSet<string> _skippedRootCommands =
         [with(StringComparer.OrdinalIgnoreCase), "new", "setup", "update", "version", "workload"];
 

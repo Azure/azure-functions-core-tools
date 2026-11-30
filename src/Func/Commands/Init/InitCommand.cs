@@ -128,6 +128,12 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
+        if (GetInvalidBooleanValueError(parseResult) is { } booleanError)
+        {
+            _workflow.Interaction.WriteError(booleanError);
+            return 1;
+        }
+
         InitRequest request = CreateRequest(parseResult);
         try
         {
