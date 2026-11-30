@@ -2,21 +2,20 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge;
 
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Template engine host that exposes one command's <see cref="TemplateEngineContext"/> as host parameters.
+/// Template engine host that exposes one command's <see cref="TemplateEngineContext"/> as host parameters and
+/// refuses overwrites that the command did not force.
 /// </summary>
 /// <param name="context">The template engine context for the current command.</param>
 /// <param name="components">The template components to expose to the engine.</param>
-internal class FuncTemplateEngineHost(TemplateEngineContext context, IEnumerable<ITemplateComponent> components)
-    : DefaultTemplateEngineHost(
-        Identifier,
-        AssemblyCliVersionProvider.Instance.Version,
-        CreateDefaults(context),
-        FuncTemplateComponents.Get(components))
+internal class FuncTemplateEngineHost(
+    TemplateEngineContext context, IReadOnlyList<ICoreTemplateComponent> components)
+    : DefaultTemplateEngineHost(Identifier, CliVersion, CreateDefaults(context), Pairs(components)), ITemplateEngineHost
 {
     /// <summary>
     /// Host identifier reported to <c>Microsoft.TemplateEngine</c>. Using a
@@ -30,6 +29,11 @@ internal class FuncTemplateEngineHost(TemplateEngineContext context, IEnumerable
 
     private readonly TemplateEngineContext _context = context ?? throw new ArgumentNullException(nameof(context));
 
+    /// <summary>
+    /// The CLI version, reported to <c>Microsoft.TemplateEngine</c> as the host version.
+    /// </summary>
+    private static string CliVersion => AssemblyCliVersionProvider.Instance.Version;
+
     /// <inheritdoc />
     public override bool TryGetHostParamDefault(string paramName, out string? value)
     {
@@ -42,6 +46,19 @@ internal class FuncTemplateEngineHost(TemplateEngineContext context, IEnumerable
 
         return base.TryGetHostParamDefault(paramName, out value);
     }
+
+    /// <summary>
+    /// Refuses to overwrite existing files. The engine asks only when creation runs without force, and a refusal
+    /// makes it return
+    /// <see cref="Microsoft.TemplateEngine.Edge.Template.CreationResultStatus.DestructiveChangesDetected"/>
+    /// before it writes anything.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="DefaultTemplateEngineHost"/> approves every overwrite, so a file that appears after a dry run would
+    /// otherwise be replaced. Its implementation is explicit, so this host re-implements the interface.
+    /// </remarks>
+    bool ITemplateEngineHost.OnPotentiallyDestructiveChangesDetected(
+        IReadOnlyList<IFileChange> changes, IReadOnlyList<IFileChange> destructiveChanges) => false;
 
     private static Dictionary<string, string> CreateDefaults(TemplateEngineContext context)
     {
@@ -68,6 +85,16 @@ internal class FuncTemplateEngineHost(TemplateEngineContext context, IEnumerable
         }
 
         return defaults;
+    }
+
+    /// <summary>
+    /// Pairs each component's interface type with its instance, the form the engine registers built-in components in.
+    /// </summary>
+    private static List<(Type InterfaceType, IIdentifiedComponent Instance)> Pairs(
+        IReadOnlyList<ICoreTemplateComponent> components)
+    {
+        ArgumentNullException.ThrowIfNull(components);
+        return [.. components.Select(component => (component.InterfaceType, component.Instance))];
     }
 
     // Trim so the value doesn't depend on whether the user typed a trailing separator.

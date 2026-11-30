@@ -39,7 +39,7 @@ public class NodeFunctionsProjectTests : IDisposable
             return Task.FromResult(0);
         });
 
-        await project.PrepareForHostRunAsync(CreateContext(), default);
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
         invoked.Should().BeFalse();
     }
@@ -55,7 +55,7 @@ public class NodeFunctionsProjectTests : IDisposable
             return Task.FromResult(0);
         });
 
-        await project.PrepareForHostRunAsync(CreateContext(), default);
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
         commands.Should().ContainSingle();
         commands[0].Should().Equal(["install"]);
@@ -73,7 +73,7 @@ public class NodeFunctionsProjectTests : IDisposable
             return Task.FromResult(0);
         });
 
-        await project.PrepareForHostRunAsync(CreateContext(), default);
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
         commands.Should().BeEmpty();
     }
@@ -90,7 +90,7 @@ public class NodeFunctionsProjectTests : IDisposable
             return Task.FromResult(0);
         });
 
-        await project.PrepareForHostRunAsync(CreateContext(), default);
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
         commands.Should().ContainSingle();
         commands[0].Should().Equal(["run", "build"]);
@@ -110,10 +110,10 @@ public class NodeFunctionsProjectTests : IDisposable
         FunctionsProjectHostRunContext context = CreateContext();
         context.Reporter = reporter;
 
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsProjectReportSeverity.Info && e.Line == "added 42 packages");
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsProjectReportSeverity.Error && e.Line == "npm warn deprecated");
+        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Info && e.Line == "added 42 packages");
+        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Error && e.Line == "npm warn deprecated");
     }
 
     [Fact]
@@ -134,7 +134,7 @@ public class NodeFunctionsProjectTests : IDisposable
         ex.IsUserError.Should().BeTrue();
         ex.Message.Should().Contain("install");
         ex.Message.Should().Contain("exit 1");
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsProjectReportSeverity.Error && e.Line == "ENOENT");
+        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Error && e.Line == "ENOENT");
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public class NodeFunctionsProjectTests : IDisposable
             return Task.FromResult(0);
         });
 
-        await project.PrepareForHostRunAsync(CreateContext(skipBuild: true), default);
+        await project.PrepareForHostRunAsync(CreateContext(skipBuild: true), TestContext.Current.CancellationToken);
 
         commands.Should().BeEmpty();
     }
@@ -165,7 +165,7 @@ public class NodeFunctionsProjectTests : IDisposable
             return Task.FromResult(0);
         });
 
-        await project.PrepareForHostRunAsync(CreateContext(skipBuild: true), default);
+        await project.PrepareForHostRunAsync(CreateContext(skipBuild: true), TestContext.Current.CancellationToken);
 
         commands.Should().ContainSingle();
         commands[0].Should().Equal(["install"]);
@@ -174,15 +174,15 @@ public class NodeFunctionsProjectTests : IDisposable
     [Fact]
     public void Language_ReflectsValuePassedToConstructor()
     {
-        var ts = new NodeFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), "TypeScript");
-        var js = new NodeFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), "JavaScript");
+        var ts = new NodeFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.TypeScript);
+        var js = new NodeFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.JavaScript);
 
-        ts.Language.Should().Be("TypeScript");
-        js.Language.Should().Be("JavaScript");
+        ts.Language!.DisplayName.Should().Be("TypeScript");
+        js.Language!.DisplayName.Should().Be("JavaScript");
     }
 
     private NodeFunctionsProject CreateProject(Func<string, IReadOnlyList<string>, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), "JavaScript")
+        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.JavaScript)
         {
             RunNpm = runner,
         };
@@ -195,12 +195,12 @@ public class NodeFunctionsProjectTests : IDisposable
         {
         }, skipBuild);
 
-    private sealed class CapturingReporter : IFunctionsProjectHostRunReporter
+    private sealed class CapturingReporter : IFunctionsReporter
     {
-        private readonly List<(string Line, FunctionsProjectReportSeverity Severity)> _logs = [];
+        private readonly List<(string Line, FunctionsReportSeverity Severity)> _logs = [];
         private readonly object _gate = new();
 
-        public IReadOnlyList<(string Line, FunctionsProjectReportSeverity Severity)> Logs
+        public IReadOnlyList<(string Line, FunctionsReportSeverity Severity)> Logs
         {
             get
             {
@@ -215,7 +215,7 @@ public class NodeFunctionsProjectTests : IDisposable
         {
         }
 
-        public void WriteLog(string line, FunctionsProjectReportSeverity severity = FunctionsProjectReportSeverity.Info)
+        public void WriteLog(string line, FunctionsReportSeverity severity = FunctionsReportSeverity.Info)
         {
             lock (_gate)
             {

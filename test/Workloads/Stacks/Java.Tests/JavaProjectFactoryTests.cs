@@ -38,7 +38,8 @@ public class JavaProjectFactoryTests : IDisposable
     [Fact]
     public async Task Empty_directory_does_not_match()
     {
-        ProjectCreationResult result = await new JavaProjectFactory().TryCreateProjectAsync(CreateContext(), default);
+        ProjectCreationResult result = await new JavaProjectFactory(JavaWorkloadTests.Stack).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.NotCreated notCreated = Assert.IsType<ProjectCreationResult.NotCreated>(result);
         Assert.Equal("no Java project fingerprint found", notCreated.Reason);
@@ -52,7 +53,8 @@ public class JavaProjectFactoryTests : IDisposable
     {
         WriteFile(fileName, contents);
 
-        ProjectCreationResult result = await new JavaProjectFactory().TryCreateProjectAsync(CreateContext(), default);
+        ProjectCreationResult result = await new JavaProjectFactory(JavaWorkloadTests.Stack).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
 
         Assert.IsType<ProjectCreationResult.Created>(result);
     }
@@ -62,7 +64,8 @@ public class JavaProjectFactoryTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "src", "main", "java"));
 
-        ProjectCreationResult result = await new JavaProjectFactory().TryCreateProjectAsync(CreateContext(), default);
+        ProjectCreationResult result = await new JavaProjectFactory(JavaWorkloadTests.Stack).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = Assert.IsType<ProjectCreationResult.Created>(result);
         Assert.Equal("found src/main/java", created.Reason);
@@ -74,7 +77,8 @@ public class JavaProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("requirements.txt", string.Empty);
 
-        ProjectCreationResult result = await new JavaProjectFactory().TryCreateProjectAsync(CreateContext(), default);
+        ProjectCreationResult result = await new JavaProjectFactory(JavaWorkloadTests.Stack).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
 
         Assert.IsType<ProjectCreationResult.NotCreated>(result);
     }
@@ -85,7 +89,8 @@ public class JavaProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("package.json", "{}");
 
-        ProjectCreationResult result = await new JavaProjectFactory().TryCreateProjectAsync(CreateContext(), default);
+        ProjectCreationResult result = await new JavaProjectFactory(JavaWorkloadTests.Stack).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
 
         Assert.IsType<ProjectCreationResult.NotCreated>(result);
     }
@@ -98,13 +103,15 @@ public class JavaProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile(fileName, contents);
 
-        ProjectCreationResult result = await new JavaProjectFactory().TryCreateProjectAsync(CreateContext(), default);
+        var stack = new JavaProjectStack(new("comet", "comet-host", "Comet"));
+        ProjectCreationResult result = await new JavaProjectFactory(stack).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = Assert.IsType<ProjectCreationResult.Created>(result);
-        Assert.Equal("java", created.Project.StackName);
-        Assert.Equal("Java", created.Project.StackDisplayName);
+        Assert.Same(stack, created.Project.Stack);
         IFunctionsWorker worker = await ResolveWorkerAsync(created.Project);
-        Assert.Equal("java", worker.WorkerRuntime);
+        await _workerResolver.Received(1).ResolveWorkerAsync(new FunctionsWorkerId("java"), Arg.Any<CancellationToken>());
+        Assert.Equal("comet-host", worker.WorkerRuntime);
         Assert.NotNull(created.Reason);
     }
 
@@ -116,7 +123,8 @@ public class JavaProjectFactoryTests : IDisposable
         WriteFile("build.gradle", "plugins {}");
         Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "src", "main", "java"));
 
-        ProjectCreationResult result = await new JavaProjectFactory().TryCreateProjectAsync(CreateContext(), default);
+        ProjectCreationResult result = await new JavaProjectFactory(JavaWorkloadTests.Stack).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = Assert.IsType<ProjectCreationResult.Created>(result);
         Assert.Equal("found pom.xml", created.Reason);
@@ -127,7 +135,8 @@ public class JavaProjectFactoryTests : IDisposable
     {
         WriteFile("host.json", "{}");
 
-        ProjectCreationResult result = await new JavaProjectFactory().TryCreateProjectAsync(CreateContext(), default);
+        ProjectCreationResult result = await new JavaProjectFactory(JavaWorkloadTests.Stack).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
 
         Assert.IsType<ProjectCreationResult.NotCreated>(result);
     }
@@ -142,12 +151,13 @@ public class JavaProjectFactoryTests : IDisposable
         _workerResolver.ResolveWorkerAsync(Arg.Any<FunctionsWorkerId>(), Arg.Any<CancellationToken>())
             .Returns(FunctionsWorkerResolutionResults.NotResolved(failure));
 
-        ProjectCreationResult result = await new JavaProjectFactory().TryCreateProjectAsync(CreateContext(), default);
+        ProjectCreationResult result = await new JavaProjectFactory(JavaWorkloadTests.Stack).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = Assert.IsType<ProjectCreationResult.Created>(result);
         FunctionsWorkerResolutionResult workerResult = await created.Project.WorkerReference.ResolveWorkerAsync(
             new FunctionsWorkerResolutionContext(_workerResolver),
-            default);
+            TestContext.Current.CancellationToken);
         FunctionsWorkerResolutionResult.NotResolved notResolved = Assert.IsType<FunctionsWorkerResolutionResult.NotResolved>(workerResult);
         Assert.Same(failure, notResolved.Failure);
     }
@@ -156,7 +166,7 @@ public class JavaProjectFactoryTests : IDisposable
     public async Task NullContext_throws()
     {
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => new JavaProjectFactory().TryCreateProjectAsync(null!, default));
+            () => new JavaProjectFactory(JavaWorkloadTests.Stack).TryCreateProjectAsync(null!, TestContext.Current.CancellationToken));
     }
 
     private void WriteFile(string name, string contents)

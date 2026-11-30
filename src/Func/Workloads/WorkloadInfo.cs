@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads.Loading;
 
 namespace Azure.Functions.Cli.Workloads;
@@ -16,7 +17,7 @@ namespace Azure.Functions.Cli.Workloads;
 /// <param name="ContentRoot">Directory containing package payload files.</param>
 /// <param name="DisplayName">Human-readable name for <c>func workload list</c>.</param>
 /// <param name="Description">One-line workload description.</param>
-internal abstract record WorkloadInfo(
+internal closed record WorkloadInfo(
     WorkloadKind Kind,
     string PackageId,
     string PackageVersion,
@@ -24,7 +25,10 @@ internal abstract record WorkloadInfo(
     string InstallDirectory,
     string ContentRoot,
     string DisplayName,
-    string Description);
+    string Description)
+{
+    public StackDescriptor? Stack { get; init; }
+}
 
 /// <summary>
 /// CLI-side view of a loaded runtime workload.

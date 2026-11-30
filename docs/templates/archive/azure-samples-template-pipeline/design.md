@@ -1,4 +1,4 @@
-> **DEFERRED producer design, not the proposed first-slice command contract.** The separate control plane, release pipeline, synthesis/actions and publication flows below require their own owner approval; they are not prerequisites for a bounded local engine/command proof. Preserve source/package/provenance evidence. See [Templates Architecture](../../README.md) for current proposed authority and approved-content/registration decisions still required before public availability.
+> **DEFERRED historical producer design, not the first-slice command contract.** The control plane, release pipeline, synthesis/actions and publication flows below are separate from the workload-provided .NET/HTTP slice. The single-template/source assumptions do not establish the future schema: one repository may publish one package containing multiple templates. Preserve source/package/provenance evidence. See [Templates Architecture](../../README.md) for the current workload provider, persistent hive, and future standalone flow.
 
 ## Context
 
@@ -12,10 +12,10 @@ The control plane lives separately from both Azure-Samples and Azure Functions C
 https://dev.azure.com/azfunc/internal/_git/func-templates
 |
 +-- src/
-|   +-- Quickstarts/
+|   +-- SampleOnboarding/
 |   |   `-- *.yaml
 |   `-- Schema/
-|       +-- quickstart.schema.json
+|       +-- sample-onboarding.schema.json
 |       `-- azure-functions-template.schema.json
 `-- eng/
     `-- ci/
@@ -50,12 +50,12 @@ The Azure Functions CLI, general template discovery, quickstart catalog generati
 
 ### YAML files form one logical source manifest
 
-Onboarding sources use this shape:
+The onboarding registry covers approved QuickStart and connector sample repositories. Onboarding sources use this shape:
 
 ```yaml
 schemaVersion: 1
 
-quickstarts:
+samples:
   - id: python-openai-chat
     repository: Azure-Samples/functions-python-openai-chat
     packageId: Azure.Functions.Templates.PythonOpenAIChat
@@ -68,7 +68,7 @@ quickstarts:
     licenseExpression: MIT
 ```
 
-`schemaVersion`, `quickstarts`, `id`, `repository`, `packageId`, and `release.minimumVersion` are always required. Onboarding contains no template metadata or project paths.
+`schemaVersion`, `samples`, `id`, `repository`, `packageId`, and `release.minimumVersion` are always required. Onboarding contains no template metadata or project paths.
 
 Onboarding defaults are resolved before validation:
 

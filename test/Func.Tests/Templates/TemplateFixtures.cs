@@ -2,11 +2,15 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Edge;
 using Microsoft.TemplateEngine.Edge.Settings;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates;
 
@@ -19,14 +23,32 @@ internal static class TemplateFixtures
     public const string ItemTemplateShortName = "func-tests-item";
     public const string ProjectTemplateIdentity = "Func.Tests.Project";
     public const string ProjectTemplateShortName = "func-tests-project";
+    public const string InitProjectTemplateIdentity = "Func.Tests.InitProject";
+    public const string InitProjectTemplateShortName = "func-python";
     public const string OtherTypeTemplateIdentity = "Func.Tests.OtherType";
     public const string UntypedTemplateIdentity = "Func.Tests.Untyped";
+
+    public static ITemplaterFactory CreateEmptyTemplaterFactory()
+        => CreateTemplaterFactory(
+            Path.Combine(Path.GetTempPath(), "func-init-template-tests", Guid.NewGuid().ToString("N")));
+
+    public static ITemplaterFactory CreateTemplaterFactory(
+        string home, IEnumerable<ICoreTemplateComponent>? components = null, IInteractionService? interaction = null)
+    {
+        interaction ??= Substitute.For<IInteractionService>();
+        ICoreTemplateComponent dispatcher = Substitute.For<ICoreTemplateComponent>();
+        dispatcher.InterfaceType.Returns(typeof(PostActionDispatcher));
+        dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
+        return new TemplaterFactory(
+            new CliConfigurationPathsOptions(home),
+            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction));
+    }
 
     /// <summary>
     /// Writes a folder package with one item template, one basic project template, and two templates without an item
     /// or project type, and returns its path.
     /// </summary>
-    public static string WriteBasicPackage(string parentDirectory)
+    public static string WriteBasicPackage(string parentDirectory, string? itemHostJson = null)
     {
         string packageDirectory = Path.Combine(parentDirectory, "basic-templates");
 
@@ -44,7 +66,16 @@ internal static class TemplateFixtures
               "sourceName": "ItemFunction"
             }
             """,
-            ("ItemFunction.txt", "ItemFunction content"));
+            ("ItemFunction.txt", "ItemFunction content"),
+            ("func.host.json", itemHostJson ?? """
+                {
+                  "symbolInfo": {
+                    "AuthorizationLevel": { "longName": "auth-level", "shortName": "a" }
+                  },
+                  "usageExamples": [ "func new --auth-level anonymous" ]
+                }
+                """),
+            ("dotnetcli.host.json", """{"symbolInfo":{"AuthorizationLevel":{"longName":"dotnet-auth"}},"isHidden":true}"""));
 
         WriteTemplate(
             Path.Combine(packageDirectory, "project"),
@@ -56,7 +87,7 @@ internal static class TemplateFixtures
               "identity": "{{ProjectTemplateIdentity}}",
               "name": "Func Tests Project",
               "shortName": "{{ProjectTemplateShortName}}",
-              "tags": { "type": "project" },
+              "tags": { "type": "project", "language": "python" },
               "sourceName": "FuncProject"
             }
             """,
@@ -88,13 +119,149 @@ internal static class TemplateFixtures
         return packageDirectory;
     }
 
+    public static string WriteItemPackage(string parentDirectory, string identity, string name)
+    {
+        string packageDirectory = Path.Combine(parentDirectory, "item-template");
+        WriteTemplate(
+            packageDirectory,
+            $$"""
+            {
+              "identity": "{{identity}}",
+              "name": "{{name}}",
+              "shortName": "func-tests-item",
+              "tags": { "type": "item" }
+            }
+            """,
+            ("Function.txt", "Function content"));
+
+        return packageDirectory;
+    }
+
+    public static string WriteInitProjectPackage(
+        string parentDirectory,
+        string shortName = InitProjectTemplateShortName,
+        string language = "python",
+        string alternateShortName = "func-python-alternative",
+        string alternateIdentity = $"{InitProjectTemplateIdentity}.Alternative",
+        string targetFrameworkAlias = "target-framework",
+        string targetFrameworkShortName = "tfm",
+        bool alternateFirst = false,
+        string? binding = null,
+        Guid? postActionId = null)
+    {
+        string packageDirectory = Path.Combine(parentDirectory, "init-templates");
+        string bindingSymbol = binding is null
+            ? string.Empty
+            : $$""", "Binding": { "type": "bind", "binding": "{{binding}}" }""";
+        string postActions = postActionId is null
+            ? string.Empty
+            : $$"""
+                , "postActions": [
+                  {
+                    "actionId": "{{postActionId}}",
+                    "description": "Restore test dependencies",
+                    "continueOnError": true,
+                    "manualInstructions": [ { "text": "Restore dependencies manually." } ]
+                  }
+                ]
+                """;
+        string templateDirectory = Path.Combine(packageDirectory, alternateFirst ? "z-project" : "project");
+        void WriteAlternativeTemplate() => WriteTemplate(
+            Path.Combine(packageDirectory, alternateFirst ? "a-project-alternative" : "project-alternative"),
+            $$"""
+            {
+              "identity": "{{alternateIdentity}}",
+              "name": "Alternative Python Project",
+              "shortName": "{{alternateShortName}}",
+              "tags": { "type": "project", "language": "{{language}}" }
+            }
+            """,
+            ("Alternative.txt", "Alternative project"));
+
+        if (alternateFirst)
+        {
+            WriteAlternativeTemplate();
+        }
+
+        WriteTemplate(
+            templateDirectory,
+            $$"""
+            {
+              "$schema": "http://json.schemastore.org/template",
+              "identity": "{{InitProjectTemplateIdentity}}",
+              "name": "Func Tests Init Project",
+              "shortName": "{{shortName}}",
+              "sourceName": "FunctionsProject",
+              "tags": { "type": "project", "language": "{{language}}" },
+              "symbols": {
+                "TargetFramework": {
+                  "type": "parameter",
+                  "datatype": "choice",
+                  "defaultValue": "net10.0",
+                  "replaces": "net10.0",
+                  "choices": [ { "choice": "net10.0" }, { "choice": "net11.0" } ]
+                },
+                "NoHttp": {
+                  "type": "parameter",
+                  "datatype": "bool",
+                  "defaultValue": "false"
+                },
+                "NoTelemetry": {
+                  "type": "parameter",
+                  "datatype": "bool",
+                  "defaultValue": "false"
+                }{{bindingSymbol}}
+              },
+              "sources": [
+                {
+                  "source": "./",
+                  "target": "./",
+                  "exclude": [ ".template.config/**" ],
+                  "modifiers": [ { "condition": "NoHttp", "exclude": [ "Http.txt" ] } ]
+                }
+              ]{{postActions}}
+            }
+            """,
+            ("FunctionsProject.txt", "net10.0"),
+            ("func.host.json", $$"""
+                {
+                  "symbolInfo": {
+                    "TargetFramework": {
+                      "longName": "{{targetFrameworkAlias}}",
+                      "shortName": "{{targetFrameworkShortName}}"
+                    },
+                    "NoHttp": { "longName": "no-http", "shortName": "x" },
+                    "NoTelemetry": { "longName": "no-telemetry", "shortName": "y" },
+                    "RemovedParameter": { "longName": "stale" }
+                  }
+                }
+                """));
+        File.WriteAllText(Path.Combine(templateDirectory, "Http.txt"), "HTTP function");
+        File.WriteAllText(Path.Combine(templateDirectory, "Program.cs"), """
+            var builder = FunctionsApplication.CreateBuilder(args);
+            #if (!NoTelemetry)
+            var telemetry = builder.Services.AddOpenTelemetry();
+            #endif
+            await builder.Build().RunAsync();
+            """);
+
+        if (!alternateFirst)
+        {
+            WriteAlternativeTemplate();
+        }
+
+        return packageDirectory;
+    }
+
     /// <summary>
     /// Installs a folder package into the template engine settings at <paramref name="settingsLocation"/>.
     /// </summary>
     public static async Task InstallAsync(string packageDirectory, string settingsLocation)
     {
         TemplateEngineContext context = new(WorkingDirectory.FromExplicit(packageDirectory));
-        using EngineEnvironmentSettings settings = new(new FuncTemplateEngineHost(context, []), settingsLocation: settingsLocation);
+        using EngineEnvironmentSettings settings = new(
+            new FuncTemplateEngineHost(context, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get()),
+            settingsLocation: settingsLocation);
         using TemplatePackageManager packageManager = new(settings);
 
         IManagedTemplatePackageProvider provider = packageManager.GetBuiltInManagedProvider(InstallationScope.Global);

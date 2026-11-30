@@ -47,7 +47,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
 
         result.Message.Should().Be("No extension bundle declared");
         context.State.BundleEnvVarsForHost.Should().BeEmpty();
-        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, default);
+        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -61,7 +61,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
         StartInitializationStepResult result = await step.ExecuteAsync(context, CancellationToken.None);
 
         result.Message.Should().Be("No extension bundle declared");
-        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, default);
+        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -153,6 +153,24 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
     }
 
     [Fact]
+    public async Task BundleDeclared_ResolverReturnsNotResolved_ThrowsUserError()
+    {
+        WriteHostJson(new { extensionBundle = new { id = "Microsoft.Azure.Functions.ExtensionBundle", version = "[4.*, 5.0.0)" } });
+
+        IExtensionBundleResolver resolver = Substitute.For<IExtensionBundleResolver>();
+        resolver.ResolveAsync(Arg.Any<ExtensionBundleProjectContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ExtensionBundleResolution.NotResolved("CUSTOM-RESOLVER-MESSAGE"));
+
+        ValidateExtensionBundleInitializationStep step = NewStep(resolver);
+        StartInitializationStepContext context = NewContext();
+
+        GracefulException ex = (await FluentActions.Awaiting(() => step.ExecuteAsync(context, CancellationToken.None)).Should().ThrowAsync<GracefulException>()).Which;
+        ex.Message.Should().Be("CUSTOM-RESOLVER-MESSAGE");
+        ex.IsUserError.Should().BeTrue();
+        context.State.BundleEnvVarsForHost.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task BundleDeclared_UsesResolvedProjectDirectoryForHostJson()
     {
         string optionsDirectory = Path.Combine(_projectDir, "options");
@@ -197,7 +215,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
         ex.Message.Should().Contain("host.json is not valid JSON");
         ex.Message.Should().Contain("Run 'func run' again after correcting the issue.");
         ex.Message.Should().NotContain("func start");
-        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, default);
+        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -214,7 +232,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
         ex.Message.Should().Contain("host.json extensionBundle must include");
         ex.Message.Should().Contain("Run 'func run' again after correcting the issue.");
         ex.Message.Should().NotContain("func start");
-        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, default);
+        await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -305,9 +323,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
     {
         public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
 
-        public override string StackName => "node";
-
-        public override string StackDisplayName => "Node.js";
+        public override IProjectStack Stack { get; } = new Azure.Functions.Cli.Tests.TestProjectStack("node", "Node.js");
 
         public override bool SupportsExtensionBundles => true;
 

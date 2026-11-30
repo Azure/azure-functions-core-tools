@@ -28,12 +28,11 @@ internal sealed class GoFunctionsProject : FunctionsProject
     private readonly WorkingDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public GoFunctionsProject(WorkingDirectory workingDirectory)
+    public GoFunctionsProject(WorkingDirectory workingDirectory, GoProjectStack stack)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
-        // The Go worker's worker.config.json declares language "native"; the host indexes WorkerConfig
-        // by that language. The workload id stays "go" (matches the package and install command).
-        _workerReference = FunctionsWorkerReference.FromWorkload("go", workerRuntime: "native");
+        Stack = stack ?? throw new ArgumentNullException(nameof(stack));
+        _workerReference = FunctionsWorkerReference.FromWorkload("go", stack.Descriptor.WorkerRuntime);
     }
 
     // Internal seam so tests can stub out the `go build` invocation
@@ -50,9 +49,7 @@ internal sealed class GoFunctionsProject : FunctionsProject
 
     public override WorkingDirectory WorkingDirectory => _workingDirectory;
 
-    public override string StackName => "go";
-
-    public override string StackDisplayName => "Go";
+    public override IProjectStack Stack { get; }
 
     public override bool SupportsExtensionBundles => true;
 
@@ -101,8 +98,8 @@ internal sealed class GoFunctionsProject : FunctionsProject
         context.Reporter.ReportStatus("Running go mod tidy");
         int tidyExit = await RunGoModTidy(
             root,
-            line => context.Reporter.WriteLog(line, FunctionsProjectReportSeverity.Info),
-            line => context.Reporter.WriteLog(line, FunctionsProjectReportSeverity.Error),
+            line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Info),
+            line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error),
             cancellationToken).ConfigureAwait(false);
         if (tidyExit != 0)
         {
@@ -115,8 +112,8 @@ internal sealed class GoFunctionsProject : FunctionsProject
         int exitCode = await RunGoBuild(
             root,
             outputPath,
-            line => context.Reporter.WriteLog(line, FunctionsProjectReportSeverity.Info),
-            line => context.Reporter.WriteLog(line, FunctionsProjectReportSeverity.Error),
+            line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Info),
+            line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error),
             cancellationToken).ConfigureAwait(false);
 
         if (exitCode != 0)

@@ -9,6 +9,8 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Telemetry;
+using Azure.Functions.Cli.Workloads.Catalog;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Spectre.Console.Rendering;
 
@@ -35,8 +37,8 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -49,11 +51,12 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Theory]
+    [InlineData("help")]
     [InlineData("setup")]
     [InlineData("update")]
     [InlineData("version")]
@@ -71,7 +74,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -85,8 +88,8 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -111,7 +114,9 @@ public sealed class FirstRunCoordinatorTests
         FirstRunCoordinator coordinator = CreateCoordinator();
 
         int? firstRunExitCode = await coordinator.EnsureFirstRunPromptedAsync(commandName, parseResult, CancellationToken.None);
-        int exitCode = firstRunExitCode ?? await parseResult.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        int exitCode = firstRunExitCode ?? await parseResult.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Contain(line =>
@@ -119,9 +124,9 @@ public sealed class FirstRunCoordinatorTests
             && line.Contains("temporarily unavailable"));
         _interaction.Lines.Should().NotContain(line => line.Contains("`func setup`"));
         _interaction.ConfirmCalls.Should().Be(0);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
-        await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(default);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -137,7 +142,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -165,7 +170,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -197,7 +202,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(1);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
         await _stateStore.Received(1).MarkCompleteAsync(Arg.Any<CancellationToken>());
     }
 
@@ -237,7 +242,6 @@ public sealed class FirstRunCoordinatorTests
     [InlineData("init")]
     [InlineData("start")]
     [InlineData("run")]
-    [InlineData("quickstart")]
     public async Task ShortCircuitsWithReRunHint_AfterSuccessfulSetup(string commandName)
     {
         _interaction.ConfirmResponse = true;
@@ -281,7 +285,7 @@ public sealed class FirstRunCoordinatorTests
         int? result = await coordinator.EnsureFirstRunPromptedAsync("init", Parse("init"), CancellationToken.None);
 
         result.Should().BeNull();
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
         await _stateStore.Received(1).MarkCompleteAsync(Arg.Any<CancellationToken>());
     }
 
@@ -310,7 +314,7 @@ public sealed class FirstRunCoordinatorTests
         result.Should().BeNull();
         _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains("`func setup`"));
         _interaction.ConfirmCalls.Should().Be(0);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -338,7 +342,7 @@ public sealed class FirstRunCoordinatorTests
         _interaction.Lines.Should().NotContain(l => l.Contains("`func setup`"));
     }
 
-    private FirstRunCoordinator CreateCoordinator() => new(_interaction, _stateStore, _setupRunner);
+    private FirstRunCoordinator CreateCoordinator() => new(_interaction, _stateStore, _setupRunner, Options.Create(new WorkloadCatalogOptions()));
 
     private static ParseResult Parse(string args)
     {
@@ -352,7 +356,6 @@ public sealed class FirstRunCoordinatorTests
         root.Subcommands.Add(new Command("init"));
         root.Subcommands.Add(new Command("new"));
         root.Subcommands.Add(new Command("run"));
-        root.Subcommands.Add(new Command("quickstart"));
 
         return root.Parse(args);
     }
@@ -430,6 +433,9 @@ public sealed class FirstRunCoordinatorTests
                 ? ConfirmAsync(prompt, defaultValue, cancellationToken)
                 : Task.FromResult(whenInputUnavailable);
         }
+
+        public Task<T> PromptForSelectionAsync<T>(string title, IEnumerable<T> choices, Func<T, string> display, CancellationToken cancellationToken = default) where T : notnull
+            => throw new NotSupportedException();
 
         public Task<string> PromptForSelectionAsync(string title, IEnumerable<string> choices, CancellationToken cancellationToken = default)
             => Task.FromResult(string.Empty);

@@ -37,7 +37,7 @@ public class PythonFunctionsProjectTests : IDisposable
         string? pipUsed = null;
         string? requirementsUsed = null;
 
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, path, _, _, _) =>
             {
@@ -56,7 +56,7 @@ public class PythonFunctionsProjectTests : IDisposable
         };
         FunctionsProjectHostRunContext context = CreateContext();
 
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         venvCreatedAt.Should().Be(Path.Combine(_projectDir.FullName, PythonFunctionsProject.DefaultVenvFolderName));
         pipUsed.Should().NotBeNull();
@@ -70,7 +70,7 @@ public class PythonFunctionsProjectTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_projectDir.FullName, PythonFunctionsProject.DefaultVenvFolderName));
         bool venvCreated = false;
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, _, _, _, _) =>
             {
@@ -82,7 +82,7 @@ public class PythonFunctionsProjectTests : IDisposable
             ReadEnvironmentVariable = _ => null,
         };
 
-        await project.PrepareForHostRunAsync(CreateContext(), default);
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
         venvCreated.Should().BeFalse();
     }
@@ -91,7 +91,7 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_skips_pip_when_no_requirements()
     {
         bool pipRan = false;
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, path, _, _, _) =>
             {
@@ -107,7 +107,7 @@ public class PythonFunctionsProjectTests : IDisposable
             ReadEnvironmentVariable = _ => null,
         };
 
-        await project.PrepareForHostRunAsync(CreateContext(), default);
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
         pipRan.Should().BeFalse();
     }
@@ -115,7 +115,7 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_streams_venv_output_to_reporter()
     {
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, path, onOut, onErr, _) =>
             {
@@ -132,16 +132,16 @@ public class PythonFunctionsProjectTests : IDisposable
         FunctionsProjectHostRunContext context = CreateContext();
         context.Reporter = reporter;
 
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsProjectReportSeverity.Info && e.Line == "created virtual environment");
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsProjectReportSeverity.Error && e.Line == "venv warning");
+        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Info && e.Line == "created virtual environment");
+        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Error && e.Line == "venv warning");
     }
 
     [Fact]
     public async Task PrepareForHostRun_throws_graceful_on_venv_failure()
     {
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, _, _, onErr, _) =>
             {
@@ -160,14 +160,14 @@ public class PythonFunctionsProjectTests : IDisposable
         ex.IsUserError.Should().BeTrue();
         ex.Message.Should().Contain("venv");
         ex.Message.Should().Contain("exit 1");
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsProjectReportSeverity.Error && e.Line == "python not found");
+        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Error && e.Line == "python not found");
     }
 
     [Fact]
     public async Task PrepareForHostRun_throws_graceful_on_pip_failure()
     {
         File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "broken==");
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, path, _, _, _) =>
             {
@@ -190,16 +190,17 @@ public class PythonFunctionsProjectTests : IDisposable
         ex.IsUserError.Should().BeTrue();
         ex.Message.Should().Contain("pip install");
         ex.Message.Should().Contain("exit 2");
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsProjectReportSeverity.Error && e.Line == "invalid spec");
+        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Error && e.Line == "invalid spec");
     }
 
     [Theory]
+    [InlineData("3.10")]
     [InlineData("3.12")]
     [InlineData("3.15")]
     public async Task PrepareForHostRun_sets_worker_executable_path_and_runtime_version(string pythonVersion)
     {
         File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, path, _, _, _) =>
             {
@@ -212,7 +213,7 @@ public class PythonFunctionsProjectTests : IDisposable
         };
         FunctionsProjectHostRunContext context = CreateContext();
 
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         string expectedExe = PythonFunctionsProject.GetVenvExecutablePath(
             Path.Combine(_projectDir.FullName, PythonFunctionsProject.DefaultVenvFolderName),
@@ -223,9 +224,40 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Fact]
+    public async Task PrepareForHostRun_rejects_unsupported_python_before_installing_requirements()
+    {
+        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
+        bool pipInvoked = false;
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
+        {
+            RunCreateVenv = (_, path, _, _, _) =>
+            {
+                Directory.CreateDirectory(path);
+                return Task.FromResult(0);
+            },
+            RunPipInstall = (_, _, _, _, _, _) =>
+            {
+                pipInvoked = true;
+                return Task.FromResult(0);
+            },
+            ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.9"),
+            ReadEnvironmentVariable = _ => null,
+        };
+        FunctionsProjectHostRunContext context = CreateContext();
+
+        GracefulException exception = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(context, default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        exception.IsUserError.Should().BeTrue();
+        exception.Message.Should().Contain("Python 3.9 is not supported");
+        exception.Message.Should().Contain("Python 3.10 or later");
+        pipInvoked.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task PrepareForHostRun_omits_runtime_version_when_python_version_unreadable()
     {
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, path, _, _, _) =>
             {
@@ -238,7 +270,7 @@ public class PythonFunctionsProjectTests : IDisposable
         };
         FunctionsProjectHostRunContext context = CreateContext();
 
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         context.EnvironmentVariables.ContainsKey(PythonFunctionsProject.WorkerRuntimeVersionEnvVar).Should().BeFalse();
         context.EnvironmentVariables.ContainsKey(PythonFunctionsProject.WorkerExecutablePathEnvVar).Should().BeTrue();
@@ -252,7 +284,7 @@ public class PythonFunctionsProjectTests : IDisposable
         bool venvCreated = false;
         string? pipUsed = null;
 
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, _, _, _, _) =>
             {
@@ -270,7 +302,7 @@ public class PythonFunctionsProjectTests : IDisposable
         File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
         FunctionsProjectHostRunContext context = CreateContext();
 
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         venvCreated.Should().BeFalse();
         pipUsed.Should().NotBeNull();
@@ -288,7 +320,7 @@ public class PythonFunctionsProjectTests : IDisposable
         bool venvCreated = false;
         string? pipUsed = null;
 
-        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
         {
             RunCreateVenv = (_, _, _, _, _) =>
             {
@@ -305,7 +337,7 @@ public class PythonFunctionsProjectTests : IDisposable
         };
         File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
 
-        await project.PrepareForHostRunAsync(CreateContext(), default);
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
         venvCreated.Should().BeFalse();
         pipUsed.Should().NotBeNull();
@@ -318,12 +350,12 @@ public class PythonFunctionsProjectTests : IDisposable
             ["FUNCTIONS_WORKER_RUNTIME"] = "python",
         });
 
-    private sealed class CapturingReporter : IFunctionsProjectHostRunReporter
+    private sealed class CapturingReporter : IFunctionsReporter
     {
-        private readonly List<(string Line, FunctionsProjectReportSeverity Severity)> _logs = [];
+        private readonly List<(string Line, FunctionsReportSeverity Severity)> _logs = [];
         private readonly object _gate = new();
 
-        public IReadOnlyList<(string Line, FunctionsProjectReportSeverity Severity)> Logs
+        public IReadOnlyList<(string Line, FunctionsReportSeverity Severity)> Logs
         {
             get
             {
@@ -338,7 +370,7 @@ public class PythonFunctionsProjectTests : IDisposable
         {
         }
 
-        public void WriteLog(string line, FunctionsProjectReportSeverity severity = FunctionsProjectReportSeverity.Info)
+        public void WriteLog(string line, FunctionsReportSeverity severity = FunctionsReportSeverity.Info)
         {
             lock (_gate)
             {

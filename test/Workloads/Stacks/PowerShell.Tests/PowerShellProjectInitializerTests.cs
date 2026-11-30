@@ -21,20 +21,20 @@ public class PowerShellProjectInitializerTests
     [Fact]
     public void Stack_IsPowerShell()
     {
-        new PowerShellProjectInitializer(new PowerShellProjectStack()).Stack.Should().Be("powershell");
+        new PowerShellProjectInitializer(PowerShellWorkloadTests.Stack).Stack.Descriptor.Identifier.Should().Be("powershell");
     }
 
     [Fact]
     public void SupportedLanguages_ContainsPowerShell()
     {
-        new PowerShellProjectInitializer(new PowerShellProjectStack()).SupportedLanguages.Should().ContainSingle().Subject.Should().Be("PowerShell");
+        new PowerShellProjectInitializer(PowerShellWorkloadTests.Stack).Stack.SupportedLanguages.Select(l => l.DisplayName).Should().ContainSingle().Subject.Should().Be("PowerShell");
     }
 
     [Fact]
     public void GetInitOptions_ReturnsFourOptions()
     {
         RootCommand root = [];
-        IReadOnlyList<Option> options = new PowerShellProjectInitializer(new PowerShellProjectStack()).GetInitOptions(new InitOptionRegistry(root));
+        IReadOnlyList<Option> options = new PowerShellProjectInitializer(PowerShellWorkloadTests.Stack).GetInitOptions(new InitOptionRegistry(root));
 
         options.Count.Should().Be(4);
         options.Should().OnlyContain(option =>
@@ -47,7 +47,7 @@ public class PowerShellProjectInitializerTests
     [Fact]
     public void GetInitOptions_NullRegistry_Throws()
     {
-        FluentActions.Invoking(() => new PowerShellProjectInitializer(new PowerShellProjectStack()).GetInitOptions(null!))
+        FluentActions.Invoking(() => new PowerShellProjectInitializer(PowerShellWorkloadTests.Stack).GetInitOptions(null!))
             .Should().ThrowExactly<ArgumentNullException>();
     }
 
@@ -59,7 +59,7 @@ public class PowerShellProjectInitializerTests
 
         try
         {
-            PowerShellProjectInitializer initializer = new(new PowerShellProjectStack());
+            PowerShellProjectInitializer initializer = new(PowerShellWorkloadTests.Stack);
             // Stub the Az module lookup to avoid network calls
             initializer.GetLatestAzModuleMajorVersion = _ => Task.FromResult<string?>("12");
 
@@ -72,7 +72,7 @@ public class PowerShellProjectInitializerTests
                 Language: null,
                 Force: false);
 
-            await initializer.InitializeAsync(context, root.Parse([]));
+            await initializer.InitializeAsync(context, root.Parse([]), TestContext.Current.CancellationToken);
 
             File.Exists(Path.Combine(tempDir, "host.json")).Should().BeTrue();
             File.Exists(Path.Combine(tempDir, "local.settings.json")).Should().BeTrue();
@@ -98,7 +98,7 @@ public class PowerShellProjectInitializerTests
 
         try
         {
-            PowerShellProjectInitializer initializer = new(new PowerShellProjectStack());
+            PowerShellProjectInitializer initializer = new(PowerShellWorkloadTests.Stack);
             initializer.GetLatestAzModuleMajorVersion = _ => Task.FromResult<string?>("12");
 
             RootCommand root = [];
@@ -110,7 +110,10 @@ public class PowerShellProjectInitializerTests
                 Language: null,
                 Force: false);
 
-            await initializer.InitializeAsync(context, root.Parse(["--managed-dependencies"]));
+            await initializer.InitializeAsync(
+                context,
+                root.Parse(["--managed-dependencies"]),
+                TestContext.Current.CancellationToken);
 
             File.Exists(Path.Combine(tempDir, "requirements.psd1")).Should().BeTrue();
             string requirements = File.ReadAllText(Path.Combine(tempDir, "requirements.psd1"));
@@ -136,7 +139,7 @@ public class PowerShellProjectInitializerTests
 
         try
         {
-            PowerShellProjectInitializer initializer = new(new PowerShellProjectStack());
+            PowerShellProjectInitializer initializer = new(PowerShellWorkloadTests.Stack);
             initializer.GetLatestAzModuleMajorVersion = _ => Task.FromResult<string?>(null);
 
             RootCommand root = [];
@@ -148,7 +151,10 @@ public class PowerShellProjectInitializerTests
                 Language: null,
                 Force: false);
 
-            await initializer.InitializeAsync(context, root.Parse(["--no-bundles"]));
+            await initializer.InitializeAsync(
+                context,
+                root.Parse(["--no-bundles"]),
+                TestContext.Current.CancellationToken);
 
             string hostJson = File.ReadAllText(Path.Combine(tempDir, "host.json"));
             JsonObject host = JsonNode.Parse(hostJson)!.AsObject();
@@ -163,7 +169,7 @@ public class PowerShellProjectInitializerTests
     [Fact]
     public async Task InitializeAsync_NullContext_Throws()
     {
-        PowerShellProjectInitializer initializer = new(new PowerShellProjectStack());
+        PowerShellProjectInitializer initializer = new(PowerShellWorkloadTests.Stack);
         RootCommand root = [];
         initializer.GetInitOptions(new InitOptionRegistry(root));
 
@@ -178,7 +184,7 @@ public class PowerShellProjectInitializerTests
 
         try
         {
-            PowerShellProjectInitializer initializer = new(new PowerShellProjectStack());
+            PowerShellProjectInitializer initializer = new(PowerShellWorkloadTests.Stack);
             initializer.GetLatestAzModuleMajorVersion = _ => Task.FromResult<string?>(null);
 
             RootCommand root = [];
@@ -190,7 +196,10 @@ public class PowerShellProjectInitializerTests
                 Language: null,
                 Force: false);
 
-            await initializer.InitializeAsync(context, root.Parse(["--runtime-version", "7.6"]));
+            await initializer.InitializeAsync(
+                context,
+                root.Parse(["--runtime-version", "7.6"]),
+                TestContext.Current.CancellationToken);
 
             string localSettings = File.ReadAllText(Path.Combine(tempDir, "local.settings.json"));
             localSettings.Should().Contain("\"7.6\"");
@@ -210,7 +219,7 @@ public class PowerShellProjectInitializerTests
 
         try
         {
-            PowerShellProjectInitializer initializer = new(new PowerShellProjectStack());
+            PowerShellProjectInitializer initializer = new(PowerShellWorkloadTests.Stack);
             initializer.GetLatestAzModuleMajorVersion = _ => Task.FromResult<string?>(null);
 
             RootCommand root = [];
@@ -233,7 +242,7 @@ public class PowerShellProjectInitializerTests
     [Fact]
     public async Task InitializeAsync_NullParseResult_Throws()
     {
-        PowerShellProjectInitializer initializer = new(new PowerShellProjectStack());
+        PowerShellProjectInitializer initializer = new(PowerShellWorkloadTests.Stack);
         RootCommand root = [];
         initializer.GetInitOptions(new InitOptionRegistry(root));
 

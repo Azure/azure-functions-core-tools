@@ -84,7 +84,8 @@ public class HelpCommandTests
     [InlineData("help")]
     public async Task Help_WithoutCommandPath_ShowsGeneralHelp(string commandLine)
     {
-        var exitCode = await _rootCommand.Parse(commandLine).InvokeAsync();
+        var exitCode = await _rootCommand.Parse(commandLine).InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         _interaction.AllOutput.Should().Contain("TITLE: Azure Functions CLI").And.Contain("RULE: Commands");
@@ -101,9 +102,11 @@ public class HelpCommandTests
     {
         var expectedInteraction = new TestInteractionService();
         var expectedRoot = TestParser.CreateRoot(expectedInteraction);
-        var expectedExitCode = await expectedRoot.Parse($"{commandPath} --help").InvokeAsync();
+        var expectedExitCode = await expectedRoot.Parse($"{commandPath} --help").InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
-        var exitCode = await _rootCommand.Parse($"help {commandPath}").InvokeAsync();
+        var exitCode = await _rootCommand.Parse($"help {commandPath}").InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         expectedExitCode.Should().Be(0);
         exitCode.Should().Be(0);
@@ -118,7 +121,8 @@ public class HelpCommandTests
     [InlineData("workload install nonexistent")]
     public async Task Help_WithInvalidCommandPath_ReturnsErrorWithoutRenderingPartialHelp(string commandPath)
     {
-        var exitCode = await _rootCommand.Parse($"help {commandPath}").InvokeAsync();
+        var exitCode = await _rootCommand.Parse($"help {commandPath}").InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().ContainSingle()
@@ -172,7 +176,7 @@ public class HelpCommandTests
     {
         var result = _rootCommand.Parse(commandLine);
 
-        var exitCode = await result.InvokeAsync();
+        var exitCode = await result.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         result.Errors.Should().BeEmpty();
         result.GetValue(_rootCommand.VerboseOption).Should().BeTrue();
@@ -202,7 +206,8 @@ public class HelpCommandTests
         cloud.Subcommands.Add(deployment);
         _rootCommand.Subcommands.Add(cloud);
 
-        var exitCode = await _rootCommand.Parse($"help {commandPath}").InvokeAsync();
+        var exitCode = await _rootCommand.Parse($"help {commandPath}").InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         executed.Should().BeFalse();
@@ -258,7 +263,8 @@ public class HelpCommandTests
         });
         var root = Parser.CreateCommand(provider);
 
-        var exitCode = await root.Parse(commandLine).InvokeAsync();
+        var exitCode = await root.Parse(commandLine).InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainInOrder("RULE: Options", "RULE: first stack", "RULE: Second stack");
@@ -290,7 +296,8 @@ public class HelpCommandTests
         var provider = TestParser.BuildServiceProviderWith(_interaction, services => services.AddSingleton(initializer));
         var root = Parser.CreateCommand(provider);
 
-        var exitCode = await root.Parse("init --help").InvokeAsync();
+        var exitCode = await root.Parse("init --help").InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainInOrder("RULE: Options", $"RULE: {displayName}");
@@ -307,33 +314,26 @@ public class HelpCommandTests
     [InlineData("help run")]
     public async Task RunHelp_GroupsStackOptionsAlphabeticallyAndKeepsBuiltInAndSharedOptionsGeneral(string commandLine)
     {
-        var dotnet = CreateStartContributor("dotnet", registry =>
+        var dotnet = CreateStartContributor("dotnet", ".NET", registry =>
         [
             registry.GetOrAdd(new Option<bool>("--first-only")),
             registry.GetOrAdd(new Option<int?>("--port")),
             registry.GetOrAdd(new Option<bool>("--shared")),
         ]);
-        var node = CreateStartContributor("node", registry =>
+        var node = CreateStartContributor("node", "Node.js", registry =>
         [
             registry.GetOrAdd(new Option<bool>("--second-only")),
             registry.GetOrAdd(new Option<bool>("--shared")),
         ]);
-        var dotnetStack = Substitute.For<IProjectStack>();
-        dotnetStack.Stack.Returns("dotnet");
-        dotnetStack.DisplayName.Returns(".NET");
-        var nodeStack = Substitute.For<IProjectStack>();
-        nodeStack.Stack.Returns("node");
-        nodeStack.DisplayName.Returns("Node.js");
         var provider = TestParser.BuildServiceProviderWith(_interaction, services =>
         {
             services.AddSingleton(node);
             services.AddSingleton(dotnet);
-            services.AddSingleton(nodeStack);
-            services.AddSingleton(dotnetStack);
         });
         var root = Parser.CreateCommand(provider);
 
-        var exitCode = await root.Parse(commandLine).InvokeAsync();
+        var exitCode = await root.Parse(commandLine).InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainInOrder("RULE: Options", "RULE: .NET", "RULE: Node.js");
@@ -362,9 +362,9 @@ public class HelpCommandTests
     }
 
     [Fact]
-    public void GetOptionHelpHeading_NullOption_Throws()
+    public void GetOptionHelpStack_NullOption_Throws()
     {
-        var act = () => _helpCommand.GetOptionHelpHeading(null!);
+        var act = () => _helpCommand.GetOptionHelpStack(null!);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("option");
     }
@@ -378,18 +378,17 @@ public class HelpCommandTests
         string stack, string displayName, Func<IInitOptionRegistry, IReadOnlyList<Option>> options)
     {
         var initializer = Substitute.For<IProjectInitializer>();
-        initializer.Stack.Returns(stack);
-        initializer.DisplayName.Returns(displayName);
+        initializer.Stack.Returns(new TestProjectStack(stack, displayName));
         initializer.GetInitOptions(Arg.Any<IInitOptionRegistry>())
             .Returns(call => options(call.Arg<IInitOptionRegistry>()));
         return initializer;
     }
 
     private static IStartHostOptionContributor CreateStartContributor(
-        string stack, Func<StartOptionRegistry, IReadOnlyList<Option>> options)
+        string stack, string displayName, Func<StartOptionRegistry, IReadOnlyList<Option>> options)
     {
         var contributor = Substitute.For<IStartHostOptionContributor>();
-        contributor.Stack.Returns(stack);
+        contributor.Stack.Returns(new TestProjectStack(stack, displayName));
         contributor.GetStartOptions(Arg.Any<StartOptionRegistry>())
             .Returns(call => options(call.Arg<StartOptionRegistry>()));
         return contributor;
