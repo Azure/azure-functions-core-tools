@@ -139,8 +139,9 @@ Broader selection and parameter-evaluation requirements remain proposed; selecti
 - A catalog entry describes a candidate. Only the exact resolved candidate within its valid command scope may be invoked.
 
 For richer selection, group variants only by explicit GroupIdentity; an ungrouped template is an identity-keyed
-singleton. For `func new`, native type and language filters establish the eligible candidates before the command matches
-an identity or short name. Within that filtered set, exact identity takes precedence over short names. Duplicate
+singleton. For `func new`, the Template Engine filters by item type, effective language and exact identity.
+Only if no identity matches does it query for an exact short name. Both comparisons are ordinal and case-insensitive;
+partial matches and display names are not selectors. Duplicate
 identities have already been resolved by the native precedence described above; cached listing cannot report every
 original declaration. An alias matching one variant does not widen to its siblings, and matching display names do not
 establish a family. Preserve established supported IDs and known aliases; changes to alias, case or precedence policy

@@ -175,28 +175,9 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
             new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language)));
-        IReadOnlyList<FuncTemplateInfo> candidates;
-        try
-        {
-            TemplateResolutionResult discovered = await templater.ListItemTemplatesAsync(language, cancellationToken);
-            candidates = [.. discovered.Templates.OrderBy(template => template.Identity, StringComparer.Ordinal)];
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException
-            or UnauthorizedAccessException)
-        {
-            WriteError(ex.Message);
-            return 1;
-        }
-
-        if (candidates.Count == 0)
-        {
-            WriteError($"No function templates are installed for language '{language}'.");
-            return 1;
-        }
-
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         FuncTemplateInfo? template = await SelectTemplateAsync(
-            candidates, parseResult.GetValue(TemplateOption), language, canPrompt, cancellationToken);
+            templater, parseResult.GetValue(TemplateOption), language, canPrompt, cancellationToken);
         if (template is null)
         {
             return 1;
@@ -326,33 +307,54 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     }
 
     private async Task<FuncTemplateInfo?> SelectTemplateAsync(
-        IReadOnlyList<FuncTemplateInfo> candidates,
+        Templater templater,
         string? reference,
         string language,
         bool canPrompt,
         CancellationToken cancellationToken)
     {
-        if (!string.IsNullOrWhiteSpace(reference))
+        IReadOnlyList<FuncTemplateInfo> candidates;
+        IReadOnlyList<FuncTemplateInfo>? matches = null;
+        reference = reference?.Trim();
+        try
         {
-            reference = reference.Trim();
-            FuncTemplateInfo[] matches = [.. candidates.Where(template =>
-                string.Equals(template.Identity, reference, StringComparison.OrdinalIgnoreCase))];
-            if (matches.Length == 0)
+            // Validate every eligible item's host configuration even when --template names a single item.
+            TemplateResolutionResult discovered = await templater.ListItemTemplatesAsync(language, cancellationToken);
+            candidates = discovered.Templates;
+            if (candidates.Count != 0 && !string.IsNullOrEmpty(reference))
             {
-                matches = [.. candidates.Where(template =>
-                    template.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase))];
+                TemplateResolutionResult resolved = await templater.MatchItemTemplatesAsync(
+                    language, reference, cancellationToken);
+                matches = resolved.Templates;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException
+            or UnauthorizedAccessException)
+        {
+            WriteError(ex.Message);
+            return null;
+        }
+
+        if (candidates.Count == 0)
+        {
+            WriteError($"No function templates are installed for language '{language}'.");
+            return null;
+        }
+
+        if (matches is not null)
+        {
+            if (matches is [var match])
+            {
+                return match;
             }
 
-            if (matches.Length == 1)
-            {
-                return matches[0];
-            }
-
-            WriteError(matches.Length == 0
+            bool noMatch = matches.Count == 0;
+            string identities = string.Join(", ", (noMatch ? candidates : matches)
+                .Select(template => template.Identity).Order(StringComparer.Ordinal));
+            WriteError(noMatch
                 ? $"No function template '{reference}' is installed for language '{language}'. "
-                    + $"Available templates: {string.Join(", ", candidates.Select(template => template.Identity))}."
-                : $"Multiple function templates match '{reference}': "
-                    + $"{string.Join(", ", matches.Select(template => template.Identity))}. "
+                    + $"Available templates: {identities}."
+                : $"Multiple function templates match '{reference}': {identities}. "
                     + "Pass a template identity to --template.");
             return null;
         }

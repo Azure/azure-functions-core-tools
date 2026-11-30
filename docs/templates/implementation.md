@@ -29,7 +29,8 @@ The current CLI includes:
   positional `[path]` is transitional: `func init <path> [template options]`. The path must precede template and Stack
   options, and a path that follows any of them is rejected.
 - `NewCommand` requires `.func/config.json`, resolves a Functions project, filters item templates by effective language,
-  selects by identity/short name or prompt, binds template-owned options, requires a nonblank name, runs native dry-run
+  uses Template Engine filters for exact identity then exact short name (or prompts if neither was supplied),
+  binds template-owned options, requires a nonblank name, runs native dry-run
   preflight, creates the item, and dispatches merged post actions in plain and JSON modes. It validates `--format`
   before writes. JSON includes `success`, `exit_code`, `error` on failure, template/name/language/output-path metadata,
   `files`, and one overall `post_action_status` (`success`, `failure`, or `cancelled`), using snake_case keys and

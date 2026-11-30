@@ -297,19 +297,40 @@ public sealed class NewCommandTests : IDisposable
         _interaction.Lines[0].Should().Be("SUCCESS: Created function 'Orders' from template 'http'.");
     }
 
-    [Fact]
-    public async Task Template_AmbiguousShortName_ListsIdentities()
+    [Theory]
+    [InlineData("Func.Tests.Http")]
+    [InlineData("htt")]
+    [InlineData("HTTP trigger")]
+    public async Task Template_PartialReferenceOrDisplayName_IsNotAvailable(string reference)
     {
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.B", "C#");
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunAsync(CreateCommand(), "--template", reference, "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: No function template '{reference}' is installed for language 'C#'. "
+                + $"Available templates: {CSharpHttp}.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("http")]
+    [InlineData("HtTp")]
+    public async Task Template_AmbiguousShortName_ListsIdentities(string reference)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.B", "C#", name: "http");
         TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.A", "C#");
         await InstallAsync();
         ResolveProject();
 
-        int exitCode = await RunAsync(CreateCommand(), "--template", "http", "--name", "Orders");
+        int exitCode = await RunAsync(CreateCommand(), "--template", reference, "--name", "Orders");
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            "ERROR: Multiple function templates match 'http': Func.Tests.A, Func.Tests.B. "
+            $"ERROR: Multiple function templates match '{reference}': Func.Tests.A, Func.Tests.B. "
                 + "Pass a template identity to --template.");
         AssertOnlyProjectConfig();
     }
@@ -446,14 +467,17 @@ public sealed class NewCommandTests : IDisposable
         interaction.Lines.Should().Equal("ERROR: Specify a function name with --name when prompting is unavailable.");
     }
 
-    [Fact]
-    public async Task MalformedHostConfiguration_FailsWithoutWriting()
+    [Theory]
+    [InlineData("http")]
+    [InlineData("other")]
+    public async Task MalformedHostConfiguration_FailsWithoutWriting(string reference)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", hostJson: "{ not json");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Other", "C#", shortName: "other");
         await InstallAsync();
         ResolveProject();
 
-        int exitCode = await RunAsync(CreateCommand(), "--template", "http", "--name", "Orders");
+        int exitCode = await RunAsync(CreateCommand(), "--template", reference, "--name", "Orders");
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().ContainSingle().Which.Should()
