@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Common.Processes;
 using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.DependencyInjection;
@@ -56,7 +58,10 @@ internal static class TemplateServiceCollectionExtensions
             services.TryAddSingleton<TemplatePackageService>();
             services.TryAddSingleton<IWorkloadTemplateSource, WorkloadTemplateSource>();
             services.TryAddSingleton<PostActionDispatcher>();
+            services.TryAddSingleton<IPlatform, Platform>();
+            services.TryAddSingleton<IProcessRunner, ProcessRunner>();
             services.AddTemplateComponent<PostActionDispatcher, PostActionDispatcher>();
+            services.AddTemplateComponent<ICorePostActionProcessor, ChmodPostActionProcessor>();
             services.AddTemplateComponent<ITemplatePackageProviderFactory, WorkloadTemplatePackageProviderFactory>();
             return services;
         }
