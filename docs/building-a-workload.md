@@ -548,8 +548,9 @@ to try another processor after possible side effects. Manual instructions and
 `continueOnError` apply as for other post-action failures. Predicate exceptions
 propagate just like unexpected execution exceptions.
 
-The dispatcher runs during template-based `func init`, but is not yet wired into
-`func new`. Dry runs never evaluate predicates or execute processors. Script
+The dispatcher runs during template-based `func init` and, after successful item
+creation, during `func new`; registering a processor makes it available to both
+commands. Dry runs never evaluate predicates or execute processors. Script
 permission policy remains deferred.
 
 ## Reading Workload-Specific Options
