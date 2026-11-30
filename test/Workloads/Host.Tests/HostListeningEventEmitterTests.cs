@@ -19,6 +19,7 @@ public sealed class HostListeningEventEmitterTests
     [InlineData("http://[::1]:49154", "http://[::1]:49154/")]
     [InlineData("http://127.0.0.2:49155", "http://127.0.0.2:49155/")]
     [InlineData("http://[fe80::1%12]:49156", "http://[fe80::1%2512]:49156/")]
+    [InlineData("http://[fe80::1%25]:49157", "http://[fe80::1%2525]:49157/")]
     [InlineData("http://192.0.2.1:7071", "http://192.0.2.1:7071/")]
     public void EmitSnapshot_ReportsActualBoundAddress(string address, string expected)
     {

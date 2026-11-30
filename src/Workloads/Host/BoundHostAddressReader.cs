@@ -31,9 +31,8 @@ internal sealed class BoundHostAddressReader(IServer server)
                 continue;
             }
 
-            string hostName = boundUri.DnsSafeHost.Replace("%25", "%", StringComparison.OrdinalIgnoreCase);
             if (boundUri.HostNameType == UriHostNameType.IPv6
-                && IPAddress.TryParse(hostName, out IPAddress? ipAddress)
+                && IPAddress.TryParse(boundUri.DnsSafeHost, out IPAddress? ipAddress)
                 && ipAddress.ScopeId != 0)
             {
                 string host = ipAddress.ToString().Replace("%", "%25", StringComparison.Ordinal);
