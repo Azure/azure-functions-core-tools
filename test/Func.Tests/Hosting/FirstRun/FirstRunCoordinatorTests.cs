@@ -5,10 +5,13 @@ using System.CommandLine;
 using System.CommandLine.Invocation;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Setup;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
+using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 using NSubstitute;
@@ -93,40 +96,58 @@ public sealed class FirstRunCoordinatorTests
     }
 
     [Theory]
-    [InlineData("new", false)]
-    [InlineData("new --list", false)]
-    [InlineData("new --force", false)]
-    [InlineData("new --list --force", false)]
-    [InlineData("new", true)]
-    [InlineData("new --list", true)]
-    public async Task UnavailableNew_SkipsFirstRunAndReturnsFailure(string invocation, bool markerPresent)
+    [InlineData(false)]
+    [InlineData(false, "--list")]
+    [InlineData(false, "--force")]
+    [InlineData(false, "--list", "--force")]
+    [InlineData(true)]
+    [InlineData(true, "--list")]
+    public async Task New_UninitializedProject_FailsWithoutSetupOrWrites(bool markerPresent, params string[] args)
     {
         _stateStore.GetStateAsync(Arg.Any<CancellationToken>())
             .Returns(markerPresent ? FirstRunState.MarkerWithoutWorkloads : FirstRunState.NeverPrompted);
         _setupRunner.RunAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<CancellationToken>())
             .Returns(new SetupRunResult(0));
+        IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         var root = new FuncRootCommand();
-        root.Subcommands.Add(new NewCommand(_interaction));
-        ParseResult parseResult = root.Parse(invocation);
-        parseResult.Errors.Should().BeEmpty();
-        string commandName = CommandNameResolver.ResolveCommandName(parseResult, root);
-        commandName.Should().Be("new");
-        FirstRunCoordinator coordinator = CreateCoordinator();
+        root.Subcommands.Add(new NewCommand(
+            _interaction,
+            projectResolver,
+            TemplateFixtures.CreateEmptyTemplaterFactory(),
+            Substitute.For<IProjectStackConfiguration>()));
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("func-new-uninitialized-");
+        try
+        {
+            string file = Path.Combine(directory.FullName, "App.csproj");
+            File.WriteAllText(file, "<Project />");
+            ParseResult parseResult = root.Parse(["new", directory.FullName, .. args]);
+            parseResult.Errors.Should().BeEmpty();
+            string commandName = CommandNameResolver.ResolveCommandName(parseResult, root);
+            commandName.Should().Be("new");
+            FirstRunCoordinator coordinator = CreateCoordinator();
 
-        int? firstRunExitCode = await coordinator.EnsureFirstRunPromptedAsync(commandName, parseResult, CancellationToken.None);
-        int exitCode = firstRunExitCode ?? await parseResult.InvokeAsync(
-            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
-            TestContext.Current.CancellationToken);
+            int? firstRunExitCode = await coordinator.EnsureFirstRunPromptedAsync(
+                commandName, parseResult, CancellationToken.None);
+            int exitCode = firstRunExitCode ?? await parseResult.InvokeAsync(
+                new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+                TestContext.Current.CancellationToken);
 
-        exitCode.Should().Be(1);
-        _interaction.Lines.Should().Contain(line =>
-            line.StartsWith("ERROR:", StringComparison.Ordinal)
-            && line.Contains("temporarily unavailable"));
-        _interaction.Lines.Should().NotContain(line => line.Contains("`func setup`"));
-        _interaction.ConfirmCalls.Should().Be(0);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
-        await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
+            exitCode.Should().Be(1);
+            _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
+                .And.Contain(args.Contains("--list") ? "temporarily unavailable" : "Run 'func init'");
+            Directory.GetFileSystemEntries(directory.FullName).Should().Equal(file);
+            File.ReadAllText(file).Should().Be("<Project />");
+            _interaction.ConfirmCalls.Should().Be(0);
+            await projectResolver.DidNotReceiveWithAnyArgs()
+                .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+            await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+            await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
+            await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Theory]
