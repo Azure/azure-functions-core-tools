@@ -4,6 +4,7 @@
 using System.Runtime.CompilerServices;
 using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Abstractions.TemplateFiltering;
@@ -83,6 +84,24 @@ internal sealed class Templater : IDisposable
             cancellationToken);
         return new TemplateResolutionResult(
             [.. matches.Select(match => (FuncTemplateInfo.Create(match.Info, _settings), match))]);
+    }
+
+    /// <summary>
+    /// Evaluates a candidate with the native manager, retaining malformed declarations as native failures.
+    /// </summary>
+    public async Task<IReadOnlyList<TemplateConstraintResult>> EvaluateConstraintsAsync(
+        FuncTemplateInfo template, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(template);
+        if (await _settings.FindMalformedConstraintsAsync(template, cancellationToken) is { } error)
+        {
+            return [TemplateConstraintResult.CreateInitializationFailure("template",
+                $"Invalid constraints in '{template.ConfigPlace}': {error} Report this to the template author.")];
+        }
+
+        using TemplateConstraintManager manager = new(_settings);
+        return (await manager.EvaluateConstraintsAsync([template.Template], cancellationToken)).Single().Result;
     }
 
     public void Dispose()

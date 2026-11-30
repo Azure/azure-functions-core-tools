@@ -7,6 +7,6 @@ namespace Azure.Functions.Cli.Tests;
 
 internal sealed class TestProjectStack(string id, string displayName, string? workerRuntime = null, params LanguageDescriptor[] languages) : IProjectStack
 {
-    public StackDescriptor Descriptor { get; } = new(id, workerRuntime ?? id, displayName);
+    public StackDescriptor Descriptor { get; init; } = new(id, workerRuntime ?? id, displayName);
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = languages;
 }
