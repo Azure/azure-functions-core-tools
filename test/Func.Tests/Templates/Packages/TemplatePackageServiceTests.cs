@@ -195,6 +195,44 @@ public sealed class TemplatePackageServiceTests : IDisposable
         _factory.Request.Force.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Install_KeepsVerifiedArchiveOpenThroughProviderInstall(bool failAfterInstall)
+    {
+        Stream? staged = null;
+        bool? openDuringInstall = null;
+        var physicalFileSystem = new PhysicalFileSystem();
+        _fileSystem.OpenReadIfExists(Arg.Any<string>()).Returns(call =>
+        {
+            string path = call.Arg<string>();
+            Stream? stream = physicalFileSystem.OpenReadIfExists(path);
+            if (Path.GetFileName(path) == "package.nupkg")
+            {
+                staged = stream;
+            }
+
+            return stream;
+        });
+        _factory.BeforeInstall = () => openDuringInstall = staged?.CanRead;
+        _factory.FailInstall = failAfterInstall;
+
+        if (failAfterInstall)
+        {
+            Func<Task> act = () => InstallAsync("1.0.0");
+            await act.Should().ThrowAsync<IOException>().WithMessage("provider failed");
+        }
+        else
+        {
+            await InstallAsync("1.0.0");
+        }
+
+        openDuringInstall.Should().BeTrue();
+        staged.Should().NotBeNull();
+        staged!.CanRead.Should().BeFalse();
+        AssertTemporaryFilesRemoved();
+    }
+
     [Fact]
     public async Task Install_ReplacesAndAllowsExplicitDowngradeUsingManagedArchiveStorage()
     {
@@ -825,6 +863,8 @@ public sealed class TemplatePackageServiceTests : IDisposable
 
         internal InstallRequest? Request { get; set; }
 
+        internal Action? BeforeInstall { get; set; }
+
         internal CancellationTokenSource? CancelInstall { get; set; }
 
         internal CancellationTokenSource? CancelCache { get; set; }
@@ -835,7 +875,7 @@ public sealed class TemplatePackageServiceTests : IDisposable
 
         public Templater Create(TemplateEngineContext context) => new FaultTemplater(context, HivePath, this);
 
-        public Templater CreateIsolated(TemplateEngineContext context, string settingsLocation)
+        public Templater CreateForPackageScan(TemplateEngineContext context, string settingsLocation)
             => new(context, settingsLocation, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
 
         private sealed class FaultTemplater(TemplateEngineContext context, string hive, TestFactory factory)
@@ -858,6 +898,7 @@ public sealed class TemplatePackageServiceTests : IDisposable
             {
                 factory.Installations++;
                 factory.Request = request;
+                factory.BeforeInstall?.Invoke();
                 if (factory.FailRecoveryInstall && Path.GetFileName(request.PackageIdentifier) == "previous.nupkg")
                 {
                     throw new IOException("cannot recover");

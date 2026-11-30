@@ -67,7 +67,7 @@ internal sealed class TemplatePackageValidator
         }
     }
 
-    public void VerifyUninstalled(IEnumerable<ITemplateInfo> templates)
+    public void VerifyPackageTemplatesAbsent(IEnumerable<ITemplateInfo> templates)
     {
         ArgumentNullException.ThrowIfNull(templates);
         if (templates.Any())
@@ -95,6 +95,8 @@ internal sealed class TemplatePackageValidator
     {
         using PackageArchiveReader reader = new(archive, leaveStreamOpen: true);
         cancellationToken.ThrowIfCancellationRequested();
+
+        // Check the NuGet identity and supported package types before parsing the payload.
         if (!string.Equals(reader.NuspecReader.GetId(), packageId, StringComparison.OrdinalIgnoreCase)
             || reader.NuspecReader.GetVersion() != version)
         {
@@ -111,6 +113,7 @@ internal sealed class TemplatePackageValidator
 
         List<string> identities = [];
         List<string> templatePaths = [];
+        // Collect declarations from the archive itself; global discovery can hide duplicate identities.
         foreach (string path in reader.GetFiles().Where(p => p.EndsWith(".template.config/template.json", StringComparison.OrdinalIgnoreCase)))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -132,6 +135,7 @@ internal sealed class TemplatePackageValidator
         }
 
         string[] hostPaths = [.. reader.GetFiles().Where(p => p.EndsWith(".template.config/func.host.json", StringComparison.OrdinalIgnoreCase))];
+        // Host metadata is optional, but malformed metadata must not be installed.
         foreach (string path in hostPaths)
         {
             cancellationToken.ThrowIfCancellationRequested();

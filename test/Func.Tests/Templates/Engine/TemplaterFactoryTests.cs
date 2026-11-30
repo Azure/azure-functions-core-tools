@@ -68,7 +68,7 @@ public sealed class TemplaterFactoryTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateIsolated_ExcludesExternalPackagesButSupportsManagedInstallation()
+    public async Task CreateForPackageScan_ExcludesExternalPackagesButSupportsManagedInstallation()
     {
         string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
         var source = Substitute.For<IWorkloadTemplateSource>();
@@ -80,7 +80,7 @@ public sealed class TemplaterFactoryTests : IDisposable
         var components = new FuncTemplateComponentsProvider([component], [], Substitute.For<IInteractionService>());
         TemplaterFactory factory = new(new CliConfigurationPathsOptions(Home), components);
         using Templater normal = factory.Create(Context("command"));
-        using Templater isolated = factory.CreateIsolated(Context("command"), Path.Combine(_root, "isolated"));
+        using Templater isolated = factory.CreateForPackageScan(Context("command"), Path.Combine(_root, "isolated"));
 
         (await normal.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().NotBeEmpty();
         (await isolated.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().BeEmpty();
@@ -101,12 +101,12 @@ public sealed class TemplaterFactoryTests : IDisposable
     }
 
     [Fact]
-    public void CreateIsolated_InvalidArguments_Throw()
+    public void CreateForPackageScan_InvalidArguments_Throw()
     {
         TemplaterFactory factory = new(new CliConfigurationPathsOptions(Home), Components());
 
-        Action nullContext = () => factory.CreateIsolated(null!, _root);
-        Action emptySettings = () => factory.CreateIsolated(Context("command"), " ");
+        Action nullContext = () => factory.CreateForPackageScan(null!, _root);
+        Action emptySettings = () => factory.CreateForPackageScan(Context("command"), " ");
 
         nullContext.Should().Throw<ArgumentNullException>().WithParameterName("context");
         emptySettings.Should().Throw<ArgumentException>().WithParameterName("settingsLocation");

@@ -34,11 +34,12 @@ internal sealed class TemplaterFactory(
         return new Templater(context, HivePath, _componentProvider.Get());
     }
 
-    public Templater CreateIsolated(TemplateEngineContext context, string settingsLocation)
+    public Templater CreateForPackageScan(TemplateEngineContext context, string settingsLocation)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsLocation);
         HashSet<Guid> builtInIds = [.. Microsoft.TemplateEngine.Edge.Components.AllComponents.Select(component => component.Instance.Id)];
+        // Exclude workload providers so other packages cannot affect validation of this archive.
         ICoreTemplateComponent[] components = [.. _componentProvider.Get()
             .Where(component => component.Instance is not ITemplatePackageProviderFactory || builtInIds.Contains(component.Instance.Id))];
         return new Templater(context, settingsLocation, components);

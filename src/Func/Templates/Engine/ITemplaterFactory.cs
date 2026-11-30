@@ -21,5 +21,5 @@ internal interface ITemplaterFactory
     /// <summary>
     /// Creates a templater with an isolated settings directory and no external package providers.
     /// </summary>
-    public Templater CreateIsolated(TemplateEngineContext context, string settingsLocation);
+    public Templater CreateForPackageScan(TemplateEngineContext context, string settingsLocation);
 }

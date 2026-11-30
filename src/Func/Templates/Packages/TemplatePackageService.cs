@@ -50,61 +50,16 @@ internal class TemplatePackageService(
         }
 
         using TempDirectory download = _fileSystem.CreateTempDirectory();
-        string packagePath = Path.Combine(download.Path, "package.nupkg");
-        await using (Stream package = await _catalog.OpenPackageAsync(packageId, resolvedVersion, resolvedSource, cancellationToken))
-        {
-            await _fileSystem.SaveStreamToFileAsync(packagePath, package, cancellationToken);
-        }
-
-        // Verify the staged file itself and hold a read-only handle so the engine copies the verified bytes.
+        string packagePath = await StagePackageAsync(packageId, resolvedVersion, resolvedSource, download.Path, cancellationToken);
+        // Hold the verified archive open until the engine copies it.
         await using Stream staged = _fileSystem.OpenReadIfExists(packagePath)
             ?? throw new TemplatePackageException("The downloaded template package could not be staged.");
-        await _verifier.VerifyAsync(staged, cancellationToken);
-        TemplatePackageContents contents = _validator.Validate(staged, packageId, resolvedVersion, cancellationToken);
-        await ValidateDiscoveryAsync(packagePath, Path.Combine(download.Path, "staged-hive"), contents, cancellationToken);
-        string? backupPath = null;
-        IReadOnlyList<string> previousIdentities = [];
-        NuGetVersion? previousVersion = null;
-        if (previous is not null && inspection is not null)
-        {
-            previousVersion = NuGetVersion.Parse(previous.Version!);
-            backupPath = Path.Combine(download.Path, "previous.nupkg");
-            _fileSystem.CopyFile(previous.MountPointUri, backupPath);
-            await using (Stream backup = _fileSystem.OpenReadIfExists(backupPath)
-                ?? throw new TemplatePackageException("The previous template package could not be backed up."))
-            {
-                TemplatePackageContents previousContents = _validator.Validate(backup, packageId, previousVersion, cancellationToken);
-                previousIdentities = previousContents.Identities;
-                await ValidateDiscoveryAsync(backupPath, Path.Combine(download.Path, "backup-hive"), previousContents, cancellationToken);
-            }
-        }
+        IReadOnlyList<string> identities = await ValidateStagedPackageAsync(staged, packagePath, packageId, resolvedVersion, download.Path, cancellationToken);
+        TemplatePackageBackup backup = await PrepareBackupAsync(packageId, previous, download.Path, cancellationToken);
 
         inspection?.Dispose();
         cancellationToken.ThrowIfCancellationRequested();
-        bool completed = false;
-        bool mutationStarted = false;
-        try
-        {
-            using Templater templater = CreateTemplater();
-            IManagedTemplatePackage? installed = await FindInstalledAsync(templater, packageId, cancellationToken);
-            if (installed is not null)
-            {
-                mutationStarted = true;
-                await RemoveAsync(templater, installed, cancellationToken);
-            }
-
-            mutationStarted = true;
-            await InstallArchiveAsync(templater, packagePath, packageId, resolvedVersion, contents.Identities, cancellationToken);
-            completed = true;
-        }
-        finally
-        {
-            if (mutationStarted && !completed)
-            {
-                // Recovery must finish even when the operation's token was canceled.
-                await RecoverAsync(packageId, backupPath, previousVersion, previousIdentities, CancellationToken.None);
-            }
-        }
+        await InstallWithRecoveryAsync(packageId, resolvedVersion, packagePath, identities, backup, cancellationToken);
 
         return true;
     }
@@ -159,7 +114,7 @@ internal class TemplatePackageService(
                 throw new TemplatePackageException($"Template package '{packageId}' remains installed after removal.");
             }
 
-            _validator.VerifyUninstalled(await templater.GetTemplatesAsync(current, cancellationToken));
+            _validator.VerifyPackageTemplatesAbsent(await templater.GetTemplatesAsync(current, cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
             completed = true;
         }
@@ -178,9 +133,75 @@ internal class TemplatePackageService(
 
     private Templater CreateTemplater() => _factory.Create(Context);
 
+    private async Task<string> StagePackageAsync(
+        string packageId, NuGetVersion version, string source, string directory, CancellationToken cancellationToken)
+    {
+        string packagePath = Path.Combine(directory, "package.nupkg");
+        await using Stream package = await _catalog.OpenPackageAsync(packageId, version, source, cancellationToken);
+        await _fileSystem.SaveStreamToFileAsync(packagePath, package, cancellationToken);
+        return packagePath;
+    }
+
+    private async Task<IReadOnlyList<string>> ValidateStagedPackageAsync(
+        Stream staged, string packagePath, string packageId, NuGetVersion version, string directory, CancellationToken cancellationToken)
+    {
+        await _verifier.VerifyAsync(staged, cancellationToken);
+        TemplatePackageContents contents = _validator.Validate(staged, packageId, version, cancellationToken);
+        await ValidateDiscoveryAsync(packagePath, Path.Combine(directory, "staged-hive"), contents, cancellationToken);
+        return contents.Identities;
+    }
+
+    private async Task<TemplatePackageBackup> PrepareBackupAsync(
+        string packageId, IManagedTemplatePackage? previous, string directory, CancellationToken cancellationToken)
+    {
+        if (previous is null)
+        {
+            return new(null, null, []);
+        }
+
+        var version = NuGetVersion.Parse(previous.Version!);
+        string backupPath = Path.Combine(directory, "previous.nupkg");
+        _fileSystem.CopyFile(previous.MountPointUri, backupPath);
+        await using Stream backup = _fileSystem.OpenReadIfExists(backupPath)
+            ?? throw new TemplatePackageException("The previous template package could not be backed up.");
+        TemplatePackageContents contents = _validator.Validate(backup, packageId, version, cancellationToken);
+        await ValidateDiscoveryAsync(backupPath, Path.Combine(directory, "backup-hive"), contents, cancellationToken);
+        return new(backupPath, version, contents.Identities);
+    }
+
+    private async Task InstallWithRecoveryAsync(
+        string packageId, NuGetVersion version, string packagePath, IReadOnlyList<string> identities,
+        TemplatePackageBackup backup, CancellationToken cancellationToken)
+    {
+        bool mutationStarted = false;
+        bool completed = false;
+        try
+        {
+            using Templater templater = CreateTemplater();
+            IManagedTemplatePackage? installed = await FindInstalledAsync(templater, packageId, cancellationToken);
+            if (installed is not null)
+            {
+                mutationStarted = true;
+                await RemoveAsync(templater, installed, cancellationToken);
+            }
+
+            mutationStarted = true;
+            await InstallArchiveAsync(templater, packagePath, packageId, version, identities, cancellationToken);
+            completed = true;
+        }
+        finally
+        {
+            if (mutationStarted && !completed)
+            {
+                // Recovery must finish even when the operation's token was canceled.
+                await RecoverAsync(packageId, backup.Path, backup.Version, backup.Identities, CancellationToken.None);
+            }
+        }
+    }
+
     private async Task ValidateDiscoveryAsync(string path, string settingsLocation, TemplatePackageContents contents, CancellationToken cancellationToken)
     {
-        using Templater templater = _factory.CreateIsolated(Context, settingsLocation);
+        using Templater templater = _factory.CreateForPackageScan(Context, settingsLocation);
         Scanner scanner = new(templater.Settings);
         using ScanResult result = await scanner.ScanAsync(path, logValidationResults: false, returnInvalidTemplates: true, cancellationToken);
         _validator.VerifyScanned(result.Templates, contents);
@@ -234,7 +255,7 @@ internal class TemplatePackageService(
                 await templater.RefreshAsync(recoveryToken);
                 if (partial is not null)
                 {
-                    _validator.VerifyUninstalled(await templater.GetTemplatesAsync(partial, recoveryToken));
+                    _validator.VerifyPackageTemplatesAbsent(await templater.GetTemplatesAsync(partial, recoveryToken));
                 }
             }
         }
@@ -280,4 +301,6 @@ internal class TemplatePackageService(
             throw new TemplatePackageException($"Template package uninstallation failed: {result.ErrorMessage}");
         }
     }
+
+    private sealed record TemplatePackageBackup(string? Path, NuGetVersion? Version, IReadOnlyList<string> Identities);
 }
