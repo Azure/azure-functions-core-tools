@@ -30,12 +30,12 @@ separate work.
 ## Other differences from v4
 
 - **Malformed files:** if `local.settings.json` is not valid JSON, or its root
-  is not a JSON object, `func start` warns, ignores the file, and continues.
+  is not a JSON object, `func run` warns, ignores the file, and continues.
   The warning includes the parser's line and position. Projects without
   `.func/config.json` instead stop with an error, because their stack is read
   from `FUNCTIONS_WORKER_RUNTIME` in that file.
 - **Non-object `Values`:** if `Values` is an array, string, or `null`,
-  `func start` warns and starts without any values from the file.
+  `func run` warns and starts without any values from the file.
 - **Non-string values:** `Values` entries must be strings, as they become
   environment variables. Numbers, booleans, `null`, nested objects, and arrays
   are skipped with a single warning that lists their keys. Quote numbers and
@@ -43,14 +43,14 @@ separate work.
   numbers and booleans to strings and failed to load the whole file on nested
   values.
 - **Key Vault references:** values such as
-  `@Microsoft.KeyVault(SecretUri=...)` are not resolved. `func start` warns and
+  `@Microsoft.KeyVault(SecretUri=...)` are not resolved. `func run` warns and
   passes the reference text to the app unchanged. v4 resolved them with the
   signed-in Azure identity.
-- **File location:** `func start` reads `local.settings.json` only from the
+- **File location:** `func run` reads `local.settings.json` only from the
   project folder. v4 searched parent folders; v5 does not, and the project
-  itself is not resolved from a subfolder. Run `func start` from the project
+  itself is not resolved from a subfolder. Run `func run` from the project
   root or pass its path.
-- **Missing settings:** `func start` reads `AzureWebJobsStorage` only to decide
+- **Missing settings:** `func run` reads `AzureWebJobsStorage` only to decide
   whether to start Azurite. v4 also checked that the storage setting and each
   binding's connection setting existed before starting the host; v5 leaves
   those errors to the host.
