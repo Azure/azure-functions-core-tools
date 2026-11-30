@@ -8,6 +8,7 @@
 - Discover workload-provided template roots and load template host metadata. (#5902, #5903, #5910, #5952)
 - Bundle .NET project and function templates with the .NET stack workload and surface .NET build errors during `func run`. (#5936, #5938, #5954)
 - Add `func templates update` to update one or all managed template packages from their recorded NuGet feeds.
+- Fail `func run` with a clear error and nonzero exit code when the host stops restarting a failing language worker.
 
 ## 5.0.0-preview.6
 
