@@ -101,7 +101,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
 
         if (localSettings.Host?.HasLocalHttpAddress == true)
         {
-            _interaction.WriteWarning("Ignoring Host.LocalHttpAddress in local.settings.json: the Functions Host always listens on localhost.");
+            _interaction.WriteWarning("Ignoring Host.LocalHttpAddress in local.settings.json: the Functions Host listens on all IPv4 interfaces (0.0.0.0).");
         }
 
         if (localSettings.SkippedNonStringValueNames.Count > 0)
