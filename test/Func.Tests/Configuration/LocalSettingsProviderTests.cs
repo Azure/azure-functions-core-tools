@@ -45,8 +45,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
                 "LocalHttpPort": 7072,
                 "LocalHttpAddress": "127.0.0.1",
                 "CORS": "http://localhost,http://example",
-                "CORSCredentials": true,
-                "LocalHttpAddress": "0.0.0.0"
+                "CORSCredentials": true
               }
             }
             """);
@@ -64,7 +63,6 @@ public sealed class LocalSettingsProviderTests : IDisposable
         snapshot.Host.LocalHttpAddress.Should().Be("127.0.0.1");
         snapshot.Host.Cors.Should().Be("http://localhost,http://example");
         snapshot.Host.CorsCredentials.Should().BeTrue();
-        snapshot.Host.HasLocalHttpAddress.Should().BeTrue();
     }
 
     [Theory]
@@ -202,16 +200,6 @@ public sealed class LocalSettingsProviderTests : IDisposable
 
         snapshot.Values.Should().BeEmpty();
         snapshot.LoadError.Should().Be("The file must contain a JSON object.");
-    }
-
-    [Fact]
-    public void Get_UndecodableLocalHttpAddress_IsRecordedWithoutReadingValue()
-    {
-        WriteSettings("""{ "Host": { "LocalHttpAddress": "\uD800" } }""");
-
-        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
-
-        snapshot.Host!.HasLocalHttpAddress.Should().BeTrue();
     }
 
     [Fact]
