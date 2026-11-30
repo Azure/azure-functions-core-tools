@@ -133,8 +133,14 @@ use the engine's update or vulnerability-check paths.
 | Existing installation | Result |
 | --- | --- |
 | No managed package with this ID | Install the resolved version. |
-| Same ID and version | Report already installed without replacing it, regardless of the feed. |
+| Same ID and version, valid archive | Report already installed without replacing it, regardless of the feed. |
+| Same ID and version, missing or invalid archive | Download and reinstall the resolved version. |
 | Same ID, different version | Replace with the requested version; explicit downgrades are allowed. |
+
+If the existing archive is missing or fails validation, removal or replacement
+can proceed, but the CLI warns that the previous package cannot be restored if
+the operation fails. Filesystem errors while making a backup still stop the
+operation before mutation.
 
 ## Uninstall and ownership
 

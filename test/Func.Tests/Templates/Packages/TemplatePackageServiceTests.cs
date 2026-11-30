@@ -28,12 +28,13 @@ public sealed class TemplatePackageServiceTests : IDisposable
     private readonly TemplatePackageVerifier _verifier;
     private readonly IWorkloadTemplateSource _workloads = Substitute.For<IWorkloadTemplateSource>();
     private readonly IFileSystem _fileSystem = Substitute.For<IFileSystem>();
+    private readonly IInteractionService _interaction = Substitute.For<IInteractionService>();
     private readonly List<string> _temporaryDirectories = [];
 
     public TemplatePackageServiceTests()
     {
         Directory.CreateDirectory(_root);
-        _catalog = new ArchiveCatalog(Path.Combine(_root, "fixture.nupkg"));
+        _catalog = new ArchiveCatalog();
         _factory = new TestFactory(Path.Combine(_root, "templates"));
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
         var fileSystem = new PhysicalFileSystem();
@@ -47,11 +48,9 @@ public sealed class TemplatePackageServiceTests : IDisposable
         _fileSystem.DirectoryExists(Arg.Any<string>()).Returns(c => fileSystem.DirectoryExists(c.Arg<string>()));
         _fileSystem.SaveStreamToFileAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
             .Returns(c => fileSystem.SaveStreamToFileAsync(c.ArgAt<string>(0), c.ArgAt<Stream>(1), c.ArgAt<CancellationToken>(2)));
-        _fileSystem.When(f => f.CopyFile(Arg.Any<string>(), Arg.Any<string>()))
-            .Do(c => fileSystem.CopyFile(c.ArgAt<string>(0), c.ArgAt<string>(1)));
         _verifier = new TemplatePackageVerifier();
         _service = new TemplatePackageService(_catalog, new TemplatePackageValidator(), _factory,
-            _fileSystem, _workloads, _verifier);
+            _fileSystem, _workloads, _verifier, _interaction);
         _catalog.Archive = MakeArchive();
     }
 
@@ -72,6 +71,7 @@ public sealed class TemplatePackageServiceTests : IDisposable
     [InlineData("fileSystem")]
     [InlineData("workloadTemplates")]
     [InlineData("verifier")]
+    [InlineData("interaction")]
     public void Constructor_NullDependenciesAreRejected(string parameter)
     {
         Action act = () => _ = new TemplatePackageService(
@@ -80,7 +80,8 @@ public sealed class TemplatePackageServiceTests : IDisposable
             parameter == "factory" ? null! : _factory,
             parameter == "fileSystem" ? null! : _fileSystem,
             parameter == "workloadTemplates" ? null! : _workloads,
-            parameter == "verifier" ? null! : _verifier);
+            parameter == "verifier" ? null! : _verifier,
+            parameter == "interaction" ? null! : _interaction);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameter);
     }
@@ -176,6 +177,7 @@ public sealed class TemplatePackageServiceTests : IDisposable
     {
         await InstallAsync("1.0.0");
         int installations = _factory.Installations;
+        int downloads = _catalog.Downloads;
 
         bool changed = await InstallAsync("1.0.0");
         bool sourceChange = await _service.InstallAsync("test.templates", "1.0.0", "https://other.test/index.json", false, TestContext.Current.CancellationToken);
@@ -183,6 +185,7 @@ public sealed class TemplatePackageServiceTests : IDisposable
         changed.Should().BeFalse();
         sourceChange.Should().BeFalse();
         _factory.Installations.Should().Be(installations);
+        _catalog.Downloads.Should().Be(downloads);
     }
 
     [Fact]
@@ -580,8 +583,83 @@ public sealed class TemplatePackageServiceTests : IDisposable
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Install_MalformedPreviousBackupFailsBeforeMutation()
+    [Theory]
+    [InlineData("uninstall", "missing")]
+    [InlineData("replace", "missing")]
+    [InlineData("reinstall", "missing")]
+    [InlineData("uninstall", "corrupt")]
+    [InlineData("replace", "corrupt")]
+    [InlineData("reinstall", "corrupt")]
+    [InlineData("uninstall", "invalid-metadata")]
+    [InlineData("replace", "invalid-metadata")]
+    [InlineData("reinstall", "invalid-metadata")]
+    [InlineData("uninstall", "undiscoverable")]
+    [InlineData("replace", "undiscoverable")]
+    [InlineData("reinstall", "undiscoverable")]
+    [InlineData("uninstall", "tampered-signature")]
+    [InlineData("replace", "tampered-signature")]
+    [InlineData("reinstall", "tampered-signature")]
+    public async Task BrokenInstalledArchiveCanBeRemovedOrReplaced(string operation, string damage)
+    {
+        if (damage == "tampered-signature")
+        {
+            _catalog.Archive = await SignArchiveAsync(_catalog.Archive);
+        }
+
+        await InstallAsync("1.0.0");
+        string installedArchive;
+        using (var templater = _factory.Create(Context()))
+        {
+            installedArchive = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
+        }
+
+        if (damage == "missing")
+        {
+            File.Delete(installedArchive);
+        }
+        else if (damage == "tampered-signature")
+        {
+            using var archive = ZipFile.Open(installedArchive, ZipArchiveMode.Update);
+            using var writer = new StreamWriter(archive.CreateEntry("tampered.txt").Open());
+            writer.Write("changed after signing");
+        }
+        else
+        {
+            byte[] damagedArchive = damage switch
+            {
+                "corrupt" => [1, 2, 3],
+                "invalid-metadata" => MakeArchive("1.0.0", hostJson: "{"),
+                "undiscoverable" => MakeArchive("1.0.0", invalidTemplate: true),
+                _ => throw new ArgumentOutOfRangeException(nameof(damage)),
+            };
+            File.WriteAllBytes(installedArchive, damagedArchive);
+        }
+
+        string version = operation == "reinstall" ? "1.0.0" : "2.0.0";
+        _catalog.Archive = MakeArchive(version);
+
+        if (operation == "uninstall")
+        {
+            await _service.UninstallAsync("test.templates", TestContext.Current.CancellationToken);
+            using var templater = _factory.Create(Context());
+            (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+            (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().BeEmpty();
+        }
+        else
+        {
+            (await InstallAsync(version)).Should().BeTrue();
+            await AssertInstalledVersionAsync(version);
+        }
+
+        _interaction.Received(1).WriteWarning(Arg.Is<string>(message => message.Contains("cannot be restored")));
+        AssertTemporaryFilesRemoved();
+    }
+
+    [Theory]
+    [InlineData("uninstall")]
+    [InlineData("replace")]
+    [InlineData("reinstall")]
+    public async Task BrokenInstalledArchive_FailureAfterMutationWarnsAndRemovesPartialPackage(string operation)
     {
         await InstallAsync("1.0.0");
         string installedArchive;
@@ -590,19 +668,78 @@ public sealed class TemplatePackageServiceTests : IDisposable
             installedArchive = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
         }
 
-        File.WriteAllBytes(installedArchive, MakeArchive("1.0.0", hostJson: "{"));
+        File.Delete(installedArchive);
+        string version = operation == "reinstall" ? "1.0.0" : "2.0.0";
+        _catalog.Archive = MakeArchive(version);
+        _factory.FailCache = true;
+        Func<Task> act = operation == "uninstall"
+            ? () => _service.UninstallAsync("test.templates", TestContext.Current.CancellationToken)
+            : () => InstallAsync(version);
+
+        await act.Should().ThrowAsync<IOException>().WithMessage("cache failed");
+
+        _interaction.Received(1).WriteWarning(Arg.Is<string>(message => message.Contains("cannot be restored")));
+        using var after = _factory.Create(Context());
+        (await after.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        (await after.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().BeEmpty();
+        AssertTemporaryFilesRemoved();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BrokenInstalledArchive_CancellationAfterMutationWarnsAndRemovesPartialPackage(bool uninstall)
+    {
+        await InstallAsync("1.0.0");
+        string installedArchive;
+        using (var templater = _factory.Create(Context()))
+        {
+            installedArchive = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
+        }
+
+        File.Delete(installedArchive);
         _catalog.Archive = MakeArchive("2.0.0");
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        _factory.CancelCache = cancellation;
+        Func<Task> act = uninstall
+            ? () => _service.UninstallAsync("test.templates", cancellation.Token)
+            : () => _service.InstallAsync("test.templates", "2.0.0", null, false, cancellation.Token);
 
-        Func<Task> act = () => InstallAsync("2.0.0");
+        await act.Should().ThrowAsync<OperationCanceledException>();
 
-        var failure = (await act.Should().ThrowAsync<TemplatePackageException>()
-            .WithMessage("*invalid template or func.host.json metadata*")).Which;
-        failure.InnerException.Should().BeOfType<System.Text.Json.JsonException>();
-        _factory.Installations.Should().Be(1);
-        _factory.Uninstallations.Should().Be(0);
-        using var verificationTemplater = _factory.Create(Context());
-        (await verificationTemplater.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
-            .Should().ContainSingle().Which.Version.Should().Be("1.0.0");
+        _interaction.Received(1).WriteWarning(Arg.Is<string>(message => message.Contains("cannot be restored")));
+        using var after = _factory.Create(Context());
+        (await after.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        (await after.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().BeEmpty();
+        AssertTemporaryFilesRemoved();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BrokenInstalledArchive_UninstallFailureDoesNotRemoveExistingRegistration(bool uninstall)
+    {
+        await InstallAsync("1.0.0");
+        string installedArchive;
+        using (var templater = _factory.Create(Context()))
+        {
+            installedArchive = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
+        }
+
+        File.Delete(installedArchive);
+        _catalog.Archive = MakeArchive("2.0.0");
+        _factory.FailUninstall = true;
+        Func<Task> act = uninstall
+            ? () => _service.UninstallAsync("test.templates", TestContext.Current.CancellationToken)
+            : () => InstallAsync("2.0.0");
+
+        await act.Should().ThrowAsync<IOException>().WithMessage("uninstall failed");
+
+        _factory.Uninstallations.Should().Be(1);
+        using var after = _factory.Create(Context());
+        (await after.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+            .Which.Version.Should().Be("1.0.0");
+        _interaction.Received(1).WriteWarning(Arg.Is<string>(message => message.Contains("cannot be restored")));
         AssertTemporaryFilesRemoved();
     }
 
@@ -679,15 +816,19 @@ public sealed class TemplatePackageServiceTests : IDisposable
         AssertTemporaryFilesRemoved();
     }
 
-    [Fact]
-    public async Task Install_BackupFailureNeverMutatesPreviousInstallation()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BackupFailureNeverMutatesPreviousInstallation(bool uninstall)
     {
         await InstallAsync("1.0.0");
         _catalog.Archive = MakeArchive("2.0.0");
-        _fileSystem.When(f => f.CopyFile(Arg.Any<string>(), Arg.Any<string>()))
-            .Do(_ => throw new IOException("backup failed"));
+        _fileSystem.SaveStreamToFileAsync(Arg.Is<string>(path => path.EndsWith("previous.nupkg")), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
+            .Returns<Task>(_ => throw new IOException("backup failed"));
 
-        Func<Task> act = () => InstallAsync("2.0.0");
+        Func<Task> act = uninstall
+            ? () => _service.UninstallAsync("test.templates", TestContext.Current.CancellationToken)
+            : () => InstallAsync("2.0.0");
 
         await act.Should().ThrowAsync<IOException>().WithMessage("backup failed");
         _factory.Installations.Should().Be(1);
@@ -828,23 +969,22 @@ public sealed class TemplatePackageServiceTests : IDisposable
         return output.ToArray();
     }
 
-    private sealed class ArchiveCatalog(string archivePath) : TemplateCatalog(Options.Create(new TemplateCatalogOptions
+    private sealed class ArchiveCatalog() : TemplateCatalog(Options.Create(new TemplateCatalogOptions
     {
         Source = "https://feed.test/index.json",
     }), _ => throw new InvalidOperationException("No networking in engine tests."))
     {
+        internal int Downloads { get; private set; }
+
         public override Task<Stream> OpenPackageAsync(
             string packageId, NuGetVersion version, string? source, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            return Task.FromResult<Stream>(File.OpenRead(archivePath));
+            Downloads++;
+            return Task.FromResult<Stream>(new MemoryStream(Archive, writable: false));
         }
 
-        internal byte[] Archive
-        {
-            get => File.ReadAllBytes(archivePath);
-            set => File.WriteAllBytes(archivePath, value);
-        }
+        internal byte[] Archive { get; set; } = [];
     }
 
     private sealed class TestFactory(string hive) : ITemplaterFactory
@@ -854,6 +994,8 @@ public sealed class TemplatePackageServiceTests : IDisposable
         internal bool FailCache { get; set; }
 
         internal bool FailInstall { get; set; }
+
+        internal bool FailUninstall { get; set; }
 
         internal bool FailRecoveryInstall { get; set; }
 
@@ -923,6 +1065,12 @@ public sealed class TemplatePackageServiceTests : IDisposable
             internal override async Task<UninstallResult> UninstallAsync(IManagedTemplatePackage package, CancellationToken cancellationToken)
             {
                 factory.Uninstallations++;
+                if (factory.FailUninstall)
+                {
+                    factory.FailUninstall = false;
+                    throw new IOException("uninstall failed");
+                }
+
                 return await base.UninstallAsync(package, cancellationToken);
             }
 
