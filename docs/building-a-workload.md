@@ -297,7 +297,7 @@ internal sealed class NodeProjectInitializer(NodeProjectStack stack) : IProjectI
 
 ### Contexts
 
-`InitContext` supplies `WorkingDirectory`, `ProjectName`, the resolved `LanguageDescriptor?`, and `Force`. Do not parse the original user input again. Persisted project settings use `StackDescriptor.Identifier` and, for stacks that distinguish languages, `LanguageDescriptor.LanguageIdentifier`.
+`InitContext` supplies `WorkingDirectory`, `ProjectName`, the resolved `LanguageDescriptor?`, and `Force`. Do not parse the original user input again. Persisted project settings use `StackDescriptor.Identifier` and, for stacks that distinguish languages, `LanguageDescriptor.LanguageIdentifier`. When adopting an existing project, the CLI resolves `FUNCTIONS_WORKER_RUNTIME` against `WorkerRuntime` before writing any CLI config.
 
 Workload-specific option values flow through the `ParseResult`, so the CLI never has to know about your options.
 
@@ -398,12 +398,34 @@ exceptions propagate; they are not converted into successful actions.
 
 The context contains the action ID, read-only arguments, description, manual
 instructions, `ContinueOnError`, output directory, relative primary output paths,
-and file-change metadata. Collections are independent, immutable snapshots.
+file-change metadata, a source-file matcher, and a `Reporter`. Collections are
+independent, immutable snapshots.
 Both primary outputs and file-change target paths use `/` directory separators
 on all platforms. File changes describe effects evaluated by the engine, not a
 filesystem audit.
 Workloads need only the `Abstractions` reference: no `Microsoft.TemplateEngine`
 types, engine settings, or engine service providers cross the boundary.
+
+When available, `context.FileMatcher.MatchTargetPaths(pattern)` applies template
+glob semantics to source-relative paths and returns the corresponding generated
+target paths. `FileMatcher` is null when source-path metadata is unavailable.
+
+`context.GetConfiguredFiles("files")` resolves the named argument's source
+patterns to absolute generated paths. It supports semicolon-delimited strings
+or JSON arrays and accepts an optional target-path predicate.
+
+For the standard restore action, derive from `RestorePostAction`. It supplies
+the action ID, selects `files` or falls back to primary outputs, and attempts
+each target. Implement `CanProcess` for the supported template tags and
+`RestoreAsync` for one target; return false for expected restore failures.
+
+Use `context.Reporter.ReportStatus(message)` for status and
+`context.Reporter.WriteLog(line, FunctionsReportSeverity.Info)` for subprocess
+output. `Warning` and `Error` severities are also available. This uses the same
+`IFunctionsReporter` contract and `FunctionsReportSeverity` enum as project
+host-run reporting. The CLI currently supplies a no-op reporter to post-action
+processors, so their status and output are discarded. When a processor returns
+`false`, the dispatcher still displays the template's manual instructions.
 
 The generic registration activates the processor through DI and retains it as a
 singleton. An already-registered implementation is reused and remains owned by
@@ -412,6 +434,13 @@ DI. Otherwise the CLI creates and disposes it. The instance overload,
 The CLI currently bridges post-action processors to the engine. Other
 `ITemplateComponent` contracts can be registered but are ignored until the CLI
 supports them; arbitrary template-engine types are not exposed.
+
+The .NET stack workload registers the standard NuGet restore action
+(`210D431B-A78B-4D2F-B762-4ED3E3EA9025`) for `dotnet` templates tagged with
+`C#`, `csharp`, `F#`, or `fsharp` (case-insensitive). Its optional `files`
+argument accepts the same source-relative patterns as `dotnet new`, either as a
+semicolon-delimited string or a JSON array. If no files match, it restores the
+primary outputs instead; no matching files and no primary outputs is a success.
 
 ### Selecting a Processor
 
