@@ -16,7 +16,7 @@ The current code provides a command-scoped `Templater` using the persistent CLI 
 
 Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter aliases and presentation flags, with `usageExamples` and template-level `isHidden` alongside it. `HostData.SymbolInfo` exposes a read-only dictionary of `FuncTemplateSymbol` values keyed by symbol name. Loading prefers the engine's cached `ITemplateInfoHostJsonCache.HostData` content and falls back to the selected `HostConfigPlace` through the engine mount when cached content is unavailable. An absent configuration yields empty metadata; malformed metadata or an unreadable declared file fails explicitly.
 
-`func init` uses this discovery API for template-driven project initialization. It filters project candidates by language, selects the unique `func-{stack}` short name, binds host aliases to native parameter definitions, dry-runs validation, and instantiates the result. With no candidates, it falls back to the existing Stack initializer; when candidates exist without a unique default, it fails rather than silently falling back. `func new` does not use this API yet. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, and a workload template package provider exposes active runtime workloads' roots without installing them in the CLI hive. The current foundation does not evaluate Functions-specific constraints, verify selected-content integrity, render privately, or provide the guarded publication described below. The rest of this document describes proposed work beyond the current `func init` integration.
+`func init` uses this discovery API for template-driven project initialization. It filters project candidates by language, selects the unique `func-{stack}` short name, binds host aliases to native parameter definitions, dry-runs validation, and instantiates the result. With no candidates, it falls back to the existing Stack initializer; when candidates exist without a unique default, it fails rather than silently falling back. `func new` does not use this API yet. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, and a workload template package provider exposes active runtime workloads' roots without installing them in the CLI hive. The current foundation does not evaluate Functions-specific constraints, verify selected-content integrity, render privately, or perform all the checks described below before writing generated files. The rest of this document describes proposed work beyond the current `func init` integration.
 
 <a id="end-to-end-proof"></a>
 
@@ -33,7 +33,7 @@ The proposed command-facing flow is:
 3. The `Templater` uses Microsoft.TemplateEngine to discover templates from the template roots that the active workloads declare; the engine manages its cache.
 4. The CLI presents choices when necessary and supplies template-specific arguments.
 5. The Template Engine resolves one exact template, evaluates its parameters, and renders it.
-6. The CLI validates and publishes the resulting files and reports the outcome.
+6. The CLI validates and writes the generated files and reports the outcome.
 
 | Component | Responsibility |
 | --- | --- |
@@ -52,7 +52,7 @@ The CLI flow captures command and project context for `func init`. The current `
 
 For later selection, the proposed design calls for immutable catalog and group views and one canonical representation of parameter metadata. Only an exact selection issued by the `Templater` should be invoked. Selections from another command scope, or selections that are stale or disposed, must fail.
 
-Template invocation is implemented for template-driven project initialization through `TemplateCreator`. It does not yet render to a private staging area or provide the broader selected-content and filesystem publication guarantees proposed below.
+Template invocation is implemented for template-driven project initialization through `TemplateCreator`. It does not yet render to a private staging area, verify the selected content, or perform all the proposed checks before writing generated files.
 
 These are responsibilities and useful object-model concepts, not a requirement to introduce a public class or interface for each row. Reuse existing types where they fit. The proposed group, resolution, request, and result shapes inform the command-facing API; their exact signatures still need agreement against concrete command calls.
 
@@ -196,9 +196,7 @@ Public parsing is route-neutral for Stack-contributed syntax. Stack options appe
 - The existing Stack route parses the same tokens against the Stack's typed options before any change.
 - Adoption and repair create no project content; they reject template and Stack options, including registered Stack options, before prompting or writing.
 
-On the template route, creation proceeds in this order: Template Engine dry run, destination preparation, the `.func/config.json` write, native Template Engine creation, Stack setup through `IProjectInitializer.ConfigureProjectAsync`, a cancellation check, then success. Template post-actions aren't run yet; #6023 tracks that. The Stack scaffolding route also writes the config before `InitializeAsync`, and both routes write it only through `IProjectStackConfiguration`. Writing the config first marks the folder as a project, so another `func init` there stops unless it passes `--force`. If the config can't be saved, `func init` exits 1 before any project file is created. If creation or Stack setup fails, the config stays and the folder may hold a partly created project: `func init` exits 1, names what failed, and says to start over with `--force`, which deletes everything in the folder except `.git`. If the project folder can't be created or cleared, `func init` exits 1 without writing a new config. Exceptions that escape CLI-owned operations reach the CLI's unexpected-error handling; Template Engine generation failures come back as a failed result. #6022 tracks keeping the old content until the new project is created. Cancellation after creation does not remove created files or fall back to Stack scaffolding.
-If a file appears after the dry run, creation stops before writing any template file; the config stays, so a retry
-requires `--force`.
+On the template route, creation proceeds in this order: Template Engine dry run, destination preparation, the `.func/config.json` write, native Template Engine creation, Stack setup through `IProjectInitializer.ConfigureProjectAsync`, a cancellation check, then success. Template post-actions aren't run yet; #6023 tracks that. The Stack scaffolding route also writes the config before `InitializeAsync`, and both routes write it only through `IProjectStackConfiguration`. Writing the config first marks the folder as a project, so another `func init` there stops unless it passes `--force`. If the config can't be saved, `func init` exits 1 before any project file is created. If creation or Stack setup fails, the config stays and the folder may hold a partly created project: `func init` exits 1, names what failed, and says to start over with `--force`, which deletes everything in the folder except `.git`. If the project folder can't be created or cleared, `func init` exits 1 without writing a new config. Exceptions that escape CLI-owned operations reach the CLI's unexpected-error handling; Template Engine generation failures come back as a failed result. #6022 tracks keeping the old content until the new project is created. Cancellation after creation does not remove created files or fall back to Stack scaffolding. Without `--force`, if a file the template would write appears after the dry run, creation stops before writing any template file; the config stays, so a retry needs `--force`. With `--force`, the template overwrites that file. An unrelated new file does not cause this conflict.
 
 The proposed template-based path for creating a project for a selected Stack and language is:
 
@@ -207,7 +205,7 @@ The proposed template-based path for creating a project for a selected Stack and
 3. For new scaffolding, resolve the Stack, language, and contributed options before any destructive change.
 4. Find the default installed project template; validate parameters and selected content.
 5. Render privately and combine the output with required Stack and CLI configuration.
-6. Validate the complete intended project and authorized file effects, then publish files and persist required configuration last.
+6. Validate the complete intended project and authorized file effects, then write the generated files and save the required configuration last.
 7. Report actual changes and failures, including any partial effects.
 
 Without `--force`, an occupied directory that is **not** already a Functions project may retain safe existing scaffold files. Write missing files without overwriting preserved content, and fail if the combined result cannot form a valid project. A complete existing Functions project is not silently reinitialized. Adoption and repair preserve unrelated configuration keys and the existing single-language omission behavior.
@@ -231,7 +229,7 @@ The proposed path is:
 3. Discover installed item templates and show choices or resolve the supplied reference.
 4. Check candidate eligibility and parse template-specific arguments for each eligible variant before final selection.
 5. Select one exact template, bind its content, and evaluate parameters using the Template Engine.
-6. Render privately, validate destination effects, and publish the generated function.
+6. Render privately, validate destination effects, and write the generated function files.
 7. Report the actual outcome and dispose the `Templater` to release engine resources.
 
 Listing is not proof that generation works. An exact-ID failure cannot fall back to a sibling. Without force, creating an item fails on a destination collision; any approved modification to existing files requires its own guard. `func new` does not write `func init` configuration or acquire packages during discovery.
@@ -240,11 +238,11 @@ Listing is not proof that generation works. An exact-ID failure cannot fall back
 
 The following describes the proposed template-based flow, not guarantees of the current discovery foundation or existing initializers.
 
-The CLI owns destination safety. Before publishing, it validates relative paths, path aliases, ancestor links, collisions, originals, and the exact authorized force-deletion scope. A replace or append operation must check that its original has not changed, even when force was requested. File publication must be qualified on supported operating systems; an ordinary move operation is not automatically a safe guarded replacement.
+The CLI owns destination safety. Before writing generated files, it validates relative paths, path aliases, ancestor links, collisions, originals, and the exact authorized force-deletion scope. A replace or append operation must check that its original has not changed, even when force was requested. Verify these write and overwrite checks on each supported operating system; an ordinary move operation is not automatically a safe guarded replacement.
 
 Parsing and validation do not create the destination or perform force cleanup. Immediately before each filesystem effect, recheck the relevant permissions, protected ancestry and expected originals; changed originals fail even with force. Run required Stack follow-up only after its prerequisites succeed, and include follow-up failures in the command outcome and actual-effect report.
 
-Check cancellation before irreversible work and between effects. If publication, configuration, setup, or cleanup fails after some changes, report the completed and remaining or uncertain effects. Do not claim all-or-nothing rollback. Distinguish cleanup failures from successful generation.
+Check cancellation before irreversible work and between effects. If writing generated files, saving configuration, running setup, or cleaning up fails after some changes, report the completed and remaining or uncertain effects. Do not claim all-or-nothing rollback. Distinguish cleanup failures from successful generation.
 
 Report files created, modified, deleted, skipped, and
 preserved. When non-force initialization retains existing
