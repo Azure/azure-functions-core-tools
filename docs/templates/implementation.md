@@ -44,13 +44,13 @@ The next command slice is .NET 10 isolated/C# using the workload-provided, const
 
 2. **Connect production content.** The .NET, Go, Node.js, and Python workloads already package their templates and emit `templateRoot`; other Stack workloads follow the same pattern. These core templates are versioned and serviced with the workload, so changing one requires a new workload version; see [template versioning](architecture.md#core-and-independently-packaged-template-versioning). The existing store, loader, and provider expose them to the engine without a separate managed-package installation. Verify the actual packaged install/update/uninstall path and advance timestamps on same-version reinstalls. Keep the missing-root diagnostic as explicit follow-up. Discovery must not install packages or force a cache rebuild on every command.
 
-3. **Implement `func new` separately.** Preserve its existing public command surface, resolve the initialized project context, and validate item collisions before publication. Keep the Quickstart route separate.
+3. **Implement `func new` separately.** Preserve its existing public command surface, resolve the initialized project context, and check for collisions before writing the generated files. Keep the Quickstart route separate.
 
-4. **Strengthen publication safety.** The current init route relies on dry-run effects before generation and retains the existing directory-clearing policy for `--force`. A broader private-render and guarded-publication flow needs explicit review and cross-platform validation before release.
+4. **Check that generated files can be written safely.** The current init route relies on dry-run effects before generation and retains the existing directory-clearing policy for `--force`. Before release, review and test the proposed checks for writing privately rendered files on each supported platform.
 
 5. **Qualify the release surface.** Run command regressions, actual Functions Host discovery, installed-platform tests, and the approved supported-Stack inventory before enabling public paths.
 
-Steps 3 and 4 form one safe command increment: no integrated route may change a destination before the guarded publication requirements are in place.
+Steps 3 and 4 form one safe command increment: no integrated route may change a destination until it can check paths and prevent unintended overwrites.
 
 This order is a delivery plan, not a mandate for a large framework or a complete catalog before the first engine proof.
 
@@ -106,7 +106,7 @@ A `host.json` file, successful listing, or basic text-file fixture alone does no
 - **Content integrity:** unsupported engine features fail before destination effects; missing or unreadable selected content fails without substituting another template.
 - **`func init`:** all existing Stack options, adoption/repair, safe occupied non-project directories, write-if-missing behavior, complete-project refusal, force confirmation, `.git` protection, and required configuration failures.
 - **`func new`:** project resolution, existing command grammar, template listing versus invocation, item collisions, guarded modifications, and no unrelated initialization configuration writes. Verify that invoking `func new` outside an initialized Functions project fails with actionable guidance to run `func init`, without initializing a project or modifying the destination.
-- **Publication:** path/ancestor/case checks, guarded no-replace or replacement on supported operating systems, cancellation, cleanup, and truthful partial-effect reporting.
+- **Write generated files:** path/ancestor/case checks, guarded no-replace or replacement on supported operating systems, cancellation, cleanup, and truthful partial-effect reporting.
 - **Packaging and cache:** real-engine isolated-hive tests cover added/removed roots, missing directories, active-version replacement, and strictly newer timestamps. Still qualify the actual workload package/install path, multi-owner retention, and supported OS/RIDs. Cache refresh is lazy on discovery, not an eager installer action.
 
 ## Qualification and limitations

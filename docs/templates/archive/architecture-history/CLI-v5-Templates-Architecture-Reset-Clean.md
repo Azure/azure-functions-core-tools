@@ -24,7 +24,7 @@ The current Templates PR introduced substantial production code, tests, and file
 - Keep language-stack-specific project inspection and semantics out of the shared engine. Template metadata should express applicable stack, language/programming model, template kind, requirements, parameters, and stable identity as needed. Stack-specific implementations interpret project context; shared matching should not own capability definitions.
 - Separate template **authoring/production**, **acquisition/installation**, **local discovery**, and **generation**. The consumer must not depend on whether content came from the Templates repository, Quickstart, or a connector monorepo.
 - Preserve established Azure Functions meanings for *Runtime* (Functions Host/app runtime), *Stack* (language stack), and *Generic Template* (template engine). Avoid ambiguous `native` names and duplicate representations such as candidate/descriptor/catalog/provider without demonstrated needs.
-- Do not change public `func init`/`func new` syntax to expose internal package coordinates. Do not promise atomic all-or-nothing publication unless proven.
+- Do not change public `func init`/`func new` syntax to expose internal package coordinates. Do not promise that generated files are written all at once unless that guarantee has been proven.
 - Quickstart, connectors, and other future template categories must fit the model conceptually; their full command workflows, remote feeds, and package lifecycle are **not** initial implementation scope.
 
 ## Historical evidence and baseline
@@ -71,7 +71,7 @@ A separate prior design discussion identified the need for **connector samples s
 
 ## Required design outputs
 
-1. **Two end-to-end sequence diagrams** for `func init` and `func new`: user interaction, CLI entry, lazy inventory, project inspection, eligibility, selection, parameters, template content, rendering, collision handling, publication, and failures. Show concrete handoffs and object lifetimes.
+1. **Two end-to-end sequence diagrams** for `func init` and `func new`: user interaction, CLI entry, lazy inventory, project inspection, eligibility, selection, parameters, template content, rendering, collision handling, writing generated files, and failures. Show concrete handoffs and object lifetimes.
 2. **Small object model and responsibility table:** CLI versus reusable engine versus stack-specific code versus content producer; identify extraction seam for #5330.
 3. **User experience and compatibility matrix:** preserve v4 public behavior, including all supported stacks and template-specific options; distinguish current UX from proposed improvements.
 4. **Minimal local package/discovery and naming decisions:** paths, metadata, identities, cache lifetime, integrity boundaries, future installed content.
