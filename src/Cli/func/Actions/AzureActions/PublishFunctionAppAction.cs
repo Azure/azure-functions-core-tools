@@ -783,6 +783,7 @@ namespace Azure.Functions.Cli.Actions.AzureActions
                 shouldSyncTriggers = false;
 
                 // "--no-zip"
+                await EnsureRunFromPackageDisabled(functionApp);
                 await PublishZipDeploy(functionApp, zipStreamFactory);
             }
 
@@ -1207,6 +1208,31 @@ namespace Azure.Functions.Cli.Actions.AzureActions
             if (!result.IsSuccessful)
             {
                 throw new CliException($"Error updating app settings: {result.ErrorResult}.");
+            }
+        }
+
+        // With WEBSITE_RUN_FROM_PACKAGE=1 still set, Kudu treats a zipdeploy as Run-From-Zip, so --no-zip has no effect.
+        internal static bool RemoveRunFromPackageSetting(Site functionApp)
+        {
+            return functionApp.AzureAppSettings.RemoveIfKeyValPresent(
+                new Dictionary<string, string> { { Constants.WebsiteRunFromPackage, "1" } });
+        }
+
+        private async Task EnsureRunFromPackageDisabled(Site functionApp)
+        {
+            if (RemoveRunFromPackageSetting(functionApp))
+            {
+                var result = await AzureHelper.UpdateFunctionAppAppSettings(functionApp, AccessToken, ManagementURL);
+                if (!result.IsSuccessful)
+                {
+                    throw new CliException(Constants.Errors.UnableToUpdateAppSettings);
+                }
+
+                await WaitForAppSettingUpdateSCM(
+                    functionApp,
+                    shouldHaveSettings: functionApp.AzureAppSettings,
+                    shouldNotHaveSettings: new Dictionary<string, string> { { Constants.WebsiteRunFromPackage, "1" } },
+                    timeOutSeconds: 300);
             }
         }
 
