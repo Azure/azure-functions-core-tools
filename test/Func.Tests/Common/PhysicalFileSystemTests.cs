@@ -73,7 +73,9 @@ public sealed class PhysicalFileSystemTests : IDisposable
         string? resolved = _fileSystem.ResolveFinalLinkTarget(linkPath);
 
         // Assert
-        resolved.Should().Be(targetPath);
+        // Windows returns the on-disk casing, which can differ from TEMP's casing.
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string.Equals(resolved, targetPath, comparison).Should().BeTrue($"'{resolved}' should resolve to '{targetPath}'");
     }
 
     [Fact]

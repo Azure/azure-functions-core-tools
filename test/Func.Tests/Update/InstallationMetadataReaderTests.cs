@@ -123,7 +123,10 @@ public sealed class InstallationMetadataReaderTests
 
             // Assert
             metadata.UpdatePolicy.Should().Be(InstallationUpdatePolicy.External);
-            metadata.ExecutablePath.Should().Be(targetPath);
+            // Windows returns the on-disk casing, which can differ from TEMP's casing.
+            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            string.Equals(metadata.ExecutablePath, targetPath, comparison)
+                .Should().BeTrue($"'{metadata.ExecutablePath}' should resolve to '{targetPath}'");
         }
         finally
         {
