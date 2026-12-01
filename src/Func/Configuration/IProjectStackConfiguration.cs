@@ -18,15 +18,10 @@ internal interface IProjectStackConfiguration
     public IReadOnlyDictionary<string, string> ReadAttributes(DirectoryInfo projectDirectory);
 
     /// <summary>
-    /// Opens configuration without attributes for the general configuration provider. The caller owns the stream.
+    /// Writes a new config for the stack, language and attributes, which default to none.
     /// </summary>
-    public Stream? OpenConfigurationWithoutAttributes(DirectoryInfo projectDirectory);
-
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        CancellationToken cancellationToken);
-
-    public Task CreateWithAttributesAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
-        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
+        CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? attributes = null);
 
     public Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
         LanguageDescriptor language, CancellationToken cancellationToken);
