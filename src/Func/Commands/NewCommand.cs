@@ -263,12 +263,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         PostActionExecutionStatus status = PostActionExecutionStatus.Success;
         if (result.CreationResult?.PostActions.Count > 0)
         {
-            // TODO (#6002): workload post-action output, including child processes, is discarded until
-            // WorkloadPostActionProcessor accepts and forwards an IFunctionsReporter; then route it to stderr for JSON.
             // TODO: include per-action results, and name the action that failed or threw, once PostActionDispatcher
             // returns them; it returns only one PostActionExecutionStatus today.
             // TODO (#6088): apply the same script consent policy (allow, deny or prompt) as func init once that option exists.
-            // TODO (#6011): pass AllowRunScripts.No in JSON mode once the dispatcher accepts a run-script policy.
+            // TODO (#6011): default to AllowRunScripts.No with --format json or --non-interactive once the dispatcher supports it.
             string? postActionError = null;
             Exception? postActionException = null;
             try

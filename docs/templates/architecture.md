@@ -304,18 +304,8 @@ action fails, is unsupported, or throws, even if others were declined; otherwise
 `success` produces `success: false`, exit code 1, `error`, and the created-file list. A failure before creation instead
 returns only `success: false`, `exit_code`, and `error`. `error` is the one-line diagnostic also written to stderr.
 
-Dispatcher progress, descriptions, manual instructions, and diagnostics go to stderr in JSON mode. Workload processors'
-reporter output, including subprocess output such as `dotnet add package`, is currently **discarded**, not redirected.
-Four post-action dependencies remain:
-
-- **Output visibility (#6002):** `WorkloadPostActionProcessor` must accept and forward an `IFunctionsReporter`; `func
-  new` can then route that output to stderr in JSON mode.
-- **Per-action results (#6002/#6008):** the stack currently returns only a combined status; JSON cannot yet describe
-  each action's outcome or name the action that threw.
-- **Allow/deny/prompt (#5963):** the dispatcher still has a policy TODO. This command adds no confirmation policy; JSON
-  disables template/name prompts, but does not implement post-action approval.
-- **Run-script policy (#6011):** once the dispatcher accepts `AllowRunScripts`, JSON mode should pass
-  `AllowRunScripts.No` so run-script actions never prompt.
+In JSON mode, dispatcher progress, descriptions, manual instructions, and diagnostics go to stderr. Workload
+post-actions write through the CLI reporter, so their messages and any subprocess output they report also go to stderr.
 
 ## Filesystem and failure behavior
 
