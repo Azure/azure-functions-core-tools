@@ -46,29 +46,16 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         switch (resolution.Mode)
         {
             case InitMode.Complete:
-                if (resolution.Attributes.Count == 0)
-                {
-                    await _workflow.Configuration.AddMissingLanguageAsync(
-                        directory, resolution.Stack, resolution.Language, cancellationToken);
-                }
-                else
-                {
-                    await _workflow.Configuration.AddMissingFactsAsync(directory, resolution.Stack, resolution.Language,
-                        resolution.Attributes, cancellationToken);
-                }
+                await _workflow.Configuration.AddMissingLanguageAsync(
+                    directory, resolution.Stack, resolution.Language, cancellationToken);
                 _workflow.WriteSuccess("Existing project completed for ", resolution.Stack);
+                _workflow.WriteMissingAttributesHint(resolution.MissingAttributes);
                 return 0;
 
             case InitMode.Adopt:
                 await _workflow.CreateConfigurationAsync(directory, resolution, cancellationToken);
                 _workflow.WriteConfigWritten();
                 _workflow.WriteSuccess("Existing project adopted for ", resolution.Stack);
-                return 0;
-
-            case InitMode.Repair:
-                await _workflow.Configuration.AddMissingFactsAsync(directory, resolution.Stack, null,
-                    resolution.Attributes, cancellationToken);
-                _workflow.WriteSuccess("Existing project attributes completed for ", resolution.Stack);
                 return 0;
 
             default:
@@ -244,8 +231,12 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         // Stack setup may observe cancellation and return normally; a cancelled init never reports success.
         cancellationToken.ThrowIfCancellationRequested();
 
-        return await _workflow.CompleteInitializationAsync(
-            request, stack, cancellationToken, reportSuccess: postActionStatus == PostActionExecutionStatus.Success);
+        if (postActionStatus != PostActionExecutionStatus.Success)
+        {
+            return 1;
+        }
+
+        return await _workflow.ReportInitializedAsync(request.WorkingDirectory.Info, stack, cancellationToken);
     }
 
     private static string DescribeCreationFailure(IProjectStack stack, FuncTemplateInfo template,

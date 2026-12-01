@@ -186,9 +186,9 @@ Project facts are stored only in `.func/config.json`:
 and actual values. `NotEvaluated` with **"Run 'func init' first."** means there are neither saved project facts
 nor a new-project context. A new `func init` has that context: before its first configuration write, it evaluates
 project templates with the selected stack, language, and the workload's default attributes, so a matching
-constraint is `Allowed` with no `.func/config.json` yet. A missing attribute produces `NotEvaluated` and
-**"Run 'func init' to detect missing project attributes."** Init prints the
-template identity, constraint type, native status, reason, and available guidance, then exits 1.
+constraint is `Allowed` with no `.func/config.json` yet. A missing attribute produces `NotEvaluated` with the guidance
+**`If the project uses it, add "<name>": "<value>" to the "attributes" object inside "stack" in .func/config.json.`**
+Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
 **`--force` never bypasses a constraint.**
 
 `IProjectStackConfiguration` owns attribute reads, validation, and writes. It removes the attribute subtree from
@@ -200,14 +200,12 @@ Workloads supply immutable default facts through `StackDescriptor.NewProjectAttr
 These are runtime declarations, not new workload-manifest fields. Init snapshots them and saves them in the same
 first configuration write, before either template or legacy creation. Adoption calls the resolved
 `FunctionsProject.DetectAttributesAsync` hook, empty by default, and persists only certain facts from existing files.
-Plain init repairs missing attributes without creating or deleting project content. Existing values are preserved;
-conflicts name both values and leave the configuration unchanged. Missing language and attributes complete together.
-When no facts are missing, an initialized project is still refused. The first write for a new project includes
-`initializationPending: true` at the configuration root. Init removes it only after creation and stack setup succeed.
-This also clears the marker when a post-action fails or is unsupported; init still exits 1 with its diagnostics and
-manual instructions. Failure or cancellation before stack setup completes keeps that marker, so a plain rerun cannot repair/adopt the partly created project,
-even if its files reveal additional attributes. Adoption does not set the marker. Configuration updates use the
-existing temp-file-and-rename writer; there is no new metadata file or cross-process locking.
+Init never adds attributes to an existing `.func/config.json`, because it has no option to ask for that. When detection
+finds attributes that the saved configuration lacks, init names them and says how to add them by hand. It still refuses
+an initialized project, and completing a missing language writes only the language. Saved values are never changed,
+and detected values that differ from them are not reported. If creation or stack setup fails after the first write,
+the configuration stays and a plain rerun is refused like any initialized project; `--force` starts over.
+Configuration updates use the existing temp-file-and-rename writer; there is no new metadata file or cross-process locking.
 
 Templates bind facts using native `host:` binding, for example:
 
@@ -316,7 +314,7 @@ Public parsing is route-neutral for Stack-contributed syntax. Stack options appe
 - The existing Stack route parses the same tokens against the Stack's typed options before any change.
 - Adoption and repair create no project content; they reject template and Stack options, including registered Stack options, before prompting or writing.
 
-On the template route, creation proceeds in this order: constraint evaluation, Template Engine dry run, destination preparation, the `.func/config.json` write (including attributes and `initializationPending`), native Template Engine creation, post-action dispatch using the same templater and selected template, a cancellation check, Stack setup through `IProjectInitializer.ConfigureProjectAsync`, another cancellation check, clearing `initializationPending`, then success. Preflight never executes post-actions. Adoption, configuration repair, and Stack scaffolding do not dispatch template post-actions. A failed or unsupported post-action status still runs Stack setup, then exits 1 without reporting initialization success; generated files and config remain, and diagnostics direct the user to any manual instructions rather than destructive reinitialization. Once creation and Stack setup succeed, `initializationPending` is cleared even for that exit-1 result. If Stack setup also fails, both failures are reported. Unexpected processor exceptions and cancellation propagate without running Stack setup or falling back to Stack scaffolding. If Stack setup fails or is cancelled, completed post-action effects remain and `initializationPending` stays.
+On the template route, creation proceeds in this order: constraint evaluation, Template Engine dry run, destination preparation, the `.func/config.json` write (including attributes), native Template Engine creation, post-action dispatch using the same templater and selected template, a cancellation check, Stack setup through `IProjectInitializer.ConfigureProjectAsync`, another cancellation check, then success. Preflight never executes post-actions. Adoption, configuration repair, and Stack scaffolding do not dispatch template post-actions. A failed or unsupported post-action status still runs Stack setup, then exits 1 without reporting initialization success; generated files and config remain, and diagnostics direct the user to any manual instructions rather than destructive reinitialization. If Stack setup also fails, both failures are reported. Unexpected processor exceptions and cancellation propagate without running Stack setup or falling back to Stack scaffolding. If Stack setup fails or is cancelled, completed post-action effects remain.
 
 The Stack scaffolding route also writes the config before `InitializeAsync`, and both routes write it only through `IProjectStackConfiguration`. Writing the config first marks the folder as a project, so another `func init` there stops unless it passes `--force`. If the config can't be saved, `func init` exits 1 before any project file is created. If creation or Stack setup fails, the config stays and the folder may hold a partly created project: `func init` exits 1, names what failed, and says to start over with `--force`, which deletes everything in the folder except `.git`. If the project folder can't be created or cleared, `func init` exits 1 without writing a new config. Exceptions that escape CLI-owned operations reach the CLI's unexpected-error handling; Template Engine generation failures come back as a failed result. #6022 tracks keeping the old content until the new project is created. Cancellation after creation does not remove created files or fall back to Stack scaffolding. Without `--force`, if a file the template would write appears after the dry run, creation stops before writing any template file; the config stays, so a retry needs `--force`. With `--force`, the template overwrites that file. An unrelated new file does not cause this conflict.
 
