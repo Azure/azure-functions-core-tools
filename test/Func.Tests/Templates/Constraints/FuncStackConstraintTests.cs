@@ -186,6 +186,45 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(Status.Allowed);
     }
 
+    [Theory]
+    [InlineData("node", Status.Allowed)]
+    [InlineData("python", Status.Restricted)]
+    public async Task Evaluate_ConstraintInAdditionalConfigFile_IsEvaluated(string stack, Status expected)
+    {
+        WriteTemplate("{}", additionalConfigFiles: """["extra.template.json"]""",
+            fragment: """{"constraints":{"stack":{"type":"func-stack","args":{"name":"node"}}}}""");
+        using Templater templater = CreateTemplater(stack);
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("{}", """["extra.template.json"]""", """{"constraints":{"stack":{"args":{"name":"node"}}}}""", "In 'extra.template.json'")]
+    [InlineData("{}", """["extra.template.json"]""", """{"constraints":{"stack":{"type":"func-stack"}}}""", "'args' must be an object")]
+    [InlineData(NodeV4, """["extra.template.json"]""", """{"constraints":{"stack":{"type":"func-stack","args":{"name":"python"}}}}""",
+        "'stack' is declared more than once")]
+    [InlineData("{}", """["extra.template.json"]""", """{"Constraints":{"other":{"type":"func-stack","args":{"name":"node"}}}}""",
+        "'Constraints' must be spelled 'constraints'")]
+    [InlineData("{}", "\"extra.template.json\"", "{}", "'additionalConfigFiles'")]
+    [InlineData("{}", "[4]", "{}", "'additionalConfigFiles'")]
+    public async Task Evaluate_MalformedAdditionalConfigFile_BlocksWithAuthorGuidance(
+        string constraints, string additionalConfigFiles, string fragment, string expectedError)
+    {
+        WriteTemplate(constraints, additionalConfigFiles: additionalConfigFiles, fragment: fragment);
+        using Templater templater = CreateTemplater("node");
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        var result = results.Should().ContainSingle().Subject;
+        result.EvaluationStatus.Should().Be(Status.NotEvaluated);
+        $"{result.LocalizedErrorMessage} {result.CallToAction}".Should()
+            .Contain(expectedError).And.Contain("Report this to the template author.");
+    }
+
     [Fact]
     public async Task FindMalformedConstraints_RepeatedDeclarationFromReader_IsRejected()
     {
@@ -240,9 +279,11 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         return _services.GetRequiredService<ITemplaterFactory>().Create(new(directory, project));
     }
 
-    private void WriteTemplate(string constraints, string symbols = "{}", Encoding? encoding = null)
+    private void WriteTemplate(
+        string constraints, string symbols = "{}", Encoding? encoding = null, string? additionalConfigFiles = null, string? fragment = null)
     {
         string directory = Path.Combine(TemplatesDirectory, "item");
+        string additionalConfig = additionalConfigFiles is null ? string.Empty : $"\n  \"additionalConfigFiles\": {additionalConfigFiles},";
         Directory.CreateDirectory(Path.Combine(directory, ".template.config"));
         File.WriteAllText(Path.Combine(directory, ".template.config", "template.json"),
             $$"""
@@ -251,11 +292,16 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
               "name": "Func Tests Constraint",
               "shortName": "func-tests-constraint",
               "tags": { "type": "item" },
-              "constraints": {{constraints}},
+              "constraints": {{constraints}},{{additionalConfig}}
               "symbols": {{symbols}}
             }
             """,
             encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        if (fragment is not null)
+        {
+            File.WriteAllText(Path.Combine(directory, ".template.config", "extra.template.json"), fragment);
+        }
+
         File.WriteAllText(Path.Combine(directory, "Function.txt"), "model=__MODEL__");
     }
 

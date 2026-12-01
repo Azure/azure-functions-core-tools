@@ -90,10 +90,10 @@ The workload provider does not watch for mutations during an existing command. I
 
 The engine's native scanner validates its template format and filters invalid templates while reporting diagnostics;
 cached listing is not a fail-closed package-validation API. `WorkloadTemplateSource` checks declared directories, not
-their definitions. Before evaluating a selected template, `Templater` reads its mounted `template.json`, detecting a
-byte-order mark as native scanning does, to catch
+their definitions. Before evaluating a selected template, `Templater` reads its mounted `template.json` and every file
+its `additionalConfigFiles` names, detecting a byte-order mark as native scanning does, to catch
 malformed constraint shapes, including missing `type` entries that native discovery otherwise drops and repeated
-declarations that native normalization would collapse.
+declarations that native normalization or fragment merging would collapse.
 
 The planned command integration supplies the relevant project or Stack context. The command-facing API should return usable template choices and meaningful reasons when candidates are unavailable. Prefer a straightforward call that accepts context and returns the relevant collection; do not require the CLI to orchestrate multiple discovery passes merely to obtain that list. Whether filtering happens internally during discovery or in a subsequent resolution operation is an API detail for the CLI team to settle.
 
@@ -158,6 +158,11 @@ that native parsing would otherwise collapse. Identical entry keys are rejected;
 so `stack` and `Stack` are two distinct entries and both are evaluated. Within an entry, the `type` and `args` field
 names match ignoring case, as in native parsing: repeating either field in any casing is rejected, and `Type` and
 `Args` are supported spellings.
+
+Constraints may also be declared in the files listed in `additionalConfigFiles`, which native loading merges into
+`template.json`. Each file gets the same checks before evaluation, with the file named in the error. An entry key
+declared in two files is rejected, as is a `constraints` key spelled differently from another file's (native merging
+matches names exactly), and an `additionalConfigFiles` value that is not one array of plain file names.
 
 Project facts are stored only in `.func/config.json`:
 
