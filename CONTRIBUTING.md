@@ -119,7 +119,7 @@ dotnet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release
 
 The generated project requires a .NET 10 SDK and ASP.NET Core runtime on the test machine. Ensure `dotnet` on `PATH` can build and run it. The project restores from NuGet.org by default; set `FUNC_E2E_NUGET_SOURCE` to an approved feed or absolute local feed path if needed. Run the same command above with those variables set. Without either package variable, the .NET test is reported as skipped and the smoke test still runs. If only one is set, the .NET test fails rather than silently skipping.
 
-For hosted runs, register the [End-to-End Tests pipeline](eng/ci/e2e-tests.yml) in Azure Pipelines and use **Run pipeline** on a trusted v5 branch containing the suite. The pipeline has no push, PR, or scheduled trigger. Its first job, .NET on Windows x64, packs the workloads from the selected checkout, fails if the .NET test does not pass, and retains the TRX (including captured CLI output when available) as `e2e_dotnet_windows_x64`. It does not publish workload packages or deploy an app.
+For hosted runs, register the [End-to-End Tests pipeline](eng/ci/e2e-tests.yml) in Azure Pipelines and use **Run pipeline** on a trusted v5 branch containing the suite. The pipeline has no push, PR, or scheduled trigger. Its first job, .NET on Windows x64, packs the workloads from the selected checkout and uses the repository's `upstream-public` NuGet feed to restore the generated app. It fails if the .NET test does not pass and retains the TRX (including captured CLI output when available) as `e2e_dotnet_windows_x64`. It does not publish workload packages or deploy an app.
 
 #### Unit Tests
 

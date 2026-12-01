@@ -93,3 +93,4 @@ extends:
           displayName: Pack workloads and run the .NET end-to-end tests
           env:
             CI: 'true'
+            FUNC_E2E_NUGET_SOURCE: https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/nuget/v3/index.json
