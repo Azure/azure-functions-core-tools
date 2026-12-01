@@ -7,6 +7,8 @@
 
   <ItemGroup>
     <ProjectReference Include="$(SrcRoot)Func/Func.csproj" Private="false" />
+    <AssemblyMetadata Include="RepositoryPath" Value="$(RepoRoot)" />
+    <AssemblyMetadata Include="WorkloadBuildConfiguration" Value="$(Configuration)" />
   </ItemGroup>
 
   <Target Name="RecordCliProductOutput" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveProjectReferences">

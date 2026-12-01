@@ -1,5 +1,13 @@
-trigger: none
-pr: none
+trigger:
+  branches:
+    include:
+    - vnext
+
+pr:
+  autoCancel: true
+  branches:
+    include:
+    - vnext
 
 resources:
   repositories:
@@ -16,6 +24,7 @@ extends:
       image: 1es-windows-2022
       os: windows
     settings:
+      skipBuildTagsForGitHubPullRequests: ${{ variables['System.PullRequest.IsFork'] }}
       networkIsolationPolicy: Preferred, NuGet
     stages:
     - stage: EndToEnd
@@ -45,35 +54,14 @@ extends:
 
         - powershell: |
             $ErrorActionPreference = 'Stop'
-            $root = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'e2e-dotnet'
-            $packages = Join-Path $root 'packages'
-            $results = Join-Path $root 'results'
-            New-Item -ItemType Directory -Path $packages, $results | Out-Null
-
-            function Invoke-DotNet {
-                & dotnet @args
-                if ($LASTEXITCODE -ne 0) {
-                    throw "dotnet $($args[0]) failed with exit code $LASTEXITCODE."
-                }
-            }
-
-            function Get-WorkloadPackage($packageId) {
-                $pattern = '^' + [regex]::Escape($packageId) + '\.[0-9].*\.nupkg$'
-                $candidates = @(Get-ChildItem -LiteralPath $packages -File | Where-Object Name -Match $pattern)
-                if ($candidates.Count -ne 1) {
-                    throw "Expected one $packageId package in $packages; found $($candidates.Count)."
-                }
-                return $candidates[0].FullName
-            }
-
-            Invoke-DotNet --info
-            Invoke-DotNet pack .\src\Workloads\Stacks\DotNet\Workloads.DotNet.csproj -c Release -o $packages
-            Invoke-DotNet pack .\src\Workloads\Host\Workloads.Host.csproj -c Release -p:RuntimeIdentifiers=win-x64 -o $packages
-            $env:FUNC_E2E_DOTNET_PACKAGE = Get-WorkloadPackage 'Azure.Functions.Cli.Workloads.DotNet'
-            $env:FUNC_E2E_HOST_PACKAGE = Get-WorkloadPackage 'Azure.Functions.Cli.Workloads.Host'
+            $results = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'e2e-dotnet\results'
+            New-Item -ItemType Directory -Path $results | Out-Null
 
             try {
-                Invoke-DotNet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release --report-trx --results-directory $results
+                dotnet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release --report-trx --results-directory $results
+                if ($LASTEXITCODE -ne 0) {
+                    throw "dotnet test failed with exit code $LASTEXITCODE."
+                }
             }
             finally {
                 $reports = @(Get-ChildItem -LiteralPath $results -Filter '*.trx' -File)
@@ -90,7 +78,6 @@ extends:
             if ($journeyResults.Count -ne 1 -or $journeyResults[0].outcome -ne 'Passed') {
                 throw "Expected $journeyTest to run and pass exactly once."
             }
-          displayName: Pack workloads and run the .NET end-to-end tests
+          displayName: Run the .NET end-to-end tests
           env:
             CI: 'true'
-            FUNC_E2E_NUGET_SOURCE: https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/nuget/v3/index.json

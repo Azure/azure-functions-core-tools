@@ -115,11 +115,11 @@ dotnet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release
 
 #### .NET end-to-end test
 
-.NET is the first stack covered by the end-to-end suite. Its install/init/run test is opt-in for local runs. Use `dotnet pack` in Release on the .NET stack and Host workload projects from the same checkout. Set `FUNC_E2E_DOTNET_PACKAGE` and `FUNC_E2E_HOST_PACKAGE` to the absolute paths of those local development packages. Select the Host pointer package (no RID in its ID) and keep its matching platform package beside it. Only use packages you built or explicitly trust: the test opts out of publisher verification for these local inputs.
+.NET is the first stack covered by the end-to-end suite. On Windows x64, the command above also runs the install/init/run journey. The test packs the .NET and Host workloads from the same checkout in its private scratch directory and opts out of publisher verification only for those packages. On other platforms, the journey is skipped and the smoke test still runs.
 
-The generated project requires a .NET 10 SDK and ASP.NET Core runtime on the test machine. Ensure `dotnet` on `PATH` can build and run it. The project restores from NuGet.org by default; set `FUNC_E2E_NUGET_SOURCE` to an approved feed or absolute local feed path if needed. Run the same command above with those variables set. Without either package variable, the .NET test is reported as skipped and the smoke test still runs. If only one is set, the .NET test fails rather than silently skipping.
+The generated project requires a .NET 10 SDK and ASP.NET Core runtime on the test machine. Ensure `dotnet` on `PATH` can build and run it. The project restores from the repository's `upstream-public` feed by default; set `FUNC_E2E_NUGET_SOURCE` to an approved feed or absolute local feed path if needed.
 
-For hosted runs, register the [End-to-End Tests pipeline](eng/ci/e2e-tests.yml) in Azure Pipelines and use **Run pipeline** on a trusted v5 branch containing the suite. The pipeline has no push, PR, or scheduled trigger. Its first job, .NET on Windows x64, packs the workloads from the selected checkout and uses the repository's `upstream-public` NuGet feed to restore the generated app. It fails if the .NET test does not pass and retains the TRX (including captured CLI output when available) as `e2e_dotnet_windows_x64`. It does not publish workload packages or deploy an app.
+The [End-to-End Tests pipeline](eng/ci/e2e-tests.yml) in Azure Pipelines is configured for PRs targeting `vnext` and pushes to `vnext` (including merges). Manual runs are still available. Its Windows x64 job runs the same test project, fails if the .NET journey does not pass, and retains the TRX (including captured CLI output when available) as `e2e_dotnet_windows_x64`. It does not publish workload packages or deploy an app.
 
 #### Unit Tests
 

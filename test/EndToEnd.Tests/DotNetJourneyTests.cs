@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Xml.Linq;
 
@@ -11,21 +12,21 @@ namespace Azure.Functions.Cli.EndToEnd.Tests;
 
 public sealed class DotNetJourneyTests(ITestOutputHelper output)
 {
-    private const string DotNetPackageVariable = "FUNC_E2E_DOTNET_PACKAGE";
-    private const string HostPackageVariable = "FUNC_E2E_HOST_PACKAGE";
+    private const string RuntimeIdentifier = "win-x64";
     private const string DotNetPackageId = "Azure.Functions.Cli.Workloads.DotNet";
     private const string HostPackageId = "Azure.Functions.Cli.Workloads.Host";
 
-    public static bool HasWorkloadPackageInput => Environment.GetEnvironmentVariable(DotNetPackageVariable) is not null
-        || Environment.GetEnvironmentVariable(HostPackageVariable) is not null;
+    public static bool IsSupportedRuntime => RuntimeInformation.RuntimeIdentifier == RuntimeIdentifier;
 
-    [Fact(Skip = "Set FUNC_E2E_DOTNET_PACKAGE and FUNC_E2E_HOST_PACKAGE to run the .NET end-to-end test.", SkipUnless = nameof(HasWorkloadPackageInput))]
+    [Fact(Skip = "The .NET end-to-end journey currently runs on Windows x64 only.", SkipUnless = nameof(IsSupportedRuntime))]
     public async Task DotNet_InstalledWorkloads_InitAndRunHelloWorld()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        string dotnetPackage = GetPackagePath(DotNetPackageVariable, DotNetPackageId);
-        string hostPackage = GetPackagePath(HostPackageVariable, HostPackageId);
         using CliTestSession cli = new();
+        string dotnetPackage = await cli.PackWorkloadAsync(
+            Path.Combine("src", "Workloads", "Stacks", "DotNet", "Workloads.DotNet.csproj"), DotNetPackageId, null, cancellationToken);
+        string hostPackage = await cli.PackWorkloadAsync(
+            Path.Combine("src", "Workloads", "Host", "Workloads.Host.csproj"), HostPackageId, RuntimeIdentifier, cancellationToken);
 
         await RunAsync(["workload", "install", dotnetPackage, "--allow-untrusted"]);
         await RunAsync(["workload", "install", hostPackage, "--allow-untrusted"]);
@@ -44,7 +45,10 @@ public sealed class DotNetJourneyTests(ITestOutputHelper output)
         File.Exists(Path.Combine(cli.ProjectPath, "EndToEndApp.csproj")).Should().BeTrue();
         File.Exists(Path.Combine(cli.ProjectPath, "host.json")).Should().BeTrue();
 
-        string restoreSource = Environment.GetEnvironmentVariable("FUNC_E2E_NUGET_SOURCE") ?? "https://api.nuget.org/v3/index.json";
+        string restoreSource = Environment.GetEnvironmentVariable("FUNC_E2E_NUGET_SOURCE")
+            ?? XDocument.Load(Path.Combine(cli.RepositoryPath, "NuGet.Config")).Root?.Element("packageSources")?.Elements("add")
+                .SingleOrDefault(source => (string?)source.Attribute("key") == "upstream-public")?.Attribute("value")?.Value
+            ?? throw new InvalidOperationException("The repository NuGet.Config does not define the upstream-public source.");
         XElement nugetConfig = new("configuration",
             new XElement("packageSources",
                 new XElement("clear"),
@@ -126,19 +130,6 @@ public sealed class DotNetJourneyTests(ITestOutputHelper output)
         using TcpListener listener = new(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
-    private static string GetPackagePath(string variable, string packageId)
-    {
-        string? path = Environment.GetEnvironmentVariable(variable);
-        if (path is null || !Path.IsPathFullyQualified(path) || !File.Exists(path)
-            || !Path.GetFileName(path).StartsWith($"{packageId}.", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(Path.GetExtension(path), ".nupkg", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new InvalidOperationException($"{variable} must be the absolute path to a local {packageId} .nupkg.");
-        }
-
-        return path;
     }
 
     private static string GetVersion(string path, string packageId) =>

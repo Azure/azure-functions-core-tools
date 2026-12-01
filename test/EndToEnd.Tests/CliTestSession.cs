@@ -10,11 +10,76 @@ internal sealed class CliTestSession : IDisposable
 {
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("func-e2e-");
 
-    internal string AssemblyPath { get; } = typeof(CliTestSession).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-        .Single(attribute => attribute.Key == "CliProductAssemblyPath").Value
-        ?? throw new InvalidOperationException("The test build did not record the CLI assembly path.");
+    internal string AssemblyPath { get; } = GetBuildMetadata("CliProductAssemblyPath");
+
+    internal string RepositoryPath { get; } = GetBuildMetadata("RepositoryPath");
 
     internal string ProjectPath => _root.CreateSubdirectory("project").FullName;
+
+    internal async Task<string> PackWorkloadAsync(
+        string projectPath, string packageId, string? runtimeIdentifier, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        string packages = _root.CreateSubdirectory("packages").FullName;
+        string artifacts = _root.CreateSubdirectory("build").FullName;
+        ProcessStartInfo startInfo = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
+        {
+            WorkingDirectory = RepositoryPath,
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        string[] arguments =
+        [
+            "pack", projectPath, "--configuration", GetBuildMetadata("WorkloadBuildConfiguration"),
+            "--artifacts-path", artifacts, "--output", packages, "--disable-build-servers",
+        ];
+        foreach (string argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        if (runtimeIdentifier is not null)
+        {
+            startInfo.ArgumentList.Add($"-p:RuntimeIdentifiers={runtimeIdentifier}");
+        }
+
+        using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        execution.CancelAfter(TimeSpan.FromMinutes(10));
+        Process pack = Process.Start(startInfo)
+            ?? throw new InvalidOperationException($"Could not start dotnet pack for '{projectPath}'.");
+        await using RunningCli runningPack = new(pack);
+        CliResult result;
+        try
+        {
+            result = await runningPack.Completion.WaitAsync(execution.Token);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"dotnet pack did not finish within 10 minutes for '{projectPath}'.", ex);
+        }
+
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"dotnet pack failed for '{projectPath}' (exit code {result.ExitCode}).\n{result.StandardOutput}\n{result.StandardError}");
+        }
+
+        string prefix = $"{packageId}.";
+        string[] candidates =
+        [
+            .. Directory.EnumerateFiles(packages, "*.nupkg")
+                .Where(path => Path.GetFileName(path) is { } name && name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)
+                    && name.Length > prefix.Length && char.IsAsciiDigit(name[prefix.Length])),
+        ];
+        if (candidates.Length != 1)
+        {
+            throw new InvalidOperationException($"Expected one '{packageId}' package in '{packages}', found {candidates.Length}.");
+        }
+
+        return candidates[0];
+    }
 
     internal async Task<CliResult> InvokeAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
@@ -88,6 +153,11 @@ internal sealed class CliTestSession : IDisposable
     }
 
     public void Dispose() => _root.Delete(recursive: true);
+
+    private static string GetBuildMetadata(string key) =>
+        typeof(CliTestSession).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .SingleOrDefault(attribute => attribute.Key == key)?.Value
+        ?? throw new InvalidOperationException($"The test build did not record '{key}'.");
 
     internal sealed record CliResult(int ExitCode, string StandardOutput, string StandardError);
 
