@@ -33,12 +33,20 @@ The default tests require only the .NET SDK, including checks that `dotnet new`
 generates JavaScript and TypeScript projects without running the npm restore
 post-action.
 
-To also check that TypeScript rebuilds remove output for deleted functions, set
-`FUNC_NODE_TEMPLATE_BUILD_TESTS=1` and run the same command. This opt-in test is
-tagged with the `Integration` category and additionally requires Node.js, npm,
-and access to the npm registry. To reuse an existing installation of the generated
-project's dependencies instead of running `npm install`, set
-`NODE_TEMPLATE_TEST_NODE_MODULES` to its `node_modules` directory.
+To check that TypeScript rebuilds remove output for deleted functions, explicitly
+select the integration test:
+
+```bash
+dotnet test test/Workloads/Templates/Node.Tests -- --explicit only --filter-trait Category=Node
+```
+
+This explicit test is tagged with the `Integration` and `Node` categories.
+Install Node.js LTS with npm from https://nodejs.org/ and ensure `node --version`
+and `npm --version` work in your terminal. The test checks both tools before
+installing dependencies or building. It requires registry access for `npm install`
+unless `NODE_TEMPLATE_TEST_NODE_MODULES` points to an existing installation of the
+generated project's dependencies. With that variable set, the test copies the
+dependencies and builds without running `npm install` or requiring registry access.
 
 ## Links
 

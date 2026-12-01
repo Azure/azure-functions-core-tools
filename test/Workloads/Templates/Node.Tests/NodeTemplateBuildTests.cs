@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 
@@ -8,8 +9,6 @@ namespace Azure.Functions.Cli.Workloads.Templates.Node.Tests;
 
 public sealed class NodeTemplateBuildTests : IDisposable
 {
-    private const string OptInVariable = "FUNC_NODE_TEMPLATE_BUILD_TESTS";
-
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-node-template-tests-" + Guid.NewGuid().ToString("N"));
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
@@ -26,11 +25,27 @@ public sealed class NodeTemplateBuildTests : IDisposable
         File.Exists(Path.Combine(project, "package-lock.json")).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task RunAsync_MissingTool_ReportsSetupGuidance()
+    {
+        Directory.CreateDirectory(_root);
+        const string Guidance = "Install Node.js with npm and add both to PATH.";
+        Func<Task> run = () => RunAsync(
+            Path.Combine(_root, "missing-tool"), _root, ["--version"], Guidance);
+
+        (await run.Should().ThrowAsync<InvalidOperationException>().WithMessage(Guidance))
+            .Which.InnerException.Should().BeOfType<Win32Exception>();
+    }
+
     [NpmFact]
     [Trait("Category", "Integration")]
+    [Trait("Category", "Node")]
     public async Task TypeScript_Rebuild_RemovesDeletedFunctions()
     {
         string project = await CreateProjectAsync("typescript");
+        const string SetupGuidance = "Install Node.js LTS with npm from https://nodejs.org/ and add node and npm to PATH. Verify 'node --version' and 'npm --version' work in this terminal.";
+        await RunAsync("node", project, ["--version"], SetupGuidance);
+        await RunAsync("npm", project, ["--version"], SetupGuidance);
         string? nodeModules = Environment.GetEnvironmentVariable("NODE_TEMPLATE_TEST_NODE_MODULES");
         if (!string.IsNullOrEmpty(nodeModules))
         {
@@ -38,16 +53,16 @@ public sealed class NodeTemplateBuildTests : IDisposable
         }
         else
         {
-            await RunAsync("npm", project, "install", "--no-audit", "--no-fund");
+            await RunAsync("npm", project, ["install", "--no-audit", "--no-fund"]);
         }
 
         string source = Path.Combine(project, "src", "functions", "HelloWorld.ts");
         string output = Path.Combine(project, "dist", "src", "functions", "HelloWorld.js");
-        await RunAsync("npm", project, "run", "build");
+        await RunAsync("npm", project, ["run", "build"]);
         File.Exists(output).Should().BeTrue();
 
         File.Delete(source);
-        await RunAsync("npm", project, "run", "build");
+        await RunAsync("npm", project, ["run", "build"]);
         File.Exists(output).Should().BeFalse();
     }
 
@@ -111,7 +126,7 @@ public sealed class NodeTemplateBuildTests : IDisposable
         }
     }
 
-    private static async Task RunAsync(string command, string workingDirectory, params string[] arguments)
+    private static async Task RunAsync(string command, string workingDirectory, string[] arguments, string? setupGuidance = null)
     {
         // npm's Windows launcher is a batch script, which must run through cmd.exe.
         ProcessStartInfo startInfo = OperatingSystem.IsWindows() && command == "npm"
@@ -129,7 +144,16 @@ public sealed class NodeTemplateBuildTests : IDisposable
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromMinutes(10));
-        using Process process = Process.Start(startInfo)!;
+        using var process = new Process { StartInfo = startInfo };
+        try
+        {
+            process.Start().Should().BeTrue($"{command} must start. {setupGuidance}");
+        }
+        catch (Win32Exception exception) when (exception.NativeErrorCode == 2)
+        {
+            throw new InvalidOperationException(setupGuidance ?? $"{command} was not found. Install it and add it to PATH.", exception);
+        }
+
         Task<string> standardOutput = process.StandardOutput.ReadToEndAsync(timeout.Token);
         Task<string> standardError = process.StandardError.ReadToEndAsync(timeout.Token);
         try
@@ -143,7 +167,7 @@ public sealed class NodeTemplateBuildTests : IDisposable
         }
 
         string log = await standardOutput + await standardError;
-        process.ExitCode.Should().Be(0, $"{command} {string.Join(' ', arguments)} must succeed:{Environment.NewLine}{log}");
+        process.ExitCode.Should().Be(0, $"{command} {string.Join(' ', arguments)} must succeed. {setupGuidance}{Environment.NewLine}{log}");
     }
 
     private async Task<string> CreateProjectAsync(string language)
@@ -152,8 +176,8 @@ public sealed class NodeTemplateBuildTests : IDisposable
         string template = Path.Combine(AppContext.BaseDirectory, "content", "templates", language, "project");
         string hive = Path.Combine(_root, "hive");
         string project = Path.Combine(_root, "project");
-        await RunAsync("dotnet", _root, "new", "install", template, "--debug:custom-hive", hive);
-        await RunAsync("dotnet", _root, "new", "func-node", "--name", "app", "--output", project, "--debug:custom-hive", hive);
+        await RunAsync("dotnet", _root, ["new", "install", template, "--debug:custom-hive", hive]);
+        await RunAsync("dotnet", _root, ["new", "func-node", "--name", "app", "--output", project, "--debug:custom-hive", hive]);
         return project;
     }
 
@@ -161,11 +185,6 @@ public sealed class NodeTemplateBuildTests : IDisposable
     {
         public NpmFactAttribute([CallerFilePath] string? sourceFilePath = null, [CallerLineNumber] int sourceLineNumber = -1)
             : base(sourceFilePath, sourceLineNumber)
-        {
-            if (Environment.GetEnvironmentVariable(OptInVariable) != "1")
-            {
-                Skip = $"Set {OptInVariable}=1 to build a generated TypeScript project. Requires Node.js, npm, and access to the npm registry (or NODE_TEMPLATE_TEST_NODE_MODULES).";
-            }
-        }
+            => Explicit = true;
     }
 }
