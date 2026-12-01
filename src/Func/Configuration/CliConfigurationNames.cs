@@ -17,7 +17,6 @@ internal static class CliConfigurationNames
     public const string StackSectionName = "stack";
     public const string StackRuntimeKey = "runtime";
     public const string StackLanguageKey = "language";
-    public const string InitializationPendingKey = "initializationPending";
     public const string ProfilesKey = "profiles";
     public const string DefaultProfileKey = "defaultProfile";
 }

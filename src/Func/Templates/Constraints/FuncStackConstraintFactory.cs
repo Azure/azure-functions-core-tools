@@ -74,7 +74,8 @@ internal sealed class FuncStackConstraint(ITemplateEngineHost host) : ITemplateC
             {
                 return TemplateConstraintResult.CreateEvaluationFailure(this,
                     $"The template requires attribute '{key}' = '{expected}', but the project does not declare it.",
-                    "Run 'func init' to detect missing project attributes.");
+                    $"If the project uses it, add \"{key}\": \"{expected}\" to the \"attributes\" object inside " +
+                    "\"stack\" in .func/config.json.");
             }
 
             if (!string.Equals(actual, expected, StringComparison.Ordinal))
