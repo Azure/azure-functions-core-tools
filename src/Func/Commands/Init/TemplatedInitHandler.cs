@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Templating;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -161,6 +162,16 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         string outputPath = request.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
             context.ProjectName, outputPath, parameters, context.Force, dryRun: true, cancellationToken);
+
+        // The CLI owns .func/, so no template may plan output there, even with --force.
+        if (FindCliOwnedOutput(preflight) is { } cliOwnedPath)
+        {
+            _workflow.Interaction.WriteError(
+                $"Template '{template.Identity}' would write '{cliOwnedPath}' under .func/, which the CLI owns. " +
+                "Report this to the template author.");
+            return 1;
+        }
+
         if ((preflight.Status != CreationResultStatus.Success
                 && !(context.Force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
             || (!context.Force && HasExistingFileChanges(preflight)))
@@ -290,4 +301,13 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
     private static bool HasExistingFileChanges(ITemplateCreationResult result)
         => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
+
+    private static string? FindCliOwnedOutput(ITemplateCreationResult result)
+        => result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath).FirstOrDefault(IsUnderCliFolder);
+
+    private static bool IsUnderCliFolder(string path)
+    {
+        string? first = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(segment => segment != ".");
+        return string.Equals(first, CliConfigurationNames.ProjectConfigFolderName, StringComparison.OrdinalIgnoreCase);
+    }
 }
