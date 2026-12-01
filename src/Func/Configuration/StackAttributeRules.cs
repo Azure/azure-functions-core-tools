@@ -18,8 +18,7 @@ internal static class StackAttributeRules
     {
         if (element.ValueKind != JsonValueKind.Object)
         {
-            throw new ArgumentException(
-                $"Attribute collection in '{source}' must be an object. Correct the attribute declarations.");
+            throw new ArgumentException($"Attribute collection in '{source}' must be an object. Correct the attribute declarations.");
         }
 
         Dictionary<string, string> values = [with(StringComparer.OrdinalIgnoreCase)];
@@ -32,8 +31,7 @@ internal static class StackAttributeRules
         return new ReadOnlyDictionary<string, string>(values);
     }
 
-    public static IReadOnlyDictionary<string, string> Validate(
-        IReadOnlyDictionary<string, string> attributes, string source)
+    public static IReadOnlyDictionary<string, string> Validate(IReadOnlyDictionary<string, string> attributes, string source)
     {
         ArgumentNullException.ThrowIfNull(attributes);
         Dictionary<string, string> values = [with(StringComparer.OrdinalIgnoreCase)];
