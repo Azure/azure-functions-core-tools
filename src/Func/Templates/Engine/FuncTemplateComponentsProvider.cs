@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Edge.Installers.NuGet;
 
 namespace Azure.Functions.Cli.Templates.Engine;
 
@@ -31,6 +32,7 @@ internal sealed class FuncTemplateComponentsProvider(
         ICoreTemplateComponent[] core =
         [
             ..Microsoft.TemplateEngine.Edge.Components.AllComponents
+                .Where(component => component.Instance is not NuGetInstallerFactory)
                 .Select(component => new CoreTemplateComponent(component.Type, component.Instance)),
             ..Microsoft.TemplateEngine.Orchestrator.RunnableProjects.Components.AllComponents
                 .Select(component => new CoreTemplateComponent(component.Type, component.Instance)),

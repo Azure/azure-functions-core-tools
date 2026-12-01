@@ -87,7 +87,7 @@ The workload provider does not watch for mutations during an existing command. I
 | Mount folders/archives, find template definitions, parse native template metadata, build/reuse the local cache, and normalize duplicate identities | Microsoft.TemplateEngine |
 | Native filtering, parameter evaluation, and instantiation APIs | Microsoft.TemplateEngine; `func init` uses them, and `func new` integration is pending |
 | Project/Stack context, supported command behavior, prompts, errors, destination permissions, and explicitly supported follow-up work | CLI commands and services |
-| Future standalone NuGet template acquisition, managed-package state, update/uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by future CLI management commands |
+| Future standalone NuGet template acquisition, managed-package state, uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by future CLI management commands |
 | Functions-specific raw constraint validation and eligibility | Separate constraints increment; not implemented |
 | Remote package search index and search UX | Separate Functions search/index work, not the local engine cache |
 
@@ -101,13 +101,13 @@ Ordinary listing should exclude hidden items while retaining diagnostics for una
 
 ### Versioning and duplicate identities
 
-Package versions, template identities, and cache-format versions are separate concepts. Core templates are versioned with their workload; see [Core and independently packaged template versioning](#core-and-independently-packaged-template-versioning). Workload activation chooses the highest RID-compatible runtime version of each package ID before the provider supplies its root; the template engine does not make that workload-version decision.
+Package versions, template identities, and cache-format versions are separate concepts. Workload activation chooses the highest RID-compatible runtime version of each package ID before the provider supplies its root; the template engine does not make that workload-version decision.
 
 The repository currently pins `Microsoft.TemplateEngine.*` to **11.0.100**. Current behavior is characterized by isolated real-engine tests against that dependency: `ListAsync_DuplicateIdentity_UsesSourceOrderNotPackageVersion` verifies source-order selection rather than package-version selection, and `ListAsync_ManagedTemplates_UseNativePriorityOverWorkloadTemplates` verifies managed templates override workload templates with the same identity. These tests establish observed behavior, not the current engine's implementation details. Distinct templates should have distinct identities; shared identities are intentional overrides. Ambiguous short names among different identities still need command-level selection.
 
 Historical source analysis against Microsoft.TemplateEngine **10.0.301** found that providers were ordered by priority and the last scanned template with a given identity won; the workload provider had default priority 0 and the built-in managed provider priority 1000. It also found that template `precedence` was not used for cache identity deduplication, and that the managed provider normally kept one installed version of a package identifier per installer: changing versions replaced the previous package and could uninstall it before the new install succeeded. These are findings about 10.0.301, not verified implementation details of the current 11.0.100 dependency.
 
-The tests above cover observed duplicate-identity selection and workload/managed-provider aggregation. This foundation does not introduce public standalone-template install/update/uninstall commands, finalize package-source or version-selection UX, or add a Core Tools duplicate-identity/version-resolution framework.
+The tests above cover observed duplicate-identity selection and workload/managed-provider aggregation. This foundation does not introduce public standalone-template management commands, finalize package-source or version-selection UX, or add a Core Tools duplicate-identity/version-resolution framework.
 
 The historical source analysis above used Microsoft.TemplateEngine **10.0.301**: [cache refresh](https://github.com/dotnet/templating/blob/v10.0.301/src/Microsoft.TemplateEngine.Edge/Settings/TemplatePackageManager.cs), [identity normalization](https://github.com/dotnet/templating/blob/v10.0.301/src/Microsoft.TemplateEngine.Edge/Settings/TemplateCache.cs), [native scanning](https://github.com/dotnet/templating/blob/v10.0.301/src/Microsoft.TemplateEngine.Edge/Settings/Scanner.cs), and [managed-package lifecycle](https://github.com/dotnet/templating/blob/v10.0.301/src/Microsoft.TemplateEngine.Edge/BuiltInManagedProvider/GlobalSettingsTemplatePackageProvider.cs). It is not source-level evidence for the currently pinned 11.0.100. Rerun the focused tests when upgrading the engine.
 
@@ -286,55 +286,46 @@ A package can have several owners. Removing or updating one owner must not delet
 
 The existing .NET project-template workflow uses its own `dotnet new` hive, which is separate from workload template roots. Keep current Stack initialization working while package producers migrate content to the format expected by the new engine.
 
-### Core and independently packaged template versioning
-
-Core templates are the basic templates that a Stack workload carries under its `templateRoot`, such as the .NET project template for `func init` and basic .NET item templates, such as HTTP, for `func new`. They are versioned and serviced with that workload and have no separate package version or servicing lifecycle, so updating a core template requires publishing a new workload version.
-
-Additional templates, such as Service Bus, SDK- or service-specific, partner, and quickstart scenarios, or templates that need more frequent updates, can later be delivered as independently versioned template packages: the future standalone packages described below. Once installed, their templates would use the same Microsoft.TemplateEngine discovery and selection path as workload templates, which `func init` and `func new` are intended to consume; commands need no separate path for workload-bundled and independently packaged templates. These packages do not modify a workload's payload, and the native identity precedence described above is not a servicing channel for core templates. Independent packages are not implemented.
-
 ### Future standalone template packages
 
 The proposed [`func templates search/install/uninstall` design](package-management.md)
 manages independently packaged templates rather than using the historical
-`func new install/update/uninstall` command family. No such commands are
-implemented. The NuGet catalog, package lifecycle, and CLI integration are later
-layers; this documentation alone changes no CLI behavior.
+`func new` package-management commands. No such commands are
+implemented. The NuGet catalog and package lifecycle APIs are implemented;
+CLI integration remains a later layer.
 
-In that proposed implementation, `Templater` would expose engine primitives for
-listing and managed package operations. `TemplatePackageService` would
-prevalidate packages and orchestrate managed-provider operations, keeping a
-temporary backup of the previous package during replacement for recovery. The
-engine would own package registration, storage and discovery; the CLI would not
-snapshot or rewrite its hive. As with workload operations, template package
-operations would not coordinate concurrent CLI processes that share a func
-home.
+`Templater` exposes engine primitives for listing and managed package operations.
+`TemplatePackageService` resolves the feed and exact version before calling the
+managed provider and returns an explicit installed/already-installed result.
+`TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
+its `IInstaller` / `ISerializableInstaller` implementation downloads through
+`TemplateCatalog`, verifies signed archive integrity and package identity/type,
+and writes the archive into the managed packages directory. Unsigned archives
+are accepted; only the `FuncTemplate` package type is allowed. No .NET SDK,
+template-content pre-scan, or separate provenance registry is needed.
 
-Package acquisition would resolve one feed like workload commands: `--source`,
-then `FUNC_CLI_TEMPLATES_SOURCE`, then nuget.org, without reading `NuGet.Config`.
-The CLI would download the exact version to a temporary directory and verify it
-in-process without requiring the .NET SDK. NuGet would verify the integrity of
-signed archives; unsigned packages would be accepted. Before mutation, the CLI
-would validate package identity and version, require the `FuncTemplate` package
-type and reject workload package types, require valid `func.host.json` metadata
-and at least one template identity. NuGet and Microsoft.TemplateEngine would
-handle archive path safety and template-format validation. The engine's
-managed provider would install the local `.nupkg` into the hive and own
-registration and discovery. Because replacement uninstalls the old version
-before installing the new one, the CLI would retain a temporary copy of the old
-package and use the managed provider to restore it if install or discovery
-fails. The engine would record a local NuGet package without `NuGetSource`;
-package identity and version alone would determine no-op or replacement
-behavior. There would be no separate installer or whole-hive snapshot.
+Acquisition resolves one feed: `--source`, then `FUNC_CLI_TEMPLATES_SOURCE`,
+then nuget.org, without reading `NuGet.Config`, even if it exists. Feed URLs containing userinfo,
+query parameters, or fragments are rejected to avoid persisting credentials.
+The installer saves `PackageId`, `Version`, and `NuGetSource` in the engine's
+`TemplatePackageData.Details`. Deserialization restores remote package identity
+and source.
 
-Standalone packages would share the func template hive and discovery path but
-remain separately owned from workload-provided roots. Template package uninstall
-must not remove workload content. Focused integration tests in the lifecycle
-layer must qualify cache refresh during install, replacement, and uninstall
-without a separate forced rebuild; those tests are not part of this docs layer.
+The engine owns registration, storage, and discovery. Replacement follows the
+same behavior as `dotnet new install`: it uninstalls the old version before
+invoking the installer for its replacement. Version-resolution failures occur
+before replacement, but acquisition, verification, or package-type failures
+can leave the old package removed. There is no
+backup/restore, forced reinstall workaround, or isolated validation engine.
+Do not run concurrent template mutations against the same CLI home.
 
-For a known NuGet package ID, the future CLI command delegates acquisition and lifecycle operations to the engine's built-in managed provider in the same CLI hive. The engine retains and mounts the package archive, discovers its templates, and aggregates them with workload-provided roots. The CLI should not extract standalone packages into the workload store or require a fixed internal template layout.
+Standalone packages use the func template hive and discovery path. Focused
+integration tests qualify cache refresh during install, replacement, and
+uninstall without a separate forced rebuild.
 
-Managed-provider changes raise `TemplatePackagesChanged`; the engine refreshes its source list and checks/rebuilds the cache on subsequent discovery. Thus both acquisition paths feed one engine catalog, but only the workload installer owns workload payloads. A package can contain multiple templates; one package per authoring repository is the default publishing model, not an engine restriction.
+For a known NuGet package ID, the future CLI command delegates acquisition and lifecycle operations to the engine's built-in managed provider in the same CLI hive. The engine retains and mounts the package archive and discovers its templates. The CLI does not extract package contents into a separate store or require a fixed internal template layout.
+
+Managed-provider changes raise `TemplatePackagesChanged`; the engine refreshes its source list and checks/rebuilds the cache on subsequent discovery. A package can contain multiple templates; one package per authoring repository is the default publishing model, not an engine restriction.
 
 Remote indexing/search reads a CDN-published JSON manifest built by scanning NuGet template packages and indexing individual templates. Search maps matching templates to the owning package ID; the CLI does not search NuGet directly. It is separate from the local cache and is not required for installation by known package ID. The package-management proposal defines Functions package-type validation, allowed install feeds, source/version UX, and failure handling; these requirements must be implemented and qualified before enabling standalone management commands. They are not new infrastructure in this slice.
 
@@ -349,8 +340,8 @@ This document defines the proposed initial contract. Archived task lists are not
 | `func new` | Retain item-only scope, explicit `--template`, candidate-specific validation and noninteractive failure. Positional-template syntax, `--path`, `--output`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
 | `func init` | Retain existing Stack selection, adoption/repair and configuration behavior. Occupied non-project targets preserve safe files. Public template selection, new noninteractive/dry-run options, template-first UX, a general action framework and removal of working initializers are deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
-| Constraints | Raw validation and fail-closed evaluation belong to the separate constraints increment. They do not block the initial constraint-free .NET/HTTP slice. Installer/update preflight and producer-specific rules are deferred with those workflows. |
-| Package lifecycle | The proposed `func templates install/uninstall` surface acquires packages over one feed resolved like workload commands, with preflight validation and managed-provider recovery. `func templates search` uses a separate CDN-backed template index, currently represented by an unavailable stub. These commands are not yet available. Standalone packages use the engine's managed provider and existing hive; workload roots retain the read-only workload provider. Replacement safety must be qualified in the lifecycle layer. |
+| Constraints | Raw validation and fail-closed evaluation belong to the separate constraints increment. They do not block the initial constraint-free .NET/HTTP slice. Installer preflight and producer-specific rules are deferred with those workflows. |
+| Package lifecycle | The `TemplatePackageService` API acquires packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall` commands remain deferred. Search uses a separate CDN-backed index, currently an unavailable stub. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |
 
@@ -359,7 +350,7 @@ The historical research reports `docs/research/historical-design-reconciliation.
 ## Decisions to finish with the team
 
 - **CLI team:** the smallest command-facing API and object shapes; template group/variant selection and alias policy; supported parameter semantics and token handoff.
-- **Template content owners and workload owners:** approved project/item content for additional Stacks and independently published package-type/feed policy. The .NET workload already packages its core templates under `content/templates` and exposes that path through `templateRoot`. Let the engine discover definitions within each root/archive rather than prescribing their internal layout.
+- **Template content owners:** approved project/item content for additional Stacks and independently published package-type/feed policy. Let the engine discover definitions within each root/archive rather than prescribing their internal layout.
 - **CLI team and release owners:** public activation, force-policy changes, release qualification, and Stack expansion beyond the initial .NET/HTTP slice.
 
 Beyond the initial slice, the CLI team and release owners must settle explicit hidden-ID access, profile/no-bundle policy and additional item-Stack scope, including Go, Java and PowerShell. Until approved, these decisions do not change current public behavior or activate unavailable generation.
