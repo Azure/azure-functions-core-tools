@@ -41,7 +41,8 @@ In particular, `programmingModel`/`model2` are valid names and names differing o
 `2model`, `programming model`, `programming-model`, and `a:b` are invalid. String values `v4`, `3.11`, and `node-20`
 are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of `v4` restricts `V4`, showing both.
 
-`StackDescriptor.NewProjectAttributes` supplies defaults for new projects. `FunctionsProject.DetectAttributesAsync`
+`INewProjectDefaults.Attributes`, implemented by a stack that has defaults, supplies them for new projects.
+`FunctionsProject.DetectAttributesAsync`
 is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
 immutable attribute snapshot. The first configuration write includes defaults before any new project content.
 Adoption writes detected facts, not defaults. Init never adds attributes to an existing configuration: when detection

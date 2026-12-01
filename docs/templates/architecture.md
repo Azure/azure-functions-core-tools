@@ -196,7 +196,8 @@ Init prints the template identity, constraint type, native status, reason, and a
 malformed attributes (including duplicate case-only keys) fail commands that read attributes, not every command.
 Their errors identify the file, attribute, violated rule, and correction. Other malformed configuration still fails.
 
-Workloads supply immutable default facts through `StackDescriptor.NewProjectAttributes` (empty by default).
+Workloads supply immutable default facts by having their `IProjectStack` also implement `INewProjectDefaults`; a stack
+that doesn't has no defaults.
 These are runtime declarations, not new workload-manifest fields. Init snapshots them and saves them in the same
 first configuration write, before either template or legacy creation. Adoption calls the resolved
 `FunctionsProject.DetectAttributesAsync` hook, empty by default, and persists only certain facts from existing files.
