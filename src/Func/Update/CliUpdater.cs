@@ -4,7 +4,6 @@
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Semver;
 
 namespace Azure.Functions.Cli.Update;
@@ -13,7 +12,6 @@ namespace Azure.Functions.Cli.Update;
 internal sealed partial class CliUpdater(
     IHttpClientFactory httpClientFactory,
     IFileSystem fileSystem,
-    IOptions<CliEnvironmentOptions> environmentOptions,
     IProcessRunner processRunner,
     IUpdateLockProvider updateLockProvider,
     ILogger<CliUpdater> logger) : ICliUpdater
@@ -22,16 +20,20 @@ internal sealed partial class CliUpdater(
 
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
-    private readonly CliEnvironmentOptions _environment = (environmentOptions ?? throw new ArgumentNullException(nameof(environmentOptions))).Value;
     private readonly IProcessRunner _processRunner = processRunner ?? throw new ArgumentNullException(nameof(processRunner));
     private readonly IUpdateLockProvider _updateLockProvider = updateLockProvider ?? throw new ArgumentNullException(nameof(updateLockProvider));
     private readonly ILogger<CliUpdater> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
-    public async Task UpdateAsync(Release release, IProgress<UpdateProgress>? progress, CancellationToken cancellationToken)
+    public async Task UpdateAsync(Release release, string binaryPath, IProgress<UpdateProgress>? progress, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(release);
+        ArgumentNullException.ThrowIfNull(binaryPath);
 
-        string binaryPath = GetBinaryPath();
+        if (binaryPath.Length == 0)
+        {
+            throw new GracefulException("Could not determine the current func installation path.", isUserError: true);
+        }
+
         string installDir = Path.GetDirectoryName(binaryPath)!;
         using IDisposable updateLock = _updateLockProvider.Acquire(installDir);
 
@@ -127,7 +129,7 @@ internal sealed partial class CliUpdater(
             }
 
             progress?.Report(new UpdateProgress(UpdatePhase.Verifying));
-            await VerifyAsync(release, installDir, cancellationToken);
+            await VerifyAsync(release, binaryPath, installDir, cancellationToken);
 
             // Best-effort removal of backups; on Windows the running exe may
             // still be locked, in which case it gets overwritten on the next update.
@@ -243,10 +245,10 @@ internal sealed partial class CliUpdater(
         Log.ChecksumVerified(_logger, release.Version);
     }
 
-    private async Task VerifyAsync(Release release, string installDir, CancellationToken cancellationToken)
+    private async Task VerifyAsync(Release release, string binaryPath, string installDir, CancellationToken cancellationToken)
     {
         ProcessOutcome outcome = await _processRunner.RunAsync(
-            new ProcessRunRequest(_environment.ProcessPath, ["--version"], installDir, TimeSpan.FromSeconds(30)),
+            new ProcessRunRequest(binaryPath, ["--version"], installDir, TimeSpan.FromSeconds(30)),
             cancellationToken);
 
         if (outcome.ExitCode is not 0 || !VersionOutputMatches(outcome.StandardOutput, release.Version))
@@ -256,17 +258,6 @@ internal sealed partial class CliUpdater(
                 $"The binary reported: '{outcome.StandardOutput.Trim()}'.",
                 isUserError: true);
         }
-    }
-
-    private string GetBinaryPath()
-    {
-        string processPath = _environment.ProcessPath;
-        if (string.IsNullOrEmpty(processPath))
-        {
-            throw new GracefulException("Could not determine the current func installation path.", isUserError: true);
-        }
-
-        return processPath;
     }
 
     private static bool VersionOutputMatches(string output, SemVersion expectedVersion)
