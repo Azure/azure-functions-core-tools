@@ -143,9 +143,12 @@ Functions-specific template applicability rules belong to a separate constraints
 
 Constraint-aware selection and invocation will evaluate engine constraints and Functions requirements against one captured context. Failed, restricted, unknown or unevaluated required constraints must block those operations, including with force. Preserve diagnostics rather than treating unreadable or corrupt content as an empty successful selection. The initial constraint-free .NET/HTTP slice does not implement that broader contract.
 
-Template-specific options vary by candidate. `func new` binds options authored by the selected template through
-`TemplateArgumentBinder` and rejects unrecognized leftovers; the explicit project path belongs before template-specific
-options. The broader design for candidate-specific validation before choosing a variant remains proposed work.
+Template-specific options vary by candidate. After selecting the template, `func new` re-parses the tokens it did not
+bind against the options that template authors in `func.host.json` `symbolInfo` (`TemplateArgumentBinder`) and passes
+the bound values to the Template Engine. An unrecognized option exits 1 and lists the selected template's options (or
+states that it has none). A template option cannot redefine a `func new` option; such a template fails before writing.
+The explicit project path belongs before template-specific options. The broader design for candidate-specific
+validation before choosing a variant remains proposed work.
 
 The CLI preserves template-specific arguments as an immutable sequence for each command invocation. It retains their original aliases, token positions, and whether values were explicitly supplied. This information is used for candidate parsing and diagnostics; it must not be reconstructed from normalized parameter names.
 
@@ -275,7 +278,8 @@ Creation proceeds as follows:
 2. Match the template reference against eligible identities before short names; otherwise prompt with stable, unique
    display labels when interactive prompting is available. Without a template and without prompting (`--non-interactive`,
    JSON output, or no terminal), fail and list the available templates with an example such as `func new httptrigger`.
-3. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens, and require a nonblank
+3. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
+   the selected template's options), and require a nonblank
    function name. Blank interactive input is prompted again. The binder rejects an empty or whitespace value for a
    choice parameter unless the template lists that choice, because the Template Engine would accept it; when preflight
    rejects a choice value, the error lists the template's valid values.
