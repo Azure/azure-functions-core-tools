@@ -38,6 +38,7 @@ internal sealed class InteractionFunctionsReporter(IInteractionService interacti
             return;
         }
 
+        // TODO: Evaluate JSON output support for reporter messages and dispatcher routing if needed.
         lock (_gate)
         {
             switch (severity)
