@@ -28,11 +28,6 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
     private static LocalSettingsSnapshot ReadCore(DirectoryInfo projectDirectory)
     {
         string path = Path.Combine(projectDirectory.FullName, CliConfigurationNames.LocalSettingsFileName);
-        if (!File.Exists(path))
-        {
-            return LocalSettingsSnapshot.Empty;
-        }
-
         try
         {
             using FileStream stream = File.OpenRead(path);
@@ -59,6 +54,10 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
                 HasNonObjectValues = !isEncrypted && ReadHasNonObjectValues(document.RootElement),
                 Host = ReadHost(document.RootElement),
             };
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return LocalSettingsSnapshot.Empty;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {

@@ -25,6 +25,26 @@ public sealed class LocalSettingsProviderTests : IDisposable
         snapshot.Host.Should().BeNull();
     }
 
+    [Fact]
+    public void Get_ProjectDirectoryMissing_ReturnsEmptySnapshot()
+    {
+        LocalSettingsSnapshot snapshot = _provider.Get(new DirectoryInfo(Path.Combine(_dir.FullName, "missing")));
+
+        snapshot.Values.Should().BeEmpty();
+        snapshot.LoadError.Should().BeNull();
+    }
+
+    [Fact]
+    public void Get_PathIsDirectory_ReturnsEmptySnapshotWithLoadError()
+    {
+        Directory.CreateDirectory(Path.Combine(_dir.FullName, CliConfigurationNames.LocalSettingsFileName));
+
+        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
+
+        snapshot.Values.Should().BeEmpty();
+        snapshot.LoadError.Should().NotBeNull();
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("\"IsEncrypted\":false,")]
