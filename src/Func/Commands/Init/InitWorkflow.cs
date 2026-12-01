@@ -494,12 +494,8 @@ internal sealed class InitWorkflow(
         return eligible[picked.Identifier];
     }
 
-    internal Task CreateConfigurationAsync(DirectoryInfo directory, InitResolution resolution,
-        CancellationToken cancellationToken)
-        => resolution.Attributes.Count == 0
-            ? Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken)
-            : Configuration.CreateWithAttributesAsync(directory, resolution.Stack, resolution.Language,
-                resolution.Attributes, cancellationToken);
+    internal Task CreateConfigurationAsync(DirectoryInfo directory, InitResolution resolution, CancellationToken cancellationToken)
+        => Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken, resolution.Attributes);
 
     private async Task<(LanguageDescriptor? Language, FunctionsProject? Project)> DetectProjectAsync(
         WorkingDirectory directory,
