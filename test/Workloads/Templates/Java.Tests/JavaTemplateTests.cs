@@ -315,6 +315,32 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(null, "HelloWorldSample", "FunctionHelloWorldSample.java")]
+    [InlineData("Get-Orders", "GetOrders", "FunctionGetOrders.java")]
+    public async Task Item_ExistingFunction_IsNotOverwritten(string? existingName, string conflictingName, string fileName)
+    {
+        ITemplateInfo project = await GetTemplateAsync("func-java");
+        ITemplateInfo http = await GetTemplateAsync("httptrigger");
+        Dictionary<string, string?> parameters = new() { ["PackageName"] = "com.example.functions" };
+        ITemplateCreationResult projectResult = await GenerateAsync(project, "App", parameters);
+        projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
+        string output = projectResult.OutputBaseDirectory!;
+        if (existingName is not null)
+        {
+            ITemplateCreationResult existing = await GenerateAsync(http, existingName, parameters, output);
+            existing.Status.Should().Be(CreationResultStatus.Success, existing.ErrorMessage);
+        }
+
+        string path = SourcePath(output, "com.example.functions", fileName);
+        string original = File.ReadAllText(path);
+
+        ITemplateCreationResult result = await GenerateAsync(http, conflictingName, parameters, output);
+
+        result.Status.Should().Be(CreationResultStatus.DestructiveChangesDetected, result.ErrorMessage);
+        File.ReadAllText(path).Should().Be(original);
+    }
+
+    [Theory]
     [InlineData("httptrigger", "get-orders", "GetOrders")]
     [InlineData("httptrigger", "GetOrders", "GetOrders")]
     [InlineData("timertrigger", "clean_up", "CleanUp")]
