@@ -23,27 +23,9 @@ internal interface IProjectStackConfiguration
     public Stream? OpenConfigurationWithoutAttributes(DirectoryInfo projectDirectory);
 
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        CancellationToken cancellationToken, bool initializationPending = false);
-
-    public Task CreateWithAttributesAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
-        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken,
-        bool initializationPending = false);
-
-    /// <summary>
-    /// Marks a newly created project complete only after its scaffolding and setup have succeeded.
-    /// </summary>
-    /// <exception cref="ProjectStackConfigurationException">The config changed or could not be updated.</exception>
-    public Task CompleteInitializationAsync(DirectoryInfo directory, IProjectStack stack,
         CancellationToken cancellationToken);
 
-    /// <summary>
-    /// Adds detected attributes and an optional missing language without replacing existing values.
-    /// </summary>
-    /// <returns>
-    /// <see langword="true"/> if missing facts were added and the configuration was written;
-    /// otherwise <see langword="false"/> if no update was needed.
-    /// </returns>
-    public Task<bool> AddMissingFactsAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
+    public Task CreateWithAttributesAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
         IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
 
     public Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
@@ -51,7 +33,7 @@ internal interface IProjectStackConfiguration
 }
 
 internal sealed record ProjectStackSettings(bool HasProjectConfig = false, string? StackIdentifier = null,
-    string? Language = null, string? WorkerRuntime = null, bool IsAdoptable = false, bool InitializationPending = false)
+    string? Language = null, string? WorkerRuntime = null, bool IsAdoptable = false)
 {
     public const string StackSource = "stack.runtime in .func/config.json";
     public const string LanguageSource = "stack.language in .func/config.json";

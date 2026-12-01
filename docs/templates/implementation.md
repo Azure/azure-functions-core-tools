@@ -44,15 +44,12 @@ are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of 
 `StackDescriptor.NewProjectAttributes` supplies defaults for new projects. `FunctionsProject.DetectAttributesAsync`
 is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
 immutable attribute snapshot. The first configuration write includes defaults before any new project content.
-Adoption writes detected facts, not defaults. Plain init repairs missing facts, preserves existing values and other
-configuration, and reports conflicts without changes. New-project writes also set `initializationPending: true`;
-`CompleteInitializationAsync` removes it only after creation and setup succeed, including when a post-action fails
-or is unsupported. Init still exits 1 with the post-action diagnostics and manual instructions, without reporting
-success. Failure or cancellation before setup completes keeps the marker and cannot become attribute repair,
-even if partial files reveal additional facts. Adoption never sets the marker.
-Missing language and attributes are completed in a single configuration write.
+Adoption writes detected facts, not defaults. Init never adds attributes to an existing configuration: when detection
+finds attributes the saved configuration lacks, it names them and says how to add them by hand, and still refuses an
+initialized project. Completing a missing language writes only the language. If creation or setup fails after the
+first write, the configuration stays and a plain rerun is refused; `--force` starts over.
 
-`IProjectStackConfiguration.ReadAttributes`, `CreateWithAttributesAsync`, and `AddMissingFactsAsync` own attribute I/O.
+`IProjectStackConfiguration.ReadAttributes` and `CreateWithAttributesAsync` own attribute I/O.
 `OpenConfigurationWithoutAttributes` excludes only attributes from general startup configuration, so the standard
 JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
 `TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` exposes

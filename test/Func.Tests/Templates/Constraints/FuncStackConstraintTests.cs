@@ -75,7 +75,8 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         else if (key is null)
         {
             result.LocalizedErrorMessage.Should().Contain("'programmingModel' = 'v4'");
-            result.CallToAction.Should().Be("Run 'func init' to detect missing project attributes.");
+            result.CallToAction.Should().Be(
+                "If the project uses it, add \"programmingModel\": \"v4\" to the \"attributes\" object inside \"stack\" in .func/config.json.");
         }
         else if (expected == Status.Restricted)
         {
