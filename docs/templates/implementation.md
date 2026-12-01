@@ -68,9 +68,9 @@ Microsoft.TemplateEngine accepts an explicitly empty choice value even when it i
 
 ### Existing initialization limitations
 
-The existing Stack initializer path retains its safety limitations: after the shared stack and language validation, it can create the destination before Stack-specific checks and perform force cleanup before them. The template path validates with Template Engine dry-run before force confirmation, cleanup, generation, or configuration writes, and refuses planned overwrites unless `--force` is used. Both paths share the `--force` cleanup, which preserves a `.git` directory but deletes a `.git` pointer file, so `--force` is not yet safe for Git worktrees.
+The existing Stack initializer path retains its safety limitations: after the shared stack and language validation, it can create the destination before Stack-specific checks and perform force cleanup before them. The template path validates with Template Engine dry-run before force confirmation, cleanup, generation, or configuration writes, and refuses planned overwrites unless `--force` is used.
 
-These behaviors belong to the existing implementation. The proposed template-based path must correct them before replacing an initializer.
+Both paths share the `--force` cleanup, which preserves `.git` files and directories, including Git worktree and submodule pointer files, without reading or following that entry. The remaining pre-validation mutations belong to the existing Stack scaffolding path.
 
 Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Commands/Init/`, `src/Func/Commands/Templating/`, `src/Func/Commands/NewCommand.cs`, `src/Abstractions/Projects/`, and `src/Workloads/Stacks/`. Recheck the exact implementation branch before treating any type as available: the legacy cleanup and ongoing feature work may have changed the baseline.
 
@@ -80,7 +80,7 @@ Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Comma
 
 The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages. F# items declare `.fsproj` extension-package references; their source files must be included in the project before `Program.fs` because source-order updates are not yet handled by post-actions. Item constraint filtering waits for `func new` integration. Additional Stack content, advanced post-actions, standalone package commands, and remote search remain separate increments.
 
-1. **Qualify the init path.** Exercise actual supported Stack templates and verify parameters, generated project resolution, force behavior, cancellation, and `.git` preservation, including Git worktree pointer files, on supported platforms. CLI tests run the real .NET Stack with the shipped C# and F# `func-dotnet` templates; the remaining routing tests use local fixture templates.
+1. **Qualify the init path.** Exercise actual supported Stack templates and verify parameters, generated project resolution, force behavior, and cancellation on supported platforms. Directory cleanup and CLI tests verify that `--force` preserves `.git` file contents or directory contents while removing other entries; actual Git worktree and submodule flows still need cross-platform qualification. CLI tests run the real .NET Stack with the shipped C# and F# `func-dotnet` templates; the remaining routing tests use local fixture templates.
 
 2. **Connect production content.** The .NET, Go, Node.js, and Python workloads already package their templates and emit `templateRoot`; other Stack workloads follow the same pattern. These core templates are versioned and serviced with the workload, so changing one requires a new workload version. The existing store, loader, and provider expose them to the engine without a separate managed-package installation. Verify the actual packaged install/update/uninstall path and advance timestamps on same-version reinstalls. Keep the missing-root diagnostic as explicit follow-up. Discovery must not install packages or force a cache rebuild on every command.
 

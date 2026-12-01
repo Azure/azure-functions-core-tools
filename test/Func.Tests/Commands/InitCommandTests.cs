@@ -2790,8 +2790,10 @@ public class InitCommandTests
         }
     }
 
-    [Fact]
-    public async Task InitCommand_Force_ClearsDirectoryButPreservesDotGit()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InitCommand_Force_ClearsDirectoryButPreservesDotGit(bool gitIsFile)
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2803,18 +2805,24 @@ public class InitCommandTests
             Directory.CreateDirectory(Path.Combine(newDir, "node_modules"));
             File.WriteAllText(Path.Combine(newDir, "node_modules", "marker"), "x");
 
-            // .git must survive.
-            Directory.CreateDirectory(Path.Combine(newDir, ".git"));
-            File.WriteAllText(Path.Combine(newDir, ".git", "HEAD"), "ref: refs/heads/main");
+            string gitEntry = Path.Combine(newDir, ".git");
+            string gitContentPath = gitIsFile ? gitEntry : Path.Combine(gitEntry, "HEAD");
+            string gitContent = gitIsFile ? "gitdir: ../repo/.git/worktrees/app" : "ref: refs/heads/main";
+            if (!gitIsFile)
+            {
+                Directory.CreateDirectory(gitEntry);
+            }
 
-            var initializer = new FakeProjectInitializer("python");
+            File.WriteAllText(gitContentPath, gitContent);
+
+            FakeProjectInitializer initializer = new("python");
             int exitCode = await RunInitAsync(newDir, initializer, language: null, stack: "python", force: true);
 
             exitCode.Should().Be(0);
             File.Exists(Path.Combine(newDir, "package.json")).Should().BeFalse();
             File.Exists(Path.Combine(newDir, "requirements.txt")).Should().BeFalse();
             Directory.Exists(Path.Combine(newDir, "node_modules")).Should().BeFalse();
-            File.Exists(Path.Combine(newDir, ".git", "HEAD")).Should().BeTrue();
+            File.ReadAllText(gitContentPath).Should().Be(gitContent);
         }
         finally
         {
