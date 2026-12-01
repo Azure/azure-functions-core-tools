@@ -4085,6 +4085,30 @@ public class InitCommandTests
     }
 
     [Theory]
+    [InlineData(".func/config.json", false)]
+    [InlineData(".func/config.json", true)]
+    [InlineData(".Func/notes.txt", true)]
+    public async Task Init_TemplateOutputUnderCliFolder_BlocksBeforeAnyChange(string output, bool force)
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.Path, "home");
+        string project = Path.Combine(root.Path, "app");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
+        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, extraOutput: output);
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        FakeProjectInitializer initializer = new("python", [_python]);
+
+        int result = await RunInitAsync(
+            project, [initializer], stack: "python", force: force, templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+        result.Should().Be(1, _interaction.AllOutput);
+        _interaction.AllOutput.Should().Contain("under .func/").And.Contain("Report this to the template author.");
+        initializer.WasInvoked.Should().BeFalse();
+        Directory.EnumerateFileSystemEntries(project).Select(Path.GetFileName).Should().Equal("keep.txt");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Init_FailedOrUnsupportedPostAction_RunsSetupAndExitsOne(bool supported)

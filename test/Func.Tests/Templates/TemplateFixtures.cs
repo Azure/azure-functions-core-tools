@@ -161,7 +161,8 @@ internal static class TemplateFixtures
         string? binding = null,
         Guid? postActionId = null,
         string? constraints = null,
-        string? fragmentConstraints = null)
+        string? fragmentConstraints = null,
+        string? extraOutput = null)
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
@@ -267,6 +268,12 @@ internal static class TemplateFixtures
             #endif
             await builder.Build().RunAsync();
             """);
+        if (extraOutput is not null)
+        {
+            string outputFile = Path.Combine(templateDirectory, extraOutput);
+            Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
+            File.WriteAllText(outputFile, "{}");
+        }
 
         if (!alternateFirst)
         {
