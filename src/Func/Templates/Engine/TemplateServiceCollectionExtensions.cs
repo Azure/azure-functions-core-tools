@@ -58,6 +58,7 @@ internal static class TemplateServiceCollectionExtensions
             services.TryAddSingleton<IProcessRunner, ProcessRunner>();
             services.AddTemplateComponent<PostActionDispatcher, PostActionDispatcher>();
             services.AddTemplateComponent<ICorePostActionProcessor, ChmodPostActionProcessor>();
+                        services.AddTemplateComponent<ICorePostActionProcessor, InstructionDisplayPostActionProcessor>();
             services.AddTemplateComponent<ITemplatePackageProviderFactory, WorkloadTemplatePackageProviderFactory>();
             return services;
         }
