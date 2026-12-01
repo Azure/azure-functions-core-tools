@@ -243,3 +243,90 @@ public sealed class ProcessStartPostActionProcessorTests
             Substitute.For<ITemplateInfo>());
     }
 }
+
+// PATH is process-wide, so these integration tests must not run alongside other tests.
+[CollectionDefinition("Windows run-script PATH", DisableParallelization = true)]
+public sealed class WindowsRunScriptPathCollection
+{
+}
+
+[Collection("Windows run-script PATH")]
+public sealed class WindowsProcessStartPostActionIntegrationTests
+{
+    [Theory]
+    [InlineData("bare", false)]
+    [InlineData("extension", false)]
+    [InlineData("absolute", true)]
+    [InlineData("interpreter", true)]
+    [InlineData("local", true)]
+    public async Task ProcessAsync_WindowsBatchOnPath_UsesDirectOrInterpreterResolution(string invocation, bool expected)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows batch process behavior.");
+        string root = Path.Combine(Directory.GetCurrentDirectory(), $".run-script-{Guid.NewGuid():N}");
+        string bin = Path.Combine(root, "script directory");
+        string output = Path.Combine(root, "output");
+        string name = $"func-run-script-{Guid.NewGuid():N}";
+        string scriptPath = Path.Combine(bin, $"{name}.cmd");
+        string? originalPath = Environment.GetEnvironmentVariable("PATH");
+        try
+        {
+            Directory.CreateDirectory(bin);
+            Directory.CreateDirectory(output);
+            File.WriteAllText(Path.Combine(bin, "marker.txt"), string.Empty);
+            File.WriteAllText(
+                scriptPath,
+                "@echo off\r\n"
+                + "if not exist \"%~dp0marker.txt\" exit /b 19\r\n"
+                + "if not \"%~1\"==\"arg\" exit /b 18\r\n"
+                + "exit /b 0\r\n");
+            if (invocation == "local")
+            {
+                File.Copy(scriptPath, Path.Combine(output, $"{name}.cmd"));
+                File.WriteAllText(Path.Combine(output, "marker.txt"), string.Empty);
+            }
+
+            Environment.SetEnvironmentVariable("PATH", bin);
+            (string executable, string arguments) = invocation switch
+            {
+                "bare" => (name, "arg"),
+                "extension" => ($"{name}.cmd", "arg"),
+                "absolute" => (scriptPath, "arg"),
+                "interpreter" => ("cmd.exe", $"/d /c {name} arg"),
+                "local" => ($"{name}.cmd", "arg"),
+                _ => throw new ArgumentOutOfRangeException(nameof(invocation)),
+            };
+            IPostAction action = Substitute.For<IPostAction>();
+            action.ActionId.Returns(ProcessStartPostActionProcessor.ActionProcessorId);
+            action.Args.Returns(new Dictionary<string, string> { ["executable"] = executable, ["args"] = arguments });
+            EnginePostActionContext context = new(
+                Substitute.For<IEngineEnvironmentSettings>(),
+                action,
+                Substitute.For<ICreationEffects>(),
+                Substitute.For<ICreationResult>(),
+                output,
+                Substitute.For<ITemplateInfo>());
+            TestInteractionService interaction = new();
+            ProcessStartPostActionProcessor processor = new(new ProcessRunner(), new PhysicalFileSystem(), interaction);
+
+            bool actual = await processor.ProcessAsync(context, TestContext.Current.CancellationToken);
+
+            actual.Should().Be(expected, interaction.AllOutput);
+            if (invocation == "bare")
+            {
+                interaction.AllOutput.Should().Contain("was not found");
+            }
+            else if (invocation == "extension")
+            {
+                interaction.Lines.Should().Contain("ERROR: Command failed with exit code 19.");
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("PATH", originalPath);
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+}
