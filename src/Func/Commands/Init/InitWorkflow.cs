@@ -159,7 +159,9 @@ internal sealed class InitWorkflow(
             return null;
         }
 
-        IReadOnlyDictionary<string, string> attributes = stack.Descriptor.NewProjectAttributes;
+        IReadOnlyDictionary<string, string> attributes = stack is INewProjectDefaults defaults
+            ? defaults.Attributes
+            : ReadOnlyDictionary<string, string>.Empty;
         if (settings.IsAdoptable || settings.HasProjectConfig)
         {
             (LanguageDescriptor? detected, FunctionsProject? project) = await DetectProjectAsync(
