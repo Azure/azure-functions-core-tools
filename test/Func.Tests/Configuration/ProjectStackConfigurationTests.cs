@@ -74,8 +74,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     {
         Dictionary<string, string> attributes = new() { [name] = value };
 
-        await _config.CreateWithAttributesAsync(Directory, _stack, null, attributes,
-            TestContext.Current.CancellationToken);
+        await _config.CreateAsync(Directory, _stack, null, TestContext.Current.CancellationToken, attributes);
 
         _config.ReadAttributes(Directory)[name.ToUpperInvariant()].Should().Be(value);
         _config.Read(Directory).StackIdentifier.Should().Be("go");
@@ -170,8 +169,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     {
         var attributes = new Dictionary<string, string> { ["model"] = "v4", ["Model"] = "v4" };
 
-        var create = () => _config.CreateWithAttributesAsync(Directory, _stack, null, attributes,
-            TestContext.Current.CancellationToken);
+        var create = () => _config.CreateAsync(Directory, _stack, null, TestContext.Current.CancellationToken, attributes);
 
         await create.Should().ThrowAsync<ProjectStackConfigurationException>().WithMessage("*duplicate declaration*");
         File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(Directory)).Should().BeFalse();
@@ -196,8 +194,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     private void AssertStartupAndIdentityStillWork()
     {
         _config.Read(Directory).StackIdentifier.Should().Be("go");
-        CliConfigurationProvider provider = new(new LocalSettingsProvider(),
-            new CliConfigurationPathsOptions(Path.Combine(_directory.Path, "home")), _config);
+        CliConfigurationProvider provider = new(new LocalSettingsProvider(), new CliConfigurationPathsOptions(Path.Combine(_directory.Path, "home")));
         IConfiguration configuration = provider.GetEffectiveConfiguration(Directory);
         configuration["stack:runtime"].Should().Be("go");
         configuration["keep"].Should().Be("untouched");

@@ -49,8 +49,8 @@ finds attributes the saved configuration lacks, it names them and says how to ad
 initialized project. Completing a missing language writes only the language. If creation or setup fails after the
 first write, the configuration stays and a plain rerun is refused; `--force` starts over.
 
-`IProjectStackConfiguration.ReadAttributes` and `CreateWithAttributesAsync` own attribute I/O.
-`OpenConfigurationWithoutAttributes` excludes only attributes from general startup configuration, so the standard
+`IProjectStackConfiguration.ReadAttributes` and `CreateAsync` (whose attributes default to none) own attribute I/O.
+`ProjectConfigurationJsonProvider` drops only attributes from general startup configuration, so the standard
 JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
 `TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` exposes
 `func:stack:attribute:<name>` through native `host:` binding, with a case-insensitive name suffix.

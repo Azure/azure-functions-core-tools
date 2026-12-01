@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.ObjectModel;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Common;
@@ -45,45 +44,12 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
             CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory));
     }
 
-    public Stream? OpenConfigurationWithoutAttributes(DirectoryInfo projectDirectory)
-    {
-        JsonObject? root = ReadRoot(projectDirectory);
-        if (root is null)
-        {
-            return null;
-        }
-
-        // Attribute validation belongs to commands that consume facts, not to host startup.
-        foreach ((string name, JsonNode? node) in root)
-        {
-            if (!name.Equals(CliConfigurationNames.StackSectionName, StringComparison.OrdinalIgnoreCase)
-                || node is not JsonObject section)
-            {
-                continue;
-            }
-
-            foreach (string key in section.Select(property => property.Key)
-                .Where(key => key.Equals("attributes", StringComparison.OrdinalIgnoreCase)).ToArray())
-            {
-                section.Remove(key);
-            }
-        }
-
-        return new MemoryStream(Encoding.UTF8.GetBytes(root.ToJsonString()));
-    }
-
-    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        CancellationToken cancellationToken)
-        => CreateWithAttributesAsync(projectDirectory, stack, language,
-            ReadOnlyDictionary<string, string>.Empty, cancellationToken);
-
-    public async Task CreateWithAttributesAsync(DirectoryInfo projectDirectory, IProjectStack stack,
-        LanguageDescriptor? language, IReadOnlyDictionary<string, string> attributes,
-        CancellationToken cancellationToken)
+    public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
+        CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? attributes = null)
     {
         ArgumentNullException.ThrowIfNull(stack);
-        ArgumentNullException.ThrowIfNull(attributes);
         cancellationToken.ThrowIfCancellationRequested();
+        attributes ??= ReadOnlyDictionary<string, string>.Empty;
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
         IReadOnlyDictionary<string, string> validated = ValidateAttributes(attributes, path);
         JsonObject section = new() { [CliConfigurationNames.StackRuntimeKey] = stack.Descriptor.Identifier };
@@ -98,7 +64,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
 
         if (validated.Count > 0)
         {
-            section["attributes"] = JsonSerializer.SerializeToNode(validated);
+            section[CliConfigurationNames.StackAttributesKey] = JsonSerializer.SerializeToNode(validated);
         }
 
         JsonObject root = new() { [CliConfigurationNames.StackSectionName] = section };
@@ -163,7 +129,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
 
     private static IReadOnlyDictionary<string, string> ReadAttributes(JsonObject? section, string path)
     {
-        if (section is null || !TryGetProperty(section, "attributes", out JsonNode? node))
+        if (section is null || !TryGetProperty(section, CliConfigurationNames.StackAttributesKey, out JsonNode? node))
         {
             return ReadOnlyDictionary<string, string>.Empty;
         }
