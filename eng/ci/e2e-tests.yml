@@ -1,3 +1,9 @@
+parameters:
+- name: runExtendedJourneys
+  displayName: Run extended workload journeys (manual)
+  type: boolean
+  default: false
+
 trigger:
   branches:
     include:
@@ -31,13 +37,13 @@ extends:
       displayName: End-to-End Tests
       jobs:
       - job: dotnet_windows_x64
-        displayName: .NET end-to-end tests (Windows x64)
+        displayName: CLI end-to-end tests (Windows x64)
         timeoutInMinutes: 45
         templateContext:
           outputParentDirectory: $(Build.ArtifactStagingDirectory)
           outputs:
           - output: pipelineArtifact
-            displayName: Retain .NET end-to-end test results and process output
+            displayName: Retain end-to-end test results and process output
             path: $(Build.ArtifactStagingDirectory)/e2e-dotnet/results
             artifact: e2e_dotnet_windows_x64
             condition: and(succeededOrFailed(), eq(variables['E2eDotNetHasReport'], 'true'))
@@ -52,13 +58,53 @@ extends:
           parameters:
             sign: false
 
+        - ${{ if parameters.runExtendedJourneys }}:
+          - task: NodeTool@0
+            displayName: Select Node.js 24 for the generated app
+            inputs:
+              versionSpec: '24.x'
+
+          - task: JavaToolInstaller@0
+            displayName: Select the preinstalled JDK 21 for the generated app
+            inputs:
+              versionSpec: '21'
+              jdkArchitectureOption: x64
+              jdkSourceOption: PreInstalled
+
+          - powershell: |
+              $ErrorActionPreference = 'Stop'
+              foreach ($tool in @('go.exe', 'mvn.cmd')) {
+                if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
+                  throw "The selected agent image must provide $tool on PATH to run the extended workload journeys."
+                }
+              }
+              go version
+              if ($LASTEXITCODE -ne 0) { throw "go version failed with exit code $LASTEXITCODE." }
+              mvn -version
+              if ($LASTEXITCODE -ne 0) { throw "mvn -version failed with exit code $LASTEXITCODE." }
+            displayName: Verify the Go and Maven toolchains on the agent
+
         - powershell: |
             $ErrorActionPreference = 'Stop'
             $results = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'e2e-dotnet\results'
             New-Item -ItemType Directory -Path $results | Out-Null
+            $testArgs = @('--project', '.\test\EndToEnd.Tests\EndToEnd.Tests.csproj', '-c', 'Release',
+                '--report-trx', '--results-directory', $results)
+            $expected = @(
+                'VersionSmokeTests.Version_FromReferencedCliBuild_PrintsExpectedVersion',
+                'DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'
+            )
+            if ('${{ parameters.runExtendedJourneys }}' -eq 'true') {
+                foreach ($stack in @('Node', 'Java', 'Go', 'PowerShell')) {
+                    $expected += "WorkerJourneyTests.${stack}_InstalledWorkloads_InitAndRunHttpFunction"
+                }
+            }
+            else {
+                $testArgs += @('--filter-not-class', 'Azure.Functions.Cli.EndToEnd.Tests.WorkerJourneyTests')
+            }
 
             try {
-                dotnet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release --report-trx --results-directory $results
+                dotnet test @testArgs
                 if ($LASTEXITCODE -ne 0) {
                     throw "dotnet test failed with exit code $LASTEXITCODE."
                 }
@@ -73,11 +119,28 @@ extends:
                 throw "Expected one test report in $results; found $($reports.Count)."
             }
             [xml]$report = Get-Content -LiteralPath $reports[0].FullName -Raw
-            $journeyTest = 'Azure.Functions.Cli.EndToEnd.Tests.DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'
-            $journeyResults = @($report.TestRun.Results.UnitTestResult | Where-Object testName -EQ $journeyTest)
-            if ($journeyResults.Count -ne 1 -or $journeyResults[0].outcome -ne 'Passed') {
-                throw "Expected $journeyTest to run and pass exactly once."
+            $resultsInReport = @($report.TestRun.Results.UnitTestResult)
+            if ($resultsInReport.Count -ne $expected.Count) {
+                throw "Expected $($expected.Count) test results; found $($resultsInReport.Count)."
             }
-          displayName: Run the .NET end-to-end tests
+            foreach ($test in $expected) {
+                $testName = "Azure.Functions.Cli.EndToEnd.Tests.$test"
+                $testResults = @($resultsInReport | Where-Object testName -EQ $testName)
+                if ($testResults.Count -ne 1 -or $testResults[0].outcome -ne 'Passed') {
+                    throw "Expected $testName to run and pass exactly once."
+                }
+            }
+          displayName: Run and verify end-to-end tests
           env:
             CI: 'true'
+
+        - task: PublishTestResults@2
+          displayName: Publish end-to-end test results
+          condition: and(succeededOrFailed(), eq(variables['E2eDotNetHasReport'], 'true'))
+          inputs:
+            testResultsFormat: VSTest
+            searchFolder: $(Build.ArtifactStagingDirectory)/e2e-dotnet/results
+            testResultsFiles: '*.trx'
+            testRunTitle: CLI end-to-end tests (Windows x64)
+            failTaskOnMissingResultsFile: true
+            failTaskOnFailureToPublishResults: true
