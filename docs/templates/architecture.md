@@ -8,10 +8,6 @@ The proposed Template Engine is intended to let `func init` create a Functions p
 
 The initial goal is a working local journey: `func init` creates a valid project; `func new` adds a parameterized function; the Functions Host discovers that function. A small set of representative templates can establish this integration before the complete template catalog is migrated. This is not, by itself, release qualification.
 
-The first slice is .NET 10 isolated and C#, with project, HTTP trigger, and Timer trigger templates supplied by the
-.NET workload. The generic `func-stack` constraint now supports workload-owned project attributes. Additional
-Stack content and standalone package management remain separate increments.
-
 ## Current foundation
 
 The current code provides a command-scoped `Templater` using the persistent CLI template hive under `<CLI home>/templates`. `Templater.ListAsync` returns installed templates in a `TemplateResolutionResult`; `ListProjectTemplatesAsync` uses native type and language filters, and `FuncTemplateInfo.InstantiateAsync` delegates to `TemplateCreator`. Each `FuncTemplateInfo` forwards the engine metadata, keeps the original `ITemplateInfo`, and exposes parsed `func.host.json` metadata through `HostData`.
