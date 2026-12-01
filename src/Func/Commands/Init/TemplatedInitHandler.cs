@@ -48,12 +48,12 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             case InitMode.Complete:
                 if (resolution.Attributes.Count == 0)
                 {
-                    await _workflow.Configuration.CompleteLanguageAsync(
+                    await _workflow.Configuration.AddMissingLanguageAsync(
                         directory, resolution.Stack, resolution.Language, cancellationToken);
                 }
                 else
                 {
-                    await _workflow.Configuration.CompleteAsync(directory, resolution.Stack, resolution.Language,
+                    await _workflow.Configuration.AddMissingFactsAsync(directory, resolution.Stack, resolution.Language,
                         resolution.Attributes, cancellationToken);
                 }
                 _workflow.WriteSuccess("Existing project completed for ", resolution.Stack);
@@ -66,7 +66,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 return 0;
 
             case InitMode.Repair:
-                await _workflow.Configuration.CompleteAsync(directory, resolution.Stack, null,
+                await _workflow.Configuration.AddMissingFactsAsync(directory, resolution.Stack, null,
                     resolution.Attributes, cancellationToken);
                 _workflow.WriteSuccess("Existing project attributes completed for ", resolution.Stack);
                 return 0;

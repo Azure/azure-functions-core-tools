@@ -2274,7 +2274,7 @@ public class InitCommandTests
                 _python,
                 Arg.Any<CancellationToken>(),
                 initializationPending: route is "template" or "legacy");
-            await configuration.Received(1 - creates).CompleteLanguageAsync(
+            await configuration.Received(1 - creates).AddMissingLanguageAsync(
                 Arg.Any<DirectoryInfo>(), initializer.Stack, _python, Arg.Any<CancellationToken>());
             Directory.Exists(Path.Combine(project, ".func")).Should().BeFalse();
         }

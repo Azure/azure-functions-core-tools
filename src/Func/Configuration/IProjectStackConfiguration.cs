@@ -39,10 +39,15 @@ internal interface IProjectStackConfiguration
     /// <summary>
     /// Adds detected attributes and an optional missing language without replacing existing values.
     /// </summary>
-    public Task<bool> CompleteAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
+    /// <returns>
+    /// <see langword="true"/> if missing facts were added and the configuration was written;
+    /// otherwise <see langword="false"/> if no update was needed.
+    /// </returns>
+    public Task<bool> AddMissingFactsAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
         IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
 
-    public Task CompleteLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor language, CancellationToken cancellationToken);
+    public Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
+        LanguageDescriptor language, CancellationToken cancellationToken);
 }
 
 internal sealed record ProjectStackSettings(bool HasProjectConfig = false, string? StackIdentifier = null,
