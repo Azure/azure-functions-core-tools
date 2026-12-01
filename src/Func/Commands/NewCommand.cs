@@ -219,7 +219,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                 template, templateTokens, GetReservedOptions([]), out IReadOnlyList<string> unrecognizedTokens);
             if (unrecognizedTokens.Count > 0)
             {
-                return RejectUnrecognizedTokens(unrecognizedTokens);
+                return RejectUnrecognizedTokens(unrecognizedTokens, template);
             }
         }
         catch (InvalidOperationException ex)
@@ -464,12 +464,30 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
     }
 
-    private int RejectUnrecognizedTokens(IReadOnlyList<string> tokens)
+    private int RejectUnrecognizedTokens(IReadOnlyList<string> tokens, FuncTemplateInfo? template = null)
     {
         string token = tokens[0];
-        WriteError(token.StartsWith('-')
-            ? $"Unrecognized option '{token}'."
-            : $"Unrecognized argument '{token}'. Specify the project path before template options.");
+        if (!token.StartsWith('-'))
+        {
+            WriteError($"Unrecognized argument '{token}'. Specify the project path before template options.");
+            return 1;
+        }
+
+        string message = $"Unrecognized option '{token}'.";
+        if (template is not null)
+        {
+            string[] options = [.. template.HostData.SymbolInfo
+                .Where(entry => !entry.Value.IsHidden && !string.IsNullOrEmpty(entry.Value.LongName)
+                    && template.ParameterDefinitions.ContainsKey(entry.Key))
+                .Select(entry => string.IsNullOrEmpty(entry.Value.ShortName)
+                    ? $"--{entry.Value.LongName}"
+                    : $"--{entry.Value.LongName} (-{entry.Value.ShortName})")];
+            message += options.Length == 0
+                ? $" Template '{template.Identity}' has no options."
+                : $" Options for template '{template.Identity}': {string.Join(", ", options)}.";
+        }
+
+        WriteError(message);
         return 1;
     }
 

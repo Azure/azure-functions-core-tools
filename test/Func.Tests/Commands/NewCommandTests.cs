@@ -558,8 +558,12 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
-    [InlineData("Unrecognized option '--does-not-exist'.", "--does-not-exist", "value")]
-    [InlineData("Unrecognized option '-name'.", "-name", "ttpt")]
+    [InlineData(
+        "Unrecognized option '--does-not-exist'. Options for template 'Func.Tests.Http.CSharp': --auth-level (-a).",
+        "--does-not-exist", "value")]
+    [InlineData(
+        "Unrecognized option '-name'. Options for template 'Func.Tests.Http.CSharp': --auth-level (-a).",
+        "-name", "ttpt")]
     [InlineData("Unrecognized argument 'extra'. Specify the project path before template options.", "extra")]
     public async Task UnrecognizedToken_FailsWithoutWriting(string expectedError, params string[] args)
     {
@@ -571,6 +575,67 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal($"ERROR: {expectedError}");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task TemplateWithoutOptions_RejectsOptionWithoutWriting()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", hostJson: "{}");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunAsync(
+            CreateCommand(), "--template", "http", "--name", "Orders", "--auth-level", "Anonymous");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            "ERROR: Unrecognized option '--auth-level'. Template 'Func.Tests.Http.CSharp' has no options.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task TemplateWithoutOptions_CreatesFunctionWithTemplateDefaults()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", hostJson: "{}");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunAsync(CreateCommand(), "--template", "http", "--name", "Orders");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+    }
+
+    [Fact]
+    public async Task TemplateOption_WrongType_FailsWithoutWriting()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", authLevelDataType: "integer");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunAsync(
+            CreateCommand(), "--template", "http", "--name", "Orders", "--auth-level", "Anonymous");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal("ERROR: Invalid value 'Anonymous' for option '--auth-level'.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task TemplateOption_RedefiningBuiltInOption_FailsWithoutWriting()
+    {
+        TemplateFixtures.WriteFunctionTemplate(
+            _packages, CSharpHttp, "C#", hostJson: """{"symbolInfo":{"AuthLevel":{"longName":"name"}}}""");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunAsync(CreateCommand(), "--template", "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            "ERROR: Template 'Func.Tests.Http.CSharp' has func.host.json option '--name' "
+                + "that conflicts with a built-in option.");
         AssertOnlyProjectConfig();
     }
 
