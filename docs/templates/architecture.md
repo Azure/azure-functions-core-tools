@@ -174,11 +174,13 @@ Render into command-scoped private temporary output within defined asset and exp
 - `PostActionContext` extension methods provide reusable argument parsing, source matching, and output-relative path resolution.
 - `RestorePostAction` provides the standard restore action ID, target selection, fallback, and per-target execution; workloads implement applicability and restoration.
 - `AddReferencePostAction<TReference>` provides the standard add-reference action ID, argument validation,
-  `targetFiles` selection, a virtual discovery fallback, and stop-on-first-failure processing. Workloads derive
-  their own `PostActionReference` subtype to receive additional post-action arguments as typed properties, then
-  register reference-type/handler pairs during construction using `RegisterReferenceHandlers`. The base class
-  defines no reference types. Matching is case-insensitive, and unregistered types report an unsupported-reference
-  error. Type-specific reporting and project-reference rename resolution belong to the workload handlers.
+  `targetFiles` selection, a virtual discovery fallback only when `targetFiles` is absent or blank, and
+  stop-on-first-failure processing. Explicit patterns that match no generated files fail rather than discovering
+  another target, and duplicate target paths are processed once. Workloads derive their own `PostActionReference`
+  subtype to receive additional post-action arguments as typed properties, then register reference-type/handler
+  pairs during construction using `RegisterReferenceHandlers`. The base class defines no reference types. Matching
+  is case-insensitive, and unregistered types report an unsupported-reference error. Type-specific reporting and
+  project-reference rename resolution belong to the workload handlers.
 - `PostActionContext.Reporter` uses the shared `IFunctionsReporter` contract and `FunctionsReportSeverity` enum, also used for project host-run reporting. The CLI writes workload post-action status as a hint and log lines at Info, Warning, or Error severity through the interaction service; Info lines are written as plain text.
 - Workload processors retain their registering workload's identity for diagnostics, but do not need to register or
   own an `IProjectStack`. Each implements synchronous, side-effect-free `CanProcess(PostActionSelectionContext)`.

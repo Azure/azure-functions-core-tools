@@ -13,7 +13,7 @@ namespace Azure.Functions.Cli.Templates.PostActions;
 /// <remarks>
 /// Register reference types and handlers with <see cref="RegisterReferenceHandlers"/> during construction.
 /// Override <see cref="TryGetReference"/> to customize reference creation, or <see cref="TryFindTargets"/>
-/// to discover targets when <c>targetFiles</c> matches nothing.
+/// to discover targets when <c>targetFiles</c> is absent or blank.
 /// </remarks>
 public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
     where TReference : PostActionReference
@@ -48,20 +48,6 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
             return false;
         }
 
-        IReadOnlyList<string> targets = context.GetConfiguredFiles("targetFiles");
-        if (targets.Count == 0 && !TryFindTargets(context, out targets))
-        {
-            return false;
-        }
-
-        if (targets.Count == 0)
-        {
-            context.Reporter.WriteLog(
-                "Could not find a target to add the reference to. Specify the 'targetFiles' argument.",
-                FunctionsReportSeverity.Error);
-            return false;
-        }
-
         if (!_referenceHandlers.TryGetValue(reference.ReferenceType, out ReferenceHandler? handler))
         {
             context.Reporter.WriteLog(
@@ -70,11 +56,27 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
             return false;
         }
 
-        foreach (string target in targets)
+        bool hasConfiguredTargetFiles = context.TryGetConfiguredFiles(
+            "targetFiles", out IReadOnlyList<string> targets);
+        if (!hasConfiguredTargetFiles && !TryFindTargets(context, out targets))
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            return false;
+        }
+
+        if (targets.Count == 0)
+        {
+            string message = hasConfiguredTargetFiles
+                ? "No generated files matched the configured 'targetFiles' patterns."
+                : "Could not find a target to add the reference to. Specify the 'targetFiles' argument.";
+            context.Reporter.WriteLog(message, FunctionsReportSeverity.Error);
+            return false;
+        }
+
+        StringComparer pathComparer = OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        foreach (string target in targets.Distinct(pathComparer))
+        {
             bool succeeded = await handler(context, target, reference, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
             if (!succeeded)
             {
                 return false;
@@ -85,7 +87,7 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
     }
 
     /// <summary>
-    /// Finds targets when the <c>targetFiles</c> argument is absent or matches no generated files.
+    /// Finds targets when the <c>targetFiles</c> argument is absent or blank.
     /// </summary>
     /// <param name="context">The post-action context.</param>
     /// <param name="targets">The absolute target paths; empty when none were found.</param>
@@ -113,8 +115,20 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
         ArgumentNullException.ThrowIfNull(context);
 
         reference = null;
-        var arguments = context.Arguments.ToDictionary(
-            pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, string> arguments;
+        try
+        {
+            arguments = context.Arguments.ToDictionary(
+                pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (ArgumentException)
+        {
+            context.Reporter.WriteLog(
+                "The add-reference post action is misconfigured: argument names must be unique case-insensitively.",
+                FunctionsReportSeverity.Error);
+            return false;
+        }
+
         arguments["reference"] = referenceValue;
         arguments["referenceType"] = referenceType;
         if (arguments.TryGetValue("version", out string? version) && string.IsNullOrWhiteSpace(version))

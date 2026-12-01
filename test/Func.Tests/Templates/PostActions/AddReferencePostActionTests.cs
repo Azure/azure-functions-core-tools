@@ -18,11 +18,12 @@ public sealed class AddReferencePostActionTests
     {
         IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
         matcher.MatchTargetPaths("*.proj").Returns(["App.proj", Path.Combine("nested", "Lib.proj")]);
+        matcher.MatchTargetPaths("App.proj").Returns(["App.proj"]);
         RecordingAction action = new();
         using CancellationTokenSource cancellation = new();
 
         bool result = await action.ProcessAsync(
-            Context(Package("Pkg", "1.2.3", ("targetFiles", "*.proj")), matcher), cancellation.Token);
+            Context(Package("Pkg", "1.2.3", ("targetFiles", "*.proj;App.proj")), matcher), cancellation.Token);
 
         action.Id.Should().Be(new Guid("B17581D1-C5C9-4489-8F0A-004BE667B814"));
         result.Should().BeTrue();
@@ -33,16 +34,49 @@ public sealed class AddReferencePostActionTests
         action.Tokens.Should().AllSatisfy(token => token.Should().Be(cancellation.Token));
     }
 
-    [Fact]
-    public async Task ProcessAsync_NoTargetFilesMatch_UsesDiscoveredTargets()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task ProcessAsync_TargetFilesAbsentOrBlank_UsesDiscoveredTargets(string? targetFiles)
     {
         RecordingAction action = new() { Discovered = [Path.Combine(_outputDirectory, "Found.proj")] };
+        Dictionary<string, string> arguments = Package("Pkg", " ");
+        if (targetFiles is not null)
+        {
+            arguments["targetFiles"] = targetFiles;
+        }
 
-        bool result = await action.ProcessAsync(Context(Package("Pkg", " ")), TestContext.Current.CancellationToken);
+        bool result = await action.ProcessAsync(Context(arguments), TestContext.Current.CancellationToken);
 
         result.Should().BeTrue();
         action.DiscoveryCalls.Should().Be(1);
         action.Calls.Should().Equal($"package|{Path.Combine(_outputDirectory, "Found.proj")}|Pkg|");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProcessAsync_ConfiguredTargetFilesDoNotMatch_DoesNotDiscoverTargets(bool hasMatcher)
+    {
+        IPostActionFileMatcher? matcher = hasMatcher ? Substitute.For<IPostActionFileMatcher>() : null;
+        if (matcher is not null)
+        {
+            matcher.MatchTargetPaths("missing.proj").Returns([]);
+        }
+
+        RecordingAction action = new() { Discovered = [Path.Combine(_outputDirectory, "Found.proj")] };
+
+        bool result = await action.ProcessAsync(
+            Context(Package("Pkg", extra: ("targetFiles", "missing.proj")), matcher),
+            TestContext.Current.CancellationToken);
+
+        result.Should().BeFalse();
+        action.DiscoveryCalls.Should().Be(0);
+        action.Calls.Should().BeEmpty();
+        _reporter.Received(1).WriteLog(
+            "No generated files matched the configured 'targetFiles' patterns.",
+            FunctionsReportSeverity.Error);
     }
 
     [Fact]
@@ -57,13 +91,15 @@ public sealed class AddReferencePostActionTests
     }
 
     [Fact]
-    public async Task ProcessAsync_DefaultDiscoveryFindsNothing_ReportsMissingTarget()
+    public async Task ProcessAsync_DiscoveryFindsNothing_ReportsMissingTarget()
     {
-        UnsupportedAction action = new();
+        RecordingAction action = new();
 
         bool result = await action.ProcessAsync(Context(Package("Pkg")), TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
+        action.DiscoveryCalls.Should().Be(1);
+        action.Calls.Should().BeEmpty();
         _reporter.Received(1).WriteLog(
             Arg.Is<string>(message => message.Contains("targetFiles")), FunctionsReportSeverity.Error);
     }
@@ -153,6 +189,22 @@ public sealed class AddReferencePostActionTests
     }
 
     [Fact]
+    public async Task ProcessAsync_CaseInsensitiveArgumentCollision_ReportsMisconfiguration()
+    {
+        Dictionary<string, string> arguments = Package("Pkg", null, ("version", "1.0"), ("Version", "2.0"));
+        RecordingAction action = new() { Discovered = [Path.Combine(_outputDirectory, "App.proj")] };
+
+        bool result = await action.ProcessAsync(Context(arguments), TestContext.Current.CancellationToken);
+
+        result.Should().BeFalse();
+        action.DiscoveryCalls.Should().Be(0);
+        action.Calls.Should().BeEmpty();
+        _reporter.Received(1).WriteLog(
+            Arg.Is<string>(message => message.Contains("unique case-insensitively")),
+            FunctionsReportSeverity.Error);
+    }
+
+    [Fact]
     public async Task ProcessAsync_UsesCustomReferenceCreation()
     {
         RecordingAction action = new(customizeReference: true)
@@ -179,6 +231,7 @@ public sealed class AddReferencePostActionTests
         bool result = await action.ProcessAsync(Context(arguments), TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
+        action.DiscoveryCalls.Should().Be(0);
         action.Calls.Should().BeEmpty();
         _reporter.Received(1).WriteLog(
             $"Reference type '{referenceType}' is not supported for this template.", FunctionsReportSeverity.Error);
@@ -200,7 +253,7 @@ public sealed class AddReferencePostActionTests
     }
 
     [Fact]
-    public async Task ProcessAsync_AddCancels_PropagatesAndStops()
+    public async Task ProcessAsync_HandlerCancels_PropagatesAndStops()
     {
         using CancellationTokenSource cancellation = new();
         RecordingAction action = new()
@@ -369,7 +422,9 @@ public sealed class AddReferencePostActionTests
             References.Add(reference);
             Tokens.Add(cancellationToken);
             OnAdd?.Invoke();
-            return Task.FromResult(Succeeds);
+            return cancellationToken.IsCancellationRequested
+                ? Task.FromCanceled<bool>(cancellationToken)
+                : Task.FromResult(Succeeds);
         }
     }
 
