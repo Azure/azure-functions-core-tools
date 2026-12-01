@@ -52,6 +52,30 @@ public static class PostActionContextExtensions
         }
 
         /// <summary>
+        /// Resolves configured source-file patterns to absolute generated target paths.
+        /// </summary>
+        /// <param name="argumentName">The argument containing source patterns.</param>
+        /// <param name="paths">Matching paths, or an empty list when no paths are available.</param>
+        /// <param name="matchCriteria">An optional predicate applied to absolute target paths.</param>
+        /// <returns>True when the argument is present and nonblank, even if no files match; otherwise, false.</returns>
+        /// <exception cref="ArgumentNullException">The context or <paramref name="argumentName"/> is null.</exception>
+        /// <exception cref="ArgumentException"><paramref name="argumentName"/> is empty or whitespace.</exception>
+        /// <exception cref="InvalidOperationException">A matched path resolves outside the output directory.</exception>
+        public bool TryGetConfiguredFiles(string argumentName, out IReadOnlyList<string> paths, Func<string, bool>? matchCriteria = null)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            ArgumentException.ThrowIfNullOrWhiteSpace(argumentName);
+            if (!context.Arguments.TryGetValue(argumentName, out string? files) || string.IsNullOrWhiteSpace(files))
+            {
+                paths = [];
+                return false;
+            }
+
+            paths = context.GetConfiguredFiles(argumentName, matchCriteria);
+            return true;
+        }
+
+        /// <summary>
         /// Resolves the named argument's paths against the output directory without matching them to generated files.
         /// </summary>
         /// <param name="argumentName">The argument containing paths.</param>
@@ -68,11 +92,12 @@ public static class PostActionContextExtensions
             }
 
             string outputDirectory = Path.GetFullPath(context.OutputBasePath);
-            return [.. ParsePaths(files).Select(path => Path.GetFullPath(path, outputDirectory))];
+            return [.. ParsePaths(files, treatEmptyJsonArrayAsEmpty: true)
+                .Select(path => Path.GetFullPath(path, outputDirectory))];
         }
     }
 
-    private static string[] ParsePaths(string files)
+    private static string[] ParsePaths(string files, bool treatEmptyJsonArrayAsEmpty = false)
     {
         JsonNode? value;
         try
@@ -98,6 +123,11 @@ public static class PostActionContextExtensions
         {
             string[] paths = [.. array.Where(item => item?.GetValueKind() == JsonValueKind.String)
                 .Select(item => item!.GetValue<string>())];
+            if (array.Count == 0 && treatEmptyJsonArrayAsEmpty)
+            {
+                return [];
+            }
+
             if (paths.Length > 0)
             {
                 return paths;

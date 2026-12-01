@@ -413,6 +413,9 @@ target paths. `FileMatcher` is null when source-path metadata is unavailable.
 `context.GetConfiguredFiles("files")` resolves the named argument's source
 patterns to absolute generated paths. It supports semicolon-delimited strings
 or JSON arrays and accepts an optional target-path predicate.
+`context.TryGetConfiguredFiles("files", out var paths)` returns false when the
+argument is absent or blank. It returns true with an empty list when no files
+match or source matching is unavailable.
 
 For the standard restore action, derive from `RestorePostAction`. It supplies
 the action ID, selects `files` or falls back to primary outputs, and attempts
@@ -423,10 +426,12 @@ For the standard add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`),
 derive from `AddReferencePostAction<TReference>`, where `TReference` is the
 workload's `PostActionReference` subtype. It validates the required `reference` and
 `referenceType` arguments and the optional `version`, then selects targets from
-`targetFiles`. When nothing matches, it calls the virtual `TryFindTargets`,
-which finds nothing by default. Targets are processed in order, stopping at the
-first failure. In the workload processor's constructor, declare supported
-reference types and their methods:
+`targetFiles`. If that argument is absent or blank, it calls the virtual
+`TryFindTargets`, which finds nothing by default. If configured patterns match
+no generated files, processing fails rather than discovering a different
+target. Duplicate target paths are processed once. Targets are processed in
+order, stopping at the first failure. In the workload processor's constructor,
+declare supported reference types and their methods:
 
 ```csharp
 RegisterReferenceHandlers(
