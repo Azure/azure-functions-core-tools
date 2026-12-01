@@ -90,7 +90,8 @@ The workload provider does not watch for mutations during an existing command. I
 
 The engine's native scanner validates its template format and filters invalid templates while reporting diagnostics;
 cached listing is not a fail-closed package-validation API. `WorkloadTemplateSource` checks declared directories, not
-their definitions. Before evaluating a selected template, `Templater` reads its mounted `template.json` to catch
+their definitions. Before evaluating a selected template, `Templater` reads its mounted `template.json`, detecting a
+byte-order mark as native scanning does, to catch
 malformed constraint shapes, including missing `type` entries that native discovery otherwise drops and repeated
 declarations that native normalization would collapse.
 
@@ -191,8 +192,9 @@ constraint is `Allowed` with no `.func/config.json` yet. A missing attribute pro
 Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
 **`--force` never bypasses a constraint.**
 
-`IProjectStackConfiguration` owns attribute reads, validation, and writes. General startup configuration loads
-`.func/config.json` through a JSON provider that drops only the attribute subtree. Consequently,
+`IProjectStackConfiguration` owns attribute reads, validation, and writes. It decodes `.func/config.json` with
+byte-order-mark detection, as startup configuration does, so UTF-8 and UTF-16 files with a BOM work. General startup
+configuration loads `.func/config.json` through a JSON provider that drops only the attribute subtree. Consequently,
 malformed attributes (including duplicate case-only keys) fail commands that read attributes, not every command.
 Their errors identify the file, attribute, violated rule, and correction. Other malformed configuration still fails.
 

@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
@@ -175,6 +176,20 @@ public sealed class ProjectStackConfigurationTests : IDisposable
         File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(Directory)).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("utf-8")]
+    [InlineData("utf-16")]
+    public void Read_ConfigWithByteOrderMark_IsDecoded(string encodingName)
+    {
+        Encoding encoding = encodingName == "utf-8" ? new UTF8Encoding(encoderShouldEmitUTF8Identifier: true) : Encoding.Unicode;
+        WriteAttributes("""{"programmingModel":"v4"}""", encoding);
+
+        IReadOnlyDictionary<string, string> attributes = _config.ReadAttributes(Directory);
+
+        attributes.Should().BeEquivalentTo(new Dictionary<string, string> { ["programmingModel"] = "v4" });
+        AssertStartupAndIdentityStillWork();
+    }
+
     [Fact]
     public void ReadAttributes_NullDirectory_Throws()
     {
@@ -182,11 +197,12 @@ public sealed class ProjectStackConfigurationTests : IDisposable
         read.Should().Throw<ArgumentNullException>().WithParameterName("projectDirectory");
     }
 
-    private string WriteAttributes(string attributes)
+    private string WriteAttributes(string attributes, Encoding? encoding = null)
     {
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
         System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, $$"""{"stack":{"runtime":"go","attributes":{{attributes}}},"keep":"untouched"}""");
+        string json = $$"""{"stack":{"runtime":"go","attributes":{{attributes}}},"keep":"untouched"}""";
+        File.WriteAllText(path, json, encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         return path;
     }
 
