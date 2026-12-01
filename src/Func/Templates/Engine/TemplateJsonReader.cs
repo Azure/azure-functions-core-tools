@@ -10,7 +10,7 @@ using Microsoft.TemplateEngine.Utils;
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Reads a template's raw <c>template.json</c> through the engine's mount points.
+/// Reads a template's raw <c>template.json</c> and its additional configuration files through the engine's mount points.
 /// </summary>
 internal sealed class TemplateJsonReader : ITemplateJsonReader
 {
@@ -23,11 +23,26 @@ internal sealed class TemplateJsonReader : ITemplateJsonReader
     public Guid Id => ComponentId;
 
     /// <inheritdoc />
-    public async Task<JsonDocument> ReadAsync(
-        IEngineEnvironmentSettings settings, ITemplateInfo template, CancellationToken cancellationToken)
+    public Task<JsonDocument> ReadAsync(IEngineEnvironmentSettings settings, ITemplateInfo template, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        return ReadAsync(settings, template, template.ConfigPlace, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<JsonDocument> ReadAdditionalConfigAsync(
+        IEngineEnvironmentSettings settings, ITemplateInfo template, string fileName, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentException.ThrowIfNullOrEmpty(fileName);
+        string folder = template.ConfigPlace[..(template.ConfigPlace.LastIndexOf('/') + 1)];
+        return ReadAsync(settings, template, folder + fileName, cancellationToken);
+    }
+
+    private static async Task<JsonDocument> ReadAsync(
+        IEngineEnvironmentSettings settings, ITemplateInfo template, string path, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(template);
         if (!settings.TryGetMountPoint(template.MountPointUri, out IMountPoint? mount) || mount is null)
         {
             throw new IOException($"Could not mount template source '{template.MountPointUri}'.");
@@ -35,10 +50,10 @@ internal sealed class TemplateJsonReader : ITemplateJsonReader
 
         using (mount)
         {
-            IFile? file = mount.FileInfo(template.ConfigPlace);
+            IFile? file = mount.FileInfo(path);
             if (file is null || !file.Exists)
             {
-                throw new FileNotFoundException("The template configuration was not found.", template.ConfigPlace);
+                throw new FileNotFoundException("The template configuration was not found.", path);
             }
 
             using Stream stream = file.OpenRead();

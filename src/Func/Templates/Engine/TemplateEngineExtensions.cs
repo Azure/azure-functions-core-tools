@@ -48,7 +48,8 @@ internal static class TemplateEngineExtensions
     extension(IEngineEnvironmentSettings settings)
     {
         /// <summary>
-        /// Detects malformed declarations that native discovery otherwise omits from constraint metadata.
+        /// Detects malformed declarations in <c>template.json</c> and its <c>additionalConfigFiles</c> that native discovery
+        /// otherwise drops or merges away from constraint metadata.
         /// </summary>
         public async Task<string?> FindMalformedConstraintsAsync(ITemplateInfo template, CancellationToken cancellationToken)
         {
@@ -57,8 +58,37 @@ internal static class TemplateEngineExtensions
                 ?? throw new InvalidOperationException(
                     "The template JSON reader is not registered. Register templating services with AddTemplating.");
 
+            // Constraint names are tracked across files because native loading merges each fragment into template.json.
+            HashSet<string> names = [with(StringComparer.Ordinal)];
             using JsonDocument document = await reader.ReadAsync(settings, template, cancellationToken);
-            return FindMalformedConstraints(document.RootElement);
+            if (FindMalformedConstraints(document.RootElement, names, out string? constraintsKey) is { } error)
+            {
+                return error;
+            }
+
+            if (FindAdditionalConfigFiles(document.RootElement, out IReadOnlyList<string> fileNames) is { } listError)
+            {
+                return listError;
+            }
+
+            foreach (string fileName in fileNames)
+            {
+                using JsonDocument fragment = await reader.ReadAdditionalConfigAsync(settings, template, fileName, cancellationToken);
+                if (FindMalformedConstraints(fragment.RootElement, names, out string? fragmentKey) is { } fragmentError)
+                {
+                    return $"In '{fileName}': {fragmentError}";
+                }
+
+                // Native merging matches property names exactly, so a differently spelled 'constraints' would be dropped.
+                if (fragmentKey is not null && constraintsKey is not null && fragmentKey != constraintsKey)
+                {
+                    return $"In '{fileName}': '{fragmentKey}' must be spelled '{constraintsKey}' as in the other configuration files.";
+                }
+
+                constraintsKey ??= fragmentKey;
+            }
+
+            return null;
         }
 
         /// <summary>
@@ -129,14 +159,14 @@ internal static class TemplateEngineExtensions
         }
     }
 
-    private static string? FindMalformedConstraints(JsonElement root)
+    private static string? FindMalformedConstraints(JsonElement root, HashSet<string> names, out string? constraintsKey)
     {
+        constraintsKey = null;
         if (root.ValueKind != JsonValueKind.Object)
         {
-            return "template.json must be an object.";
+            return "The template configuration must be an object.";
         }
 
-        bool found = false;
         foreach (JsonProperty property in root.EnumerateObject())
         {
             if (!property.Name.Equals("constraints", StringComparison.OrdinalIgnoreCase))
@@ -144,19 +174,18 @@ internal static class TemplateEngineExtensions
                 continue;
             }
 
-            if (found || property.Value.ValueKind != JsonValueKind.Object)
+            if (constraintsKey is not null || property.Value.ValueKind != JsonValueKind.Object)
             {
                 return "'constraints' must be declared once as an object.";
             }
 
-            found = true;
+            constraintsKey = property.Name;
 
             // Native parsing keeps one of each repeated entry name and one case-insensitive 'type' or 'args',
             // silently dropping the rest.
-            HashSet<string> entries = [with(StringComparer.Ordinal)];
             foreach (JsonProperty entry in property.Value.EnumerateObject())
             {
-                if (!entries.Add(entry.Name))
+                if (!names.Add(entry.Name))
                 {
                     return $"Constraint '{entry.Name}' is declared more than once.";
                 }
@@ -181,9 +210,38 @@ internal static class TemplateEngineExtensions
         }
 
         return null;
-
-        static JsonProperty[] FieldsIgnoringCase(JsonElement element, string name) =>
-            [.. element.EnumerateObject()
-                .Where(field => field.Name.Equals(name, StringComparison.OrdinalIgnoreCase))];
     }
+
+    private static string? FindAdditionalConfigFiles(JsonElement root, out IReadOnlyList<string> fileNames)
+    {
+        const string Error = "'additionalConfigFiles' must be declared once as an array of file names.";
+        List<string> names = [];
+        fileNames = names;
+        JsonProperty[] declarations = FieldsIgnoringCase(root, "additionalConfigFiles");
+        if (declarations.Length == 0)
+        {
+            return null;
+        }
+
+        if (declarations.Length > 1 || declarations[0].Value.ValueKind != JsonValueKind.Array)
+        {
+            return Error;
+        }
+
+        foreach (JsonElement item in declarations[0].Value.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || item.GetString() is not { Length: > 0 } name
+                || name.IndexOfAny(['/', '\\']) >= 0)
+            {
+                return Error;
+            }
+
+            names.Add(name);
+        }
+
+        return null;
+    }
+
+    private static JsonProperty[] FieldsIgnoringCase(JsonElement element, string name) =>
+        [.. element.EnumerateObject().Where(field => field.Name.Equals(name, StringComparison.OrdinalIgnoreCase))];
 }
