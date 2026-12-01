@@ -52,7 +52,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
         string pending = File.ReadAllText(path);
         _config.Read(Directory).InitializationPending.Should().BeTrue();
-        var repair = () => _config.CompleteAsync(Directory, _stack, null,
+        var repair = () => _config.AddMissingFactsAsync(Directory, _stack, null,
             new Dictionary<string, string> { ["additional"] = "certain" }, TestContext.Current.CancellationToken);
 
         await repair.Should().ThrowAsync<ProjectStackConfigurationException>().WithMessage("*partly created project*");
@@ -225,7 +225,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task Complete_AddsOnlyMissingFactsAndPreservesOtherConfiguration()
+    public async Task AddMissingFacts_AddsOnlyMissingFactsAndPreservesOtherConfiguration()
     {
         string path = WriteAttributes("""{"programmingModel":"v4","keep":"existing"}""");
         var detected = new Dictionary<string, string>
@@ -234,7 +234,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
             ["added"] = "new",
         };
 
-        bool changed = await _config.CompleteAsync(Directory, _stack, null, detected,
+        bool changed = await _config.AddMissingFactsAsync(Directory, _stack, null, detected,
             TestContext.Current.CancellationToken);
 
         changed.Should().BeTrue();
@@ -251,13 +251,13 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     [Theory]
     [InlineData("v3")]
     [InlineData("V4")]
-    public async Task Complete_ConflictDoesNotReplaceValuesOrAddOtherFacts(string stored)
+    public async Task AddMissingFacts_ConflictDoesNotReplaceValuesOrAddOtherFacts(string stored)
     {
         string path = WriteAttributes($$"""{"programmingModel":"{{stored}}"}""");
         string before = File.ReadAllText(path);
         var detected = new Dictionary<string, string> { ["added"] = "new", ["ProgrammingModel"] = "v4" };
 
-        var repair = () => _config.CompleteAsync(Directory, _stack, null, detected,
+        var repair = () => _config.AddMissingFactsAsync(Directory, _stack, null, detected,
             TestContext.Current.CancellationToken);
 
         await repair.Should().ThrowAsync<ProjectStackConfigurationException>()
@@ -266,13 +266,13 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task Complete_MatchingFacts_DoesNotRewriteTheFile()
+    public async Task AddMissingFacts_MatchingFacts_DoesNotRewriteTheFile()
     {
         string path = WriteAttributes("""{"programmingModel":"v4"}""");
         string before = File.ReadAllText(path);
         var detected = new Dictionary<string, string> { ["ProgrammingModel"] = "v4" };
 
-        bool changed = await _config.CompleteAsync(Directory, _stack, null, detected,
+        bool changed = await _config.AddMissingFactsAsync(Directory, _stack, null, detected,
             TestContext.Current.CancellationToken);
 
         changed.Should().BeFalse();
@@ -280,13 +280,13 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task Complete_LanguageAndAttributes_AreWrittenTogether()
+    public async Task AddMissingFacts_LanguageAndAttributes_AreWrittenTogether()
     {
         WriteAttributes("{}");
         LanguageDescriptor first = new("first", "First");
         IProjectStack stack = new TestProjectStack("go", "Go", languages: [first, new("second", "Second")]);
 
-        await _config.CompleteAsync(Directory, stack, first,
+        await _config.AddMissingFactsAsync(Directory, stack, first,
             new Dictionary<string, string> { ["model"] = "v4" }, TestContext.Current.CancellationToken);
 
         _config.Read(Directory).Language.Should().Be("first");
@@ -294,14 +294,14 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task Complete_AttributeConflict_DoesNotCompleteLanguage()
+    public async Task AddMissingFacts_AttributeConflict_DoesNotAddLanguage()
     {
         string path = WriteAttributes("""{"model":"v3"}""");
         string before = File.ReadAllText(path);
         LanguageDescriptor first = new("first", "First");
         IProjectStack stack = new TestProjectStack("go", "Go", languages: [first, new("second", "Second")]);
 
-        var repair = () => _config.CompleteAsync(Directory, stack, first,
+        var repair = () => _config.AddMissingFactsAsync(Directory, stack, first,
             new Dictionary<string, string> { ["model"] = "v4" }, TestContext.Current.CancellationToken);
 
         await repair.Should().ThrowAsync<ProjectStackConfigurationException>();
@@ -309,14 +309,14 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task Complete_Cancelled_DoesNotWrite()
+    public async Task AddMissingFacts_Cancelled_DoesNotWrite()
     {
         string path = WriteAttributes("{}");
         string before = File.ReadAllText(path);
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        var repair = () => _config.CompleteAsync(Directory, _stack, null,
+        var repair = () => _config.AddMissingFactsAsync(Directory, _stack, null,
             new Dictionary<string, string> { ["model"] = "v4" }, cancellation.Token);
 
         await repair.Should().ThrowAsync<OperationCanceledException>();

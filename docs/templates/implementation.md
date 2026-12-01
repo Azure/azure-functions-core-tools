@@ -52,7 +52,7 @@ success. Failure or cancellation before setup completes keeps the marker and can
 even if partial files reveal additional facts. Adoption never sets the marker.
 Missing language and attributes are completed in a single configuration write.
 
-`IProjectStackConfiguration.ReadAttributes`, `CreateWithAttributesAsync`, and `CompleteAsync` own attribute I/O.
+`IProjectStackConfiguration.ReadAttributes`, `CreateWithAttributesAsync`, and `AddMissingFactsAsync` own attribute I/O.
 `OpenConfigurationWithoutAttributes` excludes only attributes from general startup configuration, so the standard
 JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
 `TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` exposes

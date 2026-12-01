@@ -148,15 +148,17 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         await WriteUpdateAsync(path, root, cancellationToken);
     }
 
-    public async Task CompleteLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
+    public async Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
         LanguageDescriptor language, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(language);
-        await CompleteAsync(projectDirectory, stack, language, ReadOnlyDictionary<string, string>.Empty,
+        await AddMissingFactsAsync(projectDirectory, stack, language, ReadOnlyDictionary<string, string>.Empty,
             cancellationToken);
     }
 
-    public async Task<bool> CompleteAsync(DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
+    /// <inheritdoc />
+    public async Task<bool> AddMissingFactsAsync(
+        DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
         IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
