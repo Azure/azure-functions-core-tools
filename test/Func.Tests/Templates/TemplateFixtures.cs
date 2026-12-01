@@ -258,10 +258,11 @@ internal static class TemplateFixtures
         string shortName = "http",
         string? hostJson = null,
         Guid? postActionId = null,
-        IReadOnlyList<string>? authLevelChoices = null)
+        IReadOnlyList<string>? authLevelChoices = null,
+        string authLevelDataType = "text")
     {
         string authLevelType = authLevelChoices is null
-            ? "\"datatype\": \"text\""
+            ? $"\"datatype\": \"{authLevelDataType}\""
             : "\"datatype\": \"choice\", \"choices\": [ "
                 + string.Join(", ", authLevelChoices.Select(choice => $"{{ \"choice\": \"{choice}\" }}")) + " ]";
         string postActions = postActionId is null

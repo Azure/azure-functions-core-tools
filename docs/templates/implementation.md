@@ -31,7 +31,9 @@ The current CLI includes:
 - `NewCommand` requires `.func/config.json`, resolves a Functions project, filters item templates by effective language,
   takes the template positionally (`func new httptrigger`) or through `--template`/`-t` (both must agree when given),
   uses Template Engine filters for exact identity then exact short name (or prompts if neither was supplied, and
-  otherwise lists the available templates), binds template-owned options, requires a nonblank name, runs native dry-run
+  otherwise lists the available templates), binds template-owned options from the selected template's `func.host.json`
+  (an unrecognized option exits 1 and lists that template's options; a template option that redefines a `func new`
+  option fails), requires a nonblank name, runs native dry-run
   preflight, creates the item, and dispatches merged post actions in plain and JSON modes. It validates `--format`
   before writes. JSON includes `success`, `exit_code`, `error` on failure, template/name/language/output-path metadata,
   `files`, and one overall `post_action_status` (`success`, `failure`, or `cancelled`), using snake_case keys and
