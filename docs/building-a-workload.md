@@ -443,6 +443,12 @@ argument accepts the same source-relative patterns as `dotnet new`, either as a
 semicolon-delimited string or a JSON array. If no files match, it restores the
 primary outputs instead; no matching files and no primary outputs is a success.
 
+The Node workload registers the same action for `node` templates tagged with
+`JavaScript` or `TypeScript` (case-insensitive). It runs `npm install` in the
+directory containing each matched `package.json`; process-start and non-zero
+exit failures are reported as restore failures so the template's manual
+instructions can be displayed.
+
 ### Selecting a Processor
 
 Implement `bool CanProcess(PostActionSelectionContext context)` to declare
