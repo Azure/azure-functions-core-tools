@@ -191,8 +191,8 @@ constraint is `Allowed` with no `.func/config.json` yet. A missing attribute pro
 Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
 **`--force` never bypasses a constraint.**
 
-`IProjectStackConfiguration` owns attribute reads, validation, and writes. It removes the attribute subtree from
-the stream consumed by general startup configuration, without discarding other configuration. Consequently,
+`IProjectStackConfiguration` owns attribute reads, validation, and writes. General startup configuration loads
+`.func/config.json` through a JSON provider that drops only the attribute subtree. Consequently,
 malformed attributes (including duplicate case-only keys) fail commands that read attributes, not every command.
 Their errors identify the file, attribute, violated rule, and correction. Other malformed configuration still fails.
 

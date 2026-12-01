@@ -10,8 +10,7 @@ namespace Azure.Functions.Cli.Configuration;
 /// <summary>
 /// Builds and caches scoped CLI configuration roots.
 /// </summary>
-internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider,
-    CliConfigurationPathsOptions configurationPaths, IProjectStackConfiguration projectConfiguration)
+internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider, CliConfigurationPathsOptions configurationPaths)
     : ICliConfigurationProvider
 {
     private readonly ILocalSettingsProvider _localSettingsProvider = localSettingsProvider ?? throw new ArgumentNullException(nameof(localSettingsProvider));
@@ -20,12 +19,14 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
     private readonly ConcurrentDictionary<string, IConfigurationRoot> _effectiveConfigurations = new(StringComparer.OrdinalIgnoreCase);
     private IConfigurationRoot? _userConfiguration;
     private readonly Lock _userConfigurationLock = new();
-    private readonly IProjectStackConfiguration _projectConfiguration = projectConfiguration
-        ?? throw new ArgumentNullException(nameof(projectConfiguration));
+
+    public CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider)
+        : this(localSettingsProvider, new CliConfigurationPathsOptions())
+    {
+    }
 
     internal CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider, DirectoryInfo userConfigurationDirectory)
-        : this(localSettingsProvider, CreateConfigurationPaths(userConfigurationDirectory),
-            new ProjectStackConfiguration(new PhysicalFileSystem(), localSettingsProvider))
+        : this(localSettingsProvider, CreateConfigurationPaths(userConfigurationDirectory))
     {
     }
 
@@ -79,21 +80,15 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
     {
         var builder = new ConfigurationBuilder();
         builder.Add(new LocalSettingsConfigurationSource(projectDirectory, _localSettingsProvider));
-        string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
-        try
+        builder.Add<ProjectConfigurationJsonSource>(source =>
         {
-            using Stream? stream = _projectConfiguration.OpenConfigurationWithoutAttributes(projectDirectory);
-            if (stream is not null)
-            {
-                builder.AddJsonStream(stream);
-            }
+            source.Path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
+            source.Optional = true;
+            source.ReloadOnChange = false;
+            source.ResolveFileProvider();
+        });
 
-            return builder.Build();
-        }
-        catch (Exception ex) when (ex is ProjectStackConfigurationException or FormatException)
-        {
-            throw new InvalidDataException($"Failed to load configuration from file '{path}'.", ex);
-        }
+        return builder.Build();
     }
 
     private IConfigurationRoot BuildEffectiveConfiguration(DirectoryInfo projectDirectory)
