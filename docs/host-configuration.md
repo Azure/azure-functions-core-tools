@@ -213,6 +213,38 @@ the appropriate .NET runtime:
    `in-proc6/` or `in-proc8/` subdirectory
 4. The child process's stdout/stderr is piped back to the parent's colored console
 
+### Logic Apps Standard host selection
+
+Logic Apps Standard applications can keep `FUNCTIONS_WORKER_RUNTIME=dotnet`
+while using the default out-of-process host. Core Tools recognizes these apps
+by `APP_KIND=workflowapp` (case-insensitive).
+
+When no `--runtime` is supplied:
+
+| App configuration | Host selection |
+|---|---|
+| `APP_KIND=workflowapp`, worker `dotnet`, redirect absent or `0` | Default out-of-process host |
+| `APP_KIND=workflowapp`, worker `dotnet`, `LOGICAPP_INPROC_REDIRECT=1` | Legacy in-process host: `inproc8` when `FUNCTIONS_INPROC_NET8_ENABLED=1`, otherwise `inproc6` |
+| Other apps with worker `dotnet` | Existing .NET 8/.NET 6 in-process selection |
+| Other worker runtimes | Existing default-host selection |
+
+`--runtime default` is also allowed for a Logic App using worker `dotnet` when
+`LOGICAPP_INPROC_REDIRECT` is absent or `0`. It is rejected when the redirect is
+`1`; remove that override to test the default host. Explicit `--runtime inproc8`
+and `--runtime inproc6` retain their existing validation and take precedence over
+automatic selection.
+
+Core Tools reads `APP_KIND` and `LOGICAPP_INPROC_REDIRECT` from process environment
+variables first, then from `Values` in `local.settings.json`. The redirect accepts
+`0`, `1`, or an absent/empty value; other values are reported as configuration
+errors when selecting the default host for a Logic App.
+
+This changes local host selection, not the application's worker runtime,
+custom connector registration, or custom-code target framework. Keep those
+settings appropriate for the application. Applications with dependencies that
+require the legacy host should retain `LOGICAPP_INPROC_REDIRECT=1` until their
+migration has been validated.
+
 The `CoreToolsHost` (`src/CoreToolsHost/Program.cs`) uses a native `AppLoader`
 (leveraging `hostfxr`) to load the correct .NET runtime and the host assembly.
 

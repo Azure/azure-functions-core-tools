@@ -537,31 +537,36 @@ namespace Azure.Functions.Cli.Actions.HostActions
                 return false;
             }
 
-            // If --runtime param is set, handle runtime param logic; otherwise we infer the host to launch on startup
-            if (HostRuntime is not null)
+            var selectedRuntime = await ResolveHostRuntimeAsync(GlobalCoreToolsSettings.CurrentWorkerRuntime);
+            if (!string.Equals(selectedRuntime, "default", StringComparison.OrdinalIgnoreCase))
             {
-                // Validate host runtime passed in
-                await ValidateHostRuntimeAsync(GlobalCoreToolsSettings.CurrentWorkerRuntime);
-
-                if (!string.Equals(HostRuntime, "default", StringComparison.OrdinalIgnoreCase))
+                if (Utilities.IsMinifiedVersion())
                 {
-                    if (Utilities.IsMinifiedVersion())
-                    {
-                        ThrowForInProc();
-                    }
-
-                    var isNet8InProcSpecified = string.Equals(HostRuntime, DotnetConstants.InProc8HostRuntime, StringComparison.OrdinalIgnoreCase);
-                    StartHostAsChildProcess(isNet8InProcSpecified);
-
-                    return true;
+                    ThrowForInProc();
                 }
 
-                return false;
+                var isNet8InProc = string.Equals(selectedRuntime, DotnetConstants.InProc8HostRuntime, StringComparison.OrdinalIgnoreCase);
+                StartHostAsChildProcess(isNet8InProc);
+                return true;
             }
-            else if (GlobalCoreToolsSettings.CurrentWorkerRuntime == WorkerRuntime.Dotnet)
+
+            return false;
+        }
+
+        internal async Task<string> ResolveHostRuntimeAsync(
+            WorkerRuntime currentWorkerRuntime,
+            Func<Task<bool>> validateDotNet8ProjectEnablement = null)
+        {
+            if (HostRuntime is not null)
             {
-                // Infer host runtime by checking if .NET 8 is enabled
-                var isDotNet8Project = await IsInProcDotNet8Enabled();
+                await ValidateHostRuntimeAsync(currentWorkerRuntime, validateDotNet8ProjectEnablement);
+                return HostRuntime;
+            }
+
+            if (currentWorkerRuntime == WorkerRuntime.Dotnet && !ShouldUseDefaultLogicAppsHost())
+            {
+                validateDotNet8ProjectEnablement ??= IsInProcDotNet8Enabled;
+                var isDotNet8Project = await validateDotNet8ProjectEnablement();
 
                 var selectedRuntime = isDotNet8Project
                     ? DotnetConstants.InProc8HostRuntime
@@ -574,19 +579,37 @@ namespace Azure.Functions.Cli.Actions.HostActions
                     PrintMigrationWarningForDotnet6Inproc();
                 }
 
-                if (Utilities.IsMinifiedVersion())
-                {
-                    ThrowForInProc();
-                }
+                return selectedRuntime;
+            }
 
-                StartHostAsChildProcess(isDotNet8Project);
+            PrintVerboseForHostSelection("out-of-process");
+            return "default";
+        }
 
+        private bool ShouldUseDefaultLogicAppsHost()
+        {
+            string GetSetting(string name) =>
+                Environment.GetEnvironmentVariable(name)
+                ?? _secretsManager.GetSecrets()?
+                    .FirstOrDefault(setting => setting.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value;
+
+            if (!string.Equals(GetSetting(Constants.AppKind), Constants.WorkflowAppKind, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            var redirect = GetSetting(Constants.LogicAppInProcRedirect);
+            if (string.IsNullOrEmpty(redirect) || redirect == "0")
+            {
                 return true;
             }
 
-            // If the host runtime parameter is not set and the app is not in-proc, we should default to out-of-process host
-            PrintVerboseForHostSelection("out-of-process");
-            return false;
+            if (redirect == "1")
+            {
+                return false;
+            }
+
+            throw new CliException($"{Constants.LogicAppInProcRedirect} must be '0', '1', or absent.");
         }
 
         /// <summary>
@@ -624,9 +647,9 @@ namespace Azure.Functions.Cli.Actions.HostActions
                     PrintMigrationWarningForDotnet6Inproc();
                 }
 
-                if (string.Equals(HostRuntime, "default", StringComparison.OrdinalIgnoreCase))
+                if (string.Equals(HostRuntime, "default", StringComparison.OrdinalIgnoreCase) && !ShouldUseDefaultLogicAppsHost())
                 {
-                    ThrowCliException($"The provided value is only valid for the worker runtime '{WorkerRuntime.DotnetIsolated.GetDisplayString()}'.");
+                    ThrowCliException($"The provided value is only valid for the worker runtime '{WorkerRuntime.DotnetIsolated.GetDisplayString()}'. For Logic Apps using '{WorkerRuntime.Dotnet.GetDisplayString()}', set {Constants.AppKind}={Constants.WorkflowAppKind} and leave {Constants.LogicAppInProcRedirect} absent or set it to '0'.");
                 }
 
                 if (isInproc8ArgumentValue && !await validateDotNet8ProjectEnablement())
