@@ -600,7 +600,7 @@ internal sealed class InitWorkflow(
         }
 
         _interaction.WriteWarning(
-            $"--force will delete all files in '{workingDirectory.FullName}' (except a .git directory) "
+            $"--force will delete all files in '{workingDirectory.FullName}' (except a .git file or directory) "
             + "before initializing.");
 
         return await _interaction.ConfirmAsync(
@@ -609,8 +609,8 @@ internal sealed class InitWorkflow(
 
     // Wipes everything in the working directory before a --force re-init so
     // leftover files from the prior stack (node_modules, requirements.txt,
-    // etc.) don't pollute the new project. Preserves a .git directory so the
-    // user doesn't lose history; a .git pointer file (worktree) is not preserved.
+    // etc.) don't pollute the new project. Preserve the .git entry by name so
+    // Git metadata and worktree or submodule pointers survive.
     private static void ClearDirectory(DirectoryInfo workingDirectory)
     {
         DirectoryGuard.ClearExceptGit(workingDirectory);

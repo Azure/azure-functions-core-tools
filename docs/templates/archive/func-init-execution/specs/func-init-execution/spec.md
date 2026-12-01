@@ -184,7 +184,7 @@ After selecting a project template, `func init` SHALL parse project-template arg
 - **THEN** the command refuses to scaffold over the project
 
 ### Requirement: Force reinitialization
-`--force` SHALL reinitialize by deleting all target content except the `.git` directory before project-template creation. It SHALL NOT bypass installed-stack validation, project-template type, whole-template filters, constraints, strict parsing, selection ambiguity, primary-output resolution, or configuration-action preflight.
+`--force` SHALL reinitialize by deleting all target content except the `.git` entry (file or directory) before project-template creation. It SHALL NOT bypass installed-stack validation, project-template type, whole-template filters, constraints, strict parsing, selection ambiguity, primary-output resolution, or configuration-action preflight.
 
 #### Scenario: Force is confirmed interactively
 - **WHEN** an interactive user requests `--force` for a non-empty target and confirms the destructive operation

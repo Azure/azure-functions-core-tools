@@ -103,6 +103,8 @@ Preserve canonical stack IDs and worker-runtime aliases, language aliases, share
 
 ### Intentional changes requiring approval
 
+The `.git` file deletion in baseline S below is historical; current `--force` cleanup preserves both `.git` files and directories.
+
 | ID | Baseline S | Proposed BC and required acceptance check |
 |---|---|---|
 | BC01 | Init creates/clears destination before all validation; `.git` files are deleted. | Resolve, validate and render before target mutations/force cleanup; protect `.git` files and directories. Decline/cancel before cleanup leaves destination unchanged. Preserve explicit force recovery from readable malformed CLI config and baseline confirmation behavior. Stricter destination/link restrictions or mandatory confirmation without input remain intentional changes for D8 approval. |

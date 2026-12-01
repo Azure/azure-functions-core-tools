@@ -46,7 +46,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     public Option<bool> ForceOption { get; } = new("--force")
     {
-        Description = "Re-initialize the directory: deletes its contents (except a .git directory) " +
+        Description = "Re-initialize the directory: deletes its contents (except a .git file or directory) " +
             "before scaffolding the new project."
     };
 
