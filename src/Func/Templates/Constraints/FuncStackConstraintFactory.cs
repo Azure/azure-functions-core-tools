@@ -50,7 +50,7 @@ internal sealed class FuncStackConstraint(ITemplateEngineHost host) : ITemplateC
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
             return TemplateConstraintResult.CreateEvaluationFailure(this,
-                $"Invalid '{Type}' constraint in template.json: {ex.Message}", "Report this to the template author.");
+                $"Invalid '{Type}' constraint in the template configuration: {ex.Message}", "Report this to the template author.");
         }
 
         if (!_host.TryGetHostParamDefault(FuncTemplateEngineHostParameters.Stack, out string? stack)

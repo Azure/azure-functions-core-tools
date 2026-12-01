@@ -159,7 +159,8 @@ internal static class TemplateFixtures
         string targetFrameworkShortName = "tfm",
         string? binding = null,
         Guid? postActionId = null,
-        string? constraints = null)
+        string? constraints = null,
+        string? fragmentConstraints = null)
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
@@ -178,6 +179,14 @@ internal static class TemplateFixtures
                 ]
                 """;
         string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
+        if (fragmentConstraints is not null)
+        {
+            constraintsJson += "\n  \"additionalConfigFiles\": [ \"extra.template.json\" ],";
+        }
+
+        (string Name, string Content)[] fragment = fragmentConstraints is null
+            ? []
+            : [("extra.template.json", $$"""{ "constraints": {{fragmentConstraints}} }""")];
         string templateDirectory = Path.Combine(packageDirectory, "project");
         WriteTemplate(
             Path.Combine(packageDirectory, "project-alternative"),
@@ -231,7 +240,7 @@ internal static class TemplateFixtures
             }
             """,
             ("FunctionsProject.txt", "net10.0"),
-            ("func.host.json", $$"""
+            [("func.host.json", $$"""
                 {
                   "symbolInfo": {
                     "TargetFramework": {
@@ -243,7 +252,7 @@ internal static class TemplateFixtures
                     "RemovedParameter": { "longName": "stale" }
                   }
                 }
-                """));
+                """), .. fragment]);
         File.WriteAllText(Path.Combine(templateDirectory, "Http.txt"), "HTTP function");
         File.WriteAllText(Path.Combine(templateDirectory, "Program.cs"), """
             var builder = FunctionsApplication.CreateBuilder(args);
