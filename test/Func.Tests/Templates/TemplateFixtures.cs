@@ -42,8 +42,7 @@ internal static class TemplateFixtures
         dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider(
-                [dispatcher, .. components ?? [], JsonReaderComponent()], [], interaction));
+            new FuncTemplateComponentsProvider([dispatcher, .. components ?? [], JsonReaderComponent()], [], interaction));
     }
 
     /// <summary>

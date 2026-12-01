@@ -504,8 +504,7 @@ internal sealed class InitWorkflow(
             new ProjectResolutionContext(directory, stack), cancellationToken);
         if (result is ProjectResolutionResult.NotResolved notResolved)
         {
-            return notResolved.IsUnrecognized ? (null, null)
-                : throw new ProjectStackResolutionException(notResolved.Message);
+            return notResolved.IsUnrecognized ? (null, null) : throw new ProjectStackResolutionException(notResolved.Message);
         }
 
         FunctionsProject project = ((ProjectResolutionResult.Resolved)result).Project;
