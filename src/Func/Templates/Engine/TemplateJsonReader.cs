@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text;
 using System.Text.Json;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Mount;
@@ -14,6 +15,9 @@ namespace Azure.Functions.Cli.Templates.Engine;
 internal sealed class TemplateJsonReader : ITemplateJsonReader
 {
     internal static readonly Guid ComponentId = new("6B0F3C1E-5D7A-4C52-9E61-2F8A4D3B7C90");
+
+    private static readonly JsonDocumentOptions _documentOptions =
+        new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
     /// <inheritdoc />
     public Guid Id => ComponentId;
@@ -38,9 +42,8 @@ internal sealed class TemplateJsonReader : ITemplateJsonReader
             }
 
             using Stream stream = file.OpenRead();
-            return await JsonDocument.ParseAsync(stream,
-                new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip },
-                cancellationToken);
+            using StreamReader reader = new(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return JsonDocument.Parse(await reader.ReadToEndAsync(cancellationToken), _documentOptions);
         }
     }
 }
