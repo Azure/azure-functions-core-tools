@@ -79,8 +79,7 @@ internal static class TemplateEngineExtensions
         /// <summary>
         /// Detects malformed declarations that native discovery otherwise omits from constraint metadata.
         /// </summary>
-        public async Task<string?> FindMalformedConstraintsAsync(
-            ITemplateInfo template, CancellationToken cancellationToken)
+        public async Task<string?> FindMalformedConstraintsAsync(ITemplateInfo template, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(template);
             ITemplateJsonReader reader = settings.Components.OfType<ITemplateJsonReader>().FirstOrDefault()

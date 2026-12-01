@@ -55,8 +55,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     [InlineData("node", "programmingModel", "V4", Status.Restricted)]
     [InlineData("node", null, null, Status.NotEvaluated)]
     [InlineData(null, null, null, Status.NotEvaluated)]
-    public async Task Evaluate_ProjectFacts_ReturnsNativeStatusAndReason(
-        string? stack, string? key, string? value, Status expected)
+    public async Task Evaluate_ProjectFacts_ReturnsNativeStatusAndReason(string? stack, string? key, string? value, Status expected)
     {
         WriteTemplate(NodeV4);
         IReadOnlyDictionary<string, string> attributes = key is null
@@ -75,8 +74,8 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         else if (key is null)
         {
             result.LocalizedErrorMessage.Should().Contain("'programmingModel' = 'v4'");
-            result.CallToAction.Should().Be(
-                "If the project uses it, add \"programmingModel\": \"v4\" to the \"attributes\" object inside \"stack\" in .func/config.json.");
+            result.CallToAction.Should().Be("If the project uses it, add \"programmingModel\": \"v4\" to the \"attributes\" object "
+                + "inside \"stack\" in .func/config.json.");
         }
         else if (expected == Status.Restricted)
         {
@@ -89,8 +88,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     public async Task Evaluate_StackOnlyRequirement_AllowsAdditionalProjectAttributes()
     {
         WriteTemplate("""{"stack":{"type":"func-stack","args":{"name":"node"}}}""");
-        using Templater templater = CreateTemplater("node",
-            new Dictionary<string, string> { ["programmingModel"] = "v3" });
+        using Templater templater = CreateTemplater("node", new Dictionary<string, string> { ["programmingModel"] = "v3" });
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
 
         var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
@@ -159,10 +157,8 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     [InlineData("PROGRAMMINGMODEL")]
     public async Task BindSymbol_UsesNativeHostBindingWithCaseInsensitiveAttributeName(string key)
     {
-        WriteTemplate(NodeV4,
-            $$$"""{"Model":{"type":"bind","binding":"host:func:stack:attribute:{{{key}}}","replaces":"__MODEL__"}}""");
-        using Templater templater = CreateTemplater("node",
-            new Dictionary<string, string> { ["programmingModel"] = "v4" });
+        WriteTemplate(NodeV4, $$$"""{"Model":{"type":"bind","binding":"host:func:stack:attribute:{{{key}}}","replaces":"__MODEL__"}}""");
+        using Templater templater = CreateTemplater("node", new Dictionary<string, string> { ["programmingModel"] = "v4" });
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
         string output = Path.Combine(_root.Path, "output");
 
@@ -199,8 +195,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
-        var create = () => factory.CreateTemplateConstraintAsync(
-            Substitute.For<IEngineEnvironmentSettings>(), cancellation.Token);
+        var create = () => factory.CreateTemplateConstraintAsync(Substitute.For<IEngineEnvironmentSettings>(), cancellation.Token);
 
         await create.Should().ThrowAsync<OperationCanceledException>();
     }

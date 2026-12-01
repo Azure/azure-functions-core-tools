@@ -15,7 +15,8 @@ namespace Azure.Functions.Cli.Configuration;
 /// </remarks>
 internal sealed class ProjectConfigurationJsonProvider(JsonConfigurationSource source) : JsonConfigurationProvider(source)
 {
-    private static readonly JsonDocumentOptions _documentOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+    private static readonly JsonDocumentOptions _documentOptions =
+        new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
 
     public override void Load(Stream stream)
     {

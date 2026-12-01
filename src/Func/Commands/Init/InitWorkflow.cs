@@ -164,8 +164,7 @@ internal sealed class InitWorkflow(
             : ReadOnlyDictionary<string, string>.Empty;
         if (settings.IsAdoptable || settings.HasProjectConfig)
         {
-            (LanguageDescriptor? detected, FunctionsProject? project) = await DetectProjectAsync(
-                directory, stack, cancellationToken);
+            (LanguageDescriptor? detected, FunctionsProject? project) = await DetectProjectAsync(directory, stack, cancellationToken);
             attributes = ReadOnlyDictionary<string, string>.Empty;
             if (project is not null)
             {
@@ -192,8 +191,7 @@ internal sealed class InitWorkflow(
 
         try
         {
-            attributes = StackAttributeRules.Validate(
-                attributes, CliConfigurationPathsOptions.GetProjectConfigPath(directory.Info));
+            attributes = StackAttributeRules.Validate(attributes, CliConfigurationPathsOptions.GetProjectConfigPath(directory.Info));
         }
         catch (ArgumentException ex)
         {
@@ -500,8 +498,7 @@ internal sealed class InitWorkflow(
         => Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken, resolution.Attributes);
 
     private async Task<(LanguageDescriptor? Language, FunctionsProject? Project)> DetectProjectAsync(
-        WorkingDirectory directory,
-        IProjectStack stack, CancellationToken cancellationToken)
+        WorkingDirectory directory, IProjectStack stack, CancellationToken cancellationToken)
     {
         ProjectResolutionResult result = await _projectResolver.ResolveProjectAsync(
             new ProjectResolutionContext(directory, stack), cancellationToken);

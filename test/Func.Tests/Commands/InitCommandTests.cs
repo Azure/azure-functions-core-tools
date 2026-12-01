@@ -4070,8 +4070,7 @@ public class InitCommandTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task Init_FailedCreateOrSetupWithAttributes_PlainRerunIsStillRefused(
-        bool templated, bool detectsAdditionalFact)
+    public async Task Init_FailedCreateOrSetupWithAttributes_PlainRerunIsStillRefused(bool templated, bool detectsAdditionalFact)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string project = Path.Combine(root.Path, "app");
@@ -4092,11 +4091,9 @@ public class InitCommandTests
         }
         FakeProjectInitializer initializer = new("python", [_python], onInitialize: (_, _) => Fail(),
             onConfigure: _ => Fail(), attributes: attributes);
-        Dictionary<string, string> detected = detectsAdditionalFact
-            ? new(attributes) { ["additional"] = "certain" } : attributes;
+        Dictionary<string, string> detected = detectsAdditionalFact ? new(attributes) { ["additional"] = "certain" } : attributes;
         _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
-            .Returns(ProjectResolutionResults.Resolved(
-                new StubFunctionsProject("python", _python, detected), "test"));
+            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python, detected), "test"));
         ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home);
 
         int first = await RunInitAsync(project, [initializer], stack: "python", templaterFactory: factory);
@@ -4155,8 +4152,7 @@ public class InitCommandTests
         var attributes = new Dictionary<string, string> { ["model"] = "v4" };
         FakeProjectInitializer initializer = new("python", [_python], attributes: attributes);
         _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
-            .Returns(ProjectResolutionResults.Resolved(
-                new StubFunctionsProject("python", _python, attributes), "test"));
+            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python, attributes), "test"));
 
         int result = await RunInitAsync(root.Path, [initializer]);
 
@@ -4199,8 +4195,7 @@ public class InitCommandTests
     [InlineData(null, false, 1)]
     [InlineData("v3", true, 1)]
     [InlineData(null, true, 1)]
-    public async Task Init_ProjectConstraint_IsCheckedBeforeCreationAndForceCleanup(
-        string? value, bool force, int expectedExit)
+    public async Task Init_ProjectConstraint_IsCheckedBeforeCreationAndForceCleanup(string? value, bool force, int expectedExit)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string home = Path.Combine(root.Path, "home");
@@ -4220,8 +4215,7 @@ public class InitCommandTests
         component.Instance.Returns(new FuncStackConstraintFactory());
         ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, [component]);
 
-        int result = await RunInitAsync(project, [initializer],
-            stack: "python", force: force, templaterFactory: factory);
+        int result = await RunInitAsync(project, [initializer], stack: "python", force: force, templaterFactory: factory);
 
         result.Should().Be(expectedExit, _interaction.AllOutput);
         initializer.WasInvoked.Should().BeFalse();
@@ -4261,8 +4255,7 @@ public class InitCommandTests
         component.Instance.Returns(new FuncStackConstraintFactory());
         ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, [component]);
 
-        int result = await RunInitAsync(project, [initializer],
-            stack: "python", force: true, templaterFactory: factory);
+        int result = await RunInitAsync(project, [initializer], stack: "python", force: true, templaterFactory: factory);
 
         result.Should().Be(1, _interaction.AllOutput);
         _interaction.AllOutput.Should().Contain("Report this to the template author.");
@@ -4294,8 +4287,7 @@ public class InitCommandTests
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
         component.Instance.Returns(processor);
-        ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(
-            home, supported ? [component] : [], _interaction);
+        ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, supported ? [component] : [], _interaction);
 
         int result = await RunInitAsync(project, [initializer], stack: "python", templaterFactory: factory);
 
@@ -4340,8 +4332,7 @@ public class InitCommandTests
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
         component.Instance.Returns(processor);
-        RootCommand command = [CreateCommand([initializer],
-            TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
+        RootCommand command = [CreateCommand([initializer], TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
 
         Func<Task> invoke = () => command.Parse(["init", project, "--stack", "python"])
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
@@ -4394,8 +4385,7 @@ public class InitCommandTests
         project.Stack.Returns(initializer.Stack);
         project.Language.Returns(_python);
         project.DetectAttributesAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<IReadOnlyDictionary<string, string>>(
-                new IOException("project data unreadable")));
+            .Returns(Task.FromException<IReadOnlyDictionary<string, string>>(new IOException("project data unreadable")));
         _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(project, "test"));
 
@@ -4424,8 +4414,7 @@ public class InitCommandTests
 
         public override FunctionsWorkerReference WorkerReference => _workerReference;
 
-        public override Task<IReadOnlyDictionary<string, string>> DetectAttributesAsync(
-            CancellationToken cancellationToken)
+        public override Task<IReadOnlyDictionary<string, string>> DetectAttributesAsync(CancellationToken cancellationToken)
             => Task.FromResult(attributes ?? ReadOnlyDictionary<string, string>.Empty);
     }
 
