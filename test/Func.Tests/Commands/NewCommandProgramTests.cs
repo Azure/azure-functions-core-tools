@@ -286,9 +286,17 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 json.TryGetProperty("error", out _).Should().BeFalse();
             }
 
-            // The bridge still drops the processor reporter; only dispatcher diagnostics reach stderr.
-            result.StandardOutput.Should().NotContain("Fixture processor output.");
-            result.StandardError.Should().NotContain("Fixture processor output.");
+            const string processorOutput = "Fixture processor output.";
+            result.StandardOutput.Should().NotContain(processorOutput);
+            if (registered)
+            {
+                result.StandardError.Should().Contain(processorOutput);
+            }
+            else
+            {
+                result.StandardError.Should().NotContain(processorOutput);
+            }
+
             CliProcessTestRunner.CliResult plain = await runner.RunAsync(
                 root.FullName, paths.Home, workloads.Home, project.FullName,
                 ["new", "--template", "http", "--name", "PlainOrders"], token);
