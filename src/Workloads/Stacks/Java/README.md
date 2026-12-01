@@ -51,9 +51,15 @@ ZIP layout, and the staging directory contains local settings.
 
 ## Template testing
 
-Run `pwsh ./test/Workloads/Templates/Java.Tests/JavaTemplateBuild.ps1` from the
-repository root to generate and package a project with both trigger types. The
-test requires the .NET SDK, JDK 21, and Maven.
+The template tests run with `dotnet test`. To also package a generated
+project with both trigger types, run the explicit Java integration test:
+
+```bash
+dotnet test test/Workloads/Templates/Java.Tests -- --explicit only --filter-trait Category=Java
+```
+
+The packaging test checks for JDK 21+ and Maven 3.6+, and needs access to Maven
+Central to download dependencies.
 
 ## Status
 
