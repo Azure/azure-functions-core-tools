@@ -22,10 +22,6 @@ JSON stdout is exactly one document with snake_case keys and lowercase status va
 creation it includes `success`, `exit_code`, `error` (failures only), `template`, `name`, `language`, `output_path`,
 `files`, and a single `post_action_status`: `success`, `failure` (any action failed, was unsupported, or threw), or
 `cancelled`. Anything but `success` returns `success: false` and exit code 1 while retaining the created files.
-Pre-creation failures contain only `success: false`, `exit_code`, and `error`. Dispatcher diagnostics go to stderr.
-
-Four dependencies remain: workload and child-process output is discarded until #6002's `WorkloadPostActionProcessor`
-forwards an `IFunctionsReporter` (then JSON mode should send it to stderr); #6002/#6008's post-action stack must expose
-per-action results before JSON can list them; #5963's dispatcher must implement its allow/deny/prompt TODO before
-post-action approval is available; and JSON mode should pass `AllowRunScripts.No` once #6011 lands. See the [JSON
-contract](../docs/templates/architecture.md#func-new-json).
+Pre-creation failures contain only `success: false`, `exit_code`, and `error`. In JSON mode, dispatcher diagnostics
+and output reported by workload post-actions go to stderr. See the [JSON contract](../docs/templates/architecture.md#func-new-json)
+and [post-action follow-ups](../docs/templates/implementation.md#func-new-post-action-follow-ups).

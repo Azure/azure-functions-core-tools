@@ -114,11 +114,9 @@ The initial command slice includes .NET 10 isolated C# and F# project templates,
    function with the Functions Host. With #6009's .NET processor registered, HTTP and Timer creation must add their
    package references and exit zero. Check for collisions before writing the generated files, and verify that
    item-scoped `--force` preserves unrelated files. A failed action or one
-   with no registered processor leaves the file intact, reports the failure, and exits nonzero. JSON mode keeps
-   dispatcher diagnostics on stderr and writes one JSON result to stdout, including created files and the overall
-   post-action status on failure. Workload output visibility (#6002's bridge), per-action results (#6002/#6008's stack),
-   and allow/deny/prompt handling (#5963's dispatcher TODO) remain follow-ups; see [the JSON
-   contract](architecture.md#func-new-json).
+   with no registered processor leaves the file intact, reports the failure, and exits nonzero. In JSON mode, verify
+   that dispatcher diagnostics and workload reporter output go to stderr and that stdout contains one [JSON
+   result](architecture.md#func-new-json), including created files and the overall post-action status on failure.
 
 4. **Check that generated files can be written safely.** The current init route relies on dry-run effects before generation and retains the existing directory-clearing policy for `--force`. Before release, review and test the proposed checks for writing privately rendered files on each supported platform.
 
@@ -127,6 +125,15 @@ The initial command slice includes .NET 10 isolated C# and F# project templates,
 Steps 3 and 4 form one safe command increment: no integrated route may change a destination until it can check paths and prevent unintended overwrites.
 
 This order is a delivery plan, not a mandate for a large framework or a complete catalog before the first engine proof.
+
+### `func new` post-action follow-ups
+
+- **Per-action results (#6002/#6008):** once the dispatcher returns individual results, include each action's outcome
+  in JSON and identify the action that failed or threw.
+- **Run-script policy (#6054/#6088):** `func new` uses the dispatcher's default: ask before running a script on an
+  interactive console (default: no), and decline when confirmation is unavailable. The template and name prompt
+  flags do not set a script policy. Explicit denial for `--format json` and `--non-interactive`, and an
+  `--allow-scripts` opt-in, are follow-ups.
 
 ## Stack template selection
 
