@@ -116,10 +116,11 @@ verified archive under the managed provider's packages directory. The engine
 owns registration, mounting, discovery, and persistence; the CLI does not
 snapshot or rewrite its hive. Temporary staging files are removed after the
 verified archive is moved into place, with orphaned files replaceable after an
-interrupted install. The archive filename is a fixed-length hash of the stored
-package ID and normalized version, avoiding ambiguous or filesystem-dependent
-names. Reopening the hive validates the filename and physical parent directory
-while retaining the engine's serialized mount path.
+interrupted install. Archives use the readable `<package ID>.<version>.nupkg`
+format used by `dotnet new`. Distinct package identities can produce the same
+filename, including through filesystem normalization, so installing one can
+replace another's archive. Reopening the hive trusts and retains the engine's
+serialized mount path, as `dotnet new` does.
 
 The engine uninstalls an existing version before installing its replacement.
 Version and feed validation happen before invoking the managed provider, but
@@ -160,9 +161,9 @@ precedence policy.
 ## Engine boundary and failure safety
 
 Use the same func hive and DI-registered engine components as installed-template
-discovery. Keep the command-scoped `Templater` boundary limited to engine
-primitives. `TemplatePackageService` resolves the feed and version, handles
-same-version no-ops, and delegates to the managed provider. The installer owns
+discovery. `TemplateCatalog.ResolvePackageAsync` validates the package ID and
+feed and resolves an exact version. The command-scoped `Templater` then handles
+same-version no-ops and delegates to the managed provider. The installer owns
 archive acquisition and verification. Keep managed providers, installers, and engine package objects
 internal. Do not maintain a second package registry or directly rewrite
 Microsoft.TemplateEngine's private persistence schema.
@@ -207,8 +208,8 @@ Focused coverage must establish:
 - Serialized identity/version/source round trips, credential URL rejection,
   orphaned-file replacement, cancellation, and failed replacement without
   restoration of the prior package.
-- Independent storage for distinct package identities, and filesystem-aware
-  hive path aliases across Windows, Linux, and macOS.
+- Readable package archive names and hive path aliases across Windows, Linux,
+  and macOS.
 
 For the implementation layers, run relevant tests and a strict Release build
 before publishing. Failed or

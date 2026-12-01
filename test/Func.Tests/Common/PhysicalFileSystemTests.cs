@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Microsoft.Extensions.FileProviders;
 
 namespace Azure.Functions.Cli.Tests.Common;
 
@@ -52,116 +53,23 @@ public sealed class PhysicalFileSystemTests : IDisposable
     }
 
     [Fact]
-    public void AreSameDirectory_DifferentPathsToSameDirectory_ReturnsTrue()
+    public void GetFileInfo_ExistingFile_ReturnsPhysicalPathAndFreshMetadata()
     {
-        string alias = Path.Combine(_tempDirectory, ".");
+        // Arrange
+        string path = Path.Combine(_tempDirectory, "package.nupkg");
+        File.WriteAllText(path, string.Empty);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-10));
 
-        _fileSystem.AreSameDirectory(_tempDirectory, alias).Should().BeTrue();
-    }
+        // Act
+        IFileInfo first = _fileSystem.GetFileInfo(path);
+        DateTime firstLastModified = first.LastModified.UtcDateTime;
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+        IFileInfo second = _fileSystem.GetFileInfo(path);
 
-    [Fact]
-    public void AreSameDirectory_DifferentDirectories_ReturnsFalse()
-    {
-        string first = Path.Combine(_tempDirectory, "first");
-        string second = Path.Combine(_tempDirectory, "second");
-        Directory.CreateDirectory(first);
-        Directory.CreateDirectory(second);
-
-        _fileSystem.AreSameDirectory(first, second).Should().BeFalse();
-    }
-
-    [Fact]
-    public void AreSameDirectory_CaseAlias_UsesFilesystemSemantics()
-    {
-        string path = Path.Combine(_tempDirectory, "MixedCase");
-        string alias = Path.Combine(_tempDirectory, "mixedcase");
-        Directory.CreateDirectory(path);
-
-        if (Directory.Exists(alias))
-        {
-            _fileSystem.AreSameDirectory(path, alias).Should().BeTrue();
-        }
-        else
-        {
-            Directory.CreateDirectory(alias);
-            _fileSystem.AreSameDirectory(path, alias).Should().BeFalse();
-        }
-    }
-
-    [Fact]
-    public void AreSameDirectory_UnicodeNormalizationAlias_UsesFilesystemSemantics()
-    {
-        string path = Path.Combine(_tempDirectory, "caf\u00e9");
-        string alias = Path.Combine(_tempDirectory, "cafe\u0301");
-        Directory.CreateDirectory(path);
-
-        if (Directory.Exists(alias))
-        {
-            _fileSystem.AreSameDirectory(path, alias).Should().BeTrue();
-        }
-        else
-        {
-            Directory.CreateDirectory(alias);
-            _fileSystem.AreSameDirectory(path, alias).Should().BeFalse();
-        }
-    }
-
-    [Fact]
-    public void AreSameDirectory_DirectorySymbolicLink_ResolvesTarget()
-    {
-        string target = Path.Combine(_tempDirectory, "target");
-        string link = Path.Combine(_tempDirectory, "link");
-        Directory.CreateDirectory(target);
-        try
-        {
-            Directory.CreateSymbolicLink(link, target);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Assert.Skip($"Symbolic links are not available in this environment: {ex.Message}");
-        }
-
-        _fileSystem.AreSameDirectory(target, link).Should().BeTrue();
-    }
-
-    [Fact]
-    public void AreSameDirectory_LongPath_ResolvesDirectory()
-    {
-        string path = _tempDirectory;
-        for (int i = 0; i < 5; i++)
-        {
-            path = Path.Combine(path, new string((char)('a' + i), 50));
-        }
-
-        Directory.CreateDirectory(path);
-
-        _fileSystem.AreSameDirectory(path, Path.Combine(path, ".")).Should().BeTrue();
-    }
-
-    [Fact]
-    public void AreSameDirectory_MissingOrNonDirectoryPath_Throws()
-    {
-        string file = Path.Combine(_tempDirectory, "file");
-        string missing = Path.Combine(_tempDirectory, "missing");
-        File.WriteAllText(file, string.Empty);
-
-        Action nonDirectory = () => _fileSystem.AreSameDirectory(_tempDirectory, file);
-        Action nonexistent = () => _fileSystem.AreSameDirectory(_tempDirectory, missing);
-
-        nonDirectory.Should().Throw<IOException>();
-        nonexistent.Should().Throw<IOException>();
-    }
-
-    [Theory]
-    [InlineData(null, "directory", "firstPath")]
-    [InlineData("directory", null, "secondPath")]
-    [InlineData("", "directory", "firstPath")]
-    [InlineData("directory", " ", "secondPath")]
-    public void AreSameDirectory_InvalidArgument_Throws(string? first, string? second, string parameter)
-    {
-        Action act = () => _fileSystem.AreSameDirectory(first!, second!);
-
-        act.Should().Throw<ArgumentException>().WithParameterName(parameter);
+        // Assert
+        first.PhysicalPath.Should().Be(Path.GetFullPath(path));
+        firstLastModified.Should().BeBefore(second.LastModified.UtcDateTime);
+        second.LastModified.UtcDateTime.Should().Be(File.GetLastWriteTimeUtc(path));
     }
 
     [Fact]

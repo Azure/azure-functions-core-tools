@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
@@ -8,6 +9,7 @@ using Microsoft.TemplateEngine.Abstractions.TemplateFiltering;
 using Microsoft.TemplateEngine.Edge;
 using Microsoft.TemplateEngine.Edge.Settings;
 using Microsoft.TemplateEngine.Utils;
+using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Templates.Engine;
 
@@ -100,18 +102,62 @@ internal sealed class Templater : IDisposable
         return _packageManager.GetManagedTemplatePackagesAsync(true, cancellationToken);
     }
 
-    internal async Task<InstallResult> InstallAsync(InstallRequest request, CancellationToken cancellationToken)
+    /// <summary>
+    /// Installs a resolved NuGet template package, replacing any other installed version and recording its feed.
+    /// </summary>
+    /// <remarks>
+    /// The engine removes the previous version before downloading the new one, so a failed replacement leaves neither.
+    /// </remarks>
+    /// <exception cref="TemplatePackageException">Installation failed.</exception>
+    /// <exception cref="IOException">Access to the template hive failed.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the template hive was denied.</exception>
+    public async Task<TemplatePackageInstallResult> InstallPackageAsync(
+        TemplatePackageReference package, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(package);
+
+        TemplateNuGetPackage? previous = await FindPackageAsync(package.Id, cancellationToken);
+        if (previous is not null && NuGetVersion.Parse(previous.Version!) == package.Version)
+        {
+            return TemplatePackageInstallResult.AlreadyInstalled;
+        }
+
+        InstallRequest request = new(previous?.Identifier ?? package.Id, package.Version.ToNormalizedString(),
+            details: new Dictionary<string, string> { [TemplateNuGetPackage.SourceKey] = package.Source });
         IManagedTemplatePackageProvider provider = _packageManager.GetBuiltInManagedProvider(InstallationScope.Global);
-        IReadOnlyList<InstallResult> results = await provider.InstallAsync([request], cancellationToken);
-        return results.Single();
+        InstallResult result = (await provider.InstallAsync([request], cancellationToken)).Single();
+        if (!result.Success)
+        {
+            throw new TemplatePackageException(
+                $"Could not install '{package.Id}'. {result.ErrorMessage} Any previous version may have been removed; retry installation.");
+        }
+
+        return TemplatePackageInstallResult.Installed;
     }
 
-    internal async Task<UninstallResult> UninstallAsync(IManagedTemplatePackage package, CancellationToken cancellationToken)
+    /// <summary>
+    /// Removes an installed NuGet template package without contacting a feed.
+    /// </summary>
+    /// <exception cref="TemplatePackageException">The package is not installed or removal failed.</exception>
+    /// <exception cref="IOException">Access to the template hive failed.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the template hive was denied.</exception>
+    public async Task UninstallPackageAsync(string packageId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        IReadOnlyList<UninstallResult> results = await package.ManagedProvider.UninstallAsync([package], cancellationToken);
-        return results.Single();
+        TemplateCatalog.ValidatePackageId(packageId);
+
+        TemplateNuGetPackage package = await FindPackageAsync(packageId, cancellationToken)
+            ?? throw new TemplatePackageException(
+                $"Template package '{packageId}' is not installed. Supply its NuGet package ID, not a template name.");
+        UninstallResult result = (await package.ManagedProvider.UninstallAsync([package], cancellationToken)).Single();
+        if (!result.Success)
+        {
+            throw new TemplatePackageException($"Could not uninstall '{packageId}'. {result.ErrorMessage}");
+        }
     }
+
+    private async Task<TemplateNuGetPackage?> FindPackageAsync(string packageId, CancellationToken cancellationToken)
+        => (await GetManagedPackagesAsync(cancellationToken)).OfType<TemplateNuGetPackage>()
+            .SingleOrDefault(package => string.Equals(package.Identifier, packageId, StringComparison.OrdinalIgnoreCase));
 }

@@ -22,7 +22,6 @@ internal static class TemplateCatalogRegistration
         services.AddSingleton<TemplateCatalog>();
         services.AddSingleton<TemplateSearch>();
         services.AddSingleton<TemplatePackageVerifier>();
-        services.AddSingleton<TemplatePackageService>();
         services.AddTemplateComponent<IInstallerFactory, TemplateNuGetInstallerFactory>();
         return services;
     }

@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.Extensions.FileProviders;
+
 namespace Azure.Functions.Cli.Common;
 
 /// <summary>
@@ -95,15 +97,6 @@ internal interface IFileSystem
     public bool DirectoryExists(string path);
 
     /// <summary>
-    /// Determines whether two paths refer to the same physical directory.
-    /// </summary>
-    /// <param name="firstPath">The first directory path.</param>
-    /// <param name="secondPath">The second directory path.</param>
-    /// <returns><see langword="true"/> if both paths identify the same directory.</returns>
-    /// <exception cref="IOException">A directory identity could not be read.</exception>
-    public bool AreSameDirectory(string firstPath, string secondPath);
-
-    /// <summary>
     /// Creates a directory (and any missing parents) at <paramref name="path"/>.
     /// </summary>
     /// <param name="path">The path of the directory to create.</param>
@@ -153,6 +146,13 @@ internal interface IFileSystem
     /// <param name="path">The path of the file or directory to inspect.</param>
     /// <returns>The last write time in UTC.</returns>
     public DateTime GetLastWriteTimeUtc(string path);
+
+    /// <summary>
+    /// Returns metadata for the file at <paramref name="path"/>.
+    /// </summary>
+    /// <param name="path">The path of the file to inspect.</param>
+    /// <returns>Metadata for the file.</returns>
+    public IFileInfo GetFileInfo(string path);
 
     /// <summary>
     /// Follows the file symbolic link at <paramref name="path"/> to its final target.

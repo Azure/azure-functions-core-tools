@@ -1,8 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Security.Cryptography;
-using System.Text;
 using Azure.Functions.Cli.Common;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
@@ -70,13 +68,13 @@ internal sealed class FuncTemplateNugetInstaller(
 
             _fileSystem.CreateDirectory(_installPath);
             using TempDirectory staging = _fileSystem.CreateTempDirectory(_installPath);
-            string stagedPath = Path.Combine(staging.Path, "package.nupkg");
+            string stagedPath = Path.Combine(staging.Path, $"{installRequest.PackageIdentifier}.{version}.nupkg");
             await _fileSystem.SaveStreamToFileAsync(stagedPath, archive, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             string path = GetPackagePath(installRequest.PackageIdentifier, version);
             // Replace orphaned files from interrupted installs, not registered packages.
             _fileSystem.MoveFile(stagedPath, path, overwrite: true);
-            TemplateNuGetPackage package = new(this, provider, _fileSystem, path,
+            TemplateNuGetPackage package = new(this, provider, _fileSystem.GetFileInfo(path),
                 installRequest.PackageIdentifier, version.ToNormalizedString(), source);
             return InstallResult.CreateSuccess(installRequest, package, []);
         }
@@ -177,13 +175,13 @@ internal sealed class FuncTemplateNugetInstaller(
             || !data.Details.TryGetValue(TemplateNuGetPackage.PackageIdKey, out string? id)
             || !data.Details.TryGetValue(TemplateNuGetPackage.VersionKey, out string? version)
             || !data.Details.TryGetValue(TemplateNuGetPackage.SourceKey, out string? source)
-            || !PackageIdValidator.IsValidPackageId(id) || !NuGetVersion.TryParse(version, out NuGetVersion? parsed)
-            || !IsPackagePath(data.MountPointUri, id, parsed))
+            || !PackageIdValidator.IsValidPackageId(id) || !NuGetVersion.TryParse(version, out NuGetVersion? parsed))
         {
-            throw new ArgumentException("The managed template package has invalid installer, identity, version, source, or path data.", nameof(data));
+            throw new ArgumentException("The managed template package has invalid installer, identity, version, or source data.", nameof(data));
         }
 
-        return new TemplateNuGetPackage(this, provider, _fileSystem, data.MountPointUri, id, parsed.ToNormalizedString(), source);
+        return new TemplateNuGetPackage(this, provider, _fileSystem.GetFileInfo(data.MountPointUri),
+            id, parsed.ToNormalizedString(), source);
     }
 
     internal static void ValidateSource(string source)
@@ -197,26 +195,7 @@ internal sealed class FuncTemplateNugetInstaller(
     }
 
     private string GetPackagePath(string id, NuGetVersion version)
-    {
-        byte[] identity = Encoding.UTF8.GetBytes($"{id}\0{version.ToNormalizedString()}");
-        string hash = Convert.ToHexStringLower(SHA256.HashData(identity));
-        return Path.Combine(_installPath, $"pkg-{hash}.nupkg");
-    }
-
-    private bool IsPackagePath(string actualPath, string id, NuGetVersion version)
-    {
-        string expectedPath = GetPackagePath(id, version);
-        if (string.Equals(actualPath, expectedPath, StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        string? actualDirectory = Path.GetDirectoryName(actualPath);
-        string? expectedDirectory = Path.GetDirectoryName(expectedPath);
-        return actualDirectory is not null && expectedDirectory is not null
-            && string.Equals(Path.GetFileName(actualPath), Path.GetFileName(expectedPath), StringComparison.Ordinal)
-            && _fileSystem.AreSameDirectory(actualDirectory, expectedDirectory);
-    }
+        => Path.Combine(_installPath, $"{id}.{version.ToNormalizedString()}.nupkg");
 
     private TemplateNuGetPackage RequirePackage(IManagedTemplatePackage package)
     {

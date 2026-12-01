@@ -86,20 +86,8 @@ jobs:
       - name: Qualify dashboard, input, clipboard, and template package lifecycle
         run: >-
           dotnet test test/Func.Tests/Func.Tests.csproj -c Release -p:CI=true --verbosity quiet
-          --filter "FullyQualifiedName~Console.Terminal|FullyQualifiedName~Console.Clipboard|FullyQualifiedName~Hosting.Dashboard|FullyQualifiedName~FullScreenInputHandoffTests|FullyQualifiedName~ConsoleInterruptCoordinatorTests|FullyQualifiedName~RunInvocationPolicyTests|FullyQualifiedName~ProcessRunnerTests|FullyQualifiedName~Templates.Packages.TemplatePackageServiceTests|FullyQualifiedName~Common.PhysicalFileSystemTests"
+          --filter "FullyQualifiedName~Console.Terminal|FullyQualifiedName~Console.Clipboard|FullyQualifiedName~Hosting.Dashboard|FullyQualifiedName~FullScreenInputHandoffTests|FullyQualifiedName~ConsoleInterruptCoordinatorTests|FullyQualifiedName~RunInvocationPolicyTests|FullyQualifiedName~ProcessRunnerTests|FullyQualifiedName~Templates.Packages.TemplatePackageLifecycleTests"
           --report-gh
-      - name: Qualify template packages on case-sensitive APFS
-        shell: bash
-        run: |
-          image="$RUNNER_TEMP/func-template-case-sensitive.sparseimage"
-          mount="$RUNNER_TEMP/func-template-case-sensitive"
-          mkdir "$mount"
-          hdiutil create -type SPARSE -fs 'Case-sensitive APFS' -size 256m -volname FuncTemplateTests "$image" >/dev/null
-          hdiutil attach "$image" -mountpoint "$mount" -nobrowse -quiet
-          trap 'hdiutil detach "$mount" -quiet && rm -f "$image" && rmdir "$mount"' EXIT
-          TMPDIR="$mount" dotnet test test/Func.Tests/Func.Tests.csproj -c Release --no-build --no-restore -p:CI=true --verbosity quiet \
-            --filter "FullyQualifiedName~Templates.Packages.TemplatePackageServiceTests|FullyQualifiedName~Common.PhysicalFileSystemTests" \
-            --report-gh
       - name: Preserve native evidence
         if: always()
         uses: actions/upload-artifact@v4

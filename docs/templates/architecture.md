@@ -294,9 +294,11 @@ manages independently packaged templates rather than using the historical
 implemented. The NuGet catalog and package lifecycle APIs are implemented;
 CLI integration remains a later layer.
 
-`Templater` exposes engine primitives for listing and managed package operations.
-`TemplatePackageService` resolves the feed and exact version before calling the
-managed provider and returns an explicit installed/already-installed result.
+`TemplateCatalog.ResolvePackageAsync` validates the package ID and feed and
+resolves an exact version. `Templater.InstallPackageAsync` takes that resolved
+package, calls the managed provider, and returns an explicit
+installed/already-installed result; `Templater.UninstallPackageAsync` removes an
+installed package by ID.
 `TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
 its `IInstaller` / `ISerializableInstaller` implementation downloads through
 `TemplateCatalog`, verifies signed archive integrity and package identity/type,
@@ -341,7 +343,7 @@ This document defines the proposed initial contract. Archived task lists are not
 | `func init` | Retain existing Stack selection, adoption/repair and configuration behavior. Occupied non-project targets preserve safe files. Public template selection, new noninteractive/dry-run options, template-first UX, a general action framework and removal of working initializers are deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Raw validation and fail-closed evaluation belong to the separate constraints increment. They do not block the initial constraint-free .NET/HTTP slice. Installer preflight and producer-specific rules are deferred with those workflows. |
-| Package lifecycle | The `TemplatePackageService` API acquires packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall` commands remain deferred. Search uses a separate CDN-backed index, currently an unavailable stub. |
+| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall` commands remain deferred. Search uses a separate CDN-backed index, currently an unavailable stub. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |
 

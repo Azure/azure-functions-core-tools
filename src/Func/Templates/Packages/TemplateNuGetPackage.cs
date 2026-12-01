@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 
@@ -16,20 +16,21 @@ internal sealed class TemplateNuGetPackage : IManagedTemplatePackage
     internal const string PackageIdKey = "PackageId";
     internal const string VersionKey = "Version";
 
-    private readonly IFileSystem _fileSystem;
+    private readonly IFileInfo _fileInfo;
 
     public TemplateNuGetPackage(
-        IInstaller installer, IManagedTemplatePackageProvider provider, IFileSystem fileSystem,
-        string path, string packageId, string version, string source)
+        IInstaller installer, IManagedTemplatePackageProvider provider, IFileInfo fileInfo,
+        string packageId, string version, string source)
     {
         Installer = installer ?? throw new ArgumentNullException(nameof(installer));
         ManagedProvider = provider ?? throw new ArgumentNullException(nameof(provider));
-        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        _fileInfo = fileInfo ?? throw new ArgumentNullException(nameof(fileInfo));
         TemplateCatalog.ValidatePackageId(packageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         FuncTemplateNugetInstaller.ValidateSource(source);
-        MountPointUri = path;
+        MountPointUri = _fileInfo.PhysicalPath
+            ?? throw new ArgumentException("The template package must have a physical path.", nameof(fileInfo));
+        ArgumentException.ThrowIfNullOrWhiteSpace(MountPointUri);
         Identifier = packageId;
         Version = version;
         Source = source;
@@ -48,7 +49,7 @@ internal sealed class TemplateNuGetPackage : IManagedTemplatePackage
     public string MountPointUri { get; }
 
     /// <inheritdoc />
-    public DateTime LastChangeTime => _fileSystem.GetLastWriteTimeUtc(MountPointUri);
+    public DateTime LastChangeTime => _fileInfo.LastModified.UtcDateTime;
 
     /// <inheritdoc />
     public string Identifier { get; }
