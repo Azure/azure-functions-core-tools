@@ -4268,10 +4268,7 @@ public class InitCommandTests
         public IProjectStack Stack { get; } = new TestProjectStack(stack, displayName ?? stack, workerRuntime,
             supportedLanguages ?? [new(stack, stack)])
         {
-            Descriptor = new(stack, workerRuntime ?? stack, displayName ?? stack)
-            {
-                NewProjectAttributes = attributes ?? ReadOnlyDictionary<string, string>.Empty,
-            },
+            Attributes = attributes ?? ReadOnlyDictionary<string, string>.Empty,
         };
 
         public bool WasInvoked { get; private set; }
