@@ -35,9 +35,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         JsonObject? stack = GetStack(root);
         return new(HasProjectConfig: true,
             StackIdentifier: GetString(stack, CliConfigurationNames.StackRuntimeKey),
-            Language: GetString(stack, CliConfigurationNames.StackLanguageKey),
-            InitializationPending: ReadInitializationPending(root,
-                CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory)));
+            Language: GetString(stack, CliConfigurationNames.StackLanguageKey));
     }
 
     public IReadOnlyDictionary<string, string> ReadAttributes(DirectoryInfo projectDirectory)
@@ -75,13 +73,13 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
     }
 
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        CancellationToken cancellationToken, bool initializationPending = false)
+        CancellationToken cancellationToken)
         => CreateWithAttributesAsync(projectDirectory, stack, language,
-            ReadOnlyDictionary<string, string>.Empty, cancellationToken, initializationPending);
+            ReadOnlyDictionary<string, string>.Empty, cancellationToken);
 
     public async Task CreateWithAttributesAsync(DirectoryInfo projectDirectory, IProjectStack stack,
         LanguageDescriptor? language, IReadOnlyDictionary<string, string> attributes,
-        CancellationToken cancellationToken, bool initializationPending = false)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
         ArgumentNullException.ThrowIfNull(attributes);
@@ -104,10 +102,6 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
 
         JsonObject root = new() { [CliConfigurationNames.StackSectionName] = section };
-        if (initializationPending)
-        {
-            root[CliConfigurationNames.InitializationPendingKey] = true;
-        }
 
         // Never replace a config created by another invocation after our initial read.
         string staging = $"{path}.{Guid.NewGuid():N}";
@@ -126,106 +120,32 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
     }
 
-    public async Task CompleteInitializationAsync(DirectoryInfo directory, IProjectStack stack,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(stack);
-        cancellationToken.ThrowIfCancellationRequested();
-        string path = CliConfigurationPathsOptions.GetProjectConfigPath(directory);
-        JsonObject? root = ReadRoot(directory);
-        if (root is null || !ReadInitializationPending(root, path)
-            || !string.Equals(GetString(GetStack(root), CliConfigurationNames.StackRuntimeKey),
-                stack.Descriptor.Identifier, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ProjectStackConfigurationException(
-                $"Project config '{path}' changed before initialization could finish. Nothing was changed.");
-        }
-
-        string key = root.Select(property => property.Key)
-            .Single(key => key.Equals(CliConfigurationNames.InitializationPendingKey,
-                StringComparison.OrdinalIgnoreCase));
-        root.Remove(key);
-        await WriteUpdateAsync(path, root, cancellationToken);
-    }
-
     public async Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
         LanguageDescriptor language, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(language);
-        await AddMissingFactsAsync(projectDirectory, stack, language, ReadOnlyDictionary<string, string>.Empty,
-            cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public async Task<bool> AddMissingFactsAsync(
-        DirectoryInfo directory, IProjectStack stack, LanguageDescriptor? language,
-        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken)
-    {
         ArgumentNullException.ThrowIfNull(stack);
-        ArgumentNullException.ThrowIfNull(attributes);
+        ArgumentNullException.ThrowIfNull(language);
         cancellationToken.ThrowIfCancellationRequested();
-        string path = CliConfigurationPathsOptions.GetProjectConfigPath(directory);
-        IReadOnlyDictionary<string, string> detected = ValidateAttributes(attributes, path);
-        JsonObject? root = ReadRoot(directory);
-        JsonObject? section = root is null ? null : GetStack(root);
-        if (root is not null && ReadInitializationPending(root, path))
+        LanguageDescriptor supported = GetDeclaredLanguage(stack, language);
+        if (stack.SupportedLanguages.Count < 2)
         {
-            throw new ProjectStackConfigurationException(
-                $"Initialization of '{path}' did not finish. Repair cannot complete a partly created project. " +
-                "Use 'func init --force' to start over; it deletes existing project files.");
+            throw new ProjectStackConfigurationException($"Stack '{stack.Descriptor.Identifier}' does not require a persisted language.");
         }
 
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
+        JsonObject? root = ReadRoot(projectDirectory);
+        JsonObject? section = root is null ? null : GetStack(root);
         if (section is null
             || !string.Equals(GetString(section, CliConfigurationNames.StackRuntimeKey),
                 stack.Descriptor.Identifier, StringComparison.OrdinalIgnoreCase)
-            || (language is not null && GetString(section, CliConfigurationNames.StackLanguageKey) is not null))
+            || GetString(section, CliConfigurationNames.StackLanguageKey) is not null)
         {
             throw new ProjectStackConfigurationException(
-                $"Project config '{path}' changed before it could be completed. Re-run 'func init'.");
+                $"Project config '{path}' changed before its language could be completed. Re-run 'func init'.");
         }
 
-        if (language is not null)
-        {
-            language = GetDeclaredLanguage(stack, language);
-            if (stack.SupportedLanguages.Count < 2)
-            {
-                throw new ProjectStackConfigurationException(
-                    $"Stack '{stack.Descriptor.Identifier}' does not require a persisted language.");
-            }
-        }
-
-        IReadOnlyDictionary<string, string> stored = ReadAttributes(section, path);
-        Dictionary<string, string> merged = new(stored, StringComparer.OrdinalIgnoreCase);
-        foreach ((string name, string value) in detected)
-        {
-            if (stored.TryGetValue(name, out string? existing)
-                && !string.Equals(existing, value, StringComparison.Ordinal))
-            {
-                throw new ProjectStackConfigurationException(
-                    $"Attribute '{name}' in '{path}' is '{existing}', but the project declares '{value}'. " +
-                    "Resolve the disagreement before running 'func init' again. Nothing was changed.");
-            }
-
-            merged.TryAdd(name, value);
-        }
-
-        if (merged.Count == stored.Count && language is null)
-        {
-            return false;
-        }
-
-        if (merged.Count > stored.Count)
-        {
-            SetProperty(section, "attributes", JsonSerializer.SerializeToNode(merged));
-        }
-
-        if (language is not null)
-        {
-            SetProperty(section, CliConfigurationNames.StackLanguageKey,
-                JsonValue.Create(language.LanguageIdentifier));
-        }
+        SetProperty(section, CliConfigurationNames.StackLanguageKey, JsonValue.Create(supported.LanguageIdentifier));
         await WriteUpdateAsync(path, root!, cancellationToken);
-        return true;
     }
 
     private async Task WriteUpdateAsync(string path, JsonObject root, CancellationToken cancellationToken)
@@ -239,19 +159,6 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         {
             throw new ProjectStackConfigurationException($"Could not update '{path}': {ex.Message}", ex);
         }
-    }
-
-    private static bool ReadInitializationPending(JsonObject root, string path)
-    {
-        if (!TryGetProperty(root, CliConfigurationNames.InitializationPendingKey, out JsonNode? node))
-        {
-            return false;
-        }
-
-        return node is JsonValue value && value.TryGetValue(out bool pending) ? pending
-            : throw new ProjectStackConfigurationException(
-                $"The '{CliConfigurationNames.InitializationPendingKey}' property in '{path}' must be a boolean. " +
-                "Restore a valid configuration from a backup before running 'func init' again.");
     }
 
     private static IReadOnlyDictionary<string, string> ReadAttributes(JsonObject? section, string path)

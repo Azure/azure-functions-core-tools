@@ -2106,8 +2106,7 @@ public class InitCommandTests
                     Arg.Any<DirectoryInfo>(),
                     Arg.Any<IProjectStack>(),
                     Arg.Any<LanguageDescriptor?>(),
-                    Arg.Any<CancellationToken>(),
-                    initializationPending: true)
+                    Arg.Any<CancellationToken>())
                 .Returns(
                     _ => Task.FromException(new ProjectStackConfigurationException(
                         "Could not create 'x': The disk is full.", new IOException("The disk is full."))),
@@ -2272,8 +2271,7 @@ public class InitCommandTests
                 Arg.Is<DirectoryInfo>(directory => directory.FullName == Path.GetFullPath(project)),
                 initializer.Stack,
                 _python,
-                Arg.Any<CancellationToken>(),
-                initializationPending: route is "template" or "legacy");
+                Arg.Any<CancellationToken>());
             await configuration.Received(1 - creates).AddMissingLanguageAsync(
                 Arg.Any<DirectoryInfo>(), initializer.Stack, _python, Arg.Any<CancellationToken>());
             Directory.Exists(Path.Combine(project, ".func")).Should().BeFalse();
@@ -3240,9 +3238,6 @@ public class InitCommandTests
             _interaction.AllOutput);
         lines.Should().NotContain(line => line.Contains("adopted", StringComparison.OrdinalIgnoreCase));
         lines.Should().NotContain(line => line.Contains("Project initialized for"));
-        lines.Should().Contain(
-            "HINT: The previous initialization did not finish. Repair cannot complete a partly created project. " +
-            "--force deletes everything in the folder except .git.");
     }
 
     private void AssertConfigSaveFailureReported(bool force)
@@ -3908,6 +3903,8 @@ public class InitCommandTests
         new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider())
             .ReadAttributes(new DirectoryInfo(project))["model"].Should().Be("v4");
         AssertExistingProjectRefused(nextLine);
+        _interaction.Lines.Skip(nextLine).Any(line => line.Contains("\"additional\": \"certain\""))
+            .Should().Be(detectsAdditionalFact, _interaction.AllOutput);
     }
 
     [Theory]
@@ -3933,10 +3930,10 @@ public class InitCommandTests
     }
 
     [Theory]
-    [InlineData(null, 0)]
-    [InlineData("v3", 1)]
-    [InlineData("V4", 1)]
-    public async Task Init_Repair_AddsMissingFactsButNeverOverwrites(string? value, int expectedExit)
+    [InlineData(null)]
+    [InlineData("v3")]
+    [InlineData("V4")]
+    public async Task Init_ExistingConfig_ReportsMissingAttributesWithoutAddingThem(string? value)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         Directory.CreateDirectory(Path.Combine(root.Path, ".func"));
@@ -3954,23 +3951,37 @@ public class InitCommandTests
 
         int result = await RunInitAsync(root.Path, [initializer]);
 
-        result.Should().Be(expectedExit, _interaction.AllOutput);
+        result.Should().Be(1, _interaction.AllOutput);
+        File.ReadAllText(configPath).Should().Be(original);
         File.ReadAllText(userFile).Should().Be("user data");
         initializer.WasInvoked.Should().BeFalse();
         initializer.ConfigureCount.Should().Be(0);
-        if (value is null)
-        {
-            new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider())
-                .ReadAttributes(new DirectoryInfo(root.Path))["model"].Should().Be("v4");
-            using var document = JsonDocument.Parse(File.ReadAllText(configPath));
-            document.RootElement.GetProperty("keep").GetBoolean().Should().BeTrue();
-        }
-        else
-        {
-            File.ReadAllText(configPath).Should().Be(original);
-            _interaction.AllOutput.Should().Contain($"'{value}'").And.Contain("'v4'")
-                .And.Contain("Nothing was changed");
-        }
+        AssertExistingProjectRefused(0);
+        _interaction.AllOutput.Contains("\"model\": \"v4\"").Should().Be(value is null, _interaction.AllOutput);
+    }
+
+    [Fact]
+    public async Task Init_CompletingLanguage_ReportsMissingAttributesWithoutAddingThem()
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        Directory.CreateDirectory(Path.Combine(root.Path, ".func"));
+        string configPath = Path.Combine(root.Path, ".func", "config.json");
+        File.WriteAllText(configPath, """{"stack":{"runtime":"python"}}""");
+        var attributes = new Dictionary<string, string> { ["model"] = "v4" };
+        FakeProjectInitializer initializer = new("python", [_python, _typescript], attributes: attributes);
+        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python, attributes), "test"));
+
+        int result = await RunInitAsync(root.Path, [initializer]);
+
+        result.Should().Be(0, _interaction.AllOutput);
+        ProjectStackConfiguration configuration = new(new PhysicalFileSystem(), new LocalSettingsProvider());
+        configuration.Read(new DirectoryInfo(root.Path)).Language.Should().Be(_python.LanguageIdentifier);
+        configuration.ReadAttributes(new DirectoryInfo(root.Path)).Should().BeEmpty();
+        _interaction.Lines.Should().Contain(
+            $"HINT: {CliConfigurationPathsOptions.ProjectConfigDisplayPath} doesn't record attributes detected in this " +
+            "project, and func init doesn't add them to an existing project. To record them, add \"model\": \"v4\" " +
+            "to the \"attributes\" object inside \"stack\", creating that object if it's missing.");
     }
 
     [Theory]
@@ -4054,7 +4065,7 @@ public class InitCommandTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task Init_FailedOrUnsupportedPostAction_CompletesInitialization(bool supported)
+    public async Task Init_FailedOrUnsupportedPostAction_RunsSetupAndExitsOne(bool supported)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string home = Path.Combine(root.Path, "home");
@@ -4065,8 +4076,7 @@ public class InitCommandTests
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ =>
         {
-            using var pending = JsonDocument.Parse(File.ReadAllText(config));
-            pending.RootElement.GetProperty("initializationPending").GetBoolean().Should().BeTrue();
+            File.Exists(config).Should().BeTrue();
             File.ReadAllText(Path.Combine(project, "app.txt")).Should().Be("net10.0");
         });
         ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
@@ -4084,15 +4094,22 @@ public class InitCommandTests
         initializer.ConfigureCount.Should().Be(1);
         initializer.WasInvoked.Should().BeFalse();
         File.ReadAllText(Path.Combine(project, "app.txt")).Should().Be("net10.0");
-        using var document = JsonDocument.Parse(File.ReadAllText(config));
-        document.RootElement.TryGetProperty("initializationPending", out _).Should().BeFalse();
+        string written = File.ReadAllText(config);
         _interaction.AllOutput.Should().Contain("Restore dependencies manually.")
             .And.Contain("The project was created, but post-creation actions did not complete successfully.")
             .And.NotContain("Project initialized for");
+
+        int nextLine = _interaction.Lines.Count;
+        int rerun = await RunInitAsync(project, [initializer], stack: "python", templaterFactory: factory);
+
+        rerun.Should().Be(1, _interaction.AllOutput);
+        initializer.ConfigureCount.Should().Be(1);
+        File.ReadAllText(config).Should().Be(written);
+        AssertExistingProjectRefused(nextLine);
     }
 
     [Fact]
-    public async Task Init_CancelledPostAction_KeepsInitializationPending()
+    public async Task Init_CancelledPostAction_PlainRerunIsRefused()
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string home = Path.Combine(root.Path, "home");
@@ -4107,8 +4124,7 @@ public class InitCommandTests
         processor.Id.Returns(actionId);
         processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
-            using var pending = JsonDocument.Parse(File.ReadAllText(config));
-            pending.RootElement.GetProperty("initializationPending").GetBoolean().Should().BeTrue();
+            File.Exists(config).Should().BeTrue();
             cancellation.Cancel();
             return true;
         });
@@ -4125,9 +4141,17 @@ public class InitCommandTests
         initializer.ConfigureCount.Should().Be(0);
         initializer.WasInvoked.Should().BeFalse();
         File.ReadAllText(Path.Combine(project, "app.txt")).Should().Be("net10.0");
-        using var document = JsonDocument.Parse(File.ReadAllText(config));
-        document.RootElement.GetProperty("initializationPending").GetBoolean().Should().BeTrue();
+        string written = File.ReadAllText(config);
         _interaction.AllOutput.Should().NotContain("Project initialized for");
+
+        int nextLine = _interaction.Lines.Count;
+        int rerun = await command.Parse(["init", project, "--stack", "python"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        rerun.Should().Be(1, _interaction.AllOutput);
+        initializer.ConfigureCount.Should().Be(0);
+        File.ReadAllText(config).Should().Be(written);
+        AssertExistingProjectRefused(nextLine);
     }
 
     [Theory]
