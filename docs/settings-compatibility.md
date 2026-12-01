@@ -29,11 +29,11 @@ separate work.
 
 ## Other differences from v4
 
-- **Malformed files:** if `local.settings.json` is not valid JSON, or its root
-  is not a JSON object, `func run` warns, ignores the file, and continues.
-  The warning includes the parser's line and position. Projects without
-  `.func/config.json` instead stop with an error, because their stack is read
-  from `FUNCTIONS_WORKER_RUNTIME` in that file.
+- **Malformed files:** if `local.settings.json` cannot be read, is not valid
+  JSON, or its root is not a JSON object, `func run` warns, ignores the file,
+  and continues. The warning includes the parser's line and position. Projects
+  without `.func/config.json` instead stop with an error, because their stack
+  is read from `FUNCTIONS_WORKER_RUNTIME` in that file.
 - **Non-object `Values`:** if `Values` is an array, string, or `null`,
   `func run` warns and starts without any values from the file.
 - **Unsupported values:** `Values` entries become environment variables.
