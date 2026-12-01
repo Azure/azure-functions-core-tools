@@ -423,9 +423,10 @@ Use `context.Reporter.ReportStatus(message)` for status and
 `context.Reporter.WriteLog(line, FunctionsReportSeverity.Info)` for subprocess
 output. `Warning` and `Error` severities are also available. This uses the same
 `IFunctionsReporter` contract and `FunctionsReportSeverity` enum as project
-host-run reporting. The CLI currently supplies a no-op reporter to post-action
-processors, so their status and output are discarded. When a processor returns
-`false`, the dispatcher still displays the template's manual instructions.
+host-run reporting. The CLI writes post-action status as a hint and log lines
+at Info, Warning, or Error severity; Info lines are written as plain text. When
+a processor returns `false`, the dispatcher still displays the template's
+manual instructions.
 
 The generic registration activates the processor through DI and retains it as a
 singleton. An already-registered implementation is reused and remains owned by
