@@ -28,8 +28,6 @@ public abstract class FunctionsProject
     /// <summary>
     /// Detects only attributes established by existing project files; uncertain facts must be omitted.
     /// </summary>
-    /// <exception cref="IOException">Project files cannot be read or contain invalid data.</exception>
-    /// <exception cref="UnauthorizedAccessException">Access to the project files is denied.</exception>
     public virtual Task<IReadOnlyDictionary<string, string>> DetectAttributesAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
