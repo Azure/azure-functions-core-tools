@@ -340,7 +340,7 @@ Without `--force`, an occupied directory that is **not** already a Functions pro
 
 Diagnose readable malformed CLI configuration without force. Explicit force may authorize regeneration only after the remaining validation succeeds. Unreadable or unsafe configuration is not treated as replaceable malformed content, and force does not bypass that distinction.
 
-`--force` authorizes only the specified operation after validation and the existing confirmation policy. Protect both `.git` directories and `.git` pointer files. A failed required configuration write must return failure rather than report success. Current `--force` cleanup preserves a `.git` directory but deletes a `.git` pointer file, so it is not yet safe for Git worktrees.
+`--force` authorizes only the specified operation after validation and the existing confirmation policy. Cleanup preserves the `.git` entry by name, whether it is a directory or a pointer file for a Git worktree or submodule, without reading or following that entry. A failed required configuration write must return failure rather than report success.
 
 ## `func new`
 
