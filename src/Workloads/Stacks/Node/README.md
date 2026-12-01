@@ -28,9 +28,16 @@ Node restore processor is not yet implemented. The action is skipped by
 
 ## Template testing
 
-From the repository root, run `node --test test/Workloads/Templates/Node.Tests/NodeTemplateBuild.test.mjs`
-to check TypeScript project rebuilds. The test requires the .NET SDK, Node.js,
-and npm. To reuse an existing installation of the project dependencies, set
+From the repository root, run `dotnet test test/Workloads/Templates/Node.Tests`.
+The default tests require only the .NET SDK, including checks that `dotnet new`
+generates JavaScript and TypeScript projects without running the npm restore
+post-action.
+
+To also check that TypeScript rebuilds remove output for deleted functions, set
+`FUNC_NODE_TEMPLATE_BUILD_TESTS=1` and run the same command. This opt-in test is
+tagged with the `Integration` category and additionally requires Node.js, npm,
+and access to the npm registry. To reuse an existing installation of the generated
+project's dependencies instead of running `npm install`, set
 `NODE_TEMPLATE_TEST_NODE_MODULES` to its `node_modules` directory.
 
 ## Links
