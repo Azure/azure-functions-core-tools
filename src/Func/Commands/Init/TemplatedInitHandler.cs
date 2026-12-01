@@ -163,12 +163,12 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         ITemplateCreationResult preflight = await template.InstantiateAsync(
             context.ProjectName, outputPath, parameters, context.Force, dryRun: true, cancellationToken);
 
-        // The CLI owns .func/, so no template may plan output there, even with --force.
-        if (FindCliOwnedOutput(preflight) is { } cliOwnedPath)
+        // The CLI owns .func/ and template output must stay in the project folder, even with --force. The engine passes
+        // "." and ".." segments through unresolved, so each planned path is resolved against the folder first.
+        if (DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
         {
             _workflow.Interaction.WriteError(
-                $"Template '{template.Identity}' would write '{cliOwnedPath}' under .func/, which the CLI owns. " +
-                "Report this to the template author.");
+                $"Template '{template.Identity}' would write {disallowedOutput}. Report this to the template author.");
             return 1;
         }
 
@@ -302,12 +302,25 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
     private static bool HasExistingFileChanges(ITemplateCreationResult result)
         => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
 
-    private static string? FindCliOwnedOutput(ITemplateCreationResult result)
-        => result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath).FirstOrDefault(IsUnderCliFolder);
-
-    private static bool IsUnderCliFolder(string path)
+    private static string? DescribeDisallowedOutput(ITemplateCreationResult result, string projectPath)
     {
-        string? first = path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).FirstOrDefault(segment => segment != ".");
-        return string.Equals(first, CliConfigurationNames.ProjectConfigFolderName, StringComparison.OrdinalIgnoreCase);
+        foreach (string path in result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? [])
+        {
+            string relativePath = Path.GetRelativePath(projectPath, Path.GetFullPath(path.Replace('\\', '/'), projectPath));
+            if (Path.IsPathRooted(relativePath)
+                || relativePath == ".."
+                || relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            {
+                return $"'{path}' outside the project folder";
+            }
+
+            string folder = relativePath.Split(Path.DirectorySeparatorChar)[0];
+            if (string.Equals(folder, CliConfigurationNames.ProjectConfigFolderName, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"'{path}' under .func/, which the CLI owns";
+            }
+        }
+
+        return null;
     }
 }

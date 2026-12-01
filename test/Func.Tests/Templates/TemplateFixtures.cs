@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -161,7 +162,8 @@ internal static class TemplateFixtures
         Guid? postActionId = null,
         string? constraints = null,
         string? fragmentConstraints = null,
-        string? extraOutput = null)
+        string? extraOutput = null,
+        string target = "./")
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
@@ -233,7 +235,7 @@ internal static class TemplateFixtures
               "sources": [
                 {
                   "source": "./",
-                  "target": "./",
+                  "target": {{JsonSerializer.Serialize(target)}},
                   "exclude": [ ".template.config/**" ],
                   "modifiers": [ { "condition": "NoHttp", "exclude": [ "Http.txt" ] } ]
                 }
