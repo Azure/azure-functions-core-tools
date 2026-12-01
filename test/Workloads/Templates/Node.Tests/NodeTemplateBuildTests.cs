@@ -51,17 +51,63 @@ public sealed class NodeTemplateBuildTests : IDisposable
         File.Exists(output).Should().BeFalse();
     }
 
+    [Fact]
+    public void CopyDirectory_PreservesRelativeFileAndDirectorySymlinks()
+    {
+        string source = Path.Combine(_root, "source");
+        string destination = Path.Combine(_root, "destination");
+        string package = Path.Combine(source, "typescript", "bin");
+        string bin = Path.Combine(source, ".bin");
+        Directory.CreateDirectory(package);
+        Directory.CreateDirectory(bin);
+        File.WriteAllText(Path.Combine(package, "tsc"), "original");
+        string fileTarget = Path.Combine("..", "typescript", "bin", "tsc");
+        try
+        {
+            File.CreateSymbolicLink(Path.Combine(bin, "tsc"), fileTarget);
+            Directory.CreateSymbolicLink(Path.Combine(source, "linked-package"), "typescript");
+            File.CreateSymbolicLink(Path.Combine(bin, "missing"), "missing-target");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Assert.Skip($"Symbolic links are not available in this environment: {ex.Message}");
+        }
+
+        CopyDirectory(source, destination);
+
+        new FileInfo(Path.Combine(destination, ".bin", "tsc")).LinkTarget.Should().Be(fileTarget);
+        new DirectoryInfo(Path.Combine(destination, "linked-package")).LinkTarget.Should().Be("typescript");
+        new FileInfo(Path.Combine(destination, ".bin", "missing")).LinkTarget.Should().Be("missing-target");
+        File.WriteAllText(Path.Combine(source, "typescript", "bin", "tsc"), "changed");
+        File.ReadAllText(Path.Combine(destination, ".bin", "tsc")).Should().Be("original");
+        File.ReadAllText(Path.Combine(destination, "linked-package", "bin", "tsc")).Should().Be("original");
+    }
+
     private static void CopyDirectory(string source, string destination)
     {
         Directory.CreateDirectory(destination);
-        foreach (string file in Directory.EnumerateFiles(source))
+        foreach (FileSystemInfo entry in new DirectoryInfo(source).EnumerateFileSystemInfos())
         {
-            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
-        }
-
-        foreach (string directory in Directory.EnumerateDirectories(source))
-        {
-            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
+            string path = Path.Combine(destination, entry.Name);
+            if (entry.LinkTarget is string target)
+            {
+                if (entry is DirectoryInfo)
+                {
+                    Directory.CreateSymbolicLink(path, target);
+                }
+                else
+                {
+                    File.CreateSymbolicLink(path, target);
+                }
+            }
+            else if (entry is DirectoryInfo)
+            {
+                CopyDirectory(entry.FullName, path);
+            }
+            else
+            {
+                File.Copy(entry.FullName, path);
+            }
         }
     }
 
