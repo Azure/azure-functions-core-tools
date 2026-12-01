@@ -33,6 +33,8 @@ case-insensitive stack ID and attribute names, with exact attribute values, usin
 `additionalConfigFiles` fragment for shapes the engine could drop, then
 calls `TemplateConstraintManager`. Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
 `TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
+After the dry run, it also rejects any planned output under `.func/` (any case, either separator), with or without
+`--force`, before destination preparation.
 Malformed declarations include author guidance; unavailable facts include init guidance. There is no legacy
 fallback after a project template has been selected, and `--force` does not bypass constraints.
 
