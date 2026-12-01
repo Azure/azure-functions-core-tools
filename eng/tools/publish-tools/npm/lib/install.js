@@ -7,6 +7,7 @@ const os = require('os');
 const path = require('path');
 const ProgressBar = require('progress');
 const yauzl = require('yauzl');
+const { writeInstallationMetadata } = require('./installation-metadata');
 const { version } = require('../package.json');
 
 function getRuntimeIdentifier() {
@@ -139,6 +140,7 @@ async function install() {
         await download(endpoint, archivePath);
         await extractExecutable(archivePath, executablePath);
         fs.rmSync(archivePath, { force: true });
+        writeInstallationMetadata(binDirectory);
     } catch (error) {
         fs.rmSync(binDirectory, { recursive: true, force: true });
         throw error;
