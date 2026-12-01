@@ -21,6 +21,5 @@ internal interface ITemplateJsonReader : IIdentifiedComponent
     /// <exception cref="IOException">The template source can't be mounted or read.</exception>
     /// <exception cref="FileNotFoundException">The template's <c>template.json</c> is missing.</exception>
     /// <exception cref="JsonException">The <c>template.json</c> isn't valid JSON.</exception>
-    public Task<JsonDocument> ReadAsync(
-        IEngineEnvironmentSettings settings, ITemplateInfo template, CancellationToken cancellationToken);
+    public Task<JsonDocument> ReadAsync(IEngineEnvironmentSettings settings, ITemplateInfo template, CancellationToken cancellationToken);
 }

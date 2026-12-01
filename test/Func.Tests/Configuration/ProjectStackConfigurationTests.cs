@@ -186,15 +186,15 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     {
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
         System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path,
-            $$"""{"stack":{"runtime":"go","attributes":{{attributes}}},"keep":"untouched"}""");
+        File.WriteAllText(path, $$"""{"stack":{"runtime":"go","attributes":{{attributes}}},"keep":"untouched"}""");
         return path;
     }
 
     private void AssertStartupAndIdentityStillWork()
     {
         _config.Read(Directory).StackIdentifier.Should().Be("go");
-        CliConfigurationProvider provider = new(new LocalSettingsProvider(), new CliConfigurationPathsOptions(Path.Combine(_directory.Path, "home")));
+        CliConfigurationPathsOptions paths = new(Path.Combine(_directory.Path, "home"));
+        CliConfigurationProvider provider = new(new LocalSettingsProvider(), paths);
         IConfiguration configuration = provider.GetEffectiveConfiguration(Directory);
         configuration["stack:runtime"].Should().Be("go");
         configuration["keep"].Should().Be("untouched");
