@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
+using System.Text;
 using Azure.Functions.Cli.Common;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
@@ -176,7 +178,7 @@ internal sealed class FuncTemplateNugetInstaller(
             || !data.Details.TryGetValue(TemplateNuGetPackage.VersionKey, out string? version)
             || !data.Details.TryGetValue(TemplateNuGetPackage.SourceKey, out string? source)
             || !PackageIdValidator.IsValidPackageId(id) || !NuGetVersion.TryParse(version, out NuGetVersion? parsed)
-            || !string.Equals(data.MountPointUri, GetPackagePath(id, parsed), StringComparison.Ordinal))
+            || !IsPackagePath(data.MountPointUri, id, parsed))
         {
             throw new ArgumentException("The managed template package has invalid installer, identity, version, source, or path data.", nameof(data));
         }
@@ -195,7 +197,26 @@ internal sealed class FuncTemplateNugetInstaller(
     }
 
     private string GetPackagePath(string id, NuGetVersion version)
-        => Path.Combine(_installPath, $"{id.ToLowerInvariant()}.{version.ToNormalizedString().ToLowerInvariant()}.nupkg");
+    {
+        byte[] identity = Encoding.UTF8.GetBytes($"{id}\0{version.ToNormalizedString()}");
+        string hash = Convert.ToHexStringLower(SHA256.HashData(identity));
+        return Path.Combine(_installPath, $"pkg-{hash}.nupkg");
+    }
+
+    private bool IsPackagePath(string actualPath, string id, NuGetVersion version)
+    {
+        string expectedPath = GetPackagePath(id, version);
+        if (string.Equals(actualPath, expectedPath, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        string? actualDirectory = Path.GetDirectoryName(actualPath);
+        string? expectedDirectory = Path.GetDirectoryName(expectedPath);
+        return actualDirectory is not null && expectedDirectory is not null
+            && string.Equals(Path.GetFileName(actualPath), Path.GetFileName(expectedPath), StringComparison.Ordinal)
+            && _fileSystem.AreSameDirectory(actualDirectory, expectedDirectory);
+    }
 
     private TemplateNuGetPackage RequirePackage(IManagedTemplatePackage package)
     {

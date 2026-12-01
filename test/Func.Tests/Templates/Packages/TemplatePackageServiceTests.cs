@@ -36,16 +36,7 @@ public sealed class TemplatePackageServiceTests : IAsyncDisposable
     {
         Directory.CreateDirectory(_root);
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        var paths = new CliConfigurationPathsOptions(_root);
-        _services = new ServiceCollection()
-            .AddSingleton<IFileSystem>(_fileSystem)
-            .AddSingleton(_workloads)
-            .AddSingleton(paths)
-            .AddSingleton(Substitute.For<IInteractionService>())
-            .AddTemplateCatalog()
-            .AddSingleton<TemplateCatalog>(_catalog)
-            .AddTemplating()
-            .BuildServiceProvider();
+        _services = CreateServices(_root);
         _factory = _services.GetRequiredService<ITemplaterFactory>();
         _service = _services.GetRequiredService<TemplatePackageService>();
         _installerFactory = _services.GetServices<ICoreTemplateComponent>()
@@ -96,6 +87,93 @@ public sealed class TemplatePackageServiceTests : IAsyncDisposable
         result.Should().Be(TemplatePackageInstallResult.AlreadyInstalled);
         _catalog.Downloads.Should().HaveCount(1);
         (await ReadPackageAsync()).GetDetails()["NuGetSource"].Should().Be(Feed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Install_DottedIdentityAndVersionCollision_PackagesRemainIndependent(bool removeFirst)
+    {
+        const string firstId = "test.templates";
+        const string secondId = "test.templates.1";
+        _catalog.Archive = MakeArchive("1.2.3.4", id: firstId);
+        await _service.InstallAsync(firstId, "1.2.3.4", Feed, false, TestContext.Current.CancellationToken);
+        _catalog.Archive = MakeArchive("2.3.4", id: secondId);
+        await _service.InstallAsync(secondId, "2.3.4", Feed, false, TestContext.Current.CancellationToken);
+        using var templater = CreateTemplater();
+        var packages = await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken);
+        packages.Should().HaveCount(2);
+        string firstPath = packages.Single(package => package.Identifier == firstId).MountPointUri;
+        string secondPath = packages.Single(package => package.Identifier == secondId).MountPointUri;
+        firstPath.Should().NotBe(secondPath);
+        File.Exists(firstPath).Should().BeTrue();
+        File.Exists(secondPath).Should().BeTrue();
+
+        await _service.UninstallAsync(removeFirst ? firstId : secondId, TestContext.Current.CancellationToken);
+
+        File.Exists(removeFirst ? firstPath : secondPath).Should().BeFalse();
+        File.Exists(removeFirst ? secondPath : firstPath).Should().BeTrue();
+        using var reopened = CreateTemplater();
+        (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+            .Which.Identifier.Should().Be(removeFirst ? secondId : firstId);
+        (await reopened.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
+            .Which.Identity.Should().Be(removeFirst ? "Test.2.3.4" : "Test.1.2.3.4");
+    }
+
+    [Theory]
+    [InlineData("test.caf\u00e9", "test.cafe\u0301")]
+    [InlineData("test.k", "test.\u212a")]
+    public async Task Install_UnicodeIdentitiesWithEquivalentFilesystemNames_RemainIndependent(string firstId, string secondId)
+    {
+        _catalog.Archive = MakeArchive(id: firstId, includeTemplate: false);
+        await _service.InstallAsync(firstId, "1.0.0", Feed, false, TestContext.Current.CancellationToken);
+        _catalog.Archive = MakeArchive(id: secondId, includeTemplate: false);
+        await _service.InstallAsync(secondId, "1.0.0", Feed, false, TestContext.Current.CancellationToken);
+        using var templater = CreateTemplater();
+        var packages = await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken);
+
+        packages.Should().HaveCount(2);
+        packages.Select(package => package.Identifier).Should().BeEquivalentTo([firstId, secondId]);
+        packages.Select(package => package.MountPointUri).Distinct(StringComparer.Ordinal).Should().HaveCount(2);
+        packages.Should().OnlyContain(package => File.Exists(package.MountPointUri));
+        await _service.UninstallAsync(firstId, TestContext.Current.CancellationToken);
+        using var reopened = CreateTemplater();
+        (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+            .Which.Identifier.Should().Be(secondId);
+    }
+
+    [Fact]
+    public async Task Install_LongIdentity_UsesBoundedFilename()
+    {
+        string id = new('a', 260);
+        _catalog.Archive = MakeArchive(id: id);
+
+        await _service.InstallAsync(id, "1.0.0", Feed, false, TestContext.Current.CancellationToken);
+
+        var package = await ReadPackageAsync();
+        package.Identifier.Should().Be(id);
+        Path.GetFileName(package.MountPointUri).Length.Should().BeLessThan(100);
+        File.Exists(package.MountPointUri).Should().BeTrue();
+        await _service.UninstallAsync(id, TestContext.Current.CancellationToken);
+        File.Exists(package.MountPointUri).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Install_ReplacementPreservesOriginalPackageIdSpelling()
+    {
+        const string id = "Test.Templates";
+        _catalog.Archive = MakeArchive(id: id);
+        await _service.InstallAsync(id, "1.0.0", Feed, false, TestContext.Current.CancellationToken);
+        _catalog.Archive = MakeArchive("2.0.0", id: id);
+
+        await _service.InstallAsync("TEST.TEMPLATES", "2.0.0", Feed, false, TestContext.Current.CancellationToken);
+
+        var package = await ReadPackageAsync();
+        package.Identifier.Should().Be(id);
+        package.Version.Should().Be("2.0.0");
+        await _service.UninstallAsync("test.templates", TestContext.Current.CancellationToken);
+        using var reopened = CreateTemplater();
+        (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
     }
 
     [Theory]
@@ -253,6 +331,69 @@ public sealed class TemplatePackageServiceTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Uninstall_MissingArchive_RemovesRegistration()
+    {
+        await InstallAsync();
+        var package = await ReadPackageAsync();
+        File.Delete(package.MountPointUri);
+
+        await _service.UninstallAsync(package.Identifier, TestContext.Current.CancellationToken);
+
+        using var reopened = CreateTemplater();
+        (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Uninstall_HomeCasingAlias_PreservesStoredPathAndRemovesRegistration(bool removeArchive)
+    {
+        string alias = Path.Combine(Path.GetDirectoryName(_root)!, Path.GetFileName(_root).ToUpperInvariant());
+        Assert.SkipUnless(Directory.Exists(alias), "Requires a case-insensitive filesystem.");
+        await InstallAsync();
+        string originalPath = (await ReadPackageAsync()).MountPointUri;
+        if (removeArchive)
+        {
+            File.Delete(originalPath);
+        }
+
+        await using var services = CreateServices(alias);
+        var factory = services.GetRequiredService<ITemplaterFactory>();
+        using (var templater = factory.Create(new(WorkingDirectory.FromExplicit(alias))))
+        {
+            var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
+            package.MountPointUri.Should().Be(originalPath);
+        }
+
+        await services.GetRequiredService<TemplatePackageService>()
+            .UninstallAsync("TEST.TEMPLATES", TestContext.Current.CancellationToken);
+
+        File.Exists(originalPath).Should().BeFalse();
+        using var reopened = CreateTemplater();
+        (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Uninstall_HomeUnicodeNormalizationAlias_RemovesRegistration()
+    {
+        string home = Path.Combine(_root, "hom\u00e9");
+        string alias = Path.Combine(_root, "home\u0301");
+        Directory.CreateDirectory(home);
+        Assert.SkipUnless(Directory.Exists(alias), "Requires a normalization-insensitive filesystem.");
+        await using var originalServices = CreateServices(home);
+        await originalServices.GetRequiredService<TemplatePackageService>()
+            .InstallAsync("test.templates", "1.0.0", Feed, false, TestContext.Current.CancellationToken);
+        await using var aliasServices = CreateServices(alias);
+
+        await aliasServices.GetRequiredService<TemplatePackageService>()
+            .UninstallAsync("test.templates", TestContext.Current.CancellationToken);
+
+        var factory = originalServices.GetRequiredService<ITemplaterFactory>();
+        using var reopened = factory.Create(new(WorkingDirectory.FromExplicit(home)));
+        (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Uninstall_ReportsUnknownPackage()
     {
         Func<Task> act = () => _service.UninstallAsync("test.templates", TestContext.Current.CancellationToken);
@@ -340,6 +481,44 @@ public sealed class TemplatePackageServiceTests : IAsyncDisposable
         Action outsideInstallDirectory = () => installer.Deserialize(package.ManagedProvider,
             new TemplatePackageData(data.InstallerId, Path.Combine(_root, "unrelated.nupkg"), data.LastChangeTime, data.Details));
         outsideInstallDirectory.Should().Throw<ArgumentException>();
+        string outsidePath = Path.Combine(_root, Path.GetFileName(data.MountPointUri));
+        Action outsideWithSameName = () => installer.Deserialize(package.ManagedProvider,
+            new TemplatePackageData(data.InstallerId, outsidePath, data.LastChangeTime, data.Details));
+        outsideWithSameName.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task Installer_Deserialize_DistinctCaseSensitiveDirectoryIsRejected()
+    {
+        await InstallAsync();
+        var package = await ReadPackageAsync();
+        var installer = (ISerializableInstaller)package.Installer;
+        var data = installer.Serialize(package);
+        string directory = Path.GetDirectoryName(data.MountPointUri)!;
+        string differentDirectory = Path.Combine(Path.GetDirectoryName(directory)!, Path.GetFileName(directory).ToUpperInvariant());
+        Assert.SkipUnless(!Directory.Exists(differentDirectory), "Requires a case-sensitive filesystem.");
+        Directory.CreateDirectory(differentDirectory);
+
+        Action act = () => installer.Deserialize(package.ManagedProvider,
+            new TemplatePackageData(data.InstallerId, Path.Combine(differentDirectory, Path.GetFileName(data.MountPointUri)),
+                data.LastChangeTime, data.Details));
+
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task Installer_Deserialize_DirectoryAliasPreservesSerializedMountPath()
+    {
+        await InstallAsync();
+        var package = await ReadPackageAsync();
+        var installer = (ISerializableInstaller)package.Installer;
+        var data = installer.Serialize(package);
+        string alias = Path.Combine(Path.GetDirectoryName(data.MountPointUri)!, ".", Path.GetFileName(data.MountPointUri));
+
+        var restored = installer.Deserialize(package.ManagedProvider,
+            new TemplatePackageData(data.InstallerId, alias, data.LastChangeTime, data.Details));
+
+        restored.MountPointUri.Should().Be(alias);
     }
 
     [Fact]
@@ -483,6 +662,17 @@ public sealed class TemplatePackageServiceTests : IAsyncDisposable
 
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameter);
     }
+
+    private ServiceProvider CreateServices(string home)
+        => new ServiceCollection()
+            .AddSingleton<IFileSystem>(_fileSystem)
+            .AddSingleton(_workloads)
+            .AddSingleton(new CliConfigurationPathsOptions(home))
+            .AddSingleton(Substitute.For<IInteractionService>())
+            .AddTemplateCatalog()
+            .AddSingleton<TemplateCatalog>(_catalog)
+            .AddTemplating()
+            .BuildServiceProvider();
 
     private Templater CreateTemplater() => _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
 

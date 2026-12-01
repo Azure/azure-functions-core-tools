@@ -50,7 +50,7 @@ internal class TemplatePackageService(
             return TemplatePackageInstallResult.AlreadyInstalled;
         }
 
-        InstallRequest request = new(previous?.Identifier ?? packageId.ToLowerInvariant(), resolved.ToNormalizedString(),
+        InstallRequest request = new(previous?.Identifier ?? packageId, resolved.ToNormalizedString(),
             details: new Dictionary<string, string> { [TemplateNuGetPackage.SourceKey] = feed });
         InstallResult result = await templater.InstallAsync(request, cancellationToken);
         if (!result.Success)

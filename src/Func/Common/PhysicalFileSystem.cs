@@ -6,7 +6,7 @@ using System.IO.Compression;
 namespace Azure.Functions.Cli.Common;
 
 /// <inheritdoc cref="IFileSystem" />
-internal sealed class PhysicalFileSystem : IFileSystem
+internal sealed partial class PhysicalFileSystem : IFileSystem
 {
     // ── File operations ─────────────────────────────────────────────────────
 

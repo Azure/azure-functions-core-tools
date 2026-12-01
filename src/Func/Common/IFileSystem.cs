@@ -95,6 +95,15 @@ internal interface IFileSystem
     public bool DirectoryExists(string path);
 
     /// <summary>
+    /// Determines whether two paths refer to the same physical directory.
+    /// </summary>
+    /// <param name="firstPath">The first directory path.</param>
+    /// <param name="secondPath">The second directory path.</param>
+    /// <returns><see langword="true"/> if both paths identify the same directory.</returns>
+    /// <exception cref="IOException">A directory identity could not be read.</exception>
+    public bool AreSameDirectory(string firstPath, string secondPath);
+
+    /// <summary>
     /// Creates a directory (and any missing parents) at <paramref name="path"/>.
     /// </summary>
     /// <param name="path">The path of the directory to create.</param>
