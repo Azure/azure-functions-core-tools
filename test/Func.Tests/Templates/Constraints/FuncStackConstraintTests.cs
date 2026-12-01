@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.ObjectModel;
+using System.Text;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
@@ -170,6 +171,21 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         File.ReadAllText(Path.Combine(output, "Function.txt")).Should().Be("model=v4");
     }
 
+    [Theory]
+    [InlineData("utf-8")]
+    [InlineData("utf-16")]
+    public async Task Evaluate_TemplateJsonWithByteOrderMark_IsRead(string encodingName)
+    {
+        Encoding encoding = encodingName == "utf-8" ? new UTF8Encoding(encoderShouldEmitUTF8Identifier: true) : Encoding.Unicode;
+        WriteTemplate(NodeV4, encoding: encoding);
+        using Templater templater = CreateTemplater("node", new Dictionary<string, string> { ["programmingModel"] = "v4" });
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(Status.Allowed);
+    }
+
     [Fact]
     public async Task FindMalformedConstraints_RepeatedDeclarationFromReader_IsRejected()
     {
@@ -224,7 +240,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         return _services.GetRequiredService<ITemplaterFactory>().Create(new(directory, project));
     }
 
-    private void WriteTemplate(string constraints, string symbols = "{}")
+    private void WriteTemplate(string constraints, string symbols = "{}", Encoding? encoding = null)
     {
         string directory = Path.Combine(TemplatesDirectory, "item");
         Directory.CreateDirectory(Path.Combine(directory, ".template.config"));
@@ -238,7 +254,8 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
               "constraints": {{constraints}},
               "symbols": {{symbols}}
             }
-            """);
+            """,
+            encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         File.WriteAllText(Path.Combine(directory, "Function.txt"), "model=__MODEL__");
     }
 

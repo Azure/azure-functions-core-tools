@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.ObjectModel;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Common;
@@ -167,7 +168,8 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
                 return null;
             }
 
-            return JsonNode.Parse(stream, _nodeOptions, _documentOptions) as JsonObject
+            using StreamReader reader = new(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            return JsonNode.Parse(reader.ReadToEnd(), _nodeOptions, _documentOptions) as JsonObject
                 ?? throw new ProjectStackConfigurationException($"Project config '{path}' must contain a JSON object.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
