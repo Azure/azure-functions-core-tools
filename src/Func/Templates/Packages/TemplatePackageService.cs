@@ -231,7 +231,7 @@ internal class TemplatePackageService(
         Templater templater, string path, string packageId, NuGetVersion version, IReadOnlyList<string> identities, CancellationToken cancellationToken)
     {
         // Let the managed provider finish the archive-and-registration operation before observing cancellation.
-        InstallResult result = await templater.InstallAsync(new InstallRequest(path), CancellationToken.None);
+        InstallResult result = await templater.InstallAsync(new InstallRequest(path, force: true), CancellationToken.None);
         cancellationToken.ThrowIfCancellationRequested();
         if (!result.Success)
         {

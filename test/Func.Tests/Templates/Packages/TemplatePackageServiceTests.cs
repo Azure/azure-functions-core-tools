@@ -163,7 +163,7 @@ public sealed class TemplatePackageServiceTests : IDisposable
             installed.MountPointUri.Should().StartWith(_factory.HivePath).And.NotBe(_factory.Request.PackageIdentifier);
             File.ReadAllBytes(installed.MountPointUri).Should().Equal(_catalog.Archive);
             _factory.Request.Details.Should().NotContainKey("NuGetSources");
-            _factory.Request.Force.Should().BeFalse();
+            _factory.Request.Force.Should().BeTrue();
         }
 
         await _service.UninstallAsync("TEST.TEMPLATES", TestContext.Current.CancellationToken);
@@ -189,13 +189,32 @@ public sealed class TemplatePackageServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Install_ForceReplacesOrphanedArchiveWithoutRegistration()
+    {
+        string packageDirectory = Path.Combine(_factory.HivePath, "packages");
+        Directory.CreateDirectory(packageDirectory);
+        string orphanedArchive = Path.Combine(packageDirectory, "test.templates.1.0.0.nupkg");
+        File.WriteAllBytes(orphanedArchive, [1, 2, 3]);
+        using (Templater templater = _factory.Create(Context()))
+        {
+            (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        }
+
+        await InstallAsync("1.0.0");
+
+        _factory.Request!.Force.Should().BeTrue();
+        File.ReadAllBytes(orphanedArchive).Should().Equal(_catalog.Archive);
+        await AssertInstalledVersionAsync("1.0.0");
+    }
+
+    [Fact]
     public async Task Install_PassesOnlyTheStagedArchiveToTheEngine()
     {
         await _service.InstallAsync("test.templates", "1.0.0", null, false, TestContext.Current.CancellationToken);
 
         _factory.Request!.Details.Should().NotContainKey("NuGetSources");
         _factory.Request.Version.Should().BeNull();
-        _factory.Request.Force.Should().BeFalse();
+        _factory.Request.Force.Should().BeTrue();
     }
 
     [Theory]
