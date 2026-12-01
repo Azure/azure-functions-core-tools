@@ -40,8 +40,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
     public IReadOnlyDictionary<string, string> ReadAttributes(DirectoryInfo projectDirectory)
     {
         JsonObject? root = ReadRoot(projectDirectory);
-        return ReadAttributes(root is null ? null : GetStack(root),
-            CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory));
+        return ReadAttributes(root is null ? null : GetStack(root), CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory));
     }
 
     public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
@@ -118,8 +117,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
     {
         try
         {
-            await _fileSystem.WriteAllTextAsync(path, root.ToJsonString(_jsonOptions) + Environment.NewLine,
-                cancellationToken);
+            await _fileSystem.WriteAllTextAsync(path, root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -145,8 +143,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
     }
 
-    private static IReadOnlyDictionary<string, string> ValidateAttributes(
-        IReadOnlyDictionary<string, string> attributes, string path)
+    private static IReadOnlyDictionary<string, string> ValidateAttributes(IReadOnlyDictionary<string, string> attributes, string path)
     {
         try
         {
@@ -184,8 +181,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         {
             null => null,
             JsonObject section => section,
-            _ => throw new ProjectStackConfigurationException(
-                "The 'stack' property in .func/config.json must be an object."),
+            _ => throw new ProjectStackConfigurationException("The 'stack' property in .func/config.json must be an object."),
         } : null;
 
     private static string? GetString(JsonObject? section, string name)
@@ -196,8 +192,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
 
         return node is JsonValue value && value.TryGetValue(out string? text) ? text
-            : throw new ProjectStackConfigurationException(
-                $"The 'stack.{name}' property in .func/config.json must be a string.");
+            : throw new ProjectStackConfigurationException($"The 'stack.{name}' property in .func/config.json must be a string.");
     }
 
     private static bool TryGetProperty(JsonObject source, string name, out JsonNode? value)

@@ -57,8 +57,7 @@ internal sealed class FuncStackConstraint(ITemplateEngineHost host) : ITemplateC
             || string.IsNullOrEmpty(stack))
         {
             return TemplateConstraintResult.CreateEvaluationFailure(this,
-                $"The template requires a '{name}' project, but the project stack is unknown.",
-                "Run 'func init' first.");
+                $"The template requires a '{name}' project, but the project stack is unknown.", "Run 'func init' first.");
         }
 
         if (!string.Equals(stack, name, StringComparison.OrdinalIgnoreCase))
