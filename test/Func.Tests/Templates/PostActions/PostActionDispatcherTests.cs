@@ -191,7 +191,7 @@ public sealed class PostActionDispatcherTests : IDisposable
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.Received().WriteLine("Manual instructions: Complete this action manually.");
-        _interaction.DidNotReceive().WriteLine(Arg.Is<string>(text => text.StartsWith("Actual command:", StringComparison.Ordinal)));
+        _interaction.DidNotReceive().WriteLine(Arg.Any<Action<InlineLine>>());
     }
 
     [Fact]
