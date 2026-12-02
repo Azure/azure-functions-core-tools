@@ -35,7 +35,9 @@ separate work.
   without `.func/config.json` instead stop with an error, because their stack
   is read from `FUNCTIONS_WORKER_RUNTIME` in that file.
 - **Non-object `Values`:** if `Values` is an array, string, or `null`,
-  `func run` warns and starts without any values from the file.
+  `func run` warns and starts without any values from the file. Projects
+  without `.func/config.json` instead stop with an error, because their stack
+  is read from `FUNCTIONS_WORKER_RUNTIME` in `Values`.
 - **Unsupported values:** `Values` entries become environment variables.
   Numbers and booleans are converted to strings as written in the file (`7071`,
   `true`). Nested objects, arrays, and `null` are skipped with a single warning
