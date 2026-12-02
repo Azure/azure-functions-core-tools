@@ -120,7 +120,16 @@ internal sealed class Templater : IDisposable
         TemplateNuGetPackage? previous = await FindPackageAsync(package.Id, cancellationToken);
         if (previous is not null && NuGetVersion.Parse(previous.Version!) == package.Version)
         {
-            return TemplatePackageInstallResult.AlreadyInstalled;
+            if (previous.Exists)
+            {
+                return TemplatePackageInstallResult.AlreadyInstalled;
+            }
+
+            UninstallResult removed = (await previous.ManagedProvider.UninstallAsync([previous], cancellationToken)).Single();
+            if (!removed.Success)
+            {
+                throw new TemplatePackageException($"Could not repair '{package.Id}'. {removed.ErrorMessage}");
+            }
         }
 
         InstallRequest request = new(previous?.Identifier ?? package.Id, package.Version.ToNormalizedString(),

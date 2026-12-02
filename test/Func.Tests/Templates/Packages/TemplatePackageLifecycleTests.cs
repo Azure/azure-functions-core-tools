@@ -203,6 +203,103 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Install_RetryAfterFailedReplacementRestoresOriginalVersion(bool reopen)
+    {
+        using var templater = CreateTemplater();
+        await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+        var path = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
+        (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle();
+        _catalog.FailDownload = true;
+        Func<Task> replace = () => templater.InstallPackageAsync(Reference("2.0.0"), TestContext.Current.CancellationToken);
+        await replace.Should().ThrowAsync<TemplatePackageException>();
+        File.Exists(path).Should().BeFalse();
+        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        _catalog.FailDownload = false;
+        using var reopened = reopen ? CreateTemplater() : null;
+        var retryTemplater = reopened ?? templater;
+
+        var result = await retryTemplater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+
+        result.Should().Be(TemplatePackageInstallResult.Installed);
+        (await retryTemplater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+            .Which.Version.Should().Be("1.0.0");
+        File.Exists(path).Should().BeTrue();
+        (await retryTemplater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
+            .Which.Identity.Should().Be("Test.1.0.0");
+        using var verification = CreateTemplater();
+        (await verification.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle();
+        (await verification.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Install_MissingArchiveReinstallsSameVersion(bool reopen)
+    {
+        const string repairFeed = "https://repair.test/index.json";
+        using var templater = CreateTemplater();
+        await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+        var path = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
+        (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle();
+        File.Delete(path);
+        using var reopened = reopen ? CreateTemplater() : null;
+        var retryTemplater = reopened ?? templater;
+
+        var result = await retryTemplater.InstallPackageAsync(Reference(source: repairFeed), TestContext.Current.CancellationToken);
+
+        result.Should().Be(TemplatePackageInstallResult.Installed);
+        File.Exists(path).Should().BeTrue();
+        (await retryTemplater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle();
+        (await retryTemplater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
+            .Which.Identity.Should().Be("Test.1.0.0");
+        _catalog.Downloads.Should().HaveCount(2);
+        using var verification = CreateTemplater();
+        (await verification.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+            .Which.GetDetails()["NuGetSource"].Should().Be(repairFeed);
+        (await verification.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
+            .Which.Identity.Should().Be("Test.1.0.0");
+    }
+
+    [Fact]
+    public async Task Install_MissingArchiveReportsDownloadFailureAndCanBeRetried()
+    {
+        using var templater = CreateTemplater();
+        await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+        var path = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
+        File.Delete(path);
+        _catalog.FailDownload = true;
+
+        Func<Task> repair = () => templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+
+        await repair.Should().ThrowAsync<TemplatePackageException>().WithMessage("*Feed unavailable*retry installation*");
+        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        File.Exists(path).Should().BeFalse();
+        _catalog.FailDownload = false;
+        (await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken))
+            .Should().Be(TemplatePackageInstallResult.Installed);
+        (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
+            .Which.Identity.Should().Be("Test.1.0.0");
+    }
+
+    [Fact]
+    public async Task Install_MissingArchiveReportsFailureToRemoveStaleRegistration()
+    {
+        using var templater = CreateTemplater();
+        await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+        var path = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single().MountPointUri;
+        File.Delete(path);
+        Directory.CreateDirectory(path);
+
+        Func<Task> repair = () => templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
+
+        await repair.Should().ThrowAsync<TemplatePackageException>().WithMessage("*Could not repair*Cannot remove*");
+        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle();
+        _catalog.Downloads.Should().HaveCount(1);
+    }
+
     [Fact]
     public async Task Install_InvalidVersionFailsBeforeRemovingExistingVersion()
     {

@@ -63,6 +63,8 @@ internal sealed class TemplateNuGetPackage : IManagedTemplatePackage
     /// <inheritdoc />
     public bool IsLocalPackage => false;
 
+    internal bool Exists => _fileInfo.Exists;
+
     internal string Source { get; }
 
     /// <inheritdoc />

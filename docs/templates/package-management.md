@@ -147,7 +147,8 @@ out of scope.
 | Existing installation | Result |
 | --- | --- |
 | No managed package with this ID | Install the resolved version. |
-| Same ID and version | Report already installed without replacing it, regardless of the feed. |
+| Same ID and version, archive present | Report already installed without replacing it, regardless of the feed. |
+| Same ID and version, archive missing | Remove the stale registration and reinstall from the requested feed. |
 | Same ID, different version | Replace with the requested version; explicit downgrades are allowed. |
 
 ## Uninstall
