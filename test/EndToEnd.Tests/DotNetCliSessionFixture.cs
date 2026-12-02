@@ -5,6 +5,12 @@ namespace Azure.Functions.Cli.EndToEnd.Tests;
 
 public sealed class DotNetCliSessionFixture : IAsyncDisposable
 {
+    private static readonly string[] _requiredPackageIds =
+    [
+        "Azure.Functions.Cli.Workloads.DotNet",
+        "Azure.Functions.Cli.Workloads.Host",
+    ];
+
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Lazy<Task<ICliTestClient>> _client;
     private CliTestSession? _session;
@@ -33,8 +39,14 @@ public sealed class DotNetCliSessionFixture : IAsyncDisposable
     private async Task<ICliTestClient> PrepareClientAsync(WorkloadFeedFixture feed, CancellationToken cancellationToken)
     {
         IReadOnlyDictionary<string, string> packages = await feed.GetPackagesAsync(cancellationToken);
+        // The shared feed can contain other stacks; install only what the .NET journey uses.
+        Dictionary<string, string> required = _requiredPackageIds.ToDictionary(
+            id => id,
+            id => packages.TryGetValue(id, out string? path)
+                ? path
+                : throw new InvalidOperationException($"The workload feed did not pack '{id}'."));
         CliTestSession session = _session = new();
-        await session.InstallWorkloadsAsync(packages, cancellationToken);
+        await session.InstallWorkloadsAsync(required, cancellationToken);
         return session;
     }
 }
