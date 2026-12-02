@@ -20,6 +20,14 @@ public sealed class GoTemplateTests : IAsyncLifetime
     [InlineData("func-go", "project", "Azure.Functions.Cli.Go.Project")]
     [InlineData("httptrigger", "item", "Azure.Functions.Cli.Go.HttpTrigger")]
     [InlineData("timertrigger", "item", "Azure.Functions.Cli.Go.TimerTrigger")]
+    [InlineData("blobtrigger", "item", "Azure.Functions.Cli.Go.BlobTrigger")]
+    [InlineData("eventgridblobtrigger", "item", "Azure.Functions.Cli.Go.EventGridBlobTrigger")]
+    [InlineData("queuetrigger", "item", "Azure.Functions.Cli.Go.QueueTrigger")]
+    [InlineData("eventgridtrigger", "item", "Azure.Functions.Cli.Go.EventGridTrigger")]
+    [InlineData("eventhubtrigger", "item", "Azure.Functions.Cli.Go.EventHubTrigger")]
+    [InlineData("servicebusqueuetrigger", "item", "Azure.Functions.Cli.Go.ServiceBusQueueTrigger")]
+    [InlineData("servicebustopictrigger", "item", "Azure.Functions.Cli.Go.ServiceBusTopicTrigger")]
+    [InlineData("cosmosdbtrigger", "item", "Azure.Functions.Cli.Go.CosmosDBTrigger")]
     public async Task Templates_AreDiscoveredFromWorkload(string shortName, string type, string identity)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName);
@@ -167,6 +175,89 @@ public sealed class GoTemplateTests : IAsyncLifetime
         AssertNoTemplateArtifacts(result.OutputBaseDirectory!);
     }
 
+    [Theory]
+    [InlineData("blobtrigger", "Blob", "[]byte",
+        "sdk.WithPath(\"samples-workitems/{name}\")", "sdk.WithConnection(\"AzureWebJobsStorage\")")]
+    [InlineData("eventgridblobtrigger", "Blob", "[]byte",
+        "sdk.WithPath(\"samples-workitems/{name}\")", "sdk.WithConnection(\"AzureWebJobsStorage\")", "sdk.WithSource(\"EventGrid\")")]
+    [InlineData("queuetrigger", "Queue", "bindings.QueueMessage",
+        "sdk.WithQueueName(\"myqueue-items\")", "sdk.WithConnection(\"AzureWebJobsStorage\")")]
+    [InlineData("eventgridtrigger", "EventGrid", "bindings.EventGridEvent")]
+    [InlineData("eventhubtrigger", "EventHub", "bindings.EventHubMessage",
+        "sdk.WithEventHubName(\"samples-workitems\")", "sdk.WithConnection(\"EventHubConnection\")", "sdk.WithConsumerGroup(\"$Default\")")]
+    [InlineData("servicebusqueuetrigger", "ServiceBusQueue", "bindings.ServiceBusMessage",
+        "sdk.WithQueueName(\"myqueue\")", "sdk.WithConnection(\"ServiceBusConnection\")")]
+    [InlineData("servicebustopictrigger", "ServiceBusTopic", "bindings.ServiceBusMessage",
+        "sdk.WithTopicName(\"mytopic\")", "sdk.WithSubscriptionName(\"mysubscription\")", "sdk.WithConnection(\"ServiceBusConnection\")")]
+    [InlineData("cosmosdbtrigger", "CosmosDB", "[]bindings.CosmosDocument",
+        "sdk.WithDatabase(\"databaseName\")", "sdk.WithContainer(\"containerName\")", "sdk.WithConnection(\"CosmosDBConnection\")",
+        "sdk.WithLeaseContainer(\"leases\")", "sdk.WithCreateLeaseContainerIfNotExists(true)")]
+    public async Task CoreTrigger_Defaults_GenerateNamedFunction(
+        string shortName, string method, string argumentType, params string[] defaults)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName);
+
+        ITemplateCreationResult result = await GenerateAsync(template, "1-Process");
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string output = result.OutputBaseDirectory!;
+        string source = File.ReadAllText(Path.Combine(output, "Function1_Process_function.go"));
+        source.Should().ContainAll(
+            $"app.{method}(\"Function1_Process\", handleFunction1_Process",
+            "func handleFunction1_Process(ctx context.Context, ",
+            $"{argumentType}) error",
+            "slog.InfoContext(ctx,");
+        foreach (string expected in defaults)
+        {
+            source.Should().Contain(expected);
+        }
+
+        if (shortName == "blobtrigger")
+        {
+            source.Should().NotContain("sdk.WithSource(");
+        }
+
+        source.Should().NotContainAny("triggers/blob", "azure-sdk-for-go");
+        Directory.GetFiles(output).Select(Path.GetFileName).Should().Equal("Function1_Process_function.go");
+        result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("Function1_Process_function.go");
+        result.CreationResult.PostActions.Should().BeEmpty();
+        AssertNoTemplateArtifacts(output);
+    }
+
+    [Theory]
+    [InlineData("blobtrigger", "Connection", "connection", "sdk.WithConnection(\"MySetting\")")]
+    [InlineData("blobtrigger", "Path", "path", "sdk.WithPath(\"MySetting/{name}\")")]
+    [InlineData("eventgridblobtrigger", "Connection", "connection", "sdk.WithConnection(\"MySetting\")")]
+    [InlineData("eventgridblobtrigger", "Path", "path", "sdk.WithPath(\"MySetting/{name}\")")]
+    [InlineData("queuetrigger", "Connection", "connection", "sdk.WithConnection(\"MySetting\")")]
+    [InlineData("queuetrigger", "QueueName", "queue-name", "sdk.WithQueueName(\"MySetting\")")]
+    [InlineData("eventhubtrigger", "Connection", "connection", "sdk.WithConnection(\"MySetting\")")]
+    [InlineData("eventhubtrigger", "EventHubName", "event-hub-name", "sdk.WithEventHubName(\"MySetting\")")]
+    [InlineData("eventhubtrigger", "ConsumerGroup", "consumer-group", "sdk.WithConsumerGroup(\"MySetting\")")]
+    [InlineData("servicebusqueuetrigger", "Connection", "connection", "sdk.WithConnection(\"MySetting\")")]
+    [InlineData("servicebusqueuetrigger", "QueueName", "queue-name", "sdk.WithQueueName(\"MySetting\")")]
+    [InlineData("servicebustopictrigger", "Connection", "connection", "sdk.WithConnection(\"MySetting\")")]
+    [InlineData("servicebustopictrigger", "TopicName", "topic-name", "sdk.WithTopicName(\"MySetting\")")]
+    [InlineData("servicebustopictrigger", "SubscriptionName", "subscription-name", "sdk.WithSubscriptionName(\"MySetting\")")]
+    [InlineData("cosmosdbtrigger", "Connection", "connection", "sdk.WithConnection(\"MySetting\")")]
+    [InlineData("cosmosdbtrigger", "DatabaseName", "database-name", "sdk.WithDatabase(\"MySetting\")")]
+    [InlineData("cosmosdbtrigger", "ContainerName", "container-name", "sdk.WithContainer(\"MySetting\")")]
+    public async Task CoreTrigger_BindingParameter_SubstitutesValueAndDeclaresHostAlias(
+        string shortName, string symbol, string longName, string expected)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName);
+
+        ITemplateCreationResult result = await GenerateAsync(template, "ConnectionValue", new Dictionary<string, string?> { [symbol] = "MySetting" });
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "ConnectionValue_function.go"));
+        source.Should().ContainAll(expected, "\"ConnectionValue\", handleConnectionValue", "func handleConnectionValue(");
+        template.HostConfigPlace.Should().EndWith("func.host.json");
+        string path = Path.Combine(AppContext.BaseDirectory, "content", "templates", shortName, ".template.config", "func.host.json");
+        using var metadata = JsonDocument.Parse(File.ReadAllText(path));
+        metadata.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(longName);
+    }
+
     [Fact]
     public async Task ProjectAndItems_CoexistWithoutOverwritingFunctions()
     {
@@ -178,6 +269,8 @@ public sealed class GoTemplateTests : IAsyncLifetime
         string output = projectResult.OutputBaseDirectory!;
         string main = File.ReadAllText(Path.Combine(output, "main.go"));
         string hello = File.ReadAllText(Path.Combine(output, "HelloWorld_function.go"));
+        string goMod = File.ReadAllText(Path.Combine(output, "go.mod"));
+        string goSum = File.ReadAllText(Path.Combine(output, "go.sum"));
 
         ITemplateCreationResult first = await GenerateAsync(http, "Orders", outputDirectory: output);
         ITemplateCreationResult second = await GenerateAsync(timer, "Cleanup", outputDirectory: output);
@@ -186,11 +279,27 @@ public sealed class GoTemplateTests : IAsyncLifetime
         first.Status.Should().Be(CreationResultStatus.Success, first.ErrorMessage);
         second.Status.Should().Be(CreationResultStatus.Success, second.ErrorMessage);
         third.Status.Should().Be(CreationResultStatus.Success, third.ErrorMessage);
+        string[] coreTriggers =
+        [
+            "blobtrigger", "eventgridblobtrigger", "queuetrigger", "eventgridtrigger", "eventhubtrigger",
+            "servicebusqueuetrigger", "servicebustopictrigger", "cosmosdbtrigger",
+        ];
+        foreach (string shortName in coreTriggers)
+        {
+            ITemplateInfo template = await GetTemplateAsync(shortName);
+            ITemplateCreationResult result = await GenerateAsync(template, shortName, outputDirectory: output);
+
+            result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+            File.ReadAllText(Path.Combine(output, $"{shortName}_function.go")).Should().Contain($"handle{shortName}");
+        }
+
         File.ReadAllText(Path.Combine(output, "Orders_function.go")).Should().Contain("app.HTTP(\"Orders\"");
         File.ReadAllText(Path.Combine(output, "Cleanup_function.go")).Should().Contain("app.Timer(\"Cleanup\"");
         File.ReadAllText(Path.Combine(output, "Health_function.go")).Should().Contain("app.HTTP(\"Health\"");
         File.ReadAllText(Path.Combine(output, "main.go")).Should().Be(main);
         File.ReadAllText(Path.Combine(output, "HelloWorld_function.go")).Should().Be(hello);
+        File.ReadAllText(Path.Combine(output, "go.mod")).Should().Be(goMod);
+        File.ReadAllText(Path.Combine(output, "go.sum")).Should().Be(goSum);
         AssertNoTemplateArtifacts(output);
     }
 
@@ -207,7 +316,9 @@ public sealed class GoTemplateTests : IAsyncLifetime
         foreach (string file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
         {
             File.ReadAllText(file).Should().NotContainAny(
-                "FunctionsProject", "FunctionsModule", "TemplateFunctionName", "TemplateFunctionFile");
+                "FunctionsProject", "FunctionsModule", "TemplateFunctionName", "TemplateFunctionFile",
+                "ConnectionValue", "PathValue", "QueueNameValue", "EventHubNameValue", "ConsumerGroupValue",
+                "TopicNameValue", "SubscriptionNameValue", "DatabaseNameValue", "ContainerNameValue");
         }
     }
 }
