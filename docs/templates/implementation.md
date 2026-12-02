@@ -29,7 +29,7 @@ The current CLI includes:
   positional `[path]` is transitional: `func init <path> [template options]`. The path must precede template and Stack
   options, and a path that follows any of them is rejected.
 - `NewCommand` requires `.func/config.json`, resolves a Functions project, filters item templates by effective language,
-  takes the template positionally (`func new httptrigger`) or through `--template`/`-t` (both must agree when given),
+  takes the template only as a positional argument (`func new httptrigger`; it has no `--template`/`-t` option),
   uses Template Engine filters for exact identity then exact short name (or prompts if neither was supplied, and
   otherwise lists the available templates), binds template-owned options from the selected template's `func.host.json`
   (an unrecognized option exits 1 and lists that template's options; a template option that redefines a `func new`
