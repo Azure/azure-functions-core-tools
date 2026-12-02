@@ -46,14 +46,14 @@ In particular, `programmingModel`/`model2` are valid names and names differing o
 `2model`, `programming model`, `programming-model`, and `a:b` are invalid. String values `v4`, `3.11`, and `node-20`
 are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of `v4` restricts `V4`, showing both.
 
-`INewProjectDefaults.Attributes`, implemented by a stack that has defaults, supplies them for new projects.
-`FunctionsProject.DetectAttributesAsync`
+`IProjectInitializer.GetNewProjectAttributesAsync` takes the init context, including the chosen language, and returns
+a new project's attributes; its default is empty. `FunctionsProject.DetectAttributesAsync`
 is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
-immutable attribute snapshot. The first configuration write includes defaults before any new project content.
-Adoption writes detected facts, not defaults. Init never adds attributes to an existing configuration: when detection
-finds attributes the saved configuration lacks, it names them and says how to add them by hand, and still refuses an
-initialized project. Completing a missing language writes only the language. If creation or setup fails after the
-first write, the configuration stays and a plain rerun is refused; `--force` starts over.
+immutable attribute snapshot. The first configuration write includes the new project's attributes before any project
+content. Adoption writes detected facts, not new-project attributes. Init never adds attributes to an existing
+configuration: when detection finds attributes the saved configuration lacks, it names them and says how to add them
+by hand, and still refuses an initialized project. Completing a missing language writes only the language. If creation
+or setup fails after the first write, the configuration stays and a plain rerun is refused; `--force` starts over.
 
 `IProjectStackConfiguration.ReadAttributes` and `CreateAsync` (whose attributes default to none) own attribute I/O.
 `ProjectConfigurationJsonProvider` drops only attributes from general startup configuration, so the standard
