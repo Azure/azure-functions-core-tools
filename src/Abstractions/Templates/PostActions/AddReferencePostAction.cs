@@ -67,7 +67,7 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
         {
             string message = hasConfiguredTargetFiles
                 ? "No generated files matched the configured 'targetFiles' patterns."
-                : "Could not find a target to add the reference to. Specify the 'targetFiles' argument.";
+                : "Could not find a target to add the reference to.";
             context.Reporter.WriteLog(message, FunctionsReportSeverity.Error);
             return false;
         }

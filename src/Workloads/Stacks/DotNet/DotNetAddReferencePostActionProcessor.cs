@@ -57,7 +57,7 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
         if (projects.Count > 1)
         {
             StringBuilder message = new(
-                "Found multiple project files. Specify the 'targetFiles' argument to choose one:");
+                "Found multiple project files, and the template doesn't say which one to use:");
             foreach (string project in projects)
             {
                 message.AppendLine().Append('\t').Append(project);

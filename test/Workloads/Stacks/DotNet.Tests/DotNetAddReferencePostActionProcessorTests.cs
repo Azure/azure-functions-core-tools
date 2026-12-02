@@ -177,8 +177,9 @@ public sealed class DotNetAddReferencePostActionProcessorTests
 
         result.Should().BeFalse();
         _runner.ReceivedCalls().Should().BeEmpty();
+        string expectedMessage = "Found multiple project files, and the template doesn't say which one to use:";
         _reporter.Received(1).WriteLog(
-            Arg.Is<string>(message => message.Contains("targetFiles")
+            Arg.Is<string>(message => message.Contains(expectedMessage)
                 && message.Contains("\t" + first) && message.Contains("\t" + second)),
             FunctionsReportSeverity.Error);
     }
