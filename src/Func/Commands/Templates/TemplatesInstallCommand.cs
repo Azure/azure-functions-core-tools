@@ -66,11 +66,11 @@ internal sealed class TemplatesInstallCommand : FuncCliCommand
         }
         catch (IOException ex)
         {
-            throw new GracefulException($"Cannot access the template hive. Check filesystem access and retry. {ex.Message}", ex, isUserError: true);
+            throw new GracefulException($"Cannot access local template storage. Check filesystem access and retry. {ex.Message}", ex, isUserError: true);
         }
         catch (UnauthorizedAccessException ex)
         {
-            throw new GracefulException($"Template hive access was denied. Check permissions and retry. {ex.Message}", ex, isUserError: true);
+            throw new GracefulException($"Access to local template storage was denied. Check permissions and retry. {ex.Message}", ex, isUserError: true);
         }
 
         string version = package.Version.ToNormalizedString();

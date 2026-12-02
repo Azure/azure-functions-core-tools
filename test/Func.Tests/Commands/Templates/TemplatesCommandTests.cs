@@ -69,20 +69,30 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .And.NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand) || d.ImplementationType == typeof(TemplatesUninstallCommand));
     }
 
-    [Fact]
-    public async Task Install_ForwardsOptionsInstallsAndReportsSameVersionNoOp()
+    [Theory]
+    [InlineData("1.0.0", false, "1.0.0")]
+    [InlineData(null, true, "2.0.0-preview.1")]
+    public async Task Install_ForwardsOptionsInstallsAndReportsSameVersionNoOp(string? version, bool prerelease, string resolvedVersion)
     {
-        _catalog.ResolvePackageAsync("test.templates", "1.0.0", Feed, true, Arg.Any<CancellationToken>())
-            .Returns(new TemplatePackageReference("test.templates", NuGetVersion.Parse("1.0.0"), Feed));
+        var parsedVersion = NuGetVersion.Parse(resolvedVersion);
+        byte[] archive = TemplatePackageArchives.MakeArchive(resolvedVersion);
+        _catalog.ResolvePackageAsync("test.templates", version, Feed, prerelease, Arg.Any<CancellationToken>())
+            .Returns(new TemplatePackageReference("test.templates", parsedVersion, Feed));
+        _catalog.ResolveVersionAsync("test.templates", resolvedVersion, Feed, false, Arg.Any<CancellationToken>()).Returns(parsedVersion);
+        _catalog.OpenPackageAsync("test.templates", parsedVersion, Feed, Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream(archive));
         var command = new TemplatesInstallCommand(_catalog, _factory, _interaction);
-        string[] args = ["test.templates", "--version", "1.0.0", "--source", Feed, "--prerelease"];
+        string[] args = version is null
+            ? ["test.templates", "--source", Feed, "--prerelease"]
+            : ["test.templates", "--version", version, "--source", Feed];
 
         (await InvokeAsync(command, args)).Should().Be(0);
         (await InvokeAsync(command, args)).Should().Be(0);
 
-        _interaction.Lines.Should().Contain(l => l.Contains("Installed template package 'test.templates' 1.0.0."))
-            .And.Contain(l => l.Contains("'test.templates' 1.0.0 is already installed."));
-        await _catalog.Received(1).OpenPackageAsync("test.templates", NuGetVersion.Parse("1.0.0"), Feed, Arg.Any<CancellationToken>());
+        _interaction.Lines.Should().Contain(l => l.Contains($"Installed template package 'test.templates' {resolvedVersion}."))
+            .And.Contain(l => l.Contains($"'test.templates' {resolvedVersion} is already installed."));
+        await _catalog.Received(2).ResolvePackageAsync("test.templates", version, Feed, prerelease, Arg.Any<CancellationToken>());
+        await _catalog.Received(1).OpenPackageAsync("test.templates", parsedVersion, Feed, Arg.Any<CancellationToken>());
         using Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
             .Which.Identifier.Should().Be("test.templates");
