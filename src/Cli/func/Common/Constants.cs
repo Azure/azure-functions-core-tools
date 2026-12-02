@@ -20,6 +20,9 @@ namespace Azure.Functions.Cli.Common
         public const string FuncIgnoreFile = ".funcignore";
         public const string FunctionsWorkerRuntime = "FUNCTIONS_WORKER_RUNTIME";
         public const string FunctionsWorkerRuntimeVersion = "FUNCTIONS_WORKER_RUNTIME_VERSION";
+        public const string AppKind = "APP_KIND";
+        public const string WorkflowAppKind = "workflowapp";
+        public const string LogicAppInProcRedirect = "LOGICAPP_INPROC_REDIRECT";
 
         // CLI-only disambiguator for FUNCTIONS_WORKER_RUNTIME=native projects. Read from env
         // first, then local.settings.json (Values). Never sent to the host or to Azure (the CLI

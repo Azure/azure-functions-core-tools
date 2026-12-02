@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Helpers;
 using Azure.Functions.Cli.Interfaces;
 using Colors.Net;
+using Microsoft.Azure.WebJobs.Script;
 using Microsoft.Azure.WebJobs.Script.Configuration;
 using Microsoft.Extensions.Configuration;
 using Moq;
@@ -352,6 +353,189 @@ namespace Azure.Functions.Cli.UnitTests.ActionsTests
             }
 
             return fileSystem;
+        }
+
+        [Theory]
+        [InlineData(WorkerRuntime.Dotnet, "workflowapp", null, null, false, "default")]
+        [InlineData(WorkerRuntime.Dotnet, "workflowapp", null, null, true, "default")]
+        [InlineData(WorkerRuntime.Dotnet, "workflowapp", "0", null, false, "default")]
+        [InlineData(WorkerRuntime.Dotnet, "WORKFLOWAPP", "0", null, true, "default")]
+        [InlineData(WorkerRuntime.Dotnet, "workflowapp", "1", null, true, "inproc8")]
+        [InlineData(WorkerRuntime.Dotnet, "workflowapp", "1", null, false, "inproc6")]
+        [InlineData(WorkerRuntime.Dotnet, null, null, null, true, "inproc8")]
+        [InlineData(WorkerRuntime.Dotnet, null, "0", null, false, "inproc6")]
+        [InlineData(WorkerRuntime.Dotnet, "functionapp", "0", null, true, "inproc8")]
+        [InlineData(WorkerRuntime.Dotnet, "workflowapp", "0", "DEFAULT", true, "DEFAULT")]
+        [InlineData(WorkerRuntime.Dotnet, "workflowapp", "1", "inproc8", true, "inproc8")]
+        [InlineData(WorkerRuntime.Dotnet, "workflowapp", "0", "inproc6", false, "inproc6")]
+        [InlineData(WorkerRuntime.DotnetIsolated, "workflowapp", "1", null, true, "default")]
+        [InlineData(WorkerRuntime.Node, "workflowapp", "1", null, false, "default")]
+        public async Task ResolveHostRuntimeAsync_SelectsExpectedHost(
+            WorkerRuntime workerRuntime,
+            string appKind,
+            string redirect,
+            string hostRuntime,
+            bool net8Enabled,
+            string expected)
+        {
+            await WithLogicAppSettingsAsync(appKind, redirect, async action =>
+            {
+                action.HostRuntime = hostRuntime;
+
+                var result = await action.ResolveHostRuntimeAsync(workerRuntime, () => Task.FromResult(net8Enabled));
+
+                Assert.Equal(expected, result);
+            });
+        }
+
+        [Theory]
+        [InlineData("1", "default", "LOGICAPP_INPROC_REDIRECT")]
+        [InlineData("0", "unsupported", "Valid values")]
+        [InlineData("invalid", null, "must be '0', '1', or absent")]
+        [InlineData("true", "default", "must be '0', '1', or absent")]
+        public async Task ResolveHostRuntimeAsync_RejectsInvalidLogicAppConfiguration(
+            string redirect,
+            string hostRuntime,
+            string expectedMessage)
+        {
+            await WithLogicAppSettingsAsync("workflowapp", redirect, async action =>
+            {
+                action.HostRuntime = hostRuntime;
+
+                var exception = await Assert.ThrowsAsync<CliException>(
+                    () => action.ResolveHostRuntimeAsync(WorkerRuntime.Dotnet, () => Task.FromResult(true)));
+
+                Assert.Contains(expectedMessage, exception.Message);
+            });
+        }
+
+        [Theory]
+        [InlineData("workflowapp", "1", null, "0", "default")]
+        [InlineData("workflowapp", "0", null, "1", "inproc8")]
+        [InlineData("workflowapp", "0", "functionapp", null, "inproc8")]
+        [InlineData("functionapp", "1", "WORKFLOWAPP", "0", "default")]
+        public async Task ResolveHostRuntimeAsync_EnvironmentOverridesLocalLogicAppSettings(
+            string appKind,
+            string redirect,
+            string environmentAppKind,
+            string environmentRedirect,
+            string expected)
+        {
+            await WithLogicAppSettingsAsync(
+                appKind,
+                redirect,
+                async action =>
+                {
+                    var result = await action.ResolveHostRuntimeAsync(WorkerRuntime.Dotnet, () => Task.FromResult(true));
+
+                    Assert.Equal(expected, result);
+                },
+                environmentAppKind,
+                environmentRedirect);
+        }
+
+        [Theory]
+        [InlineData("0", null, null, "default")]
+        [InlineData("1", null, null, "inproc8")]
+        [InlineData("0", "workflowapp", "1", "inproc8")]
+        [InlineData("0", "functionapp", "0", "inproc8")]
+        public async Task ResolveHostRuntimeAsync_NormalizesRoutingKeysWhenApplyingLocalSettings(
+            string localRedirect,
+            string environmentAppKind,
+            string environmentRedirect,
+            string expected)
+        {
+            await WithLogicAppSettingsAsync(
+                "workflowapp",
+                localRedirect,
+                async action =>
+                {
+                    Assert.Equal(expected, await action.ResolveHostRuntimeAsync(WorkerRuntime.Dotnet, () => Task.FromResult(true)));
+
+                    action.UpdateEnvironmentVariables(new Dictionary<string, string>
+                    {
+                        [Constants.AppKind.ToLowerInvariant()] = "workflowapp",
+                        [Constants.LogicAppInProcRedirect.ToLowerInvariant()] = localRedirect
+                    });
+
+                    var environmentKeys = Environment.GetEnvironmentVariables().Keys.Cast<string>();
+                    Assert.Contains(Constants.AppKind, environmentKeys);
+                    Assert.Contains(Constants.LogicAppInProcRedirect, environmentKeys);
+                    Assert.Equal(environmentAppKind ?? "workflowapp", SystemEnvironment.Instance.GetEnvironmentVariable(Constants.AppKind));
+                    Assert.Equal(environmentRedirect ?? localRedirect, SystemEnvironment.Instance.GetEnvironmentVariable(Constants.LogicAppInProcRedirect));
+                    Assert.Equal(expected, await action.ResolveHostRuntimeAsync(WorkerRuntime.Dotnet, () => Task.FromResult(true)));
+                },
+                environmentAppKind,
+                environmentRedirect);
+        }
+
+        [Fact]
+        public void UpdateEnvironmentVariables_PreservesUnrelatedSettingName()
+        {
+            const string settingName = "CoreTools_Test_CustomSetting";
+            var originalValue = Environment.GetEnvironmentVariable(settingName);
+            try
+            {
+                Environment.SetEnvironmentVariable(settingName, null);
+                var action = new StartHostAction(new Mock<ISecretsManager>().Object, new Mock<IProcessManager>().Object);
+
+                action.UpdateEnvironmentVariables(new Dictionary<string, string>
+                {
+                    [settingName] = "local-value"
+                });
+
+                Assert.Contains(settingName, Environment.GetEnvironmentVariables().Keys.Cast<string>());
+                Assert.Equal("local-value", Environment.GetEnvironmentVariable(settingName));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(settingName, originalValue);
+            }
+        }
+
+        private static async Task WithLogicAppSettingsAsync(
+            string appKind,
+            string redirect,
+            Func<StartHostAction, Task> test,
+            string environmentAppKind = null,
+            string environmentRedirect = null)
+        {
+            var settingNames = new[]
+            {
+                Constants.AppKind,
+                Constants.AppKind.ToLowerInvariant(),
+                Constants.LogicAppInProcRedirect,
+                Constants.LogicAppInProcRedirect.ToLowerInvariant()
+            };
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var originalValues = settingNames.Distinct(comparer).ToDictionary(name => name, Environment.GetEnvironmentVariable);
+            try
+            {
+                foreach (var name in originalValues.Keys)
+                {
+                    Environment.SetEnvironmentVariable(name, null);
+                }
+
+                Environment.SetEnvironmentVariable(Constants.AppKind, environmentAppKind);
+                Environment.SetEnvironmentVariable(Constants.LogicAppInProcRedirect, environmentRedirect);
+                var settings = new Dictionary<string, string>
+                {
+                    [Constants.AppKind.ToLowerInvariant()] = appKind,
+                    [Constants.LogicAppInProcRedirect.ToLowerInvariant()] = redirect
+                };
+                var secretsManager = new Mock<ISecretsManager>();
+                secretsManager.Setup(manager => manager.GetSecrets(false)).Returns(settings);
+                var action = new StartHostAction(secretsManager.Object, new Mock<IProcessManager>().Object);
+
+                await test(action);
+            }
+            finally
+            {
+                foreach (var setting in originalValues)
+                {
+                    Environment.SetEnvironmentVariable(setting.Key, setting.Value);
+                }
+            }
         }
 
         [Theory]
