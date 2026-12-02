@@ -226,7 +226,7 @@ Templates bind facts using native `host:` binding, for example:
 }
 ```
 
-Only the attribute-name suffix matches ignoring case; other host parameter names retain their existing behavior.
+Host parameter names that start with `func:` match ignoring case, so a binding can name an attribute in any case.
 Java, Go, or PowerShell can opt in by returning new-project attributes from their initializer, overriding the optional
 detection hook, and adding template constraints/bindings. No CLI stack table or new CLI code is required.
 Model selection is not introduced here: workload facts use canonical lowercase values such as `v4` and `v2`.
