@@ -17,8 +17,7 @@ internal sealed class PublishCommand : FuncCliCommand, IBuiltInCommand
 {
     private static readonly HashSet<string> _settingsOnlyFlags = ["-o", "--publish-settings-only"];
 
-    private static readonly HashSet<string> _settingsFlags =
-        [.. _settingsOnlyFlags, "-i", "--publish-local-settings", "-y", "--overwrite-settings"];
+    private static readonly HashSet<string> _settingsFlags = [.. _settingsOnlyFlags, "-i", "--publish-local-settings"];
 
     private readonly IInteractionService _interaction;
 
