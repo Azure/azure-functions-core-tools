@@ -13,11 +13,13 @@ internal interface IProjectStackConfiguration
 {
     public ProjectStackSettings Read(DirectoryInfo projectDirectory);
 
+    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, CancellationToken cancellationToken);
+
     /// <summary>
-    /// Writes a new config for the stack, language and attributes, which default to none.
+    /// Writes a new config for the stack, language and attributes.
     /// </summary>
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? attributes = null);
+        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
 
     public Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
         LanguageDescriptor language, CancellationToken cancellationToken);

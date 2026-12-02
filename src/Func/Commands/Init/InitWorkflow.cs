@@ -508,7 +508,7 @@ internal sealed class InitWorkflow(
     }
 
     internal Task CreateConfigurationAsync(DirectoryInfo directory, InitResolution resolution, CancellationToken cancellationToken)
-        => Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken, resolution.Attributes);
+        => Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, resolution.Attributes, cancellationToken);
 
     private async Task<(LanguageDescriptor? Language, FunctionsProject? Project)> DetectProjectAsync(
         WorkingDirectory directory, IProjectStack stack, CancellationToken cancellationToken)

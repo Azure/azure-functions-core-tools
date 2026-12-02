@@ -39,12 +39,16 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         return WithSavedAttributes(settings, stack, CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory));
     }
 
+    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
+        CancellationToken cancellationToken)
+        => CreateAsync(projectDirectory, stack, language, ReadOnlyDictionary<string, string>.Empty, cancellationToken);
+
     public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        CancellationToken cancellationToken, IReadOnlyDictionary<string, string>? attributes = null)
+        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
+        ArgumentNullException.ThrowIfNull(attributes);
         cancellationToken.ThrowIfCancellationRequested();
-        attributes ??= ReadOnlyDictionary<string, string>.Empty;
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
         IReadOnlyDictionary<string, string> validated = ValidateAttributes(attributes, path);
         JsonObject section = new() { [CliConfigurationNames.StackRuntimeKey] = stack.Descriptor.Identifier };
