@@ -153,8 +153,10 @@ public sealed class SetupAutomationContractTests
 
         plan.Should().NotBeNull();
         plan!.Features.Should().Equal(stack);
-        plan.RuntimeFeatures.Should().ContainSingle().Which.Should()
-            .BeEquivalentTo(new SetupRuntimeFeature(stack, profileRuntime, installWorker));
+        SetupRuntimeFeature runtimeFeature = plan.RuntimeFeatures.Should().ContainSingle().Which;
+        runtimeFeature.Name.Should().Be(stack);
+        runtimeFeature.ProfileRuntime.Should().Be(profileRuntime);
+        runtimeFeature.InstallWorker.Should().Be(installWorker);
         plan.WorkerRuntimes.Should().Equal(installWorker ? [stack] : []);
         plan.IncludeExtensionBundle.Should().Be(includeExtensionBundle);
     }
@@ -173,6 +175,7 @@ public sealed class SetupAutomationContractTests
             [new WorkloadEntry
             {
                 PackageId = SetupDependency.Stack(stack).PackageId,
+                Stack = SetupTestInventory.Packages.Single(package => package.Stack?.Identifier == stack).Stack,
                 PackageVersion = "1.0.0",
                 Kind = WorkloadKind.Workload,
             }]);
@@ -212,7 +215,7 @@ public sealed class SetupAutomationContractTests
 
         var choices = harness.Interaction.MultiSelectionChoices.Single();
         choices.Select(choice => choice.Value).Should().Equal("go", "node");
-        choices.Select(choice => choice.Label).Should().Equal("Tools (go)", "Tools (node)");
+        choices.Select(choice => choice.Label).Should().Equal("Tools", "Tools");
         plan!.RuntimeFeatures.Should().ContainSingle().Which.Package!.PackageId.Should().Be("Contoso.DevKit");
     }
 

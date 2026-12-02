@@ -98,14 +98,14 @@ internal sealed class SetupFeatureResolver(
             .OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
             StackPackage package = RequireSingleOwner(owners, owners.Key);
-            string label = $"{package.Stack.DisplayName} ({package.Stack.Identifier})";
+            string displayName = package.Stack.DisplayName;
             if (package.Installed)
             {
-                installed.Add(label);
+                installed.Add($"{package.Stack.Identifier} ({displayName})");
             }
             else if (SetupDependency.SupportsStack(package.Stack.Identifier))
             {
-                choices.Add(new MultiSelectionChoice(package.Stack.Identifier, label));
+                choices.Add(new MultiSelectionChoice(package.Stack.Identifier, displayName));
             }
             else
             {
@@ -213,16 +213,7 @@ internal sealed class SetupFeatureResolver(
 
         if (latest is not null && latest.Version > installed.Version)
         {
-            string displayName = SetupDependency.StackDisplayName(stack);
-
-            if (installedStackPackageIds.Contains(SetupDependency.Stack(stack).PackageId))
-            {
-                installedStacks.Add($"{stack} ({displayName})");
-            }
-            else
-            {
-                promptChoices.Add(new MultiSelectionChoice(stack, displayName));
-            }
+            return latest;
         }
 
         return usable ? installed : throw new SetupConfigurationException(
