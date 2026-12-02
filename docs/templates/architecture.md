@@ -271,12 +271,12 @@ The implemented `func new` path adds a function to an existing, initialized Func
 `project.Language`, or the stack's language when the project language is null and that stack declares exactly one
 supported language. If no effective language is known, it fails without selecting a template.
 
-The command surface is `func new [template] [path]` with `--template`/`-t`, `--name`, `--force`, `--non-interactive`,
-`--list`, and `--format`; it has no `--path`, `--output`, or public dry-run. The positional template and `--template`
-are equivalent; when both are given they must name the same template. A token that looks like a path (`.`, `..`,
-rooted, or containing a separator) or starts with `-` is never read as the template, so `func new ./app` still sets
-only the path; a bare project name must follow a template (`func new httptrigger app`). It validates `--format` before
-discovery or writes. Supported formats are `plain` and `json`; listing remains unavailable.
+The command surface is `func new [template] [path]` with `--name`, `--force`, `--non-interactive`, `--list`, and
+`--format`; it has no `--template`/`-t`, `--path`, `--output`, or public dry-run. The template is named only by the
+positional argument, which leaves `--template` and `-t` free for template-defined options. A token that looks like a
+path (`.`, `..`, rooted, or containing a separator) or starts with `-` is never read as the template, so
+`func new ./app` still sets only the path; a bare project name must follow a template (`func new httptrigger app`). It
+validates `--format` before discovery or writes. Supported formats are `plain` and `json`; listing remains unavailable.
 
 Creation proceeds as follows:
 
@@ -398,7 +398,7 @@ This document defines the proposed initial contract. Archived task lists are not
 
 | Historical area | Proposed disposition |
 | --- | --- |
-| `func new` | Retain item-only scope, explicit `--template`, candidate-specific validation and noninteractive failure; the positional template is supported alongside `--template`. `--path`, `--output`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
+| `func new` | Retain item-only scope, candidate-specific validation and noninteractive failure; the template is selected only positionally, and `--template`/`-t` are removed so templates can define them. `--path`, `--output`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
 | `func init` | Retain existing Stack selection, adoption/repair and configuration behavior. Occupied non-project targets preserve safe files. Public template selection, new noninteractive/dry-run options, template-first UX, a general action framework and removal of working initializers are deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Raw validation and fail-closed evaluation belong to the separate constraints increment. They do not block the initial constraint-free .NET/HTTP slice. Installer preflight and producer-specific rules are deferred with those workflows. |

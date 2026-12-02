@@ -54,7 +54,7 @@ func <command> [options]
 func init --stack dotnet
 
 # Create a new function
-func new --template HttpTrigger --name MyFunction
+func new httptrigger --name MyFunction
 
 # Run the Functions host
 func run
