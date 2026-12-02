@@ -36,8 +36,6 @@ public class PublishCommandTests
     [InlineData("-i")]
     [InlineData("--publish-settings-only")]
     [InlineData("-o")]
-    [InlineData("--overwrite-settings")]
-    [InlineData("-y")]
     public async Task ExecuteAsync_WithSettingsFlag_PointsToAzAppSettings(string flag)
     {
         var command = new PublishCommand(_interaction);
@@ -62,11 +60,14 @@ public class PublishCommandTests
         _interaction.AllOutput.Should().NotContain("az functionapp deployment");
     }
 
-    [Fact]
-    public async Task ExecuteAsync_WithoutSettingsFlag_OmitsAppSettingsGuidance()
+    [Theory]
+    [InlineData]
+    [InlineData("--overwrite-settings")]
+    [InlineData("-y")]
+    public async Task ExecuteAsync_WithoutSettingsFlag_OmitsAppSettingsGuidance(params string[] flags)
     {
         var command = new PublishCommand(_interaction);
-        var parseResult = command.Parse(["myapp"]);
+        var parseResult = command.Parse(["myapp", .. flags]);
 
         await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
