@@ -5,18 +5,44 @@ using System.Xml.Linq;
 
 namespace Azure.Functions.Cli.EndToEnd.Tests;
 
-public sealed class DotNetJourneyTests(ITestOutputHelper output)
+[CollectionDefinition(nameof(DotNetCliCollection))]
+public sealed class DotNetCliCollection : ICollectionFixture<DotNetCliSessionFixture>;
+
+[Collection(nameof(DotNetCliCollection))]
+[Trait("Category", "E2E")]
+public sealed class DotNetJourneyTests(DotNetCliSessionFixture fixture, ITestOutputHelper output)
 {
-    [Fact(Skip = "The .NET end-to-end journey currently runs on Windows x64 only.",
+    [Fact(Explicit = true, Skip = "The .NET end-to-end journey currently runs on Windows x64 only.",
         SkipType = typeof(CliTestSession), SkipUnless = nameof(CliTestSession.IsWindowsX64))]
     public async Task DotNet_InstalledWorkloads_InitAndRunHelloWorld()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        using CliTestSession cli = new();
-        await cli.InstallDotNetWorkloadsAsync(output, cancellationToken);
+        ICliTestClient cli = await fixture.GetClientAsync(cancellationToken);
+        DirectoryInfo workspace = Directory.CreateTempSubdirectory("func-e2e-project-");
+        try
+        {
+            await ConfigureRestoreAsync(workspace.FullName, cancellationToken);
 
+            await cli.RunCheckedAsync(workspace.FullName,
+                ["init", "--stack", "dotnet", "--language", "csharp", "--name", "EndToEndApp", "--no-telemetry"],
+                output, cancellationToken);
+            string projectPath = Path.Combine(workspace.FullName, "project");
+            File.Exists(Path.Combine(projectPath, "EndToEndApp.csproj")).Should().BeTrue();
+            File.Exists(Path.Combine(projectPath, "host.json")).Should().BeTrue();
+
+            await CliTestSession.AssertHttpFunctionAsync(
+                cli, workspace.FullName, "HelloWorld", "Hello, world!", TimeSpan.FromMinutes(2), output, cancellationToken);
+        }
+        finally
+        {
+            workspace.Delete(recursive: true);
+        }
+    }
+
+    private static async Task ConfigureRestoreAsync(string workspace, CancellationToken cancellationToken)
+    {
         string restoreSource = Environment.GetEnvironmentVariable("FUNC_E2E_NUGET_SOURCE")
-            ?? XDocument.Load(Path.Combine(cli.RepositoryPath, "NuGet.Config")).Root?.Element("packageSources")?.Elements("add")
+            ?? XDocument.Load(Path.Combine(CliTestSession.RepositoryPath, "NuGet.Config")).Root?.Element("packageSources")?.Elements("add")
                 .SingleOrDefault(source => (string?)source.Attribute("key") == "upstream-public")?.Attribute("value")?.Value
             ?? throw new InvalidOperationException("The repository NuGet.Config does not define the upstream-public source.");
         XElement nugetConfig = new("configuration",
@@ -24,13 +50,6 @@ public sealed class DotNetJourneyTests(ITestOutputHelper output)
                 new XElement("clear"),
                 new XElement("add", new XAttribute("key", "end-to-end"), new XAttribute("value", restoreSource))));
         // The init post-action restores packages, so configure NuGet before scaffolding into the empty project directory.
-        await File.WriteAllTextAsync(Path.Combine(cli.RootPath, "NuGet.Config"), nugetConfig.ToString(), cancellationToken);
-
-        await cli.RunCheckedAsync(["init", "--stack", "dotnet", "--language", "csharp", "--name", "EndToEndApp", "--no-telemetry"],
-            output, cancellationToken);
-        File.Exists(Path.Combine(cli.ProjectPath, "EndToEndApp.csproj")).Should().BeTrue();
-        File.Exists(Path.Combine(cli.ProjectPath, "host.json")).Should().BeTrue();
-
-        await cli.AssertHttpFunctionAsync("HelloWorld", "Hello, world!", TimeSpan.FromMinutes(2), output, cancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(workspace, "NuGet.Config"), nugetConfig.ToString(), cancellationToken);
     }
 }

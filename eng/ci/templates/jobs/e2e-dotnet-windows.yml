@@ -33,7 +33,7 @@ jobs:
       $results = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'e2e-dotnet\results'
       New-Item -ItemType Directory -Path $results | Out-Null
       $testArgs = @('--project', '.\test\EndToEnd.Tests\EndToEnd.Tests.csproj', '-c', 'Release',
-          '--report-trx', '--results-directory', $results)
+          '--explicit', 'only', '--filter-trait', 'Category=E2E', '--report-trx', '--results-directory', $results)
       $expected = [ordered]@{
           'CLI version' = 'VersionSmokeTests.Version_FromReferencedCliBuild_PrintsExpectedVersion'
           '.NET' = 'DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'

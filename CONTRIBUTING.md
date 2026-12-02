@@ -110,12 +110,12 @@ Tests can be run using:
 The CLI end-to-end scaffold builds `func` through a project reference and runs its apphost in an isolated test directory. No separately installed or published CLI is needed:
 
 ```powershell
-dotnet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release
+dotnet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release --explicit only --filter-trait Category=E2E
 ```
 
 #### .NET end-to-end tests
 
-On Windows x64, the command above runs the CLI version smoke test and a .NET install/init/run journey. The journey packs the .NET stack and Host workloads from the same checkout in a private scratch directory. It opts out of publisher verification only for those packages, checks the installed versions, scaffolds a project, invokes an HTTP function, and verifies the listener closes. On other platforms, the .NET journey is skipped and the version smoke test still runs.
+Both scenarios are explicit tests tagged `Category=E2E`. On Windows x64, the command above opts into the CLI version smoke test and a .NET install/init/run journey. When the .NET journey runs, shared fixtures pack the .NET stack and Host workloads once from the same checkout and install them once for the .NET test collection. The fixture opts out of publisher verification only for those private packages and checks their installed versions. The journey scaffolds a project in its own scratch directory, invokes an HTTP function, and verifies the listener closes. On other platforms, the .NET journey is skipped and the opted-in version smoke test still runs.
 
 The generated app requires .NET 10 and its ASP.NET Core runtime. Public CI points `DOTNET_ROOT` at the installation provisioned by the job so subprocesses use that installation instead of the agent's machine-wide SDK. For local runs with a non-default installation, set `DOTNET_ROOT` to a .NET installation with the SDK and runtimes needed by the CLI and the app. Package restore during `func init` and `func run` uses the repository's `upstream-public` NuGet feed by default; `FUNC_E2E_NUGET_SOURCE` can select an approved feed or absolute local feed path. Other stacks are deferred and do not appear in the results.
 

@@ -11,7 +11,14 @@ using System.Text.Json;
 
 namespace Azure.Functions.Cli.EndToEnd.Tests;
 
-internal sealed class CliTestSession : IDisposable
+internal interface ICliTestClient
+{
+    public Task<string> RunCheckedAsync(string workspace, IReadOnlyList<string> arguments, ITestOutputHelper? output, CancellationToken cancellationToken);
+
+    public Task<CliTestSession.RunningCli> StartAsync(string workspace, IReadOnlyList<string> arguments, CancellationToken cancellationToken);
+}
+
+internal sealed class CliTestSession : ICliTestClient, IDisposable
 {
     internal const string WindowsX64 = "win-x64";
 
@@ -19,52 +26,48 @@ internal sealed class CliTestSession : IDisposable
 
     internal string AssemblyPath { get; } = GetBuildMetadata("CliProductAssemblyPath");
 
-    internal string RepositoryPath { get; } = GetBuildMetadata("RepositoryPath");
+    internal static string RepositoryPath => GetBuildMetadata("RepositoryPath");
 
     internal string RootPath => _root.FullName;
 
-    internal string ProjectPath => _root.CreateSubdirectory("project").FullName;
-
     public static bool IsWindowsX64 => RuntimeInformation.RuntimeIdentifier == WindowsX64;
 
-    internal async Task InstallDotNetWorkloadsAsync(ITestOutputHelper output, CancellationToken cancellationToken)
+    internal async Task InstallWorkloadsAsync(IReadOnlyDictionary<string, string> packages, CancellationToken cancellationToken)
     {
-        const string prefix = "Azure.Functions.Cli.Workloads.";
         Dictionary<string, string> expected = [];
-        await InstallAsync(Path.Combine("Stacks", "DotNet", "Workloads.DotNet.csproj"), prefix + "DotNet", null);
-        await InstallAsync(Path.Combine("Host", "Workloads.Host.csproj"), prefix + "Host", WindowsX64);
+        foreach ((string packageId, string packagePath) in packages)
+        {
+            await RunCheckedAsync(RootPath, ["workload", "install", packagePath, "--allow-untrusted"], null, cancellationToken);
+            expected.Add(packageId, Path.GetFileNameWithoutExtension(packagePath)[(packageId.Length + 1)..]);
+        }
 
-        using var inventory = JsonDocument.Parse(await RunCheckedAsync(["workload", "list", "--json"], output, cancellationToken));
+        using var inventory = JsonDocument.Parse(await RunCheckedAsync(RootPath, ["workload", "list", "--json"], null, cancellationToken));
         var installed = inventory.RootElement.EnumerateArray().ToDictionary(
             item => item.GetProperty("packageId").GetString()!,
             item => item.GetProperty("packageVersion").GetString()!);
         installed.Should().BeEquivalentTo(expected);
-
-        async Task InstallAsync(string project, string packageId, string? rid)
-        {
-            string package = await PackWorkloadAsync(Path.Combine("src", "Workloads", project), packageId, rid, cancellationToken);
-            await RunCheckedAsync(["workload", "install", package, "--allow-untrusted"], output, cancellationToken);
-            expected.Add(packageId, Path.GetFileNameWithoutExtension(package)[(packageId.Length + 1)..]);
-        }
     }
 
-    internal async Task<string> RunCheckedAsync(IReadOnlyList<string> arguments, ITestOutputHelper output, CancellationToken cancellationToken)
+    public async Task<string> RunCheckedAsync(
+        string workspace, IReadOnlyList<string> arguments, ITestOutputHelper? output, CancellationToken cancellationToken)
     {
-        CliResult result = await InvokeAsync(arguments, cancellationToken);
-        output.WriteLine($"func {string.Join(' ', arguments)}: {result.ExitCode}\nstdout:\n{result.StandardOutput}\nstderr:\n{result.StandardError}");
-        result.ExitCode.Should().Be(0);
+        CliResult result = await InvokeAsync(workspace, arguments, cancellationToken);
+        string command = $"func {string.Join(' ', arguments)}";
+        output?.WriteLine($"{command}: {result.ExitCode}\nstdout:\n{result.StandardOutput}\nstderr:\n{result.StandardError}");
+        result.ExitCode.Should().Be(0, "{0} must succeed.\nstdout:\n{1}\nstderr:\n{2}", command, result.StandardOutput, result.StandardError);
         return result.StandardOutput;
     }
 
-    internal async Task AssertHttpFunctionAsync(
-        string route, string expectedResponse, TimeSpan timeout, ITestOutputHelper output, CancellationToken cancellationToken)
+    internal static async Task AssertHttpFunctionAsync(
+        ICliTestClient clientSession, string workspace, string route, string expectedResponse, TimeSpan timeout,
+        ITestOutputHelper output, CancellationToken cancellationToken)
     {
         int port = GetLoopbackPort();
         using HttpClient client = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false });
         using var readiness = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         readiness.CancelAfter(timeout);
-        RunningCli host = await StartAsync(
-            ["run", "--offline", "--no-azurite", "--format", "plain", "--port", port.ToString(CultureInfo.InvariantCulture)],
+        RunningCli host = await clientSession.StartAsync(
+            workspace, ["run", "--offline", "--no-azurite", "--format", "plain", "--port", port.ToString(CultureInfo.InvariantCulture)],
             readiness.Token);
         string response;
         try
@@ -91,11 +94,11 @@ internal sealed class CliTestSession : IDisposable
         (await connect.Should().ThrowAsync<SocketException>()).Which.SocketErrorCode.Should().Be(SocketError.ConnectionRefused);
     }
 
-    internal async Task<CliResult> InvokeAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    internal async Task<CliResult> InvokeAsync(string workspace, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         using var execution = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         execution.CancelAfter(TimeSpan.FromSeconds(60));
-        await using RunningCli cli = await StartAsync(arguments, execution.Token);
+        await using RunningCli cli = await StartAsync(workspace, arguments, execution.Token);
         try
         {
             return await cli.Completion.WaitAsync(execution.Token);
@@ -106,13 +109,13 @@ internal sealed class CliTestSession : IDisposable
         }
     }
 
-    internal async Task<RunningCli> StartAsync(IReadOnlyList<string> arguments, CancellationToken cancellationToken)
+    public async Task<RunningCli> StartAsync(string workspace, IReadOnlyList<string> arguments, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         string executable = Path.ChangeExtension(AssemblyPath, OperatingSystem.IsWindows() ? ".exe" : null);
         ProcessStartInfo startInfo = new(executable)
         {
-            WorkingDirectory = ProjectPath,
+            WorkingDirectory = Directory.CreateDirectory(Path.Combine(workspace, "project")).FullName,
             UseShellExecute = false,
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
@@ -139,15 +142,16 @@ internal sealed class CliTestSession : IDisposable
 
         string[] isolatedDirectories =
         [
-            "FUNC_CLI_HOME", "FUNC_CLI_WORKLOADS_HOME", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
+            "FUNC_CLI_HOME", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
             "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "DOTNET_CLI_HOME",
             "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "TEMP", "TMP", "TMPDIR",
         ];
         foreach (string name in isolatedDirectories)
         {
-            startInfo.Environment[name] = _root.CreateSubdirectory(name).FullName;
+            startInfo.Environment[name] = Directory.CreateDirectory(Path.Combine(workspace, name)).FullName;
         }
 
+        startInfo.Environment["FUNC_CLI_WORKLOADS_HOME"] = _root.CreateSubdirectory("FUNC_CLI_WORKLOADS_HOME").FullName;
         startInfo.Environment["FUNC_CLI_TELEMETRY_OPTOUT"] = "1";
         startInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         startInfo.Environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
@@ -170,12 +174,12 @@ internal sealed class CliTestSession : IDisposable
         _root.Delete(recursive: true);
     }
 
-    private async Task<string> PackWorkloadAsync(
-        string projectPath, string packageId, string? runtimeIdentifier, CancellationToken cancellationToken)
+    internal static async Task<string> PackWorkloadAsync(
+        DirectoryInfo root, string projectPath, string packageId, string? runtimeIdentifier, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string packages = _root.CreateSubdirectory("packages").FullName;
-        string artifacts = _root.CreateSubdirectory("build").FullName;
+        string packages = root.CreateSubdirectory("packages").FullName;
+        string artifacts = root.CreateSubdirectory("build").FullName;
         ProcessStartInfo startInfo = new(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet")
         {
             WorkingDirectory = RepositoryPath,
