@@ -80,8 +80,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         return StartInitializationStepResult.Completed(hostRunContext.StartupDirectory.FullName);
     }
 
-    private async Task<Dictionary<string, string>> BuildEnvironmentVariablesAsync(
-        StartInitializationStepContext context, FunctionsProject project, IFunctionsWorker worker, CancellationToken cancellationToken)
+    private async Task<Dictionary<string, string>> BuildEnvironmentVariablesAsync(StartInitializationStepContext context, FunctionsProject project, IFunctionsWorker worker, CancellationToken cancellationToken)
     {
         // Priority (low -> high): local.settings.json Values (gated by current process env),
         // host state, worker hints, bundle vars. A shell-set env var beats local.settings.json:
@@ -93,10 +92,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         LocalSettingsSnapshot localSettings = _localSettingsProvider.Get(project.WorkingDirectory);
         if (localSettings.LoadError is { } loadError)
         {
-            await context.ReportLogAsync(
-                $"Ignoring local.settings.json: {loadError} Fix the file and restart 'func run'.",
-                FunctionsReportSeverity.Warning,
-                cancellationToken);
+            await context.ReportLogAsync($"Ignoring local.settings.json: {loadError} Fix the file and restart 'func run'.", FunctionsReportSeverity.Warning, cancellationToken);
         }
 
         if (localSettings.IsEncrypted)
@@ -120,10 +116,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
 
         if (localSettings.HasNonObjectValues)
         {
-            await context.ReportLogAsync(
-                "Ignoring Values in local.settings.json: 'Values' must be a JSON object. Fix the file and restart 'func run'.",
-                FunctionsReportSeverity.Warning,
-                cancellationToken);
+            await context.ReportLogAsync("Ignoring Values in local.settings.json: 'Values' must be a JSON object. Fix the file and restart 'func run'.", FunctionsReportSeverity.Warning, cancellationToken);
         }
 
         var environmentVariables = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -164,11 +157,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         return environmentVariables;
     }
 
-    private async Task MergeLocalSettingsValuesAsync(
-        StartInitializationStepContext context,
-        IReadOnlyDictionary<string, string> values,
-        Dictionary<string, string> environmentVariables,
-        CancellationToken cancellationToken)
+    private async Task MergeLocalSettingsValuesAsync(StartInitializationStepContext context, IReadOnlyDictionary<string, string> values, Dictionary<string, string> environmentVariables, CancellationToken cancellationToken)
     {
         foreach ((string name, string value) in values)
         {
@@ -180,10 +169,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
 
             if (_processEnvironment.Get(name) is not null)
             {
-                await context.ReportLogAsync(
-                    $"Skipping '{name}' from local.settings.json: already set in the current environment.",
-                    FunctionsReportSeverity.Warning,
-                    cancellationToken);
+                await context.ReportLogAsync($"Skipping '{name}' from local.settings.json: already set in the current environment.", FunctionsReportSeverity.Warning, cancellationToken);
                 continue;
             }
 
