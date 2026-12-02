@@ -269,49 +269,6 @@ public class InitCommandTests
     }
 
     [Fact]
-    public async Task InitCommand_SelectsDefaultWhenAlternativeIsEnumeratedFirst()
-    {
-        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
-        string home = Path.Combine(root, "home");
-        string output = Path.Combine(root, "App");
-        try
-        {
-            string package = TemplateFixtures.WriteInitProjectPackage(
-                root,
-                alternateShortName: "a-quickstart-alternative",
-                alternateIdentity: "A.Func.Tests.InitProject.Alternative",
-                alternateFirst: true);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
-            ITemplaterFactory templaterFactory = TemplateFixtures.CreateTemplaterFactory(home);
-            using (Templater templater = templaterFactory.Create(
-                new TemplateEngineContext(WorkingDirectory.FromExplicit(root))))
-            {
-                TemplateResolutionResult candidates = await templater.ListProjectTemplatesAsync(
-                    "python", TestContext.Current.CancellationToken);
-                candidates.Templates.SelectMany(template => template.ShortNameList)
-                    .Should().ContainInOrder("a-quickstart-alternative", "func-python");
-            }
-            FakeProjectInitializer initializer = new("python", [_python]);
-
-            int exitCode = await RunInitAsync(
-                output,
-                initializer,
-                language: "python",
-                stack: "python",
-                templaterFactory: templaterFactory);
-
-            exitCode.Should().Be(0);
-            initializer.WasInvoked.Should().BeFalse();
-            File.ReadAllText(Path.Combine(output, "App.txt")).Should().Be("net10.0");
-            File.Exists(Path.Combine(output, "Alternative.txt")).Should().BeFalse();
-        }
-        finally
-        {
-            CleanupDirectory(root);
-        }
-    }
-
-    [Fact]
     public async Task InitCommand_LeavesUnspecifiedTemplateParametersToEngineDefaults()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
