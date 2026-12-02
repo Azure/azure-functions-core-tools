@@ -44,7 +44,7 @@ internal sealed class FuncTemplateNugetInstaller(
         ArgumentNullException.ThrowIfNull(provider);
         if (!await CanInstallAsync(installRequest, cancellationToken))
         {
-            return InstallResult.CreateFailure(installRequest, InstallerErrorCode.UnsupportedRequest, "Supply a remote NuGet package ID and exact version.", []);
+            return InstallResult.CreateFailure(installRequest, InstallerErrorCode.UnsupportedRequest, "Supply a remote NuGet package ID and, optionally, an exact NuGet version.", []);
         }
 
         installRequest.Details.TryGetValue(TemplateNuGetPackage.SourceKey, out string? requestedSource);
@@ -63,7 +63,7 @@ internal sealed class FuncTemplateNugetInstaller(
             ValidateSource(source);
             NuGetVersion version = await _catalog.ResolveVersionAsync(
                 installRequest.PackageIdentifier, installRequest.Version, source, prerelease: false, cancellationToken);
-            await using Stream archive = await _catalog.OpenPackageAsync(installRequest.PackageIdentifier, version, source, cancellationToken);
+            await using Stream archive = await DownloadAsync(installRequest.PackageIdentifier, version, source, cancellationToken);
             await _verifier.VerifyAsync(archive, installRequest.PackageIdentifier, version, cancellationToken);
 
             _fileSystem.CreateDirectory(_installPath);
@@ -85,7 +85,7 @@ internal sealed class FuncTemplateNugetInstaller(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return InstallResult.CreateFailure(installRequest, InstallerErrorCode.GenericError,
-                $"Cannot write the template package. Check access to the template hive and retry. {ex.Message}", []);
+                $"Cannot save the template package to func's local template storage. Check permissions for the func home directory and retry. {ex.Message}", []);
         }
     }
 
@@ -105,7 +105,7 @@ internal sealed class FuncTemplateNugetInstaller(
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Task.FromResult(UninstallResult.CreateFailure(package, InstallerErrorCode.GenericError,
-                $"Cannot remove '{package.Identifier}'. Check access to the template hive and retry. {ex.Message}"));
+                $"Cannot remove '{package.Identifier}' from func's local template storage. Check permissions for the func home directory and retry. {ex.Message}"));
         }
     }
 
@@ -194,6 +194,20 @@ internal sealed class FuncTemplateNugetInstaller(
         }
     }
 
+    private async Task<Stream> DownloadAsync(string id, NuGetVersion version, string source, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _catalog.OpenPackageAsync(id, version, source, cancellationToken);
+        }
+        catch (IOException ex)
+        {
+            // NuGet's HTTP layer already retries transient failures, so a stream that breaks mid-download is reported as final.
+            throw new TemplatePackageException(
+                $"Could not download '{id}' {version.ToNormalizedString()} from '{source}'. Check your network connection and --source, then retry.", ex);
+        }
+    }
+
     private string GetPackagePath(string id, NuGetVersion version)
         => Path.Combine(_installPath, $"{id}.{version.ToNormalizedString()}.nupkg");
 
@@ -201,6 +215,6 @@ internal sealed class FuncTemplateNugetInstaller(
     {
         ArgumentNullException.ThrowIfNull(package);
         return package is TemplateNuGetPackage managed && managed.Installer.Factory.Id == Factory.Id
-            ? managed : throw new ArgumentException("The package is not owned by the Azure Functions NuGet installer.", nameof(package));
+            ? managed : throw new ArgumentException("The package is not managed by the Azure Functions template installer.", nameof(package));
     }
 }

@@ -236,11 +236,35 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         var oldPath = (await ReadPackageAsync()).MountPointUri;
         await UninstallAsync("test.templates");
         await File.WriteAllTextAsync(oldPath, "interrupted download", TestContext.Current.CancellationToken);
+        using (var interrupted = CreateTemplater())
+        {
+            (await interrupted.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        }
 
-        await InstallAsync();
+        var result = await InstallAsync();
 
+        result.Should().Be(TemplatePackageInstallResult.Installed);
         using var templater = CreateTemplater();
-        (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle();
+        var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
+        package.MountPointUri.Should().Be(oldPath);
+        (await File.ReadAllBytesAsync(oldPath, TestContext.Current.CancellationToken)).Should().Equal(_catalog.Archive);
+        (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
+            .Which.Identity.Should().Be("Test.1.0.0");
+    }
+
+    [Fact]
+    public async Task Install_MidDownloadFailureReportsDownloadErrorAndLeavesNothingInstalled()
+    {
+        _catalog.DownloadException = new IOException("The response ended prematurely.");
+
+        Func<Task> act = () => InstallAsync();
+
+        var error = await act.Should().ThrowAsync<TemplatePackageException>();
+        error.WithMessage($"*Could not download 'test.templates' 1.0.0 from '{Feed}'*");
+        error.Which.Message.Should().NotContain("local template storage");
+        using var templater = CreateTemplater();
+        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        Directory.GetFiles(_root, "*.nupkg", SearchOption.AllDirectories).Should().BeEmpty();
     }
 
     [Fact]
@@ -713,6 +737,8 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
         internal bool FailDownload { get; set; }
 
+        internal Exception? DownloadException { get; set; }
+
         internal Action? BeforeDownload { get; set; }
 
         internal List<(string Source, string Version)> Downloads { get; } = [];
@@ -738,6 +764,11 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             if (FailDownload)
             {
                 throw new TemplatePackageException("Feed unavailable. Check --source.");
+            }
+
+            if (DownloadException is not null)
+            {
+                throw DownloadException;
             }
 
             return Task.FromResult<Stream>(new MemoryStream(Archive, writable: false));

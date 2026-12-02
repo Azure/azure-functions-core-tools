@@ -101,6 +101,11 @@ no stable release, install fails with an error suggesting
 `--prerelease` to select the latest preview, or `--version` to request a
 specific preview.
 
+If the download fails, including a stream that breaks partway through, install
+reports a download error naming the package, version, and feed. The CLI adds no
+retry loop beyond NuGet's HTTP retries. Errors writing the archive locally are
+reported separately as local template storage failures.
+
 Before installation, inspect the downloaded archive. Require the resolved
 package ID and version, and only the `FuncTemplate` package type; reject any
 other package type with the same validation error. A standard `Template`
