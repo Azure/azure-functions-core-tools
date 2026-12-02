@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Azure.Functions.Cli.TestHelpers.Templates;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Workloads.Templates.Python.Tests;
@@ -28,6 +29,12 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         template.TagsCollection["type"].Should().Be(type);
         template.TagsCollection["language"].Should().Be("Python");
         template.TagsCollection["stack"].Should().Be("python");
+        if (type == "item")
+        {
+            TemplateConstraintInfo constraint = template.Constraints.Should().ContainSingle(entry => entry.Type == "func-stack").Subject;
+            using var args = JsonDocument.Parse(constraint.Args!);
+            args.RootElement.GetProperty("attributes").GetProperty("programmingModel").GetString().Should().Be("v2");
+        }
     }
 
     [Fact]

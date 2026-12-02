@@ -12,6 +12,15 @@
     "stack": "node",
     "type": "item"
   },
+  "constraints": {
+    "stack": {
+      "type": "func-stack",
+      "args": {
+        "name": "node",
+        "attributes": { "programmingModel": "v4" }
+      }
+    }
+  },
   "symbols": {
     "AuthLevel": {
       "type": "parameter",

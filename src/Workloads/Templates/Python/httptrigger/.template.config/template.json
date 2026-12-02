@@ -11,6 +11,15 @@
     "stack": "python",
     "type": "item"
   },
+  "constraints": {
+    "stack": {
+      "type": "func-stack",
+      "args": {
+        "name": "python",
+        "attributes": { "programmingModel": "v2" }
+      }
+    }
+  },
   "symbols": {
     "FunctionName": {
       "type": "derived",

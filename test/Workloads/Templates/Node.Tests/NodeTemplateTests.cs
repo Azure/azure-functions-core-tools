@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Azure.Functions.Cli.TestHelpers.Templates;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Workloads.Templates.Node.Tests;
@@ -32,6 +33,15 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         javaScript.Identity.Should().EndWith(".JavaScript");
         typeScript.Identity.Should().EndWith(".TypeScript");
         javaScript.GroupIdentity.Should().NotBeNullOrWhiteSpace().And.Be(typeScript.GroupIdentity);
+        if (type == "item")
+        {
+            foreach (ITemplateInfo template in new[] { javaScript, typeScript })
+            {
+                TemplateConstraintInfo constraint = template.Constraints.Should().ContainSingle(entry => entry.Type == "func-stack").Subject;
+                using var args = JsonDocument.Parse(constraint.Args!);
+                args.RootElement.GetProperty("attributes").GetProperty("programmingModel").GetString().Should().Be("v4");
+            }
+        }
     }
 
     [Theory]
