@@ -43,7 +43,7 @@ internal sealed record InitResolution(IProjectInitializer Initializer, LanguageD
     public IProjectStack Stack => Initializer.Stack;
 
     /// <summary>
-    /// The attributes a new config records: the stack's defaults for a new project, or those detected in an adopted one.
+    /// The attributes a new config records: the initializer's attributes for a new project, or those detected in an adopted one.
     /// </summary>
     public IReadOnlyDictionary<string, string> Attributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
 
@@ -159,13 +159,10 @@ internal sealed class InitWorkflow(
             return null;
         }
 
-        IReadOnlyDictionary<string, string> attributes = stack is INewProjectDefaults defaults
-            ? defaults.Attributes
-            : ReadOnlyDictionary<string, string>.Empty;
+        IReadOnlyDictionary<string, string> attributes = ReadOnlyDictionary<string, string>.Empty;
         if (settings.IsAdoptable || settings.HasProjectConfig)
         {
             (LanguageDescriptor? detected, FunctionsProject? project) = await DetectProjectAsync(directory, stack, cancellationToken);
-            attributes = ReadOnlyDictionary<string, string>.Empty;
             if (project is not null)
             {
                 try
@@ -189,14 +186,7 @@ internal sealed class InitWorkflow(
             language ??= detected;
         }
 
-        try
-        {
-            attributes = StackAttributeRules.Validate(attributes, CliConfigurationPathsOptions.GetProjectConfigPath(directory.Info));
-        }
-        catch (ArgumentException ex)
-        {
-            throw new ProjectStackConfigurationException(ex.Message, ex);
-        }
+        attributes = ValidateAttributes(attributes, directory);
 
         // Detected attributes are only reported for an existing config: func init has no way to ask for them to be added.
         IReadOnlyDictionary<string, string> missingAttributes = ReadOnlyDictionary<string, string>.Empty;
@@ -220,7 +210,26 @@ internal sealed class InitWorkflow(
         cancellationToken.ThrowIfCancellationRequested();
 
         InitMode mode = complete ? InitMode.Complete : settings.IsAdoptable ? InitMode.Adopt : InitMode.Create;
+        if (mode == InitMode.Create)
+        {
+            InitContext context = new(directory, request.ProjectName, language, request.Force);
+            attributes = ValidateAttributes(await initializer.GetNewProjectAttributesAsync(context, cancellationToken), directory);
+        }
+
         return new InitResolution(initializer, language, mode) { Attributes = attributes, MissingAttributes = missingAttributes };
+    }
+
+    private static IReadOnlyDictionary<string, string> ValidateAttributes(
+        IReadOnlyDictionary<string, string> attributes, WorkingDirectory directory)
+    {
+        try
+        {
+            return StackAttributeRules.Validate(attributes, CliConfigurationPathsOptions.GetProjectConfigPath(directory.Info));
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ProjectStackConfigurationException(ex.Message, ex);
+        }
     }
 
     /// <summary>
