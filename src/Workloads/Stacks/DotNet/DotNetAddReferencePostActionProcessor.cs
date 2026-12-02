@@ -37,7 +37,7 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
     {
         ArgumentNullException.ThrowIfNull(context);
         targets = [];
-        HashSet<string> extensions = [with(StringComparer.OrdinalIgnoreCase)];
+        HashSet<string> extensions = [with(StringComparer.Ordinal)];
         if (context.Arguments.TryGetValue("projectFileExtensions", out string? projectFileExtensions))
         {
             if (projectFileExtensions.IndexOfAny(['/', '\\', '*']) >= 0)
@@ -49,9 +49,7 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
                 return false;
             }
 
-            extensions.UnionWith(
-                projectFileExtensions.Split(
-                    ';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+            extensions.UnionWith(projectFileExtensions.Split(';', StringSplitOptions.RemoveEmptyEntries));
         }
 
         IReadOnlyList<string> projects = _projectFileLocator.FindProjectFilesAtOrAbove(

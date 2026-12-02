@@ -144,9 +144,8 @@ public sealed class DotNetAddReferencePostActionProcessorTests
             TestContext.Current.CancellationToken);
 
         result.Should().BeTrue();
-        extensions.Should().HaveCount(2);
-        extensions!.Contains(".CSPROJ").Should().BeTrue();
-        extensions.Contains(".fsproj").Should().BeTrue();
+        extensions.Should().BeEquivalentTo([".csproj", " .FSPROJ"]);
+        extensions!.Contains(".fsproj").Should().BeFalse();
     }
 
     [Theory]

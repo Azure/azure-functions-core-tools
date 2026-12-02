@@ -24,8 +24,7 @@ internal sealed class ProjectFileLocator : IProjectFileLocator
             }
 
             string[] projects = [.. directory.EnumerateFiles("*.*proj", SearchOption.TopDirectoryOnly)
-                .Where(file => file.Extension.EndsWith("proj", StringComparison.OrdinalIgnoreCase)
-                    && (extensions.Count == 0 || extensions.Contains(file.Extension)))
+                .Where(file => extensions.Count == 0 || extensions.Contains(file.Extension))
                 .Select(file => file.FullName)
                 .Order(StringComparer.Ordinal)];
             if (projects.Length > 0)

@@ -32,7 +32,7 @@ public sealed class ProjectFileLocatorTests : IDisposable
         Touch(nested, "App.fsproj");
 
         IReadOnlyList<string> result = _locator.FindProjectFilesAtOrAbove(
-            nested, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".CSPROJ" });
+            nested, new HashSet<string>(StringComparer.Ordinal) { ".csproj" });
 
         result.Should().Equal(Path.Combine(_root, "Root.csproj"));
     }

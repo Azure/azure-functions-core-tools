@@ -482,7 +482,8 @@ for the same templates, running `dotnet add <target> package <id> [--version <v>
 or `dotnet add <target> reference <project>`. When `targetFiles` is absent or
 blank, it follows `dotnet new`: it uses the single project file in the
 nearest directory at or above the output directory, filtered by the literal
-`projectFileExtensions` (compared case-insensitively). Multiple projects in that
+`projectFileExtensions` (compared ordinally). Project-file discovery uses the
+platform's file-name casing rules. Multiple projects in that
 directory are an error.
 Its project-reference handler resolves references to absolute paths, following
 template renames when the reference matches exactly one generated file.
