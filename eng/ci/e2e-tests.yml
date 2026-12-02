@@ -1,9 +1,3 @@
-parameters:
-- name: runExtendedJourneys
-  displayName: Run extended workload journeys (manual)
-  type: boolean
-  default: false
-
 trigger:
   branches:
     include:
@@ -58,72 +52,72 @@ extends:
           parameters:
             sign: false
 
-        - ${{ if parameters.runExtendedJourneys }}:
-          - task: NodeTool@0
-            displayName: Select Node.js 24 for the generated app
-            inputs:
-              versionSpec: '24.x'
-
-          - task: JavaToolInstaller@0
-            displayName: Select the preinstalled JDK 21 for the generated app
-            inputs:
-              versionSpec: '21'
-              jdkArchitectureOption: x64
-              jdkSourceOption: PreInstalled
-
-          - powershell: |
-              $ErrorActionPreference = 'Stop'
-              foreach ($tool in @('go.exe', 'mvn.cmd')) {
-                if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
-                  throw "The selected agent image must provide $tool on PATH to run the extended workload journeys."
-                }
-              }
-              go version
-              if ($LASTEXITCODE -ne 0) { throw "go version failed with exit code $LASTEXITCODE." }
-              mvn -version
-              if ($LASTEXITCODE -ne 0) { throw "mvn -version failed with exit code $LASTEXITCODE." }
-            displayName: Verify the Go and Maven toolchains on the agent
-
         - powershell: |
             $ErrorActionPreference = 'Stop'
             $results = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'e2e-dotnet\results'
             New-Item -ItemType Directory -Path $results | Out-Null
             $testArgs = @('--project', '.\test\EndToEnd.Tests\EndToEnd.Tests.csproj', '-c', 'Release',
                 '--report-trx', '--results-directory', $results)
-            $expected = @(
-                'VersionSmokeTests.Version_FromReferencedCliBuild_PrintsExpectedVersion',
-                'DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'
-            )
-            if ('${{ parameters.runExtendedJourneys }}' -eq 'true') {
-                foreach ($stack in @('Node', 'Java', 'Go', 'PowerShell')) {
-                    $expected += "WorkerJourneyTests.${stack}_InstalledWorkloads_InitAndRunHttpFunction"
-                }
+            $expected = [ordered]@{
+                'CLI version' = 'VersionSmokeTests.Version_FromReferencedCliBuild_PrintsExpectedVersion'
+                '.NET' = 'DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'
             }
-            else {
-                $testArgs += @('--filter-not-class', 'Azure.Functions.Cli.EndToEnd.Tests.WorkerJourneyTests')
+            dotnet test @testArgs
+            $testExitCode = $LASTEXITCODE
+            $reports = @(Get-ChildItem -LiteralPath $results -Filter '*.trx' -File)
+            if ($reports.Count -gt 0) {
+                Write-Host '##vso[task.setvariable variable=E2eDotNetHasReport]true'
             }
 
-            try {
-                dotnet test @testArgs
-                if ($LASTEXITCODE -ne 0) {
-                    throw "dotnet test failed with exit code $LASTEXITCODE."
-                }
+            $resultsInReport = @()
+            if ($reports.Count -eq 1) {
+                [xml]$report = Get-Content -LiteralPath $reports[0].FullName -Raw
+                $resultsInReport = @($report.TestRun.Results.UnitTestResult | Where-Object { $_ })
             }
-            finally {
-                $reports = @(Get-ChildItem -LiteralPath $results -Filter '*.trx' -File)
-                if ($reports.Count -gt 0) {
-                    Write-Host '##vso[task.setvariable variable=E2eDotNetHasReport]true'
+
+            $displayArgs = $testArgs | ForEach-Object { if ($_ -eq $results) { '"' + $_ + '"' } else { $_ } }
+            $summary = @(
+                '# CLI end-to-end tests (Windows x64)'
+                ''
+                "**Test runner exit code:** $testExitCode"
+                ''
+                '```powershell'
+                ('dotnet test ' + ($displayArgs -join ' '))
+                '```'
+                ''
+                '| Scenario | Commands and checks | TRX outcome |'
+                '| --- | --- | --- |'
+            )
+            foreach ($scenario in $expected.Keys) {
+                $testName = 'Azure.Functions.Cli.EndToEnd.Tests.' + $expected[$scenario]
+                $testResults = @($resultsInReport | Where-Object testName -EQ $testName)
+                $outcome = if ($testResults.Count -eq 0) { 'Not reported' } else { $testResults.outcome -join ', ' }
+                $checks = if ($scenario -eq 'CLI version') {
+                    '`func --version`'
                 }
+                else {
+                    '`dotnet pack`, `func workload install`, `func workload list --json`, `func init`, `func run`, HTTP response and listener shutdown'
+                }
+                $summary += "| $scenario | $checks | $outcome |"
+            }
+            if ($reports.Count -ne 1) {
+                $summary += '', "Expected one TRX report; found $($reports.Count). See the test step log."
+            }
+            $summary += '', 'Commands and checks describe each selected scenario; a failure can stop a scenario early. See the Tests tab for per-test details.'
+            $summaryPath = Join-Path $results 'e2e-summary.md'
+            [System.IO.File]::WriteAllLines($summaryPath, $summary)
+            Write-Host "##vso[task.uploadsummary]$summaryPath"
+
+            if ($testExitCode -ne 0) {
+                throw "dotnet test failed with exit code $testExitCode."
             }
             if ($reports.Count -ne 1) {
                 throw "Expected one test report in $results; found $($reports.Count)."
             }
-            [xml]$report = Get-Content -LiteralPath $reports[0].FullName -Raw
-            $resultsInReport = @($report.TestRun.Results.UnitTestResult)
             if ($resultsInReport.Count -ne $expected.Count) {
                 throw "Expected $($expected.Count) test results; found $($resultsInReport.Count)."
             }
-            foreach ($test in $expected) {
+            foreach ($test in $expected.Values) {
                 $testName = "Azure.Functions.Cli.EndToEnd.Tests.$test"
                 $testResults = @($resultsInReport | Where-Object testName -EQ $testName)
                 if ($testResults.Count -ne 1 -or $testResults[0].outcome -ne 'Passed') {

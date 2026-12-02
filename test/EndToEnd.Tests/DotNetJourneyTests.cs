@@ -13,7 +13,7 @@ public sealed class DotNetJourneyTests(ITestOutputHelper output)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         using CliTestSession cli = new();
-        await cli.InstallWorkloadsAsync("DotNet", hasWorker: false, output, cancellationToken);
+        await cli.InstallDotNetWorkloadsAsync(output, cancellationToken);
 
         await cli.RunCheckedAsync(["init", "--stack", "dotnet", "--language", "csharp", "--name", "EndToEndApp", "--no-telemetry"],
             output, cancellationToken);

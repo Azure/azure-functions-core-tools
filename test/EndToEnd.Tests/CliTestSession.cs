@@ -15,8 +15,6 @@ internal sealed class CliTestSession : IDisposable
 {
     internal const string WindowsX64 = "win-x64";
 
-    private const string GoModuleCacheVariable = "GOMODCACHE";
-
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("func-e2e-");
 
     internal string AssemblyPath { get; } = GetBuildMetadata("CliProductAssemblyPath");
@@ -27,18 +25,11 @@ internal sealed class CliTestSession : IDisposable
 
     public static bool IsWindowsX64 => RuntimeInformation.RuntimeIdentifier == WindowsX64;
 
-    internal async Task InstallWorkloadsAsync(
-        string stack, bool hasWorker, ITestOutputHelper output, CancellationToken cancellationToken)
+    internal async Task InstallDotNetWorkloadsAsync(ITestOutputHelper output, CancellationToken cancellationToken)
     {
         const string prefix = "Azure.Functions.Cli.Workloads.";
         Dictionary<string, string> expected = [];
-        await InstallAsync(Path.Combine("Stacks", stack, $"Workloads.{stack}.csproj"), prefix + stack, null);
-        if (hasWorker)
-        {
-            await InstallAsync(Path.Combine("Workers", stack, $"Workloads.Workers.{stack}.csproj"),
-                $"{prefix}Workers.{stack}", null);
-        }
-
+        await InstallAsync(Path.Combine("Stacks", "DotNet", "Workloads.DotNet.csproj"), prefix + "DotNet", null);
         await InstallAsync(Path.Combine("Host", "Workloads.Host.csproj"), prefix + "Host", WindowsX64);
 
         using var inventory = JsonDocument.Parse(await RunCheckedAsync(["workload", "list", "--json"], output, cancellationToken));
@@ -133,7 +124,7 @@ internal sealed class CliTestSession : IDisposable
         startInfo.Environment.Clear();
         string[] inheritedVariables =
         [
-            "PATH", "JAVA_HOME", "SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "ALLUSERSPROFILE",
+            "PATH", "SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "ALLUSERSPROFILE",
         ];
         foreach (string name in inheritedVariables)
         {
@@ -147,7 +138,7 @@ internal sealed class CliTestSession : IDisposable
         [
             "FUNC_CLI_HOME", "FUNC_CLI_WORKLOADS_HOME", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA",
             "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "DOTNET_CLI_HOME",
-            "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "TEMP", "TMP", "TMPDIR", GoModuleCacheVariable,
+            "NUGET_PACKAGES", "NUGET_HTTP_CACHE_PATH", "TEMP", "TMP", "TMPDIR",
         ];
         foreach (string name in isolatedDirectories)
         {
@@ -171,21 +162,6 @@ internal sealed class CliTestSession : IDisposable
 
     public void Dispose()
     {
-        DirectoryInfo goModuleCache = new(Path.Combine(_root.FullName, GoModuleCacheVariable));
-        if (goModuleCache.Exists)
-        {
-            // Go marks downloaded module files and directories read-only, which prevents recursive deletion on Windows.
-            foreach (FileSystemInfo entry in goModuleCache.EnumerateFileSystemInfos("*",
-                new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-            {
-                FileAttributes attributes = entry.Attributes;
-                if ((attributes & FileAttributes.ReadOnly) != 0)
-                {
-                    entry.Attributes = attributes & ~FileAttributes.ReadOnly;
-                }
-            }
-        }
-
         _root.Delete(recursive: true);
     }
 

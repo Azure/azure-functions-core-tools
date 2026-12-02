@@ -113,21 +113,13 @@ The CLI end-to-end scaffold builds `func` through a project reference and runs i
 dotnet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release
 ```
 
-#### Workload end-to-end tests
+#### .NET end-to-end tests
 
-On Windows x64, the command above runs one install/init/run journey for each stack listed below. Each test packs the stack, Host, and any separate worker workload from the same checkout in a private scratch directory. It opts out of publisher verification only for those packages, checks the installed versions, scaffolds a project, invokes an HTTP function, and verifies the listener closes. On other platforms, the journeys are skipped and the version smoke test still runs.
+On Windows x64, the command above runs the CLI version smoke test and a .NET install/init/run journey. The journey packs the .NET stack and Host workloads from the same checkout in a private scratch directory. It opts out of publisher verification only for those packages, checks the installed versions, scaffolds a project, invokes an HTTP function, and verifies the listener closes. On other platforms, the .NET journey is skipped and the version smoke test still runs.
 
-The Python journey is deferred while a Windows worker startup timeout is investigated. The suite does not report a Python result.
+The generated app requires the .NET 10 SDK and ASP.NET Core runtime. App restore uses the repository's `upstream-public` NuGet feed by default; `FUNC_E2E_NUGET_SOURCE` can select an approved feed or absolute local feed path. Other stacks are deferred and do not appear in the results.
 
-| Stack | Local tools and dependency sources |
-|---|---|
-| .NET (C#) | .NET 10 SDK and ASP.NET Core runtime. App restore uses the repository's `upstream-public` NuGet feed by default; `FUNC_E2E_NUGET_SOURCE` can select an approved feed or absolute local feed path. |
-| Node.js (JavaScript) | Node.js 24 and npm. App restore uses the public `upstream-public` npm endpoint. |
-| Java | JDK 21 with `JAVA_HOME` set, Maven on `PATH`, and access to Maven Central. |
-| Go | Go 1.24 or newer on `PATH` and access to the default Go module proxy and checksum database. |
-| PowerShell | No separately installed PowerShell runtime is needed by the app; the worker workload supplies it. |
-
-The [End-to-End Tests pipeline](eng/ci/e2e-tests.yml) in Azure Pipelines is configured for PRs targeting `vnext` and pushes to `vnext` (including merges). By default it runs the version smoke test and .NET journey only. Set **Run extended workload journeys (manual)** when queueing a run to also exercise Node.js, Java, Go, and PowerShell on an agent with the required toolchains and approved dependency access. Both modes require their selected tests to pass. When the test runner produces a TRX, the run's **Tests** tab lists the executed cases and their outcomes even if the test step fails. The `e2e_dotnet_windows_x64` artifact retains the TRX and its captured CLI output. If setup or build fails before a report is generated, look at the failing step's logs. The pipeline does not publish workload packages or deploy an app.
+The [End-to-End Tests pipeline](eng/ci/e2e-tests.yml) in Azure Pipelines is configured for PRs targeting `vnext` and pushes to `vnext` (including merges). It requires both tests to pass. The run's **Summary** includes the test runner command and the commands and checks covered by each scenario alongside its reported outcome. When the test runner produces a TRX, the **Tests** tab shows individual results and the `e2e_dotnet_windows_x64` artifact retains the TRX, captured CLI output, and Markdown summary. If setup or build fails before a report is generated, look at the failing step's logs. The pipeline does not publish workload packages or deploy an app.
 
 #### Unit Tests
 
