@@ -29,14 +29,15 @@ No separate constraint catalog, resolver, or evaluator is introduced.
 
 `AddTemplating` registers `FuncStackConstraintFactory` through `AddTemplateComponent`. Its constraint compares the
 case-insensitive stack ID and attribute names, with exact attribute values, using the existing engine host.
-`Templater.EvaluateConstraintsAsync` first checks mounted raw declarations in `template.json` and each
-`additionalConfigFiles` fragment for shapes the engine could drop, then
-calls `TemplateConstraintManager`. Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
+`Templater.EvaluateConstraintsAsync` calls `TemplateConstraintManager`; the CLI does not read template JSON itself.
+Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
 `TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
 After the dry run, it resolves each planned output path against the project folder (`.` and `..`, either separator)
 and rejects any path under `.func/` (any case) or outside the folder, with or without `--force`, before destination
 preparation.
-Malformed declarations include author guidance; unavailable facts include init guidance. There is no legacy
+A result without its own guidance, such as `NotEvaluated` for an unknown constraint type, and `func-stack` argument
+errors carry author guidance; unavailable facts carry init guidance. Native loading drops a constraint without `type`,
+so it is never evaluated. There is no legacy
 fallback after a project template has been selected, and `--force` does not bypass constraints.
 
 The declaration, configuration example, exact rules, and user-facing result descriptions are in
@@ -144,7 +145,8 @@ A `host.json` file, successful listing, or basic text-file fixture alone does no
 ### Focused correctness cases
 
 - **Discovery and selection:** missing content, native duplicate-identity precedence, and ambiguous aliases.
-  Project constraints, malformed shapes, unavailable facts, and force rejection are covered now; item filtering
+  Project constraints, unknown constraint types, malformed `func-stack` arguments, unavailable facts, and force
+  rejection are covered now; item filtering
   and richer variant selection remain follow-ups. Never substitute another template after an exact selection.
 - **Parameters:** candidate-specific options before final selection; conditional required/disabled/default values; explicit empty and repeated values; interactive and noninteractive errors.
 - **Content integrity:** unsupported engine features fail before destination effects; missing or unreadable selected content fails without substituting another template.
