@@ -83,10 +83,10 @@ jobs:
           if report["process_architecture"] != expected:
               raise SystemExit(f"Expected {expected}, got {report['process_architecture']}")
           PY
-      - name: Qualify dashboard, input, interruption, and local clipboard
+      - name: Qualify dashboard, input, clipboard, and template package lifecycle
         run: >-
           dotnet test test/Func.Tests/Func.Tests.csproj -c Release -p:CI=true --verbosity quiet
-          --filter "FullyQualifiedName~Console.Terminal|FullyQualifiedName~Console.Clipboard|FullyQualifiedName~Hosting.Dashboard|FullyQualifiedName~FullScreenInputHandoffTests|FullyQualifiedName~ConsoleInterruptCoordinatorTests|FullyQualifiedName~RunInvocationPolicyTests|FullyQualifiedName~ProcessRunnerTests"
+          --filter "FullyQualifiedName~Console.Terminal|FullyQualifiedName~Console.Clipboard|FullyQualifiedName~Hosting.Dashboard|FullyQualifiedName~FullScreenInputHandoffTests|FullyQualifiedName~ConsoleInterruptCoordinatorTests|FullyQualifiedName~RunInvocationPolicyTests|FullyQualifiedName~ProcessRunnerTests|FullyQualifiedName~Templates.Packages.TemplatePackageLifecycleTests"
           --report-gh
       - name: Preserve native evidence
         if: always()
