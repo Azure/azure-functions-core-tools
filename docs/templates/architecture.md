@@ -227,6 +227,8 @@ Templates bind facts using native `host:` binding, for example:
 ```
 
 Host parameter names that start with `func:` match ignoring case, so a binding can name an attribute in any case.
+Project templates can also bind `host:func:stack:value:<name>` for [computed init values](../building-a-workload.md#supply-a-computed-default-to-a-project-template).
+Unlike `func:stack:attribute:<name>`, these values are not saved to project configuration.
 Java, Go, or PowerShell can opt in by returning new-project attributes from their initializer, overriding the optional
 detection hook, and adding template constraints/bindings. No CLI stack table or new CLI code is required.
 Model selection is not introduced here: workload facts use canonical lowercase values such as `v4` and `v2`.

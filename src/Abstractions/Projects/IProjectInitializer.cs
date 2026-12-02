@@ -69,4 +69,11 @@ public interface IProjectInitializer
     public Task<IReadOnlyDictionary<string, string>> GetNewProjectAttributesAsync(
         InitContext context, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyDictionary<string, string>>(ReadOnlyDictionary<string, string>.Empty);
+
+    /// <summary>
+    /// Returns transient values for the selected project template before creation. Names and values follow the same
+    /// rules as project attributes, but init does not save them in project configuration. The default returns none.
+    /// </summary>
+    public Task<IReadOnlyDictionary<string, string>> GetTemplateValuesAsync(InitContext context, CancellationToken cancellationToken)
+        => Task.FromResult<IReadOnlyDictionary<string, string>>(ReadOnlyDictionary<string, string>.Empty);
 }

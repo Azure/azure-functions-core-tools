@@ -82,6 +82,11 @@ internal class FuncTemplateEngineHost(
             {
                 defaults[FuncTemplateEngineHostParameters.StackAttribute(name)] = value;
             }
+
+            foreach ((string name, string value) in project.TemplateValues)
+            {
+                defaults[FuncTemplateEngineHostParameters.StackValue(name)] = value;
+            }
         }
 
         if (context.Bundle is { } bundle)

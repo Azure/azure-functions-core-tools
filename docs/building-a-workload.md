@@ -301,6 +301,45 @@ internal sealed class NodeProjectInitializer(NodeProjectStack stack) : IProjectI
 
 Workload-specific option values flow through the `ParseResult`, so the CLI never has to know about your options.
 
+### Supply a computed default to a project template
+
+Implement `GetTemplateValuesAsync(InitContext context, CancellationToken cancellationToken)` on the stack's
+`IProjectInitializer` to return an `IReadOnlyDictionary<string, string>`. For example, return `defaultPackageManager`
+based on the tools or files you find and `version` based on the platform. Read the folder from `context.WorkingDirectory`;
+do not write project files in this hook. Init requests these values after choosing the project template and before
+its dry run. The default implementation returns none.
+
+These are inputs to generation, not saved project facts. Unlike `GetNewProjectAttributesAsync`, the hook does not
+populate `.func/config.json` or startup configuration. Names are case-insensitive ASCII letters and digits starting
+with a letter; values are nonempty strings of ASCII letters, digits, `.`, `_` or `-`.
+
+In `.template.config/template.json`, leave the choice without a fixed `defaultValue`. Bind the stack suggestion
+and use the engine's `coalesce` generator for the **effective** choice. Use that symbol for output and conditions;
+the option's declared choices and help metadata don't change.
+
+```json
+{
+  "symbols": {
+    "PackageManager": {
+      "type": "parameter", "datatype": "choice",
+      "choices": [ { "choice": "pip" }, { "choice": "uv" } ]
+    },
+    "SuggestedManager": { "type": "bind", "binding": "host:func:stack:value:defaultPackageManager" },
+    "EffectiveManager": {
+      "type": "generated", "generator": "coalesce", "replaces": "__MANAGER__",
+      "parameters": { "sourceVariableName": "PackageManager", "fallbackVariableName": "SuggestedManager" }
+    },
+    "Version": { "type": "bind", "binding": "host:func:stack:value:version", "replaces": "__VERSION__" }
+  }
+}
+```
+
+In `.template.config/func.host.json`, expose the choice with
+`"symbolInfo": { "PackageManager": { "longName": "package-manager" } }`.
+If the stack returns `uv`, omitting the option renders `uv`; `--package-manager pip` renders `pip`.
+Return a suggestion that is one of the template's choices. Put `__VERSION__` in a template file to write the
+platform's version without adding it to CLI configuration.
+
 ## Step 4 (optional): Contribute New Commands
 
 For workloads that aren't tied to a stack, such as a Durable Functions command, omit `StackIdentifier` and register top-level commands through `builder.RegisterCommand(...)`. Workload commands derive from `FuncCommand` (in `Azure.Functions.Cli.Commands`), which is parser-independent: you describe the command's name, description, options, arguments, and subcommands using lightweight descriptors, and read parsed values through a `FuncCommandInvocationContext` at execution time. The CLI tracks which workload each command came from for diagnostics and collision reporting.
