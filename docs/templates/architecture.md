@@ -199,7 +199,7 @@ The .NET stack workload supplies the standard NuGet restore processor (`210D431B
 declared by its bundled project template. Its `files` argument matches source paths with `dotnet new` semantics and
 falls back to primary outputs when no files match. It also supplies the add-reference processor
 (`B17581D1-C5C9-4489-8F0A-004BE667B814`), declared by its bundled trigger templates, which runs `dotnet add` with
-`dotnet new` target discovery. Command wiring remains deferred.
+`dotnet new` target discovery. The dispatcher runs during `func init` but is not yet wired into `func new`.
 See [workload authoring](../building-a-workload.md#template-post-actions) for registration, context, reporting, and lifetime details.
 
 <a id="non-force-init"></a>
