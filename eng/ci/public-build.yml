@@ -57,6 +57,7 @@ extends:
           parameters:
             projects: Azure.Functions.Cli.slnx
             sign: false
+            build_args: -p:PublishTelemetryUploader=false
 
         - job: terminal_windows
           displayName: Windows terminal qualification

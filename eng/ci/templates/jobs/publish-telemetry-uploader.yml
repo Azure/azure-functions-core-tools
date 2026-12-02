@@ -1,0 +1,58 @@
+parameters:
+- name: jobName
+  type: string
+- name: displayName
+  type: string
+- name: image
+  type: string
+- name: os
+  type: string
+- name: artifactName
+  type: string
+- name: runtimes
+  type: object
+
+jobs:
+- job: ${{ parameters.jobName }}
+  displayName: ${{ parameters.displayName }}
+
+  pool:
+    name: 1es-pool-azfunc
+    image: ${{ parameters.image }}
+    os: ${{ parameters.os }}
+
+  templateContext:
+    outputParentDirectory: $(Build.ArtifactStagingDirectory)
+    outputs:
+    - output: pipelineArtifact
+      displayName: Publish telemetry uploader
+      path: $(Build.ArtifactStagingDirectory)/telemetry
+      artifact: ${{ parameters.artifactName }}
+
+  steps:
+  - template: /eng/ci/templates/steps/setup-dependencies.yml@self
+    parameters:
+      sign: false
+
+  - ${{ if and(eq(parameters.os, 'linux'), containsValue(parameters.runtimes, 'linux-arm64')) }}:
+    - script: |
+        sudo dpkg --add-architecture arm64
+        sudo bash -c 'cat > /etc/apt/sources.list.d/arm64.list <<EOF
+        deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports/ jammy main restricted
+        deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports/ jammy-updates main restricted
+        deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports/ jammy-backports main restricted universe multiverse
+        EOF'
+        sudo sed -i -e 's/deb http/deb [arch=amd64] http/g' /etc/apt/sources.list
+        sudo sed -i -e 's/deb mirror/deb [arch=amd64] mirror/g' /etc/apt/sources.list
+        sudo apt-get update
+        sudo apt-get install -y clang llvm binutils-aarch64-linux-gnu gcc-aarch64-linux-gnu zlib1g-dev:arm64
+      displayName: Install Linux ARM64 cross-compilation toolchain
+
+  - ${{ each runtime in parameters.runtimes }}:
+    - script: >-
+        dotnet publish src/TelemetryUploader/TelemetryUploader.csproj
+        -c release -r ${{ runtime }} -v m
+        -p:IsReleaseCI=true
+        -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
+        -p:PublishDir="$(Build.ArtifactStagingDirectory)/telemetry/${{ runtime }}/"
+      displayName: Publish telemetry uploader (${{ runtime }})

@@ -104,6 +104,23 @@ public class TelemetryTests
         connectionString.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(null, null, null, false)]
+    [InlineData("", "", "", false)]
+    [InlineData("role", null, null, true)]
+    [InlineData(null, "instance", null, true)]
+    [InlineData(null, null, "version", true)]
+    public void HasApplicationIdentity_ReturnsExpectedResult(
+        string? cloudRoleName,
+        string? cloudRoleInstance,
+        string? componentVersion,
+        bool expected)
+    {
+        bool result = TelemetryConfiguration.HasApplicationIdentity(cloudRoleName, cloudRoleInstance, componentVersion);
+
+        result.Should().Be(expected);
+    }
+
     [Fact]
     public void RecordCommand_NoListener_DoesNotThrow()
     {
@@ -161,7 +178,7 @@ public class TelemetryTests
     }
 
     [Fact]
-    public void Fail_RecordsExceptionAndSetsErrorStatus()
+    public void Fail_RecordsExceptionTypeAndSetsErrorStatus()
     {
         using var listener = SubscribeListener();
 
@@ -172,7 +189,8 @@ public class TelemetryTests
         activity.Fail(ex);
 
         activity.Status.Should().Be(ActivityStatusCode.Error);
-        activity.StatusDescription.Should().Be("boom");
+        activity.StatusDescription.Should().BeNull();
+        activity.Events.Should().BeEmpty();
     }
 
     [Fact]
