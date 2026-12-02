@@ -36,7 +36,7 @@ public class PublishCommandTests
     [InlineData("-i")]
     [InlineData("--publish-settings-only")]
     [InlineData("-o")]
-    public async Task ExecuteAsync_WithSettingsFlag_PointsToAzAppSettings(string flag)
+    public async Task ExecuteAsync_WithSettingsFlag_PointsToAppSettingsDocs(string flag)
     {
         var command = new PublishCommand(_interaction);
         var parseResult = command.Parse(["myapp", flag]);
@@ -44,7 +44,7 @@ public class PublishCommandTests
         var exitCode = await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().NotBe(0);
-        _interaction.AllOutput.Should().Contain("az functionapp config appsettings set");
+        _interaction.AllOutput.Should().Contain("functions-how-to-use-azure-function-app-settings");
     }
 
     [Theory]
@@ -71,7 +71,7 @@ public class PublishCommandTests
 
         await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        _interaction.AllOutput.Should().NotContain("appsettings");
+        _interaction.AllOutput.Should().NotContain("To publish app settings");
     }
 
     [Fact]
