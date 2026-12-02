@@ -536,10 +536,10 @@ to try another processor after possible side effects. Manual instructions and
 `continueOnError` apply as for other post-action failures. Predicate exceptions
 propagate just like unexpected execution exceptions.
 
-`func new` dispatches post actions after successful item creation; registering
-a processor makes it available to that command. `func init` does not yet
-dispatch post actions. Dry runs never evaluate predicates or execute
-processors. Script permission policy remains deferred.
+`func init` and `func new` dispatch post actions after successful template
+creation; registering a processor makes it available to both commands.
+`func init` runs them before Stack setup. Dry runs never evaluate predicates or
+execute processors. Script permission policy remains deferred.
 
 ## Reading Workload-Specific Options
 
