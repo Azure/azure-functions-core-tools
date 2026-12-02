@@ -14,7 +14,7 @@ The current code provides a command-scoped `Templater` using the persistent CLI 
 
 Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter aliases and presentation flags, with `usageExamples` and template-level `isHidden` alongside it. `HostData.SymbolInfo` exposes a read-only dictionary of `FuncTemplateSymbol` values keyed by symbol name. Loading prefers the engine's cached `ITemplateInfoHostJsonCache.HostData` content and falls back to the selected `HostConfigPlace` through the engine mount when cached content is unavailable. An absent configuration yields empty metadata; malformed metadata or an unreadable declared file fails explicitly.
 
-`func init` uses this discovery API for template-driven project initialization. It filters project candidates by language, selects the unique `func-{stack}` short name, evaluates native constraints, binds host aliases to native parameter definitions, dry-runs validation, and instantiates the result. With no candidates, it falls back to the Stack initializer only when that initializer supports legacy scaffolding; template-only stacks fail before changing the destination. When candidates exist without a unique default, or a constraint is malformed or not `Allowed`, it fails rather than silently falling back. `func new` does not use this API yet. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, and a workload template package provider exposes active runtime workloads' roots without installing them in the CLI hive. The current foundation does not verify selected-content integrity, render privately, or perform all the checks described below before writing generated files. The rest of this document describes proposed work beyond the current `func init` integration.
+`func init` uses this discovery API for template-driven project initialization. It filters project candidates by language, selects the unique `func-{stack}` short name, evaluates native constraints, binds host aliases to native parameter definitions, dry-runs validation, and instantiates the result. With no candidates, it falls back to the Stack initializer only when that initializer supports legacy scaffolding; template-only stacks fail before changing the destination. When candidates exist without a unique default, or a constraint is not `Allowed`, it fails rather than silently falling back. `func new` does not use this API yet. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, and a workload template package provider exposes active runtime workloads' roots without installing them in the CLI hive. The current foundation does not verify selected-content integrity, render privately, or perform all the checks described below before writing generated files. The rest of this document describes proposed work beyond the current `func init` integration.
 
 <a id="end-to-end-proof"></a>
 
@@ -86,14 +86,11 @@ The workload provider does not watch for mutations during an existing command. I
 | Native filtering, parameter evaluation, and instantiation APIs | Microsoft.TemplateEngine; `func init` uses them, and `func new` integration is pending |
 | Project/Stack context, supported command behavior, prompts, errors, destination permissions, and explicitly supported follow-up work | CLI commands and services |
 | Standalone NuGet template acquisition, managed-package state, install/uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by `func templates install/uninstall` |
-| Raw constraint shape and eligibility | CLI shape check plus native constraint manager and `func-stack` component |
+| Constraint eligibility | Native constraint manager and `func-stack` component |
 
 The engine's native scanner validates its template format and filters invalid templates while reporting diagnostics;
 cached listing is not a fail-closed package-validation API. `WorkloadTemplateSource` checks declared directories, not
-their definitions. Before evaluating a selected template, `Templater` reads its mounted `template.json` and every file
-its `additionalConfigFiles` names, detecting a byte-order mark as native scanning does, to catch
-malformed constraint shapes, including missing `type` entries that native discovery otherwise drops and repeated
-declarations that native normalization or fragment merging would collapse.
+their definitions, and the CLI does not read template JSON itself.
 
 The planned command integration supplies the relevant project or Stack context. The command-facing API should return usable template choices and meaningful reasons when candidates are unavailable. Prefer a straightforward call that accepts context and returns the relevant collection; do not require the CLI to orchestrate multiple discovery passes merely to obtain that list. Whether filtering happens internally during discovery or in a subsequent resolution operation is an API detail for the CLI team to settle.
 
@@ -152,17 +149,14 @@ A project or item template declares the native `func-stack` constraint in `.temp
 
 The entry key (`stack` above) is arbitrary. `name` is the CLI stack ID, matched ignoring case, not its worker runtime.
 `attributes` is optional. Only required attributes are compared; additional project attributes are allowed.
-Unknown arguments such as `version`, missing `type`, non-object `args` or `attributes`, and non-string attribute
-values block the selected template with **"Report this to the template author."** So do repeated declarations
-that native parsing would otherwise collapse. Identical entry keys are rejected; entry keys are compared exactly,
-so `stack` and `Stack` are two distinct entries and both are evaluated. Within an entry, the `type` and `args` field
-names match ignoring case, as in native parsing: repeating either field in any casing is rejected, and `Type` and
-`Args` are supported spellings.
 
-Constraints may also be declared in the files listed in `additionalConfigFiles`, which native loading merges into
-`template.json`. Each file gets the same checks before evaluation, with the file named in the error. An entry key
-declared in two files is rejected, as is a `constraints` key spelled differently from another file's (native merging
-matches names exactly), and an `additionalConfigFiles` value that is not one array of plain file names.
+The Template Engine loads and evaluates the declarations; the CLI adds no separate shape check. A constraint whose
+`type` names no registered constraint is `NotEvaluated`. Within a `func-stack` entry, missing or non-object `args`,
+unknown arguments such as `version`, non-object `attributes`, non-string attribute values, and invalid or
+case-duplicate attribute names are `NotEvaluated`. Init blocks both with **"Report this to the template author."**
+Native loading drops an entry that has no `type`, so it is never evaluated; this includes entries in the files listed
+in `additionalConfigFiles`, which native loading merges into `template.json`. Validating declarations when a template
+package is installed is a follow-up.
 
 Project facts are stored only in `.func/config.json`:
 
