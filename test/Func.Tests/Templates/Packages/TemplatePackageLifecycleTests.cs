@@ -351,11 +351,13 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     public async Task Install_MidDownloadFailureReportsDownloadErrorAndLeavesNothingInstalled()
     {
         _catalog.DownloadException = new IOException("The response ended prematurely.");
+        const string source = "https://templates.test/feeds/sensitive-path/index.json";
 
-        Func<Task> act = () => InstallAsync();
+        Func<Task> act = () => InstallAsync("test.templates", "1.0.0", source);
 
         var error = await act.Should().ThrowAsync<TemplatePackageException>();
-        error.WithMessage($"*Could not download 'test.templates' 1.0.0 from '{Feed}'*");
+        error.WithMessage("*Could not download 'test.templates' 1.0.0.*Check your network connection and --source*");
+        error.Which.Message.Should().NotContain("sensitive-path");
         error.Which.Message.Should().NotContain("local template storage");
         using var templater = CreateTemplater();
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();

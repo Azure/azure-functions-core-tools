@@ -17,7 +17,7 @@ internal sealed class TemplatesUninstallCommand : FuncCliCommand
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
 
-    public Argument<string> PackageArgument { get; } = new("package-id") { Description = "Installed NuGet package ID to remove." };
+    private Argument<string> PackageArgument { get; } = new("package-id") { Description = "Template package ID to uninstall." };
 
     public TemplatesUninstallCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("uninstall", "Uninstall a managed template package.")

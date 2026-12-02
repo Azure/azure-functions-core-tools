@@ -18,16 +18,16 @@ internal sealed class TemplatesInstallCommand : FuncCliCommand
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
 
-    public Argument<string> PackageArgument { get; } = new("package-id") { Description = "Remote NuGet package ID to install." };
+    private Argument<string> PackageArgument { get; } = new("package-id") { Description = "Template package ID to install." };
 
-    public Option<string?> VersionOption { get; } = new("--version") { Description = "Exact SemVer version, including prerelease versions." };
+    private Option<string?> VersionOption { get; } = new("--version") { Description = "Exact SemVer version, including prerelease versions." };
 
-    public Option<string?> SourceOption { get; } = new("--source")
+    private Option<string?> SourceOption { get; } = new("--source")
     {
-        Description = "Single HTTP(S) V3 NuGet feed. Default: FUNC_CLI_TEMPLATES_SOURCE, then nuget.org. NuGet.Config is not read.",
+        Description = "NuGet V3 feed URL (HTTP or HTTPS). If omitted, uses the FUNC_CLI_TEMPLATES_SOURCE environment variable when set, otherwise nuget.org. NuGet.Config is not read.",
     };
 
-    public Option<bool> PrereleaseOption { get; } = new("--prerelease") { Description = "Resolve the latest version including prereleases." };
+    private Option<bool> PrereleaseOption { get; } = new("--prerelease") { Description = "Resolve the latest version including prereleases." };
 
     public TemplatesInstallCommand(TemplateCatalog catalog, ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("install", "Install a FuncTemplate package (latest stable by default).")

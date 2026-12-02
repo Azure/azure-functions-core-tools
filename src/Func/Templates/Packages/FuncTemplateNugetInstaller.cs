@@ -204,7 +204,7 @@ internal sealed class FuncTemplateNugetInstaller(
         {
             // NuGet's HTTP layer already retries transient failures, so a stream that breaks mid-download is reported as final.
             throw new TemplatePackageException(
-                $"Could not download '{id}' {version.ToNormalizedString()} from '{source}'. Check your network connection and --source, then retry.", ex);
+                $"Could not download '{id}' {version.ToNormalizedString()}. Check your network connection and --source, then retry.", ex);
         }
     }
 
