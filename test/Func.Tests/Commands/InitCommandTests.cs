@@ -4061,6 +4061,7 @@ public class InitCommandTests
 
         result.Should().Be(0, _interaction.AllOutput);
         VerifyConfig();
+        initializer.NewProjectContext!.Language.Should().Be(_python);
         initializer.WasInvoked.Should().Be(!templated);
         initializer.ConfigureCount.Should().Be(templated ? 1 : 0);
     }
@@ -4131,6 +4132,7 @@ public class InitCommandTests
         result.Should().Be(0, _interaction.AllOutput);
         new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider())
             .ReadAttributes(new DirectoryInfo(root.Path)).Should().BeEquivalentTo(detected);
+        initializer.NewProjectContext.Should().BeNull();
         initializer.WasInvoked.Should().BeFalse();
         initializer.ConfigureCount.Should().Be(0);
     }
@@ -4493,14 +4495,13 @@ public class InitCommandTests
         IReadOnlyDictionary<string, string>? attributes = null) : IProjectInitializer
     {
         public IProjectStack Stack { get; } = new TestProjectStack(stack, displayName ?? stack, workerRuntime,
-            supportedLanguages ?? [new(stack, stack)])
-        {
-            Attributes = attributes ?? ReadOnlyDictionary<string, string>.Empty,
-        };
+            supportedLanguages ?? [new(stack, stack)]);
 
         public bool WasInvoked { get; private set; }
 
         public LanguageDescriptor? SelectedLanguage { get; private set; }
+
+        public InitContext? NewProjectContext { get; private set; }
 
         public IReadOnlyList<Option> ContributedOptions { get; private set; } = [];
 
@@ -4508,6 +4509,13 @@ public class InitCommandTests
         {
             ContributedOptions = optionFactory?.Invoke(registry) ?? [];
             return ContributedOptions;
+        }
+
+        public Task<IReadOnlyDictionary<string, string>> GetNewProjectAttributesAsync(
+            InitContext context, CancellationToken cancellationToken = default)
+        {
+            NewProjectContext = context;
+            return Task.FromResult(attributes ?? ReadOnlyDictionary<string, string>.Empty);
         }
 
         public Task InitializeAsync(InitContext context, ParseResult parseResult, CancellationToken cancellationToken = default)
