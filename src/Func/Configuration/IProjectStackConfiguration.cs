@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Configuration;
@@ -13,11 +14,6 @@ internal interface IProjectStackConfiguration
     public ProjectStackSettings Read(DirectoryInfo projectDirectory);
 
     /// <summary>
-    /// Reads and validates attributes only when a command needs them.
-    /// </summary>
-    public IReadOnlyDictionary<string, string> ReadAttributes(DirectoryInfo projectDirectory);
-
-    /// <summary>
     /// Writes a new config for the stack, language and attributes, which default to none.
     /// </summary>
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
@@ -27,12 +23,21 @@ internal interface IProjectStackConfiguration
         LanguageDescriptor language, CancellationToken cancellationToken);
 }
 
-internal sealed record ProjectStackSettings(bool HasProjectConfig = false, string? StackIdentifier = null,
-    string? Language = null, string? WorkerRuntime = null, bool IsAdoptable = false)
+internal sealed record ProjectStackSettings(bool HasProjectConfig = false, string? StackIdentifier = null, string? Language = null, string? WorkerRuntime = null, bool IsAdoptable = false)
 {
     public const string StackSource = "stack.runtime in .func/config.json";
     public const string LanguageSource = "stack.language in .func/config.json";
     public const string WorkerRuntimeSource = "FUNCTIONS_WORKER_RUNTIME in local.settings.json";
+
+    /// <summary>
+    /// The attributes saved in <c>.func/config.json</c>; empty when <see cref="AttributesReadError"/> is set.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Attributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
+
+    /// <summary>
+    /// Why the saved attributes are invalid. Only commands that use attributes report it.
+    /// </summary>
+    public string? AttributesReadError { get; init; }
 }
 
 internal sealed class ProjectStackConfigurationException(string message, Exception? innerException = null) : Exception(message, innerException);
