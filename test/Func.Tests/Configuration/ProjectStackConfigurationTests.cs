@@ -75,7 +75,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     {
         Dictionary<string, string> attributes = new() { [name] = value };
 
-        await _config.CreateAsync(Directory, _stack, null, TestContext.Current.CancellationToken, attributes);
+        await _config.CreateAsync(Directory, _stack, null, attributes, TestContext.Current.CancellationToken);
 
         _config.Read(Directory).Attributes[name.ToUpperInvariant()].Should().Be(value);
         _config.Read(Directory).StackIdentifier.Should().Be("go");
@@ -171,7 +171,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     {
         var attributes = new Dictionary<string, string> { ["model"] = "v4", ["Model"] = "v4" };
 
-        var create = () => _config.CreateAsync(Directory, _stack, null, TestContext.Current.CancellationToken, attributes);
+        var create = () => _config.CreateAsync(Directory, _stack, null, attributes, TestContext.Current.CancellationToken);
 
         await create.Should().ThrowAsync<ProjectStackConfigurationException>().WithMessage("*duplicate declaration*");
         File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(Directory)).Should().BeFalse();

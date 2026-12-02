@@ -2106,8 +2106,8 @@ public class InitCommandTests
                     Arg.Any<DirectoryInfo>(),
                     Arg.Any<IProjectStack>(),
                     Arg.Any<LanguageDescriptor?>(),
-                    Arg.Any<CancellationToken>(),
-                    Arg.Any<IReadOnlyDictionary<string, string>?>())
+                    Arg.Any<IReadOnlyDictionary<string, string>>(),
+                    Arg.Any<CancellationToken>())
                 .Returns(
                     _ => Task.FromException(new ProjectStackConfigurationException(
                         "Could not create 'x': The disk is full.", new IOException("The disk is full."))),
@@ -2272,8 +2272,8 @@ public class InitCommandTests
                 Arg.Is<DirectoryInfo>(directory => directory.FullName == Path.GetFullPath(project)),
                 initializer.Stack,
                 _python,
-                Arg.Any<CancellationToken>(),
-                Arg.Any<IReadOnlyDictionary<string, string>?>());
+                Arg.Any<IReadOnlyDictionary<string, string>>(),
+                Arg.Any<CancellationToken>());
             await configuration.Received(1 - creates).AddMissingLanguageAsync(
                 Arg.Any<DirectoryInfo>(), initializer.Stack, _python, Arg.Any<CancellationToken>());
             Directory.Exists(Path.Combine(project, ".func")).Should().BeFalse();
