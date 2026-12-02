@@ -477,7 +477,13 @@ argument accepts the same source-relative patterns as `dotnet new`, either as a
 semicolon-delimited string or a JSON array. If no files match, it restores the
 primary outputs instead; no matching files and no primary outputs is a success.
 
-It also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
+The Node workload registers the same action for `node` templates tagged with
+`JavaScript` or `TypeScript` (case-insensitive). It runs `npm install` in the
+directory containing each matched `package.json`; process-start and non-zero
+exit failures are reported as restore failures so the template's manual
+instructions can be displayed.
+
+The .NET workload also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
 for the same templates, running `dotnet add <target> package <id> [--version <v>]`
 or `dotnet add <target> reference <project>`. When `targetFiles` is absent or
 blank, it follows `dotnet new`: it uses the single project file in the
