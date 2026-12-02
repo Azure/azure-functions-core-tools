@@ -53,8 +53,13 @@ internal sealed class FuncStackConstraint(ITemplateEngineHost host) : ITemplateC
                 $"Invalid '{Type}' constraint in the template configuration: {ex.Message}", "Report this to the template author.");
         }
 
-        if (!_host.TryGetHostParamDefault(FuncTemplateEngineHostParameters.Stack, out string? stack)
-            || string.IsNullOrEmpty(stack))
+        if (_host is not FuncTemplateEngineHost funcHost)
+        {
+            return TemplateConstraintResult.CreateEvaluationFailure(this,
+                "The func-stack constraint requires the Azure Functions CLI template host.");
+        }
+
+        if (funcHost.Project is not { Stack: { } stack } project)
         {
             return TemplateConstraintResult.CreateEvaluationFailure(this,
                 $"The template requires a '{name}' project, but the project stack is unknown.", "Run 'func init' first.");
@@ -68,8 +73,7 @@ internal sealed class FuncStackConstraint(ITemplateEngineHost host) : ITemplateC
 
         foreach ((string key, string expected) in attributes)
         {
-            if (!_host.TryGetHostParamDefault(FuncTemplateEngineHostParameters.StackAttribute(key), out string? actual)
-                || actual is null)
+            if (!project.Attributes.TryGetValue(key, out string? actual))
             {
                 return TemplateConstraintResult.CreateEvaluationFailure(this,
                     $"The template requires attribute '{key}' = '{expected}', but the project does not declare it.",

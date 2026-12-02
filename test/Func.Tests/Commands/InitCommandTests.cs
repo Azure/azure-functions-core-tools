@@ -4017,6 +4017,53 @@ public class InitCommandTests
     }
 
     [Theory]
+    [InlineData("second", false, false)]
+    [InlineData("neither", false, false)]
+    [InlineData("neither", true, false)]
+    [InlineData("second", false, true)]
+    public async Task Init_FiltersDefaultCandidatesBeforePreparingDestination(string model, bool force, bool broken)
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.Path, "home");
+        string project = Directory.CreateDirectory(Path.Combine(root.Path, "app")).FullName;
+        File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
+        const string first = """{"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"first"}}}}""";
+        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, alternateShortName: "func-python",
+            constraints: broken ? "{}" : first, alternateConstraints: first.Replace("first", "second"));
+        if (broken)
+        {
+            File.WriteAllText(Path.Combine(package, "project", ".template.config", "func.host.json"), "{");
+        }
+
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        FakeProjectInitializer initializer = new("python", [_python], attributes: new Dictionary<string, string> { ["model"] = model });
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
+        component.Instance.Returns(new FuncStackConstraintFactory());
+        ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, [component]);
+
+        int result = await RunInitAsync(project, [initializer], stack: "python", force: force, templaterFactory: factory);
+
+        if (model == "neither")
+        {
+            result.Should().Be(1);
+            _interaction.AllOutput.Should().Contain("'model' = 'first'").And.Contain("'model' = 'second'");
+            Directory.EnumerateFileSystemEntries(project).Should().Equal(Path.Combine(project, "keep.txt"));
+            File.ReadAllText(Path.Combine(project, "keep.txt")).Should().Be("keep");
+        }
+        else
+        {
+            result.Should().Be(0, _interaction.AllOutput);
+            File.Exists(Path.Combine(project, "Alternative.txt")).Should().BeTrue();
+            if (broken)
+            {
+                _interaction.Lines.Where(line => line.Contains("func.host.json")).Should().ContainSingle()
+                    .Which.Should().Contain(TemplateFixtures.InitProjectTemplateIdentity);
+            }
+        }
+    }
+
+    [Theory]
     [InlineData("""{"stack":{"type":"func-stack","args":{"name":"python","version":"v4"}}}""", "Unknown argument 'version'")]
     [InlineData("""{"stack":{"type":"func-unknown","args":{"name":"python"}}}""", "(NotEvaluated)")]
     public async Task Init_MalformedProjectConstraint_BlocksWithoutLegacyFallback(string constraints, string expectedError)

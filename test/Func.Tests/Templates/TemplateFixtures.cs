@@ -150,7 +150,8 @@ internal static class TemplateFixtures
         Guid? postActionId = null,
         string? constraints = null,
         string? extraOutput = null,
-        string target = "./")
+        string target = "./",
+        string? alternateConstraints = null)
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
@@ -177,7 +178,8 @@ internal static class TemplateFixtures
               "identity": "{{alternateIdentity}}",
               "name": "Alternative Python Project",
               "shortName": "{{alternateShortName}}",
-              "tags": { "type": "project", "language": "{{language}}" }
+              "tags": { "type": "project", "language": "{{language}}", "stack": "python" },
+              "constraints": {{alternateConstraints ?? "{}"}}
             }
             """,
             ("Alternative.txt", "Alternative project"));
@@ -191,7 +193,7 @@ internal static class TemplateFixtures
               "name": "Func Tests Init Project",
               "shortName": "{{shortName}}",
               "sourceName": "FunctionsProject",
-              "tags": { "type": "project", "language": "{{language}}" },{{constraintsJson}}
+              "tags": { "type": "project", "language": "{{language}}", "stack": "python" },{{constraintsJson}}
               "symbols": {
                 "TargetFramework": {
                   "type": "parameter",
@@ -270,7 +272,9 @@ internal static class TemplateFixtures
         string? hostJson = null,
         Guid? postActionId = null,
         IReadOnlyList<string>? authLevelChoices = null,
-        string authLevelDataType = "text")
+        string authLevelDataType = "text",
+        string? stack = "dotnet",
+        string constraints = "{}")
     {
         string authLevelType = authLevelChoices is null
             ? $"\"datatype\": \"{authLevelDataType}\""
@@ -298,7 +302,8 @@ internal static class TemplateFixtures
               "shortName": "{{shortName}}",
               "defaultName": "HttpFunction",
               "sourceName": "Function1",
-              "tags": { "type": "item", "language": "{{language}}" },
+              "tags": { "type": "item", "language": "{{language}}"{{(stack is null ? string.Empty : $", \"stack\": \"{stack}\"")}} },
+              "constraints": {{constraints}},
               "symbols": {
                 "AuthLevel": {
                   "type": "parameter",

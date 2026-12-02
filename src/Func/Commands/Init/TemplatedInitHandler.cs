@@ -8,7 +8,6 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
-using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Commands.Init;
@@ -82,10 +81,11 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             request.WorkingDirectory,
             new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, resolution.Attributes)));
-        IReadOnlyList<FuncTemplateInfo> candidates;
+        string defaultShortName = $"func-{stackId}";
+        ProjectTemplateSelection selection;
         try
         {
-            candidates = (await templater.ListProjectTemplatesAsync(language, cancellationToken)).Templates;
+            selection = await templater.FindApplicableDefaultsAsync(defaultShortName, cancellationToken);
         }
         catch (Exception ex)
             when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
@@ -94,41 +94,31 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return 1;
         }
 
-        if (candidates.Count == 0)
+        if (selection.DiscoveredIdentities.Count == 0)
         {
             return null;
         }
 
         // Once project templates exist for the language, failures never fall back to stack scaffolding.
-        string defaultShortName = $"func-{stackId}";
-        FuncTemplateInfo[] defaults = [.. candidates
-            .Where(template => template.ShortNameList.Contains(defaultShortName, StringComparer.OrdinalIgnoreCase))];
-        if (defaults.Length != 1)
+        foreach (ExcludedTemplate excluded in selection.Excluded)
         {
-            string identities = string.Join(", ", candidates.Select(template => template.Identity));
-            _workflow.Interaction.WriteError(
-                $"Expected one default project template named '{defaultShortName}' for language '{language}', " +
-                $"but found {defaults.Length}. Matching templates: {identities}.");
-            return 1;
+            if (excluded.BrokenHost)
+            {
+                _workflow.Interaction.WriteWarning(excluded.Reason);
+            }
+            else if (selection.Available.Count == 0)
+            {
+                _workflow.Interaction.WriteError(excluded.Reason);
+            }
         }
 
-        FuncTemplateInfo template = defaults[0];
-        IReadOnlyList<TemplateConstraintResult> results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
-        TemplateConstraintResult[] failures = [.. results
-            .Where(result => result.EvaluationStatus != TemplateConstraintResult.Status.Allowed)];
-        if (failures.Length > 0)
+        if (selection.Available is not [var template])
         {
-            foreach (TemplateConstraintResult failure in failures)
-            {
-                // Init evaluates with the chosen stack and its defaults, so a result without guidance is an authoring problem.
-                string guidance = string.IsNullOrWhiteSpace(failure.CallToAction)
-                    ? "Report this to the template author."
-                    : failure.CallToAction;
-                _workflow.Interaction.WriteError(
-                    $"Template '{template.Identity}': {failure.ConstraintType} ({failure.EvaluationStatus}): " +
-                    $"{failure.LocalizedErrorMessage} {guidance}");
-            }
-
+            string identities = string.Join(", ", selection.Available.Count == 0
+                ? selection.DiscoveredIdentities : selection.Available.Select(candidate => candidate.Identity));
+            _workflow.Interaction.WriteError(
+                $"Expected one default project template named '{defaultShortName}' for language '{language}', " +
+                $"but found {selection.Available.Count}. Matching templates: {identities}.");
             return 1;
         }
 

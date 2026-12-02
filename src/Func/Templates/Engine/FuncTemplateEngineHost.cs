@@ -29,6 +29,8 @@ internal class FuncTemplateEngineHost(
 
     private readonly TemplateEngineContext _context = context ?? throw new ArgumentNullException(nameof(context));
 
+    public TemplateEngineProjectContext? Project => _context.Project;
+
     /// <summary>
     /// The CLI version, reported to <c>Microsoft.TemplateEngine</c> as the host version.
     /// </summary>

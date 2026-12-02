@@ -175,9 +175,17 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         // The detected language wins; otherwise use the language persisted for a multi-language stack, or the only
         // language a single-language stack declares.
         LanguageDescriptor? languageDescriptor = project.Language;
+        ProjectStackSettings settings;
         try
         {
-            languageDescriptor ??= _configuration.Read(workingDirectory.Info).Language is { } configured
+            settings = _configuration.Read(project.WorkingDirectory.Info);
+            if (settings.AttributesReadError is { } error)
+            {
+                WriteError(error);
+                return 1;
+            }
+
+            languageDescriptor ??= settings.Language is { } configured
                 ? InstalledProjectStackCatalog.ResolveLanguage(stack, configured, ProjectStackSettings.LanguageSource)
                 : null;
         }
@@ -202,10 +210,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         string language = TemplateLanguage.ToTemplateTag(languageDescriptor);
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
-            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language)));
+            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language, settings.Attributes)));
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         string? reference = string.IsNullOrEmpty(positionalTemplate) ? optionTemplate : positionalTemplate;
-        FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
+        FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, projectLabel, canPrompt, cancellationToken);
         if (template is null)
         {
             return 1;
@@ -341,29 +349,47 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     private async Task<FuncTemplateInfo?> SelectTemplateAsync(
         Templater templater,
         string? reference,
-        string language,
         string projectLabel,
         bool canPrompt,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<FuncTemplateInfo> candidates;
-        IReadOnlyList<FuncTemplateInfo>? matches = null;
+        ProjectTemplateSelection selection;
         reference = reference?.Trim();
         try
         {
-            // Validate every eligible item's host configuration even when --template names a single item.
-            TemplateResolutionResult discovered = await templater.ListItemTemplatesAsync(language, cancellationToken);
-            candidates = discovered.Templates;
-            if (candidates.Count != 0 && !string.IsNullOrEmpty(reference))
-            {
-                TemplateResolutionResult resolved = await templater.MatchItemTemplatesAsync(language, reference, cancellationToken);
-                matches = resolved.Templates;
-            }
+            selection = await templater.FindApplicableItemsAsync(cancellationToken);
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException
             or UnauthorizedAccessException)
         {
             WriteError(ex.Message);
+            return null;
+        }
+
+        IReadOnlyList<FuncTemplateInfo> candidates = selection.Available;
+        // An exact identity is unambiguous even when excluded; don't silently substitute another template's alias.
+        bool exactIdentity = selection.DiscoveredIdentities.Contains(reference, StringComparer.OrdinalIgnoreCase);
+        bool Matches(ITemplateInfo candidate) => exactIdentity
+            ? string.Equals(candidate.Identity, reference, StringComparison.OrdinalIgnoreCase)
+            : candidate.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase);
+
+        FuncTemplateInfo[] matches = [.. candidates.Where(Matches)];
+        List<string> rejections = [];
+        foreach (ExcludedTemplate excluded in selection.Excluded)
+        {
+            if (matches.Length == 0 && !string.IsNullOrEmpty(reference) && Matches(excluded.Template))
+            {
+                rejections.Add(excluded.Reason);
+            }
+            else if (excluded.BrokenHost)
+            {
+                _interaction.WriteWarning(excluded.Reason);
+            }
+        }
+
+        if (rejections.Count > 0)
+        {
+            WriteError(string.Join(Environment.NewLine, rejections));
             return null;
         }
 
@@ -373,14 +399,14 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return null;
         }
 
-        if (matches is not null)
+        if (!string.IsNullOrEmpty(reference))
         {
             if (matches is [var match])
             {
                 return match;
             }
 
-            bool noMatch = matches.Count == 0;
+            bool noMatch = matches.Length == 0;
             string identities = string.Join(", ", (noMatch ? candidates : matches)
                 .Select(template => template.Identity).Order(StringComparer.Ordinal));
             WriteError(noMatch

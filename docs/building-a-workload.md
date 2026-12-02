@@ -377,6 +377,15 @@ This produces `func durable get-instances`, `func durable start-new`, and so on.
 
 > The host wraps your `FuncCommand` in an internal adapter that carries the owning `WorkloadInfo`, so `func` can identify the source workload in collision warnings and diagnostics. Don't register raw `System.CommandLine.Command` services through `builder.Services` — the parser only consumes commands registered through `RegisterCommand`.
 
+### Declaring which projects a template supports
+
+Set `tags.type` (`project` or `item`), `tags.language` (for example `JavaScript`), and `tags.stack`
+(the stack identifier, for example `node`) in `.template.config/template.json`. To require project attributes, add a
+[native `func-stack` constraint](templates/architecture.md#stack-constraints-and-attributes). Without that constraint,
+the CLI checks `tags.stack`; it doesn't infer the stack from the language. Only templates whose constraints are all
+allowed can be selected. A `func.host.json` is optional, but if a declared file cannot be read or parsed, the CLI
+skips the candidate with a warning. Naming that item explicitly reports the error instead of creating files.
+
 ## Template Post Actions
 
 Workloads can implement `Azure.Functions.Cli.Templates.PostActions.IPostActionProcessor`

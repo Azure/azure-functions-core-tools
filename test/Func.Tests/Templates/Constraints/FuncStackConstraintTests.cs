@@ -215,6 +215,39 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         create.Should().Throw<ArgumentNullException>().WithParameterName("host");
     }
 
+    [Fact]
+    public void Evaluate_ForeignHost_DoesNotUseParameterDefaults()
+    {
+        var host = Substitute.For<ITemplateEngineHost>();
+        FuncStackConstraint constraint = new(host);
+
+        TemplateConstraintResult result = constraint.Evaluate("""{"name":"node"}""");
+
+        result.EvaluationStatus.Should().Be(Status.NotEvaluated);
+        result.LocalizedErrorMessage.Should().Contain("Azure Functions CLI template host");
+        host.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Evaluate_FuncHost_UsesProjectFactsEvenWhenParameterDefaultsDiffer()
+    {
+        var directory = WorkingDirectory.FromExplicit(_root.Path);
+        TemplateEngineContext context = new(directory, new(directory, "node", attributes: new Dictionary<string, string> { ["model"] = "v4" }));
+        using HostWithoutDefaults host = new(context);
+
+        new FuncStackConstraint(host).Evaluate("""{"name":"node","attributes":{"model":"v4"}}""")
+            .EvaluationStatus.Should().Be(Status.Allowed);
+    }
+
+    private sealed class HostWithoutDefaults(TemplateEngineContext context) : FuncTemplateEngineHost(context, [])
+    {
+        public override bool TryGetHostParamDefault(string paramName, out string? value)
+        {
+            value = null;
+            return false;
+        }
+    }
+
     private Templater CreateTemplater(string? stack, IReadOnlyDictionary<string, string>? attributes = null)
     {
         var directory = WorkingDirectory.FromExplicit(Path.Combine(_root.Path, "project"));

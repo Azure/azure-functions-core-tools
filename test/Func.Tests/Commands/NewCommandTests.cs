@@ -9,11 +9,13 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workers;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Commands;
@@ -507,7 +509,7 @@ public sealed class NewCommandTests : IDisposable
 
     [Theory]
     [InlineData("http")]
-    [InlineData("other")]
+    [InlineData(CSharpHttp)]
     public async Task MalformedHostConfiguration_FailsWithoutWriting(string reference)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", hostJson: "{ not json");
@@ -519,8 +521,71 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().ContainSingle().Which.Should()
-            .StartWith($"ERROR: Invalid host configuration for template '{CSharpHttp}'");
+            .StartWith($"ERROR: Invalid host configuration for template '{CSharpHttp}'").And.Contain("func.host.json");
         AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("picker")]
+    [InlineData("list")]
+    [InlineData("http")]
+    [InlineData("old")]
+    [InlineData("foreign")]
+    [InlineData("unknown")]
+    [InlineData("untagged")]
+    public async Task Selection_UsesOnlyApplicableItems(string selection)
+    {
+        const string model = """{"stack":{"type":"func-stack","args":{"name":"dotnet","attributes":{"model":"current"}}}}""";
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Current", "C#", "Current", "current", constraints: model);
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Old", "C#", "Old", "old", constraints: model.Replace("current", "old"));
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Unknown", "C#", "Unknown", "unknown", constraints: model.Replace("model", "absent"));
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Foreign", "C#", "Foreign", "foreign", stack: "other");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Untagged", "C#", "Untagged", "untagged", stack: null);
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Broken", "C#", "Broken", "broken", hostJson: "{");
+        await InstallAsync();
+        ResolveProject();
+        _configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(true)
+        {
+            Attributes = new Dictionary<string, string> { ["model"] = "current" },
+        });
+        ScriptedInteractionService interaction = new();
+        NewCommand command = CreateCommand(interaction, TemplateFixtures.CreateTemplaterFactory(_home,
+            [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory())]));
+        string[] args = selection switch
+        {
+            "picker" => ["--name", "T"],
+            "list" => ["--non-interactive"],
+            _ => ["--template", selection, "--name", "T", "--non-interactive"],
+        };
+
+        int exitCode = await RunAsync(command, args);
+
+        interaction.Lines.Where(line => line.Contains("Func.Tests.Broken")).Should().ContainSingle()
+            .Which.Should().Contain("func.host.json").And.NotStartWith("ERROR:");
+        if (selection is "picker" or "http")
+        {
+            exitCode.Should().Be(0, interaction.AllOutput);
+            if (selection == "picker")
+            {
+                interaction.Lines.Should().Contain("SELECT: Select a template [Current, HTTP trigger]");
+            }
+
+            File.Exists(Path.Combine(_project, "T.cs")).Should().BeTrue();
+        }
+        else
+        {
+            exitCode.Should().Be(1);
+            interaction.Lines.Last().Should().Contain(selection switch
+            {
+                "list" => "Available templates: current, http.",
+                "old" => "'model' = 'old'; this project has 'current'",
+                "unknown" => "Report this to the template author.",
+                "foreign" => "'other'",
+                _ => "tags.stack",
+            });
+            AssertOnlyProjectConfig();
+        }
     }
 
     [Fact]
@@ -535,6 +600,37 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(0, _interaction.AllOutput);
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeclaredHostFileCannotBeRead_OnlyBlocksItsOwnTemplate(bool missing)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        const string identity = "Func.Tests.Timer";
+        TemplateFixtures.WriteFunctionTemplate(_packages, identity, "C#", shortName: "timer", hostJson: " ");
+        await InstallAsync();
+        ResolveProject();
+        // Cache the declared host path without usable cached host data, so discovery must open the file.
+        await RunAsync(CreateCommand(new TestInteractionService()), "--non-interactive");
+        string path = Path.Combine(_packages, identity, ".template.config", "func.host.json");
+        using FileStream? locked = missing ? null : File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        if (missing)
+        {
+            File.Delete(path);
+        }
+
+        int selected = await RunAsync(CreateCommand(), "--template", "timer", "--name", "T");
+
+        selected.Should().Be(1);
+        _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:").And.Contain(identity).And.Contain("func.host.json");
+        AssertOnlyProjectConfig();
+        TestInteractionService other = new();
+        int healthy = await RunAsync(CreateCommand(other), "--template", "http", "--name", "H");
+        healthy.Should().Be(0, other.AllOutput);
+        other.Lines.Where(line => line.Contains("func.host.json")).Should().ContainSingle().Which.Should().Contain(identity);
+        File.Exists(Path.Combine(_project, "H.cs")).Should().BeTrue();
     }
 
     [Theory]

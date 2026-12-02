@@ -18,7 +18,7 @@ The current CLI includes:
   no separate engine-session abstraction is used.
 - `FuncTemplateInfo` and `TemplateResolutionResult`: discovery returns wrappers that forward `ITemplateInfo` metadata, retain the original engine template as `Template`, and expose parsed `func.host.json` metadata through `HostData`. Filtered project-template discovery also retains each candidate's native `ITemplateMatchInfo` in `TemplateResolutionResult.Matches`, keyed by the candidate; the caller still selects among all candidates.
 - `IProjectInitializer` and Stack metadata: six existing project initializers and their Stack-specific options. `InitializeAsync` remains the existing Stack scaffolding path until replacements are qualified. `ConfigureProjectAsync` is the Stack-owned, non-scaffolding setup hook for template-created projects; it defaults to no operation and the .NET initializer does not override it.
-- `func init` uses a template when project candidates are found for the resolved language and exactly one has the `func-{stack}` short name. `TemplateLanguage.ToTemplateTag` maps the stack's canonical language ID to the template language tag (for example `csharp` to `C#`); `.func/config.json` keeps the canonical ID. Public parsing is route-neutral for Stack-contributed options: they are shown in help, but their typed validation does not run before routing. The template route binds every alias the selected template authors in `func.host.json` according to its native parameter definitions, including spellings a Stack also registers with a different type or arity, ignores stale host symbols, and leaves omitted values to Template Engine defaults. Stack-only aliases the template does not author are rejected, and a native parameter assigned more than once is rejected. With no candidates, the existing Stack route parses the same tokens against the Stack's typed options; when candidates exist without a unique default, it fails.
+- `func init` uses a template when exactly one `func-{stack}` project template applies to the new project's facts. `TemplateLanguage.ToTemplateTag` maps the stack's canonical language ID to the template language tag (for example `csharp` to `C#`); `.func/config.json` keeps the canonical ID. Public parsing is route-neutral for Stack-contributed options: they are shown in help, but their typed validation does not run before routing. The template route binds every alias the selected template authors in `func.host.json` according to its native parameter definitions, including spellings a Stack also registers with a different type or arity, ignores stale host symbols, and leaves omitted values to Template Engine defaults. Stack-only aliases the template does not author are rejected, and a native parameter assigned more than once is rejected. With no project templates for the language, the existing Stack route parses the same tokens against the Stack's typed options; when candidates exist without a unique applicable default, it fails.
 - `src/Func/Commands/Init/`: `InitCommand` (a `TemplateCommand`) parses the request and calls `InitWorkflow.ResolveAsync`, which validates the stack and language against the installed stack descriptors before any route writes. An unknown stack, a multi-language stack without a language, an unsupported language, an ambiguous or conflicting worker runtime, and an undetectable language on adoption fail without changes. `InitCommand` then routes the resolved initializer and language. `TemplatedInitHandler` owns template creation: `func-{stack}` default selection, host-alias binding, unknown template-option rejection, Template Engine dry-run preflight, destination preparation for `--force`, the `.func/config.json` write, creation, post-action dispatch through `templater.ProcessPostActionsAsync` using the selected template and actual creation result, and then `IProjectInitializer.ConfigureProjectAsync`. It checks for cancellation after post-actions and Stack setup before reporting success. A failed or unsupported post-action status still runs Stack setup, then exits 1 with diagnostics and any manual instructions instead of reporting success; generated files and config remain, and it never calls `InitializeAsync`. If Stack setup also fails, both failures are reported. Post-action cancellation propagates without running Stack setup. Preflight does not execute post-actions. `TemplatedInitHandler` also owns adoption and configuration repair of existing projects, which create no project content and therefore reject template and Stack options, including registered Stack options, before prompting or writing. `LegacyInitCommand` keeps the existing Stack scaffolding path through `InitializeAsync`, after typed validation of the Stack options, and writes the config before it. Adoption, repair, and Stack scaffolding do not dispatch template post-actions. Every route reads and writes `.func/config.json` only through `IProjectStackConfiguration`. If the config can't be saved, `func init` exits 1 before any project file is created. If creation or Stack setup fails, the config stays and the folder may hold a partly created project: `func init` exits 1, names what failed, and says to start over with `--force`, which deletes everything in the folder except `.git`; without `--force`, the same command stops because the folder already holds a project. `InitWorkflow.PrepareDestinationAsync` creates the folder and, with `--force`, clears it; if either step fails, `func init` exits 1 without writing a new config and says to run the same command again. Only file system errors and `GracefulException` from Stack creation or setup are reported as a failed creation or setup. Exceptions that escape CLI-owned operations reach the CLI's unexpected-error handling; Template Engine generation failures come back as a failed result. #6022 tracks keeping the old content until the new project is created. `InitWorkflow` holds the validation and helpers shared by both flows.
 - `TemplateCommand` and `TemplateArgumentBinder`: template commands disable treating unmatched tokens as errors; the
   binder receives the leftover tokens, binds recognized template options, and rejects the rest. Diagnostics come from
@@ -28,9 +28,9 @@ The current CLI includes:
   `PathArgument` never consumes a `-`-prefixed token, so other commands still report such tokens as unrecognized. The
   positional `[path]` is transitional: `func init <path> [template options]`. The path must precede template and Stack
   options, and a path that follows any of them is rejected.
-- `NewCommand` requires `.func/config.json`, resolves a Functions project, filters item templates by effective language,
+- `NewCommand` requires `.func/config.json`, resolves a Functions project, filters item templates by effective language, stack and constraints,
   takes the template positionally (`func new httptrigger`) or through `--template`/`-t` (both must agree when given),
-  uses Template Engine filters for exact identity then exact short name (or prompts if neither was supplied, and
+  matches exact identity then exact short name (or prompts if neither was supplied, and
   otherwise lists the available templates), binds template-owned options from the selected template's `func.host.json`
   (an unrecognized option exits 1 and lists that template's options; a template option that redefines a `func new`
   option fails), requires a nonblank name, runs native dry-run
@@ -44,17 +44,16 @@ The current CLI includes:
 - Test-only local template installation in isolated hives.
 - Real-engine discovery tests cover persistent cache reuse, source addition/removal, missing roots, active-version replacement, same-version timestamp refresh, native duplicate precedence, and aggregation with a managed provider. The cache persists across commands; the workload source list is cached for each engine instance.
 
-Project discovery, post-action dispatch, and native `func-stack` constraints are integrated with `func init`.
-Item-template creation and post-action dispatch are integrated with `func new`.
-`func new` filtering, selected-content integrity checks, and private rendering remain out of scope.
+Project defaults and item templates use the same eligibility checks. Both commands dispatch post actions.
+Selected-content integrity checks and private rendering remain out of scope.
 The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
 No separate constraint catalog, resolver, or evaluator is introduced.
 
 ### Constraints and project facts
 
 `AddTemplating` registers `FuncStackConstraintFactory` through `AddTemplateComponent`. Its constraint compares the
-case-insensitive stack ID and attribute names, with exact attribute values, using the existing engine host.
-`Templater.EvaluateConstraintsAsync` calls `TemplateConstraintManager`; the CLI does not read template JSON itself.
+case-insensitive stack ID and attribute names, with exact attribute values, using the typed project on `FuncTemplateEngineHost`.
+`Templater` submits candidates to `TemplateConstraintManager` in one batch; the CLI does not read template JSON itself.
 Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
 `TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
 After the dry run, it checks each planned output path as written against the project folder (`.` and `..`, either
@@ -62,8 +61,7 @@ separator) and rejects any path under `.func/` (any case) or outside the folder,
 destination preparation, so before any cleanup or configuration write. The check does not follow links or junctions
 or resolve Windows short names such as `FUNC~1`. Limiting where templates can write, for `func init` and `func new`
 together, is a follow-up.
-A result without its own guidance, such as `NotEvaluated` for an unknown constraint type, and `func-stack` argument
-errors carry author guidance; unavailable facts carry init guidance. Native loading drops a constraint without `type`,
+`NotEvaluated` carries author guidance in addition to any action suggested by the constraint. Native loading drops a constraint without `type`,
 so it is never evaluated. There is no legacy
 fallback after a project template has been selected, and `--force` does not bypass constraints.
 
@@ -99,8 +97,7 @@ The Node initializer returns `programmingModel: "v4"` for new JavaScript and Typ
 Detection recognizes `@azure/functions` major 4 in `dependencies` or `devDependencies`: exact numeric versions,
 simple caret/tilde ranges, and `4`, `4.x`, or `4.*`. Other ranges, prereleases, conflicting declarations, and
 missing dependencies stay unknown rather than guessing. Invalid JSON reports the package path and a correction.
-Both shipped Node Timer item templates require this attribute. Other Node items are unchanged in this slice;
-their v4 APIs should receive the same requirement when item filtering is integrated.
+Both shipped Node Timer item templates require this attribute. Other Node items are unchanged in this slice.
 
 The Python initializer returns `programmingModel: "v2"` for new projects from `GetNewProjectAttributesAsync`.
 Detection requires `function_app.py` and no `function.json` anywhere in the project; a linked entry keeps the result
@@ -211,8 +208,8 @@ A `host.json` file, successful listing, or basic text-file fixture alone does no
 
 - **Discovery and selection:** missing content, native duplicate-identity precedence, and ambiguous aliases.
   Project constraints, unknown constraint types, malformed `func-stack` arguments, unavailable facts, and force
-  rejection are covered now; item filtering
-  and richer variant selection remain follow-ups. Never substitute another template after an exact selection.
+  rejection are covered for project defaults; item filtering uses the same checks. Richer variant selection remains
+  a follow-up. Never substitute another template after an exact selection.
 - **Parameters:** candidate-specific options before final selection; conditional required/disabled/default values; explicit empty and repeated values; interactive and noninteractive errors.
 - **Content integrity:** unsupported engine features fail before destination effects; missing or unreadable selected content fails without substituting another template.
 - **`func init`:** all existing Stack options, adoption/repair, safe occupied non-project directories, write-if-missing behavior, complete-project refusal, force confirmation, `.git` protection, and required configuration failures.
