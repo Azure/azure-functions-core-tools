@@ -82,19 +82,13 @@ internal sealed class Templater : IDisposable
     }
 
     /// <summary>
-    /// Evaluates a candidate with the native manager, retaining malformed declarations as native failures.
+    /// Evaluates the template's constraints with the Template Engine's constraint manager.
     /// </summary>
     public async Task<IReadOnlyList<TemplateConstraintResult>> EvaluateConstraintsAsync(
         FuncTemplateInfo template, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(template);
-        if (await _settings.FindMalformedConstraintsAsync(template, cancellationToken) is { } error)
-        {
-            return [TemplateConstraintResult.CreateInitializationFailure("template",
-                $"Invalid constraints in '{template.ConfigPlace}': {error} Report this to the template author.")];
-        }
-
         using TemplateConstraintManager manager = new(_settings);
         return (await manager.EvaluateConstraintsAsync([template.Template], cancellationToken)).Single().Result;
     }

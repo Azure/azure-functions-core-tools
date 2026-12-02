@@ -113,26 +113,20 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         }
 
         FuncTemplateInfo template = defaults[0];
-        IReadOnlyList<TemplateConstraintResult> results;
-        try
-        {
-            results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            _workflow.Interaction.WriteError(DescribeTemplateFailure(resolution.Stack, template, ex.Message));
-            return 1;
-        }
-
+        IReadOnlyList<TemplateConstraintResult> results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
         TemplateConstraintResult[] failures = [.. results
             .Where(result => result.EvaluationStatus != TemplateConstraintResult.Status.Allowed)];
         if (failures.Length > 0)
         {
             foreach (TemplateConstraintResult failure in failures)
             {
+                // Init evaluates with the chosen stack and its defaults, so a result without guidance is an authoring problem.
+                string guidance = string.IsNullOrWhiteSpace(failure.CallToAction)
+                    ? "Report this to the template author."
+                    : failure.CallToAction;
                 _workflow.Interaction.WriteError(
                     $"Template '{template.Identity}': {failure.ConstraintType} ({failure.EvaluationStatus}): " +
-                    $"{failure.LocalizedErrorMessage} {failure.CallToAction}".TrimEnd());
+                    $"{failure.LocalizedErrorMessage} {guidance}");
             }
 
             return 1;

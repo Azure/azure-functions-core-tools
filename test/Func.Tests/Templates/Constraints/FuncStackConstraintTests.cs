@@ -3,7 +3,6 @@
 
 using System.Collections.ObjectModel;
 using System.Text;
-using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -98,8 +97,6 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData("""{"stack":{"args":{"name":"node"}}}""")]
-    [InlineData("""{"stack":{"type":4,"args":{"name":"node"}}}""")]
     [InlineData("""{"stack":{"type":"func-stack"}}""")]
     [InlineData("""{"stack":{"type":"func-stack","args":[]}}""")]
     [InlineData("""{"stack":{"type":"func-stack","args":"node"}}""")]
@@ -109,18 +106,6 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     [InlineData("""{"stack":{"type":"func-stack","args":{"name":"node","attributes":{"a:b":"v4"}}}}""")]
     [InlineData("""{"stack":{"type":"func-stack","args":{"name":"node","attributes":{"model":"","Model":"v4"}}}}""")]
     [InlineData("""{"stack":{"type":"func-stack","args":{"name":"node","attributes":{"model":"v4","Model":"v4"}}}}""")]
-    [InlineData("""{"stack":"func-stack"}""")]
-    [InlineData("[]")]
-    [InlineData("null")]
-    [InlineData("""
-        {"stack":{"type":"func-stack","args":{"name":"node","version":"v4"},"args":{"name":"node"}}}
-        """)]
-    [InlineData("""
-        {"stack":{"type":"func-stack","args":{"name":"node","version":"v4"},"Args":{"name":"node"}}}
-        """)]
-    [InlineData("""
-        {"stack":{"type":"func-stack","args":{"name":"python"}},"stack":{"type":"func-stack","args":{"name":"node"}}}
-        """)]
     public async Task Evaluate_MalformedDeclaration_BlocksWithAuthorGuidance(string constraints)
     {
         WriteTemplate(constraints);
@@ -199,48 +184,6 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
 
         results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData("{}", """["extra.template.json"]""", """{"constraints":{"stack":{"args":{"name":"node"}}}}""", "In 'extra.template.json'")]
-    [InlineData("{}", """["extra.template.json"]""", """{"constraints":{"stack":{"type":"func-stack"}}}""", "'args' must be an object")]
-    [InlineData(NodeV4, """["extra.template.json"]""", """{"constraints":{"stack":{"type":"func-stack","args":{"name":"python"}}}}""",
-        "'stack' is declared more than once")]
-    [InlineData("{}", """["extra.template.json"]""", """{"Constraints":{"other":{"type":"func-stack","args":{"name":"node"}}}}""",
-        "'Constraints' must be spelled 'constraints'")]
-    [InlineData("{}", "\"extra.template.json\"", "{}", "'additionalConfigFiles'")]
-    [InlineData("{}", "[4]", "{}", "'additionalConfigFiles'")]
-    public async Task Evaluate_MalformedAdditionalConfigFile_BlocksWithAuthorGuidance(
-        string constraints, string additionalConfigFiles, string fragment, string expectedError)
-    {
-        WriteTemplate(constraints, additionalConfigFiles: additionalConfigFiles, fragment: fragment);
-        using Templater templater = CreateTemplater("node");
-        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
-
-        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
-
-        var result = results.Should().ContainSingle().Subject;
-        result.EvaluationStatus.Should().Be(Status.NotEvaluated);
-        $"{result.LocalizedErrorMessage} {result.CallToAction}".Should()
-            .Contain(expectedError).And.Contain("Report this to the template author.");
-    }
-
-    [Fact]
-    public async Task FindMalformedConstraints_RepeatedDeclarationFromReader_IsRejected()
-    {
-        using var document = JsonDocument.Parse("""
-            {"constraints":{"stack":{"type":"func-stack","args":{"name":"python"}},
-            "stack":{"type":"func-stack","args":{"name":"node"}}}}
-            """);
-        ITemplateInfo template = Substitute.For<ITemplateInfo>();
-        IEngineEnvironmentSettings settings = Substitute.For<IEngineEnvironmentSettings>();
-        ITemplateJsonReader reader = Substitute.For<ITemplateJsonReader>();
-        reader.ReadAsync(settings, template, Arg.Any<CancellationToken>()).Returns(document);
-        settings.Components.OfType<ITemplateJsonReader>().Returns([reader]);
-
-        var error = await settings.FindMalformedConstraintsAsync(template, TestContext.Current.CancellationToken);
-
-        error.Should().Be("Constraint 'stack' is declared more than once.");
     }
 
     [Fact]
