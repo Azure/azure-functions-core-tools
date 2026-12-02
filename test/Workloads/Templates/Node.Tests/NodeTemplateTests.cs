@@ -16,6 +16,64 @@ public sealed class NodeTemplateTests : IAsyncLifetime
 
     private readonly TemplateTestHost _host = new(Path.Combine(AppContext.BaseDirectory, "content", "templates"));
 
+    public static TheoryData<string, string, string, string[]> CoreTriggerCases
+    {
+        get
+        {
+            TheoryData<string, string, string, string[]> cases = [];
+            foreach (string language in new[] { JavaScript, TypeScript })
+            {
+                cases.Add(language, "blobtrigger", "storageBlob", ["path: 'samples-workitems/{name}'", "connection: 'AzureWebJobsStorage'"]);
+                cases.Add(language, "eventgridblobtrigger", "storageBlob", ["path: 'samples-workitems/{name}'", "connection: 'AzureWebJobsStorage'", "source: 'EventGrid'"]);
+                cases.Add(language, "queuetrigger", "storageQueue", ["queueName: 'myqueue-items'", "connection: 'AzureWebJobsStorage'"]);
+                cases.Add(language, "eventgridtrigger", "eventGrid", []);
+                cases.Add(language, "eventhubtrigger", "eventHub", ["eventHubName: 'samples-workitems'", "connection: 'EventHubConnection'", "consumerGroup: '$Default'", "cardinality: 'many'"]);
+                cases.Add(language, "servicebusqueuetrigger", "serviceBusQueue", ["queueName: 'myqueue'", "connection: 'ServiceBusConnection'"]);
+                cases.Add(language, "servicebustopictrigger", "serviceBusTopic", ["topicName: 'mytopic'", "subscriptionName: 'mysubscription'", "connection: 'ServiceBusConnection'"]);
+                cases.Add(language, "cosmosdbtrigger", "cosmosDB", ["databaseName: 'databaseName'", "containerName: 'containerName'", "connection: 'CosmosDBConnection'", "leaseContainerName: 'leases'", "createLeaseContainerIfNotExists: true"]);
+            }
+
+            return cases;
+        }
+    }
+
+    public static TheoryData<string, string, string, string, string> CoreTriggerParameterCases
+    {
+        get
+        {
+            TheoryData<string, string, string, string, string> cases = [];
+            (string Template, string Symbol, string Alias, string Option)[] parameters =
+            [
+                ("blobtrigger", "Connection", "connection", "connection"),
+                ("blobtrigger", "Path", "path", "path"),
+                ("eventgridblobtrigger", "Connection", "connection", "connection"),
+                ("eventgridblobtrigger", "Path", "path", "path"),
+                ("queuetrigger", "Connection", "connection", "connection"),
+                ("queuetrigger", "QueueName", "queue-name", "queueName"),
+                ("eventhubtrigger", "Connection", "connection", "connection"),
+                ("eventhubtrigger", "EventHubName", "event-hub-name", "eventHubName"),
+                ("eventhubtrigger", "ConsumerGroup", "consumer-group", "consumerGroup"),
+                ("servicebusqueuetrigger", "Connection", "connection", "connection"),
+                ("servicebusqueuetrigger", "QueueName", "queue-name", "queueName"),
+                ("servicebustopictrigger", "Connection", "connection", "connection"),
+                ("servicebustopictrigger", "TopicName", "topic-name", "topicName"),
+                ("servicebustopictrigger", "SubscriptionName", "subscription-name", "subscriptionName"),
+                ("cosmosdbtrigger", "Connection", "connection", "connection"),
+                ("cosmosdbtrigger", "DatabaseName", "database-name", "databaseName"),
+                ("cosmosdbtrigger", "ContainerName", "container-name", "containerName")
+            ];
+            foreach (string language in new[] { JavaScript, TypeScript })
+            {
+                foreach ((string Template, string Symbol, string Alias, string Option) parameter in parameters)
+                {
+                    cases.Add(language, parameter.Template, parameter.Symbol, parameter.Alias, parameter.Option);
+                }
+            }
+
+            return cases;
+        }
+    }
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public ValueTask DisposeAsync() => _host.DisposeAsync();
@@ -24,6 +82,14 @@ public sealed class NodeTemplateTests : IAsyncLifetime
     [InlineData("func-node", "project")]
     [InlineData("httptrigger", "item")]
     [InlineData("timertrigger", "item")]
+    [InlineData("blobtrigger", "item")]
+    [InlineData("eventgridblobtrigger", "item")]
+    [InlineData("queuetrigger", "item")]
+    [InlineData("eventgridtrigger", "item")]
+    [InlineData("eventhubtrigger", "item")]
+    [InlineData("servicebusqueuetrigger", "item")]
+    [InlineData("servicebustopictrigger", "item")]
+    [InlineData("cosmosdbtrigger", "item")]
     public async Task Discovery_SharedShortName_ExposesDistinctVariantPerLanguage(string shortName, string type)
     {
         ITemplateInfo javaScript = await GetTemplateAsync(shortName, JavaScript, type);
@@ -166,6 +232,60 @@ public sealed class NodeTemplateTests : IAsyncLifetime
     }
 
     [Theory]
+    [MemberData(nameof(CoreTriggerCases))]
+    public async Task CoreTrigger_Generation_ReplacesNameAndUsesExpectedBindingDefaults(
+        string language, string shortName, string registration, string[] defaults)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName, language, "item");
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, "MyFunction", cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string output = result.OutputBaseDirectory!;
+        string relativePath = $"src/functions/MyFunction.{ExtensionFor(language)}";
+        result.CreationResult!.PrimaryOutputs.Should().ContainSingle().Which.Path.Replace('\\', '/').Should().Be(relativePath);
+        Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Should().ContainSingle()
+            .Which.Should().Be(Path.GetFullPath(Path.Combine(output, relativePath)));
+        string source = File.ReadAllText(Path.Combine(output, relativePath));
+        source.Should().Contain(language == TypeScript ? "from '@azure/functions'" : "require('@azure/functions')");
+        source.Should().Contain($"app.{registration}('MyFunction'");
+        foreach (string expected in defaults)
+        {
+            source.Should().Contain(expected);
+        }
+
+        if (shortName == "cosmosdbtrigger")
+        {
+            source.Should().NotContainAny("connectionStringSetting", "collectionName", "createLeaseCollectionIfNotExists");
+        }
+
+        result.CreationResult.PostActions.Should().BeEmpty();
+        AssertNoTemplateArtifacts(output);
+    }
+
+    [Theory]
+    [MemberData(nameof(CoreTriggerParameterCases))]
+    public async Task CoreTrigger_Parameter_SubstitutesValueAndDeclaresHostAlias(
+        string language, string shortName, string symbol, string alias, string option)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName, language, "item");
+        Dictionary<string, string?> parameters = new() { [symbol] = "custom-value" };
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(
+            template, "MyFunction", parameters, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "src", "functions", $"MyFunction.{ExtensionFor(language)}"));
+        string suffix = symbol == "Path" ? "/{name}" : string.Empty;
+        source.Should().Contain($"{option}: 'custom-value{suffix}'");
+        string path = Path.Combine(
+            AppContext.BaseDirectory, "content", "templates", language.ToLowerInvariant(), shortName, ".template.config", "func.host.json");
+        using var metadata = JsonDocument.Parse(File.ReadAllText(path));
+        metadata.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(alias);
+        AssertNoTemplateArtifacts(result.OutputBaseDirectory!);
+    }
+
+    [Theory]
     [InlineData(JavaScript, null, "function", CreationResultStatus.Success)]
     [InlineData(JavaScript, "anonymous", "anonymous", CreationResultStatus.Success)]
     [InlineData(JavaScript, "admin", "admin", CreationResultStatus.Success)]
@@ -234,9 +354,25 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         timerResult.Status.Should().Be(CreationResultStatus.Success, timerResult.ErrorMessage);
         httpResult.CreationEffects!.FileChanges.Should().OnlyContain(change => change.ChangeKind == ChangeKind.Create);
         timerResult.CreationEffects!.FileChanges.Should().OnlyContain(change => change.ChangeKind == ChangeKind.Create);
+        string[] coreTriggers =
+        [
+            "blobtrigger", "eventgridblobtrigger", "queuetrigger", "eventgridtrigger",
+            "eventhubtrigger", "servicebusqueuetrigger", "servicebustopictrigger", "cosmosdbtrigger"
+        ];
+        foreach (string shortName in coreTriggers)
+        {
+            ITemplateInfo template = await GetTemplateAsync(shortName, language, "item");
+            ITemplateCreationResult result = await _host.InstantiateAsync(
+                template, shortName, outputDirectory: project, cancellationToken: TestContext.Current.CancellationToken);
+            result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+            result.CreationEffects!.FileChanges.Should().ContainSingle().Which.ChangeKind.Should().Be(ChangeKind.Create);
+            File.Exists(Path.Combine(functions, $"{shortName}.{extension}")).Should().BeTrue();
+        }
+
         File.ReadAllText(Path.Combine(functions, $"HelloWorld.{extension}")).Should().Be(helloWorld);
         Directory.EnumerateFiles(functions).Select(Path.GetFileName).Should().BeEquivalentTo(
-            [$"HelloWorld.{extension}", $"Greeting.{extension}", $"Cleanup.{extension}"]);
+            new[] { $"HelloWorld.{extension}", $"Greeting.{extension}", $"Cleanup.{extension}" }
+                .Concat(coreTriggers.Select(shortName => $"{shortName}.{extension}")));
         File.ReadAllText(Path.Combine(functions, $"Greeting.{extension}")).Should().Contain("app.http('Greeting'");
         File.ReadAllText(Path.Combine(functions, $"Cleanup.{extension}")).Should().Contain("app.timer('Cleanup'");
     }
@@ -249,7 +385,10 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         foreach (string file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
         {
             File.ReadAllText(file).Should().NotContainAny(
-                "#if", "#endif", "functions-project", "HttpFunction", "TimerFunction", "NoHttp", "NoBundle", "BundlesChannel");
+                "#if", "#endif", "functions-project", "HttpFunction", "TimerFunction", "NoHttp", "NoBundle", "BundlesChannel",
+                "BlobFunction", "EventGridFunction", "EventHubFunction", "QueueFunction", "CosmosDBFunction",
+                "ConnectionValue", "PathValue", "QueueNameValue", "EventHubNameValue", "ConsumerGroupValue",
+                "TopicNameValue", "SubscriptionNameValue", "DatabaseNameValue", "ContainerNameValue");
         }
     }
 
