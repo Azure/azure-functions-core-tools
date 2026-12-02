@@ -17,13 +17,9 @@ internal sealed class FileUpdateLockProvider : IUpdateLockProvider
         string lockPath = Path.Combine(installDirectory, LockFileName);
         try
         {
-            return new FileStream(
-                lockPath,
-                FileMode.OpenOrCreate,
-                FileAccess.ReadWrite,
-                FileShare.None,
-                bufferSize: 1,
-                FileOptions.None);
+            // Unix locks the inode, so deleting the file could allow another process to lock a replacement.
+            FileOptions options = OperatingSystem.IsWindows() ? FileOptions.DeleteOnClose : FileOptions.None;
+            return new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, bufferSize: 1, options);
         }
         catch (IOException ex) when (IsLockContention(ex))
         {

@@ -9,7 +9,7 @@ namespace Azure.Functions.Cli.Update;
 internal interface IUpdateLockProvider
 {
     /// <summary>
-    /// Acquires an exclusive lock for <paramref name="installDirectory"/>.
+    /// Acquires an exclusive lock for <paramref name="installDirectory"/> that is released on disposal.
     /// </summary>
     /// <exception cref="Azure.Functions.Cli.Common.GracefulException">
     /// Another update already holds the installation lock.

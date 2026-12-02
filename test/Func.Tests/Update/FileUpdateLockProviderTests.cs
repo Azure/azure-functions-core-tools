@@ -22,6 +22,8 @@ public sealed class FileUpdateLockProviderTests
 
             Assert.True(exception.IsUserError);
             Assert.Contains("already running", exception.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Throws<GracefulException>(() => new FileUpdateLockProvider().Acquire(installDirectory));
+            Assert.True(File.Exists(Path.Combine(installDirectory, FileUpdateLockProvider.LockFileName)));
         }
         finally
         {
@@ -38,9 +40,31 @@ public sealed class FileUpdateLockProviderTests
             var provider = new FileUpdateLockProvider();
             provider.Acquire(installDirectory).Dispose();
 
+            Assert.Equal(!OperatingSystem.IsWindows(), File.Exists(Path.Combine(installDirectory, FileUpdateLockProvider.LockFileName)));
+
             using IDisposable second = provider.Acquire(installDirectory);
 
             Assert.True(File.Exists(Path.Combine(installDirectory, FileUpdateLockProvider.LockFileName)));
+        }
+        finally
+        {
+            Directory.Delete(installDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Acquire_StaleLockFile_ReusesFile()
+    {
+        string installDirectory = CreateInstallDirectory();
+        try
+        {
+            string lockPath = Path.Combine(installDirectory, FileUpdateLockProvider.LockFileName);
+            File.WriteAllText(lockPath, string.Empty);
+            var provider = new FileUpdateLockProvider();
+
+            provider.Acquire(installDirectory).Dispose();
+
+            Assert.Equal(!OperatingSystem.IsWindows(), File.Exists(lockPath));
         }
         finally
         {

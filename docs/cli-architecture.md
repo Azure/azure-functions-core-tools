@@ -120,6 +120,13 @@ checksum, extracts it, and replaces the installed files with backup/rollback.
 The installed executable's `--version` verifies the result. Copy failures,
 verification failures, and cancellation during installation trigger rollback.
 
+An exclusive `.func-update.lock` file in the install directory prevents concurrent
+updates to the same installation. It is held from before preflight through
+verification or rollback, then released on success, failure, or cancellation.
+The file is deleted on Windows but retained and reused on Unix to avoid unlinking
+an active lock. A competing update exits with guidance to wait and retry. A
+leftover file does not block updates when no process holds it.
+
 ## Command Architecture
 
 All commands extend `FuncCliCommand` → `System.CommandLine.Command`.

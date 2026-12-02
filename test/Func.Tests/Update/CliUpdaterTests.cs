@@ -69,6 +69,26 @@ public sealed class CliUpdaterTests
     }
 
     [Fact]
+    public async Task UpdateAsync_HappyPath_HoldsLockThroughVerificationAndReleasesIt()
+    {
+        var lockProvider = Substitute.For<IUpdateLockProvider>();
+        var updateLock = Substitute.For<IDisposable>();
+        lockProvider.Acquire(_fakeInstallDir).Returns(updateLock);
+        var (updater, fileSystem, processRunner) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
+        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
+        processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            lockProvider.Received(1).Acquire(_fakeInstallDir);
+            updateLock.DidNotReceive().Dispose();
+            return Task.FromResult(OkOutcome("5.1.0\n"));
+        });
+
+        await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None);
+
+        updateLock.Received(1).Dispose();
+    }
+
+    [Fact]
     public async Task UpdateAsync_ResolvedExecutablePath_UpdatesAndVerifiesTarget()
     {
         string linkedProcessPath = Path.GetFullPath(Path.Combine("/fake", "links", "func"));
