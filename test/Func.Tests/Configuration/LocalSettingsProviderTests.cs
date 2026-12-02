@@ -37,12 +37,14 @@ public sealed class LocalSettingsProviderTests : IDisposable
     [Fact]
     public void Get_PathIsDirectory_ReturnsEmptySnapshotWithLoadError()
     {
-        Directory.CreateDirectory(Path.Combine(_dir.FullName, CliConfigurationNames.LocalSettingsFileName));
+        string path = Path.Combine(_dir.FullName, CliConfigurationNames.LocalSettingsFileName);
+        Directory.CreateDirectory(path);
 
         LocalSettingsSnapshot snapshot = _provider.Get(_dir);
 
         snapshot.Values.Should().BeEmpty();
-        snapshot.LoadError.Should().NotBeNull();
+        snapshot.LoadError.Should().Be("The file could not be read.");
+        snapshot.WorkerRuntimeReadError.Should().NotContain(path);
     }
 
     [Theory]
@@ -221,7 +223,18 @@ public sealed class LocalSettingsProviderTests : IDisposable
 
         snapshot.Values.Should().BeEmpty();
         snapshot.WorkerRuntime.Should().BeNull();
-        snapshot.LoadError.Should().Contain("LineNumber");
+        snapshot.LoadError.Should().MatchRegex(@"^The file is not valid JSON \(line 1, position \d+\)\.$");
+    }
+
+    [Fact]
+    public void Get_MalformedJson_DoesNotReportFileContent()
+    {
+        WriteSettings("""{ "Values": { "A": "1" "Secret": "S1_SYNTHETIC_SECRET" } }""");
+
+        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
+
+        snapshot.LoadError.Should().MatchRegex(@"^The file is not valid JSON \(line 1, position \d+\)\.$");
+        snapshot.WorkerRuntimeReadError.Should().NotContain("Secret");
     }
 
     [Fact]

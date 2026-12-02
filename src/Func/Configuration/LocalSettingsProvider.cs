@@ -61,13 +61,19 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
+            string reason = DescribeReadFailure(ex);
             return new()
             {
-                WorkerRuntimeReadError = $"Could not read {ProjectStackSettings.WorkerRuntimeSource}: {ex.Message}",
-                LoadError = ex.Message,
+                WorkerRuntimeReadError = $"Could not read {ProjectStackSettings.WorkerRuntimeSource}: {reason}",
+                LoadError = reason,
             };
         }
     }
+
+    // Exception messages can echo file content or paths, so report only the location of a parse error.
+    private static string DescribeReadFailure(Exception ex) => ex is JsonException { LineNumber: { } line, BytePositionInLine: { } position }
+        ? string.Create(CultureInfo.InvariantCulture, $"The file is not valid JSON (line {line + 1}, position {position + 1}).")
+        : "The file could not be read.";
 
     private static IReadOnlyDictionary<string, string> ReadValues(JsonElement root, out string? runtimeError)
     {

@@ -147,7 +147,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         project.PrepareCalled.Should().BeTrue();
-        Warnings.Should().ContainSingle(m => m.Contains("Ignoring local.settings.json") && m.Contains("LineNumber"));
+        Warnings.Should().ContainSingle(m => m.Contains("Ignoring local.settings.json: The file is not valid JSON (line 1,"));
     }
 
     [Fact]
