@@ -43,8 +43,8 @@ internal sealed class PublishCommand : FuncCliCommand, IBuiltInCommand
 
         if (parseResult.UnmatchedTokens.Any(_settingsFlags.Contains))
         {
-            _interaction.WriteLine("To publish app settings, use the Azure CLI, for example:");
-            _interaction.WriteLine(l => l.Muted("  ").Code("az functionapp config appsettings set -g <resource-group> -n <app-name> --settings <name>=<value>"));
+            _interaction.WriteLine("To publish app settings, see:");
+            _interaction.WriteLine(l => l.Muted("  ").Plain("https://learn.microsoft.com/azure/azure-functions/functions-how-to-use-azure-function-app-settings"));
             _interaction.WriteBlankLine();
         }
 
