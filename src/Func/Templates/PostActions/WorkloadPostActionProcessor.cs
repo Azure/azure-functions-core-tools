@@ -50,7 +50,6 @@ internal sealed class WorkloadPostActionProcessor(
         IPostActionFileMatcher? fileMatcher = context.CreationEffects is ICreationEffects2 effects
             ? new PostActionFileMatcher(effects.FileChanges)
             : null;
-        // TODO: Implement a reporter that displays workload post-action output.
         PostActionContext snapshot = new(
             action.ActionId,
             action.Args ?? new Dictionary<string, string>(),
@@ -78,6 +77,7 @@ internal sealed class WorkloadPostActionProcessor(
                         _ => throw new InvalidOperationException($"Unknown template file change kind '{change.ChangeKind}'."),
                     });
             }).ToArray() ?? [],
+            reporter: new InteractionFunctionsReporter(_interaction),
             fileMatcher: fileMatcher);
         return matches[0].Processor.ProcessAsync(snapshot, cancellationToken);
     }

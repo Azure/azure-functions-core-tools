@@ -422,6 +422,8 @@ public sealed class ProfileCommandTests : IDisposable
         public void DeleteDirectory(string path) => throw new NotImplementedException();
         public IReadOnlyList<string> GetFiles(string directoryPath) => throw new NotImplementedException();
         public DateTime GetLastWriteTimeUtc(string path) => throw new NotImplementedException();
+        public Microsoft.Extensions.FileProviders.IFileInfo GetFileInfo(string path) => throw new NotImplementedException();
+        public string? ResolveFinalLinkTarget(string path) => throw new NotImplementedException();
         public void ExtractZip(string zipPath, string destinationDirectory) => throw new NotImplementedException();
 
         public void ExtractTarGz(string tarGzPath, string destinationDirectory) => throw new NotImplementedException();

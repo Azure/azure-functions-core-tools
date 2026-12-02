@@ -4,9 +4,9 @@
 namespace Azure.Functions.Cli.Update;
 
 /// <summary>
-/// Describes how the current CLI installation is managed.
+/// Describes how the current CLI installation is managed and identifies its executable.
 /// </summary>
-internal sealed record InstallationMetadata(InstallationUpdatePolicy UpdatePolicy);
+internal sealed record InstallationMetadata(InstallationUpdatePolicy UpdatePolicy, string ExecutablePath);
 
 internal enum InstallationUpdatePolicy
 {

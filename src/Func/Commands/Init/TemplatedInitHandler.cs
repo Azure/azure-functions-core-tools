@@ -5,6 +5,7 @@ using System.Text.Json;
 using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
 
@@ -180,6 +181,18 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return _workflow.ReportCreationFailed(request, DescribeTemplateFailure(stack, template, reason));
         }
 
+        PostActionExecutionStatus postActionStatus = await templater.ProcessPostActionsAsync(
+            template, result, isDryRun: false, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (postActionStatus != PostActionExecutionStatus.Success)
+        {
+            _workflow.Interaction.WriteError(
+                "The project was created, but post-creation actions did not complete successfully. " +
+                "Review the diagnostics and any manual instructions above.");
+        }
+
+        // Stack setup is independent of post-actions, so it still runs after an action fails; init then reports
+        // failure instead of success.
         try
         {
             await initializer.ConfigureProjectAsync(context, cancellationToken);
@@ -193,7 +206,10 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         // Stack setup may observe cancellation and return normally; a cancelled init never reports success.
         cancellationToken.ThrowIfCancellationRequested();
 
-        // Template post-actions aren't run yet; tracked in #6023.
+        if (postActionStatus != PostActionExecutionStatus.Success)
+        {
+            return 1;
+        }
 
         return await _workflow.ReportInitializedAsync(request.WorkingDirectory.Info, stack, cancellationToken);
     }

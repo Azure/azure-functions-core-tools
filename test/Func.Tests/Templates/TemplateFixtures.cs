@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Edge;
@@ -32,10 +33,16 @@ internal static class TemplateFixtures
             Path.Combine(Path.GetTempPath(), "func-init-template-tests", Guid.NewGuid().ToString("N")));
 
     public static ITemplaterFactory CreateTemplaterFactory(
-        string home, IEnumerable<ICoreTemplateComponent>? components = null)
-        => new TemplaterFactory(
+        string home, IEnumerable<ICoreTemplateComponent>? components = null, IInteractionService? interaction = null)
+    {
+        interaction ??= Substitute.For<IInteractionService>();
+        ICoreTemplateComponent dispatcher = Substitute.For<ICoreTemplateComponent>();
+        dispatcher.InterfaceType.Returns(typeof(PostActionDispatcher));
+        dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
+        return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider(components ?? [], [], Substitute.For<IInteractionService>()));
+            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction));
+    }
 
     /// <summary>
     /// Writes a folder package with one item template, one basic project template, and two templates without an item
@@ -138,16 +145,28 @@ internal static class TemplateFixtures
         string alternateIdentity = $"{InitProjectTemplateIdentity}.Alternative",
         string targetFrameworkAlias = "target-framework",
         string targetFrameworkShortName = "tfm",
-        bool alternateFirst = false,
-        string? binding = null)
+        string? binding = null,
+        Guid? postActionId = null)
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
             ? string.Empty
             : $$""", "Binding": { "type": "bind", "binding": "{{binding}}" }""";
-        string templateDirectory = Path.Combine(packageDirectory, alternateFirst ? "z-project" : "project");
-        void WriteAlternativeTemplate() => WriteTemplate(
-            Path.Combine(packageDirectory, alternateFirst ? "a-project-alternative" : "project-alternative"),
+        string postActions = postActionId is null
+            ? string.Empty
+            : $$"""
+                , "postActions": [
+                  {
+                    "actionId": "{{postActionId}}",
+                    "description": "Restore test dependencies",
+                    "continueOnError": true,
+                    "manualInstructions": [ { "text": "Restore dependencies manually." } ]
+                  }
+                ]
+                """;
+        string templateDirectory = Path.Combine(packageDirectory, "project");
+        WriteTemplate(
+            Path.Combine(packageDirectory, "project-alternative"),
             $$"""
             {
               "identity": "{{alternateIdentity}}",
@@ -157,11 +176,6 @@ internal static class TemplateFixtures
             }
             """,
             ("Alternative.txt", "Alternative project"));
-
-        if (alternateFirst)
-        {
-            WriteAlternativeTemplate();
-        }
 
         WriteTemplate(
             templateDirectory,
@@ -199,7 +213,7 @@ internal static class TemplateFixtures
                   "exclude": [ ".template.config/**" ],
                   "modifiers": [ { "condition": "NoHttp", "exclude": [ "Http.txt" ] } ]
                 }
-              ]
+              ]{{postActions}}
             }
             """,
             ("FunctionsProject.txt", "net10.0"),
@@ -224,11 +238,6 @@ internal static class TemplateFixtures
             #endif
             await builder.Build().RunAsync();
             """);
-
-        if (!alternateFirst)
-        {
-            WriteAlternativeTemplate();
-        }
 
         return packageDirectory;
     }
