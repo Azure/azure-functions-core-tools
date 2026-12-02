@@ -191,10 +191,12 @@ constraint is `Allowed` with no `.func/config.json` yet. A missing attribute pro
 Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
 **`--force` never bypasses a constraint.**
 
-`IProjectStackConfiguration` owns attribute reads, validation, and writes. It decodes `.func/config.json` with
-byte-order-mark detection, as startup configuration does, so UTF-8 and UTF-16 files with a BOM work. General startup
-configuration loads `.func/config.json` through a JSON provider that drops only the attribute subtree. Consequently,
-malformed attributes (including duplicate case-only keys) fail commands that read attributes, not every command.
+`IProjectStackConfiguration` owns attribute reads, validation, and writes. `Read` returns the saved attributes with the
+other project stack settings. It decodes `.func/config.json` with byte-order-mark detection, as startup configuration
+does, so UTF-8 and UTF-16 files with a BOM work. A malformed attributes section doesn't make `Read` fail: the settings
+carry the error, and only commands that use attributes report it. General startup configuration loads
+`.func/config.json` through a JSON provider that drops only the attribute subtree. Consequently, malformed attributes
+(including duplicate case-only keys) fail commands that use attributes, not every command.
 Their errors identify the file, attribute, violated rule, and correction. Other malformed configuration still fails.
 
 Workloads supply a new project's attributes from `IProjectInitializer.GetNewProjectAttributesAsync`, which receives the

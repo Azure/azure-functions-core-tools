@@ -192,8 +192,12 @@ internal sealed class InitWorkflow(
         IReadOnlyDictionary<string, string> missingAttributes = ReadOnlyDictionary<string, string>.Empty;
         if (settings.HasProjectConfig)
         {
-            IReadOnlyDictionary<string, string> stored = Configuration.ReadAttributes(directory.Info);
-            missingAttributes = attributes.Where(pair => !stored.ContainsKey(pair.Key)).ToDictionary().AsReadOnly();
+            if (settings.AttributesReadError is { } error)
+            {
+                throw new ProjectStackConfigurationException(error);
+            }
+
+            missingAttributes = attributes.Where(pair => !settings.Attributes.ContainsKey(pair.Key)).ToDictionary().AsReadOnly();
         }
 
         if (settings.HasProjectConfig && !complete)

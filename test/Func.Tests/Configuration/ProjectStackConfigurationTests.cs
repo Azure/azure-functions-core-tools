@@ -77,7 +77,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
 
         await _config.CreateAsync(Directory, _stack, null, TestContext.Current.CancellationToken, attributes);
 
-        _config.ReadAttributes(Directory)[name.ToUpperInvariant()].Should().Be(value);
+        _config.Read(Directory).Attributes[name.ToUpperInvariant()].Should().Be(value);
         _config.Read(Directory).StackIdentifier.Should().Be("go");
     }
 
@@ -90,15 +90,15 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     [InlineData(" model")]
     [InlineData("")]
     [InlineData("\u00e9")]
-    public void ReadAttributes_InvalidName_FailsOnlyAttributeReaders(string name)
+    public void Attributes_InvalidName_FailsOnlyAttributeReaders(string name)
     {
         string path = WriteAttributes($$"""{"{{name}}":"v4"}""");
         AssertStartupAndIdentityStillWork();
 
-        var read = () => _config.ReadAttributes(Directory);
+        ProjectStackSettings settings = _config.Read(Directory);
 
-        read.Should().Throw<ProjectStackConfigurationException>()
-            .WithMessage($"*Attribute '{name}'*{path}*{StackAttributeRules.NameRule}*Rename*");
+        settings.Attributes.Should().BeEmpty();
+        settings.AttributesReadError.Should().Match($"*Attribute '{name}'*{path}*{StackAttributeRules.NameRule}*Rename*");
     }
 
     [Theory]
@@ -110,29 +110,29 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     [InlineData("{}")]
     [InlineData("\"v4\\n\"")]
     [InlineData("\"v\u00e9\"")]
-    public void ReadAttributes_InvalidValue_FailsOnlyAttributeReaders(string json)
+    public void Attributes_InvalidValue_FailsOnlyAttributeReaders(string json)
     {
         string path = WriteAttributes($$"""{"programmingModel":{{json}}}""");
         AssertStartupAndIdentityStillWork();
 
-        var read = () => _config.ReadAttributes(Directory);
+        ProjectStackSettings settings = _config.Read(Directory);
 
-        read.Should().Throw<ProjectStackConfigurationException>()
-            .WithMessage($"*Attribute 'programmingModel'*{path}*{StackAttributeRules.ValueRule}*Correct*");
+        settings.Attributes.Should().BeEmpty();
+        settings.AttributesReadError.Should().Match($"*Attribute 'programmingModel'*{path}*{StackAttributeRules.ValueRule}*Correct*");
     }
 
     [Theory]
     [InlineData("ProgrammingModel")]
     [InlineData("programmingModel")]
-    public void ReadAttributes_DuplicateNames_FailsOnlyAttributeReaders(string duplicate)
+    public void Attributes_DuplicateNames_FailsOnlyAttributeReaders(string duplicate)
     {
         string path = WriteAttributes($$"""{"programmingModel":"v4","{{duplicate}}":"v3"}""");
         AssertStartupAndIdentityStillWork();
 
-        var read = () => _config.ReadAttributes(Directory);
+        ProjectStackSettings settings = _config.Read(Directory);
 
-        read.Should().Throw<ProjectStackConfigurationException>()
-            .WithMessage($"*Attribute '{duplicate}'*{path}*case-insensitive*remove the duplicate*");
+        settings.Attributes.Should().BeEmpty();
+        settings.AttributesReadError.Should().Match($"*Attribute '{duplicate}'*{path}*case-insensitive*remove the duplicate*");
     }
 
     [Theory]
@@ -140,14 +140,15 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     [InlineData("[]")]
     [InlineData("\"v4\"")]
     [InlineData("true")]
-    public void ReadAttributes_NonObject_FailsOnlyAttributeReaders(string json)
+    public void Attributes_NonObject_FailsOnlyAttributeReaders(string json)
     {
         string path = WriteAttributes(json);
         AssertStartupAndIdentityStillWork();
 
-        var read = () => _config.ReadAttributes(Directory);
+        ProjectStackSettings settings = _config.Read(Directory);
 
-        read.Should().Throw<ProjectStackConfigurationException>().WithMessage($"*{path}*must be an object*Correct*");
+        settings.Attributes.Should().BeEmpty();
+        settings.AttributesReadError.Should().Match($"*{path}*must be an object*Correct*");
     }
 
     [Fact]
@@ -160,7 +161,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
         await _config.AddMissingLanguageAsync(Directory, stack, first, TestContext.Current.CancellationToken);
 
         _config.Read(Directory).Language.Should().Be("first");
-        _config.ReadAttributes(Directory).Should().BeEquivalentTo(new Dictionary<string, string> { ["programmingModel"] = "v4" });
+        _config.Read(Directory).Attributes.Should().BeEquivalentTo(new Dictionary<string, string> { ["programmingModel"] = "v4" });
         using var document = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
         document.RootElement.GetProperty("keep").GetString().Should().Be("untouched");
     }
@@ -184,17 +185,10 @@ public sealed class ProjectStackConfigurationTests : IDisposable
         Encoding encoding = encodingName == "utf-8" ? new UTF8Encoding(encoderShouldEmitUTF8Identifier: true) : Encoding.Unicode;
         WriteAttributes("""{"programmingModel":"v4"}""", encoding);
 
-        IReadOnlyDictionary<string, string> attributes = _config.ReadAttributes(Directory);
+        IReadOnlyDictionary<string, string> attributes = _config.Read(Directory).Attributes;
 
         attributes.Should().BeEquivalentTo(new Dictionary<string, string> { ["programmingModel"] = "v4" });
         AssertStartupAndIdentityStillWork();
-    }
-
-    [Fact]
-    public void ReadAttributes_NullDirectory_Throws()
-    {
-        var read = () => _config.ReadAttributes(null!);
-        read.Should().Throw<ArgumentNullException>().WithParameterName("projectDirectory");
     }
 
     private string WriteAttributes(string attributes, Encoding? encoding = null)
