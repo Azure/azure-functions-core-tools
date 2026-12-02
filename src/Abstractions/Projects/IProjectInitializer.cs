@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
 using System.CommandLine;
 using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Commands;
@@ -60,4 +61,12 @@ public interface IProjectInitializer
     /// </summary>
     public Task ConfigureProjectAsync(InitContext context, CancellationToken cancellationToken = default)
         => Task.CompletedTask;
+
+    /// <summary>
+    /// Returns the attributes <c>func init</c> writes to <c>.func/config.json</c> for a new project, before any project
+    /// file is created. The default implementation returns none.
+    /// </summary>
+    public Task<IReadOnlyDictionary<string, string>> GetNewProjectAttributesAsync(
+        InitContext context, CancellationToken cancellationToken = default)
+        => Task.FromResult<IReadOnlyDictionary<string, string>>(ReadOnlyDictionary<string, string>.Empty);
 }

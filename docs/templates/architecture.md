@@ -186,7 +186,7 @@ Project facts are stored only in `.func/config.json`:
 `Allowed` proceeds without a constraint error. A stack or value mismatch is `Restricted` and names the required
 and actual values. `NotEvaluated` with **"Run 'func init' first."** means there are neither saved project facts
 nor a new-project context. A new `func init` has that context: before its first configuration write, it evaluates
-project templates with the selected stack, language, and the workload's default attributes, so a matching
+project templates with the selected stack, language, and the attributes the stack's initializer returns, so a matching
 constraint is `Allowed` with no `.func/config.json` yet. A missing attribute produces `NotEvaluated` with the guidance
 **`If the project uses it, add "<name>": "<value>" to the "attributes" object inside "stack" in .func/config.json.`**
 Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
@@ -198,8 +198,8 @@ configuration loads `.func/config.json` through a JSON provider that drops only 
 malformed attributes (including duplicate case-only keys) fail commands that read attributes, not every command.
 Their errors identify the file, attribute, violated rule, and correction. Other malformed configuration still fails.
 
-Workloads supply immutable default facts by having their `IProjectStack` also implement `INewProjectDefaults`; a stack
-that doesn't has no defaults.
+Workloads supply a new project's attributes from `IProjectInitializer.GetNewProjectAttributesAsync`, which receives the
+init context, including the chosen language; the default returns none.
 These are runtime declarations, not new workload-manifest fields. Init snapshots them and saves them in the same
 first configuration write, before either template or legacy creation. Adoption calls the resolved
 `FunctionsProject.DetectAttributesAsync` hook, empty by default, and persists only certain facts from existing files.
@@ -225,7 +225,7 @@ Templates bind facts using native `host:` binding, for example:
 ```
 
 Only the attribute-name suffix matches ignoring case; other host parameter names retain their existing behavior.
-Java, Go, or PowerShell can opt in by declaring default attributes in their workload, overriding the optional
+Java, Go, or PowerShell can opt in by returning new-project attributes from their initializer, overriding the optional
 detection hook, and adding template constraints/bindings. No CLI stack table or new CLI code is required.
 Model selection is not introduced here: workload facts use canonical lowercase values such as `v4` and `v2`.
 A future workload-owned `--model` option must accept any case and select canonical attributes before init snapshots,
