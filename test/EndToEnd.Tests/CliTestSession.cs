@@ -21,6 +21,8 @@ internal sealed class CliTestSession : IDisposable
 
     internal string RepositoryPath { get; } = GetBuildMetadata("RepositoryPath");
 
+    internal string RootPath => _root.FullName;
+
     internal string ProjectPath => _root.CreateSubdirectory("project").FullName;
 
     public static bool IsWindowsX64 => RuntimeInformation.RuntimeIdentifier == WindowsX64;

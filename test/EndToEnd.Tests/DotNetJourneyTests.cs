@@ -15,11 +15,6 @@ public sealed class DotNetJourneyTests(ITestOutputHelper output)
         using CliTestSession cli = new();
         await cli.InstallDotNetWorkloadsAsync(output, cancellationToken);
 
-        await cli.RunCheckedAsync(["init", "--stack", "dotnet", "--language", "csharp", "--name", "EndToEndApp", "--no-telemetry"],
-            output, cancellationToken);
-        File.Exists(Path.Combine(cli.ProjectPath, "EndToEndApp.csproj")).Should().BeTrue();
-        File.Exists(Path.Combine(cli.ProjectPath, "host.json")).Should().BeTrue();
-
         string restoreSource = Environment.GetEnvironmentVariable("FUNC_E2E_NUGET_SOURCE")
             ?? XDocument.Load(Path.Combine(cli.RepositoryPath, "NuGet.Config")).Root?.Element("packageSources")?.Elements("add")
                 .SingleOrDefault(source => (string?)source.Attribute("key") == "upstream-public")?.Attribute("value")?.Value
@@ -28,7 +23,13 @@ public sealed class DotNetJourneyTests(ITestOutputHelper output)
             new XElement("packageSources",
                 new XElement("clear"),
                 new XElement("add", new XAttribute("key", "end-to-end"), new XAttribute("value", restoreSource))));
-        await File.WriteAllTextAsync(Path.Combine(cli.ProjectPath, "NuGet.Config"), nugetConfig.ToString(), cancellationToken);
+        // The init post-action restores packages, so configure NuGet before scaffolding into the empty project directory.
+        await File.WriteAllTextAsync(Path.Combine(cli.RootPath, "NuGet.Config"), nugetConfig.ToString(), cancellationToken);
+
+        await cli.RunCheckedAsync(["init", "--stack", "dotnet", "--language", "csharp", "--name", "EndToEndApp", "--no-telemetry"],
+            output, cancellationToken);
+        File.Exists(Path.Combine(cli.ProjectPath, "EndToEndApp.csproj")).Should().BeTrue();
+        File.Exists(Path.Combine(cli.ProjectPath, "host.json")).Should().BeTrue();
 
         await cli.AssertHttpFunctionAsync("HelloWorld", "Hello, world!", TimeSpan.FromMinutes(2), output, cancellationToken);
     }
