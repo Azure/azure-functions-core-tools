@@ -1,6 +1,6 @@
 # Implementing the Template Engine
 
-**Status:** Template-driven project initialization in `func init`; not release-qualified
+**Status:** Template-driven project initialization in `func init` and item creation in `func new`; not release-qualified
 
 This document describes the existing CLI v5 infrastructure, what remains to be implemented, and how to validate the first `func init` and `func new` integration. The [architecture](architecture.md) describes the proposed behavior and safety boundaries.
 
@@ -8,19 +8,44 @@ This document describes the existing CLI v5 infrastructure, what remains to be i
 
 The current CLI includes:
 
-- `TemplaterFactory`, `TemplateEngineContext`, `FuncTemplateEngineHost`, and `Templater`: a command-scoped engine environment, a persistent CLI template hive, installed-template discovery through `TemplatePackageManager.GetTemplatesAsync`, filtered project-template discovery, and native dry-run validation and instantiation through `FuncTemplateInfo.InstantiateAsync`, which delegates to `TemplateCreator`. `Templater` does not require a single project template; several can coexist. The factory gets engine components from `IFuncTemplateComponentProvider.Get()`, which combines built-in components, `ICoreTemplateComponent` registrations, and supported bridges for workload `ITemplateComponent` contracts; no separate engine-session abstraction is used.
+- `TemplaterFactory`, `TemplateEngineContext`, `FuncTemplateEngineHost`, and `Templater`: a command-scoped engine
+  environment, a persistent CLI template hive, installed-template discovery through
+  `TemplatePackageManager.GetTemplatesAsync`, filtered project- and item-template discovery, and native dry-run
+  validation and instantiation through `FuncTemplateInfo.InstantiateAsync`, which delegates to `TemplateCreator`.
+  Filtered discovery retains native match details. `Templater` does not require a single project template; several can
+  coexist. The factory gets engine components from `IFuncTemplateComponentProvider.Get()`, which combines built-in
+  components, `ICoreTemplateComponent` registrations, and supported bridges for workload `ITemplateComponent` contracts;
+  no separate engine-session abstraction is used.
 - `FuncTemplateInfo` and `TemplateResolutionResult`: discovery returns wrappers that forward `ITemplateInfo` metadata, retain the original engine template as `Template`, and expose parsed `func.host.json` metadata through `HostData`. Filtered project-template discovery also retains each candidate's native `ITemplateMatchInfo` in `TemplateResolutionResult.Matches`, keyed by the candidate; the caller still selects among all candidates.
 - `IProjectInitializer` and Stack metadata: six existing project initializers and their Stack-specific options. `InitializeAsync` remains the existing Stack scaffolding path until replacements are qualified. `ConfigureProjectAsync` is the Stack-owned, non-scaffolding setup hook for template-created projects; it defaults to no operation and the .NET initializer does not override it.
 - `func init` uses a template when project candidates are found for the resolved language and exactly one has the `func-{stack}` short name. `TemplateLanguage.ToTemplateTag` maps the stack's canonical language ID to the template language tag (for example `csharp` to `C#`); `.func/config.json` keeps the canonical ID. Public parsing is route-neutral for Stack-contributed options: they are shown in help, but their typed validation does not run before routing. The template route binds every alias the selected template authors in `func.host.json` according to its native parameter definitions, including spellings a Stack also registers with a different type or arity, ignores stale host symbols, and leaves omitted values to Template Engine defaults. Stack-only aliases the template does not author are rejected, and a native parameter assigned more than once is rejected. With no candidates, the existing Stack route parses the same tokens against the Stack's typed options; when candidates exist without a unique default, it fails.
 - `src/Func/Commands/Init/`: `InitCommand` (a `TemplateCommand`) parses the request and calls `InitWorkflow.ResolveAsync`, which validates the stack and language against the installed stack descriptors before any route writes. An unknown stack, a multi-language stack without a language, an unsupported language, an ambiguous or conflicting worker runtime, and an undetectable language on adoption fail without changes. `InitCommand` then routes the resolved initializer and language. `TemplatedInitHandler` owns template creation: `func-{stack}` default selection, host-alias binding, unknown template-option rejection, Template Engine dry-run preflight, destination preparation for `--force`, the `.func/config.json` write, creation, post-action dispatch through `templater.ProcessPostActionsAsync` using the selected template and actual creation result, and then `IProjectInitializer.ConfigureProjectAsync`. It checks for cancellation after post-actions and Stack setup before reporting success. A failed or unsupported post-action status still runs Stack setup, then exits 1 with diagnostics and any manual instructions instead of reporting success; generated files and config remain, and it never calls `InitializeAsync`. If Stack setup also fails, both failures are reported. Post-action cancellation propagates without running Stack setup. Preflight does not execute post-actions. `TemplatedInitHandler` also owns adoption and configuration repair of existing projects, which create no project content and therefore reject template and Stack options, including registered Stack options, before prompting or writing. `LegacyInitCommand` keeps the existing Stack scaffolding path through `InitializeAsync`, after typed validation of the Stack options, and writes the config before it. Adoption, repair, and Stack scaffolding do not dispatch template post-actions. Every route reads and writes `.func/config.json` only through `IProjectStackConfiguration`. If the config can't be saved, `func init` exits 1 before any project file is created. If creation or Stack setup fails, the config stays and the folder may hold a partly created project: `func init` exits 1, names what failed, and says to start over with `--force`, which deletes everything in the folder except `.git`; without `--force`, the same command stops because the folder already holds a project. `InitWorkflow.PrepareDestinationAsync` creates the folder and, with `--force`, clears it; if either step fails, `func init` exits 1 without writing a new config and says to run the same command again. Only file system errors and `GracefulException` from Stack creation or setup are reported as a failed creation or setup. Exceptions that escape CLI-owned operations reach the CLI's unexpected-error handling; Template Engine generation failures come back as a failed result. #6022 tracks keeping the old content until the new project is created. `InitWorkflow` holds the validation and helpers shared by both flows.
-- `TemplateCommand` and `TemplateArgumentBinder`: template commands disable treating unmatched tokens as errors; the binder receives the leftover tokens, binds recognized template options, and rejects the rest. Diagnostics come from System.CommandLine parse results, including invalid Boolean values such as `--no-http=garbage`. `PathArgument` never consumes a `-`-prefixed token, so other commands still report such tokens as unrecognized. The positional `[path]` is transitional: `func init <path> [template options]`. The path must precede template and Stack options, and a path that follows any of them is rejected.
-- `NewCommand` retains the current public argument surface. Its migration handler reports scaffolding and template listing unavailable and returns exit code 1 before modifying the target. The first-run coordinator skips `func new`, so the unavailable-command handler returns its error without running setup.
+- `TemplateCommand` and `TemplateArgumentBinder`: template commands disable treating unmatched tokens as errors; the
+  binder receives the leftover tokens, binds recognized template options, and rejects the rest. Diagnostics come from
+  System.CommandLine parse results, including invalid Boolean values such as `--no-http=garbage`. The binder also
+  rejects an empty or whitespace choice value before the template runs (the Template Engine accepts `""` for any
+  choice), and `func new` and `func init` report an engine-rejected choice value with the template's valid values.
+  `PathArgument` never consumes a `-`-prefixed token, so other commands still report such tokens as unrecognized. The
+  positional `[path]` is transitional: `func init <path> [template options]`. The path must precede template and Stack
+  options, and a path that follows any of them is rejected.
+- `NewCommand` requires `.func/config.json`, resolves a Functions project, filters item templates by effective language,
+  takes the template positionally (`func new httptrigger`) or through `--template`/`-t` (both must agree when given),
+  uses Template Engine filters for exact identity then exact short name (or prompts if neither was supplied, and
+  otherwise lists the available templates), binds template-owned options from the selected template's `func.host.json`
+  (an unrecognized option exits 1 and lists that template's options; a template option that redefines a `func new`
+  option fails), requires a nonblank name, runs native dry-run
+  preflight, creates the item, and dispatches merged post actions in plain and JSON modes. It validates `--format`
+  before writes. JSON includes `success`, `exit_code`, `error` on failure, template/name/language/output-path metadata,
+  `files`, and one overall `post_action_status` (`success`, `failure`, or `cancelled`), using snake_case keys and
+  lowercase status values like `func setup`; failed, unsupported, or throwing actions retain the created files in the
+  result. `--list` reports unavailable before the initialization check. The first-run coordinator skips `func new`.
 - `FirstRunCoordinator`: for eligible commands, setup can complete before the handler and ask the user to rerun. `func new` skips first-run setup.
 - Workload template roots: a workload can declare an optional `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, the loader resolves it for active runtime workloads, and `WorkloadTemplatePackageProviderFactory` exposes the roots to the engine as read-only template packages. The .NET, Go, Node.js, and Python workloads package their project, HTTP trigger, and Timer trigger templates under `content/templates` and declare that directory as `templateRoot`. The .NET HTTP trigger template declares an `AuthorizationLevel` parameter (`Anonymous`, `Function`, or `Admin`; default `Function`) with `--auth-level` and `-a` host aliases. Installs that predate `templateRoot` persistence need a reinstall.
 - Test-only local template installation in isolated hives.
 - Real-engine discovery tests cover persistent cache reuse, source addition/removal, missing roots, active-version replacement, same-version timestamp refresh, native duplicate precedence, and aggregation with a managed provider. The cache persists across commands; the workload source list is cached for each engine instance.
 
-The discovery foundation, post-action dispatcher, and native `func-stack` constraints are integrated with `func init` only.
+Project discovery, post-action dispatch, and native `func-stack` constraints are integrated with `func init`.
+Item-template creation and post-action dispatch are integrated with `func new`.
 `func new` filtering, selected-content integrity checks, and private rendering remain out of scope.
 The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
 No separate constraint catalog, resolver, or evaluator is introduced.
@@ -84,9 +109,12 @@ I/O failures remain visible, and directory traversal honors cancellation.
 The existing shipped Python Timer item requires only `programmingModel: "v2"` in addition to the Python stack ID.
 It does not constrain the interpreter version.
 
-The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter; these require command integration before they can be used in `func new`.
+The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter;
+`func new` binds them like any other template-owned option, but Python item creation is not yet qualified.
 
-Microsoft.TemplateEngine accepts an explicitly empty choice value even when it is not a declared choice. For the .NET HTTP trigger template this produces an incomplete `AuthorizationLevel` member, so command integration must reject empty explicit choices before invocation.
+Microsoft.TemplateEngine accepts an explicitly empty choice value even when it is not a declared choice. For the .NET
+HTTP trigger template this produces an incomplete `AuthorizationLevel` member, so `TemplateArgumentBinder` rejects an
+empty or whitespace choice value before the template runs, in both `func new` and `func init`.
 
 ### Existing initialization limitations
 
@@ -98,7 +126,8 @@ Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Comma
 
 ## Next implementation steps
 
-`func init` provides one template-driven project initialization route. Remaining work should stay separate from this narrow integration.
+`func init` creates projects and `func new` adds items. The next steps qualify those flows rather than adding another
+creation path.
 
 The next command slice is .NET 10 isolated/C# using workload-provided project, HTTP trigger, and Timer trigger
 templates. Item constraint filtering waits for `func new` integration. Additional Stack content, advanced
@@ -108,7 +137,13 @@ post-actions, standalone package commands, and remote search remain separate inc
 
 2. **Connect production content.** The .NET, Go, Node.js, and Python workloads already package their templates and emit `templateRoot`; other Stack workloads follow the same pattern. These core templates are versioned and serviced with the workload, so changing one requires a new workload version; see [template versioning](architecture.md#core-and-independently-packaged-template-versioning). The existing store, loader, and provider expose them to the engine without a separate managed-package installation. Verify the actual packaged install/update/uninstall path and advance timestamps on same-version reinstalls. Keep the missing-root diagnostic as explicit follow-up. Discovery must not install packages or force a cache rebuild on every command.
 
-3. **Implement `func new` separately.** Preserve its existing public command surface, resolve the initialized project context, and check for collisions before writing the generated files. Keep the Quickstart route separate.
+3. **Qualify item creation.** Run `func new` against a project initialized by `func init` and verify the generated
+   function with the Functions Host. With #6009's .NET processor registered, HTTP and Timer creation must add their
+   package references and exit zero. Check for collisions before writing the generated files, and verify that
+   item-scoped `--force` preserves unrelated files. A failed action or one
+   with no registered processor leaves the file intact, reports the failure, and exits nonzero. In JSON mode, verify
+   that dispatcher diagnostics and workload reporter output go to stderr and that stdout contains one [JSON
+   result](architecture.md#func-new-json), including created files and the overall post-action status on failure.
 
 4. **Check that generated files can be written safely.** The current init route relies on dry-run effects before generation and retains the existing directory-clearing policy for `--force`. Before release, review and test the proposed checks for writing privately rendered files on each supported platform.
 
@@ -117,6 +152,15 @@ post-actions, standalone package commands, and remote search remain separate inc
 Steps 3 and 4 form one safe command increment: no integrated route may change a destination until it can check paths and prevent unintended overwrites.
 
 This order is a delivery plan, not a mandate for a large framework or a complete catalog before the first engine proof.
+
+### `func new` post-action follow-ups
+
+- **Per-action results (#6002/#6008):** once the dispatcher returns individual results, include each action's outcome
+  in JSON and identify the action that failed or threw.
+- **Post-action approval (#5963):** use the dispatcher's allow/deny/prompt policy when available. Disabling template
+  and name prompts does not implement post-action approval.
+- **Run-script policy (#6011):** default to `AllowRunScripts.No` with `--format json` or `--non-interactive`. Running
+  scripts without prompting should require an explicit `--allow-scripts` opt-in.
 
 ## Stack behavior to preserve
 

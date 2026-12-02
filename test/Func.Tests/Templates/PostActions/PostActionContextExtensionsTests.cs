@@ -74,6 +74,95 @@ public sealed class PostActionContextExtensionsTests
             .GetParameters().Single(parameter => parameter.Name == "argumentName").IsOptional.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void TryGetConfiguredFiles_ArgumentMissingOrBlank_ReturnsFalse(string? files)
+    {
+        Dictionary<string, string> arguments = [];
+        if (files is not null)
+        {
+            arguments["files"] = files;
+        }
+
+        PostActionContext context = Context(arguments);
+
+        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> paths);
+
+        configured.Should().BeFalse();
+        paths.Should().BeEmpty();
+        _matcher.DidNotReceiveWithAnyArgs().MatchTargetPaths(default!);
+    }
+
+    [Fact]
+    public void TryGetConfiguredFiles_ConfiguredPatterns_ReturnsFilteredTargets()
+    {
+        _matcher.MatchTargetPaths("*.proj").Returns(["app.proj", "ignore.txt"]);
+        PostActionContext context = Context(new Dictionary<string, string> { ["files"] = "*.proj" });
+
+        bool configured = context.TryGetConfiguredFiles(
+            "files", out IReadOnlyList<string> paths, path => path.EndsWith(".proj", StringComparison.Ordinal));
+
+        configured.Should().BeTrue();
+        paths.Should().Equal(Path.Combine(_outputDirectory, "app.proj"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TryGetConfiguredFiles_ConfiguredWithoutMatches_ReturnsTrue(bool hasMatcher)
+    {
+        _matcher.MatchTargetPaths("missing.proj").Returns([]);
+        PostActionContext context = new(
+            Guid.Empty,
+            new Dictionary<string, string> { ["files"] = "missing.proj" },
+            null,
+            null,
+            false,
+            _outputDirectory,
+            [],
+            [],
+            fileMatcher: hasMatcher ? _matcher : null);
+
+        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> paths);
+
+        configured.Should().BeTrue();
+        paths.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("App.csproj;..\\Other.csproj")]
+    [InlineData("[\"App.csproj\", \"..\\\\Other.csproj\"]")]
+    public void GetConfiguredPaths_ResolvesAgainstOutputWithoutMatching(string paths)
+    {
+        PostActionContext context = Context(new Dictionary<string, string>
+        {
+            ["targetFiles"] = paths.Replace('\\', Path.DirectorySeparatorChar),
+        });
+
+        IReadOnlyList<string> result = context.GetConfiguredPaths("targetFiles");
+
+        result.Should().HaveCount(2);
+        result[0].Should().Be(Path.Combine(_outputDirectory, "App.csproj"));
+        result[1].Should().Be(Path.GetFullPath(Path.Combine(_outputDirectory, "..", "Other.csproj")));
+        _matcher.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void GetConfiguredPaths_MissingArgument_ReturnsEmpty()
+    {
+        Context(new Dictionary<string, string>()).GetConfiguredPaths("targetFiles").Should().BeEmpty();
+    }
+
+    [Fact]
+    public void GetConfiguredPaths_EmptyJsonArray_ReturnsEmpty()
+    {
+        PostActionContext context = Context(new Dictionary<string, string> { ["targetFiles"] = "[]" });
+
+        context.GetConfiguredPaths("targetFiles").Should().BeEmpty();
+    }
+
     [Fact]
     public void FileHelpers_NullContextOrInvalidArguments_Throw()
     {
@@ -82,6 +171,13 @@ public sealed class PostActionContextExtensionsTests
         FluentActions.Invoking(() => PostActionContextExtensions.GetConfiguredFiles(null!, "files")).Should().Throw<ArgumentNullException>();
         FluentActions.Invoking(() => context.GetConfiguredFiles(null!)).Should().Throw<ArgumentNullException>();
         FluentActions.Invoking(() => context.GetConfiguredFiles(" ")).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => PostActionContextExtensions.TryGetConfiguredFiles(null!, "files", out _))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => context.TryGetConfiguredFiles(null!, out _)).Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => context.TryGetConfiguredFiles(" ", out _)).Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => PostActionContextExtensions.GetConfiguredPaths(null!, "files"))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => context.GetConfiguredPaths(" ")).Should().Throw<ArgumentException>();
     }
 
     private PostActionContext Context(IReadOnlyDictionary<string, string> arguments)

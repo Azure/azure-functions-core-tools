@@ -2,6 +2,7 @@
 
 #### Changes
 
+- Show workload post-action status and output during template-based project initialization.
 - Require Python 3.10 or later for local Python projects; Python 3.9 is no longer supported.
 - Move the Azure Functions CLI runtime and build toolchain to .NET 11. Workloads must target .NET 11 to use the updated Abstractions contracts; generated .NET applications still default to `net10.0`.
 - Discover workload-provided template roots and load template host metadata. (#5902, #5903, #5910, #5952)

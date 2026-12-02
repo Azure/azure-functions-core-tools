@@ -7,14 +7,18 @@ internal sealed class UnexpectedErrorReporter(IInteractionService interaction)
 {
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
 
-    public void Report(Exception exception, bool verbose)
+    /// <summary>Writes the error and returns the one-line message that was reported.</summary>
+    public string Report(Exception exception, bool verbose)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        string message = string.IsNullOrWhiteSpace(exception.Message) ? exception.GetType().Name : exception.Message;
-        _interaction.WriteError($"An unexpected error occurred: {message}");
+        string detail = string.IsNullOrWhiteSpace(exception.Message) ? exception.GetType().Name : exception.Message;
+        string message = $"An unexpected error occurred: {detail}";
+        _interaction.WriteError(message);
         if (verbose)
         {
             _interaction.WriteError(exception.ToString());
         }
+
+        return message;
     }
 }

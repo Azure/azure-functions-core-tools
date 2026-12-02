@@ -4,7 +4,8 @@
 
 ## Overview
 
-The proposed Template Engine is intended to let `func init` create a Functions project and `func new` add a function using installed templates. When complete, it will discover templates, use their metadata to find suitable choices, evaluate template parameters, and invoke the selected template.
+The Template Engine lets `func init` create a Functions project and `func new` add a function using installed templates.
+The current command integrations are not, by themselves, release qualification for the broader proposed design.
 
 The initial goal is a working local journey: `func init` creates a valid project; `func new` adds a parameterized function; the Functions Host discovers that function. A small set of representative templates can establish this integration before the complete template catalog is migrated. This is not, by itself, release qualification.
 
@@ -14,7 +15,14 @@ The current code provides a command-scoped `Templater` using the persistent CLI 
 
 Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter aliases and presentation flags, with `usageExamples` and template-level `isHidden` alongside it. `HostData.SymbolInfo` exposes a read-only dictionary of `FuncTemplateSymbol` values keyed by symbol name. Loading prefers the engine's cached `ITemplateInfoHostJsonCache.HostData` content and falls back to the selected `HostConfigPlace` through the engine mount when cached content is unavailable. An absent configuration yields empty metadata; malformed metadata or an unreadable declared file fails explicitly.
 
-`func init` uses this discovery API for template-driven project initialization. It filters project candidates by language, selects the unique `func-{stack}` short name, evaluates native constraints, binds host aliases to native parameter definitions, dry-runs validation, and instantiates the result. With no candidates, it falls back to the existing Stack initializer; when candidates exist without a unique default, or a constraint is not `Allowed`, it fails rather than silently falling back. `func new` does not use this API yet. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, and a workload template package provider exposes active runtime workloads' roots without installing them in the CLI hive. The current foundation does not verify selected-content integrity, render privately, or perform all the checks described below before writing generated files. The rest of this document describes proposed work beyond the current `func init` integration.
+`func init` uses this discovery API for template-driven project initialization. It filters project candidates by
+language, selects the unique `func-{stack}` short name, evaluates native constraints, binds host aliases to native parameter definitions, dry-runs
+validation, and instantiates the result. With no candidates, it falls back to the existing Stack initializer; when
+candidates exist without a unique default or its constraints are not allowed, it fails rather than silently falling back. `func new` uses the item-template
+discovery API. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates
+the package root, and a workload template package provider exposes active runtime workloads' roots without installing
+them in the CLI hive. The current foundation does not verify selected-content
+integrity, render privately, or perform all the checks described below before writing generated files.
 
 <a id="end-to-end-proof"></a>
 
@@ -58,7 +66,9 @@ These are responsibilities and useful object-model concepts, not a requirement t
 
 ## Installed sources, hive, and cache
 
-`Templater.ListAsync` currently lists the templates found in the roots that active workloads declare, plus any packages installed in the isolated CLI hive. The API does not provide template registration or installation. `func init` uses the filtered project-template API; `func new` does not use it yet.
+`Templater.ListAsync` currently lists the templates found in the roots that active workloads declare, plus any packages
+installed in the isolated CLI hive. The API does not provide template registration or installation. `func init` and
+`func new` use the filtered project- and item-template APIs respectively.
 
 `TemplaterFactory` uses `<CLI home>/templates` for `EngineEnvironmentSettings`. Microsoft.TemplateEngine stores `templatecache.json` under its host-version settings directory inside that hive. Its managed provider also keeps installed-package state in the hive. Workload payloads remain in the workload store; exposing them through a read-only provider still uses the same engine and hive. There is no second CLI-owned template inventory or cache.
 
@@ -83,7 +93,7 @@ The workload provider does not watch for mutations during an existing command. I
 | --- | --- |
 | Workload acquisition, extraction, ownership, active-version selection, and declared roots | CLI workload infrastructure |
 | Mount folders/archives, find template definitions, parse native template metadata, build/reuse the local cache, and normalize duplicate identities | Microsoft.TemplateEngine |
-| Native filtering, parameter evaluation, and instantiation APIs | Microsoft.TemplateEngine; `func init` uses them, and `func new` integration is pending |
+| Native filtering, parameter evaluation, and instantiation APIs | Microsoft.TemplateEngine; `func init` and `func new` use them |
 | Project/Stack context, supported command behavior, prompts, errors, destination permissions, and explicitly supported follow-up work | CLI commands and services |
 | Future standalone NuGet template acquisition, managed-package state, update/uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by future CLI management commands |
 | Constraint eligibility | Native constraint manager and `func-stack` component |
@@ -117,14 +127,25 @@ The historical source analysis above used Microsoft.TemplateEngine **10.0.301**:
 
 ## Selection and parameters
 
-General template selection and parameter evaluation remain future work. Template-driven project initialization selects a unique `func-{stack}` default and binds `func.host.json` aliases against the selected template's native parameter definitions. The broader design allows templates to be selected by explicit identifier or interactive choice; selection must preserve the user's choice:
+Template-driven project initialization selects a unique `func-{stack}` default and binds `func.host.json` aliases
+against the selected template's native parameter definitions. The current `func new` flow filters item templates by
+effective project language before matching an explicit identity or short name, or presenting an interactive choice.
+Broader selection and parameter-evaluation requirements remain proposed; selection must preserve the user's choice:
 
-- A full template ID identifies one specific candidate. If that candidate is unavailable or incompatible, report the problem; never substitute a related variant.
+- A full template ID identifies one specific candidate. If that candidate is unavailable for the effective project
+  language and item type, report the problem; never substitute a related variant.
 - Short names and aliases may identify groups of related templates. Ambiguity must be resolved explicitly, not by an arbitrary first match.
 - Project, Stack, language, template kind, and declared constraints determine eligibility. Invalid or unreadable declarations must not silently become successful selections.
 - A catalog entry describes a candidate. Only the exact resolved candidate within its valid command scope may be invoked.
 
-For richer selection, group variants only by explicit GroupIdentity; an ungrouped template is an identity-keyed singleton. Within the effective engine catalog, match full identity before aliases or eligibility filtering. Duplicate identities have already been resolved by the native precedence described above; cached listing cannot report every original declaration. An alias matching one variant does not widen to its siblings, and matching display names do not establish a family. Preserve established supported IDs and known aliases; changes to alias, case or precedence policy require agreement. A concrete catalog selection stays pinned to its issued candidate; family selection is explicit.
+For richer selection, group variants only by explicit GroupIdentity; an ungrouped template is an identity-keyed
+singleton. For `func new`, the Template Engine filters by item type, effective language and exact identity.
+Only if no identity matches does it query for an exact short name. Both comparisons are ordinal and case-insensitive;
+partial matches and display names are not selectors. Duplicate
+identities have already been resolved by the native precedence described above; cached listing cannot report every
+original declaration. An alias matching one variant does not widen to its siblings, and matching display names do not
+establish a family. Preserve established supported IDs and known aliases; changes to alias, case or precedence policy
+require agreement. A concrete catalog selection stays pinned to its issued candidate; family selection is explicit.
 
 `func init` evaluates the selected project template against one captured context before preflight or any destination
 change. Failed, restricted, unknown, and unevaluated required constraints block creation, including with `--force`.
@@ -233,7 +254,12 @@ Model selection is not introduced here: workload facts use canonical lowercase v
 A future workload-owned `--model` option must accept any case and select canonical attributes before init snapshots,
 evaluates constraints, or writes configuration; a template parameter alone must not change the saved model.
 
-Template-specific options vary by candidate. The CLI must retain the user's original arguments until it can check their syntax against eligible candidates **before choosing the final variant**. An unknown option's value must not accidentally become the project path. For the initial `func new` grammar, an explicit project path belongs before template-specific options; ambiguous ordering produces guidance rather than silently using the current directory.
+Template-specific options vary by candidate. After selecting the template, `func new` re-parses the tokens it did not
+bind against the options that template authors in `func.host.json` `symbolInfo` (`TemplateArgumentBinder`) and passes
+the bound values to the Template Engine. An unrecognized option exits 1 and lists the selected template's options (or
+states that it has none). A template option cannot redefine a `func new` option; such a template fails before writing.
+The explicit project path belongs before template-specific options. The broader design for candidate-specific
+validation before choosing a variant remains proposed work.
 
 The CLI preserves template-specific arguments as an immutable sequence for each command invocation. It retains their original aliases, token positions, and whether values were explicitly supplied. This information is used for candidate parsing and diagnostics; it must not be reconstructed from normalized parameter names.
 
@@ -265,18 +291,32 @@ Render into command-scoped private temporary output within defined asset and exp
 
 ## Post actions
 
-`PostActionDispatcher` (`src/Func/Templates/PostActions/`) processes a creation result's post actions in declared order. `func init` invokes it after successful template creation and before Stack setup. It is not yet wired into `func new`.
+`PostActionDispatcher` (`src/Func/Templates/PostActions/`) processes a creation result's post actions in declared order. `func init` invokes it after successful template creation and before Stack setup. `func new` dispatches them after successful creation in plain and JSON output modes; JSON reports the overall result and routes dispatcher diagnostics to stderr.
 
 - Call `templater.ProcessPostActionsAsync(selectedTemplate, creationResult, isDryRun, cancellationToken)` to resolve the dispatcher from the template engine components and run it. Supply the exact selected template, not a rediscovered sibling or ambient project context. `AddTemplating()` registers the dispatcher with dependency injection and the engine.
 - Core actions resolve through the engine by `actionId`. Core processors implement the internal `ICorePostActionProcessor` and use `services.AddTemplateComponent<ICorePostActionProcessor, T>()`.
 - `ChmodPostActionProcessor` (`cb9a6cf3-4f5c-4860-b9d2-03a574959774`) ports the `dotnet new` chmod action. Each argument name is a chmod mode; each value is a file expression, or a JSON array of them, relative to the output directory. It succeeds without changes on Windows. On Unix, like `dotnet new`, each entry runs as `/bin/sh -c "chmod {mode} {file}"` from the output directory, so the shell handles word splitting and wildcards. Template values are not escaped, so templates are trusted as much as the workload that ships them. A nonzero exit or start failure reports an error and fails the action after the remaining entries run.
+- `InstructionDisplayPostActionProcessor` (`AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C`) ports the `dotnet new` instruction display action. It prints the action's description and manual instructions and, when the `executable` argument is set, `Actual command: <executable> <args>`. It always succeeds, so the dispatcher's failure fallback never prints the instructions twice.
 - `IFuncTemplateComponentProvider.Get()` assembles the engine's full component list. Its DI implementation, `FuncTemplateComponentsProvider`, combines built-in engine components, `ICoreTemplateComponent` registrations, and supported workload bridges. `TemplaterFactory` consumes the provider rather than assembling components itself. Workload registrations retain a CLI-owned `ITemplateComponent`; unsupported contracts are ignored when building bridges.
 - Workloads implement the public `IPostActionProcessor : ITemplateComponent` from `Abstractions` and call `builder.AddTemplateComponent<T>()` or the instance overload. The generic overload uses singleton activation through DI; the instance overload leaves disposal with the caller. The CLI adapter projects immutable CLI-owned context types, with no engine types crossing workload assembly load contexts.
 - `PostActionContext.FileMatcher` resolves source-relative template globs to generated target paths, using a snapshot of engine file changes. It is null when source paths are unavailable.
 - `PostActionContext` extension methods provide reusable argument parsing, source matching, and output-relative path resolution.
 - `RestorePostAction` provides the standard restore action ID, target selection, fallback, and per-target execution; workloads implement applicability and restoration.
-- `PostActionContext.Reporter` uses the shared `IFunctionsReporter` contract and `FunctionsReportSeverity` enum, also used for project host-run reporting. The CLI currently supplies a no-op reporter to workload post actions; their status and output are discarded until a real reporter is implemented.
-- Workload processors retain their registering workload's identity for diagnostics, but do not need to register or own an `IProjectStack`. Each implements synchronous, side-effect-free `CanProcess(PostActionSelectionContext)`. The CLI-owned immutable context exposes the selected template's trimmed `Stack` and `Language` tags, preserving casing. Processors explicitly choose supported values and aliases; installed stack services are not consulted.
+- `AddReferencePostAction<TReference>` provides the standard add-reference action ID, argument validation,
+  `targetFiles` selection, a virtual discovery fallback only when `targetFiles` is absent or blank, and
+  stop-on-first-failure processing. Explicit patterns that match no generated files fail rather than discovering
+  another target, and duplicate target paths are processed once. Workloads derive their own `PostActionReference`
+  subtype to receive additional post-action arguments as typed properties, then register reference-type/handler
+  pairs during construction using `RegisterReferenceHandlers`. The base class defines no reference types. Matching
+  is case-insensitive, and unregistered types report an unsupported-reference error. Type-specific reporting and
+  project-reference rename resolution belong to the workload handlers.
+- `PostActionContext.Reporter` uses the shared `IFunctionsReporter` contract and `FunctionsReportSeverity` enum, also used for project host-run reporting. The CLI writes workload post-action status as a hint and log lines at Info, Warning, or Error severity through the interaction service; Info lines are written as plain text.
+- Workload processors retain their registering workload's identity for diagnostics, but do not need to register or
+  own an `IProjectStack`. Each implements synchronous, side-effect-free `CanProcess(PostActionSelectionContext)`.
+  The CLI-owned immutable context exposes the selected template's trimmed `Stack` and `Language` tags, preserving
+  casing. Processors explicitly choose supported values and aliases; installed stack services are not consulted.
+  Processors that own an `IProjectStack` can use `context.IsCompatibleWith(stack)` to match its stack ID, languages,
+  and aliases.
 - Core processors always take precedence, regardless of registration order, without evaluating workload predicates for a shadowed ID. Workload processors sharing an otherwise-unclaimed ID are grouped behind one engine adapter. The adapter evaluates every candidate's predicate before executing any processor.
 - Exactly one workload registration must accept the context. Missing/blank tags are passed as empty strings for workload predicates to reject; no eligible processor and ambiguous matches fail with a diagnostic and manual instructions rather than a registration-order fallback. Conflicts identify the contributing workloads and processor types; repeated registration of the same eligible instance also conflicts. Predicate overlap is detected at dispatch, not registration. A heterogeneous template without one matching stack/language pair does not select an arbitrary workload. This precedence policy is not a security sandbox against workloads modifying the shared service collection.
 - A `false` execution result reports failure without trying another processor after potential side effects. Unexpected predicate and execution exceptions propagate, as does cancellation.
@@ -284,7 +324,11 @@ Render into command-scoped private temporary output within defined asset and exp
 - Dry runs list the actions that would run without evaluating predicates or executing processors.
 - No core run-script processor (`3A7C4B45-1F5D-4A30-959A-51B88E82B5D2`) is implemented. Without a matching workload processor it falls back to manual instructions; its allow, deny, or prompt policy is still to be designed.
 
-The .NET stack workload supplies the standard NuGet restore processor (`210D431B-A78B-4D2F-B762-4ED3E3EA9025`), declared by its bundled project template. Its `files` argument matches source paths with `dotnet new` semantics and falls back to primary outputs when no files match.
+The .NET stack workload supplies the standard NuGet restore processor (`210D431B-A78B-4D2F-B762-4ED3E3EA9025`),
+declared by its bundled project template. Its `files` argument matches source paths with `dotnet new` semantics and
+falls back to primary outputs when no files match. It also supplies the add-reference processor
+(`B17581D1-C5C9-4489-8F0A-004BE667B814`), declared by its bundled trigger templates, which runs `dotnet add` with
+`dotnet new` target discovery. `func new` dispatches these actions after creating the item.
 
 See [workload authoring](../building-a-workload.md#template-post-actions) for registration, context, reporting, and lifetime details.
 
@@ -324,23 +368,55 @@ Diagnose readable malformed CLI configuration without force. Explicit force may 
 
 ## `func new`
 
-`func new` currently skips first-run setup. Its handler reports that template generation and listing are temporarily unavailable; it does not check whether the target is an initialized Functions project or modify it.
+`func new` skips first-run setup. It resolves the target as an initialized Functions project and fails without
+initializing or modifying an unrecognized project. `--list` remains temporarily unavailable.
 
-The proposed `func new` path adds a function to an existing, initialized Functions project. If the project has not been initialized, the command should fail with an actionable error directing the user to run `func init` first. It should not initialize the project automatically.
+The implemented `func new` path adds a function to an existing, initialized Functions project. It uses
+`project.Language`, or the stack's language when the project language is null and that stack declares exactly one
+supported language. If no effective language is known, it fails without selecting a template.
 
-The initial public command surface retains `[path]`, `--template`, `--name`, `--force`, `--non-interactive`, `--list`, and `--format`. The redesign does not add a positional template selector or a new `--path` option.
+The command surface is `func new [template] [path]` with `--template`/`-t`, `--name`, `--force`, `--non-interactive`,
+`--list`, and `--format`; it has no `--path`, `--output`, or public dry-run. The positional template and `--template`
+are equivalent; when both are given they must name the same template. A token that looks like a path (`.`, `..`,
+rooted, or containing a separator) or starts with `-` is never read as the template, so `func new ./app` still sets
+only the path; a bare project name must follow a template (`func new httptrigger app`). It validates `--format` before
+discovery or writes. Supported formats are `plain` and `json`; listing remains unavailable.
 
-The proposed path is:
+Creation proceeds as follows:
 
-1. Parse built-in options while preserving template-specific arguments.
-2. Resolve the target Functions project and its Stack/language context. If the target is not an initialized Functions project, fail before template discovery or any destination changes.
-3. Discover installed item templates and show choices or resolve the supplied reference.
-4. Check candidate eligibility and parse template-specific arguments for each eligible variant before final selection.
-5. Select one exact template, bind its content, and evaluate parameters using the Template Engine.
-6. Render privately, validate destination effects, and write the generated function files.
-7. Report the actual outcome and dispose the `Templater` to release engine resources.
+1. Resolve the project and effective language, then discover installed item templates using native item-type and
+   language filters.
+2. Match the template reference against eligible identities before short names; otherwise prompt with stable, unique
+   display labels when interactive prompting is available. Without a template and without prompting (`--non-interactive`,
+   JSON output, or no terminal), fail and list the available templates with an example such as `func new httptrigger`.
+3. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
+   the selected template's options), and require a nonblank
+   function name. Blank interactive input is prompted again. The binder rejects an empty or whitespace value for a
+   choice parameter unless the template lists that choice, because the Template Engine would accept it; when preflight
+   rejects a choice value, the error lists the template's valid values.
+4. Run native template dry-run preflight before creation. Without `--force`, any existing item-template output blocks
+   creation. With `--force`, only files the item template changes may be overwritten; the project directory is never
+   cleared.
+5. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed,
+   unsupported, or throwing action leaves those files intact and returns exit code 1 in either output mode; cancellation
+   still stops the command.
 
-Listing is not proof that generation works. An exact-ID failure cannot fall back to a sibling. Without force, creating an item fails on a destination collision; any approved modification to existing files requires its own guard. `func new` does not write `func init` configuration or acquire packages during discovery.
+An exact-identity failure cannot fall back to a sibling. Malformed template host metadata is reported as a discovery
+failure. `func new` does not write `func init` configuration or acquire packages during discovery.
+
+<a id="func-new-json"></a>
+### `func new` JSON output
+
+`--format json` writes exactly one JSON document to stdout, using the snake_case keys and lowercase status values of
+`func setup` and `func start` JSON. After file creation it contains `success`, `exit_code`, `error` (failures only),
+`template` (identity), `name`, `language`, `output_path`, `files` (template-relative paths), and `post_action_status`.
+`post_action_status` is a single value: `success` when every action succeeds or there are none; `failure` when any
+action fails, is unsupported, or throws, even if others were declined; otherwise `cancelled`. Any status other than
+`success` produces `success: false`, exit code 1, `error`, and the created-file list. A failure before creation instead
+returns only `success: false`, `exit_code`, and `error`. `error` is the one-line diagnostic also written to stderr.
+
+In JSON mode, dispatcher progress, descriptions, manual instructions, and diagnostics go to stderr. Workload
+post-actions write through the CLI reporter, so their messages and any subprocess output they report also go to stderr.
 
 ## Filesystem and failure behavior
 
@@ -435,7 +511,7 @@ This document defines the proposed initial contract. Archived task lists are not
 
 | Historical area | Proposed disposition |
 | --- | --- |
-| `func new` | Retain item-only scope, explicit `--template`, candidate-specific validation and noninteractive failure. Positional-template syntax, `--path`, `--output`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
+| `func new` | Retain item-only scope, explicit `--template`, candidate-specific validation and noninteractive failure; the positional template is supported alongside `--template`. `--path`, `--output`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
 | `func init` | Retain existing Stack selection, adoption/repair and configuration behavior. Occupied non-project targets preserve safe files. Public template selection, new noninteractive/dry-run options, template-first UX, a general action framework and removal of working initializers are deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Native `func-stack` evaluation and shape validation protect init; item filtering is separate. |

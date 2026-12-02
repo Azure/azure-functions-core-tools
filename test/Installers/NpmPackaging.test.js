@@ -104,7 +104,7 @@ for (const version of ['  v5.0.0-preview.4  ', '5.0.0']) {
             const listing = await run('tar', ['-tzf', archive]);
             assert.equal(listing.code, 0, listing.output);
             assert.doesNotMatch(listing.output, /node_modules|package-lock\.json/);
-            for (const file of ['lib/main.js', 'lib/install.js', 'lib/copy-metadata.js', 'LICENSE', 'README.md']) {
+            for (const file of ['lib/main.js', 'lib/install.js', 'lib/installation-metadata.js', 'lib/copy-metadata.js', 'LICENSE', 'README.md']) {
                 assert.ok(listing.output.split(/\r?\n/).includes(`package/${file}`), `Missing ${file}`);
             }
         }
