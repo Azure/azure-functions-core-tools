@@ -54,7 +54,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             Dictionary<string, byte[]> filesBefore = exists
                 ? Directory.GetFiles(project, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes)
                 : [];
-            List<string> args = ["new", project, "--non-interactive"];
+            List<string> args = list ? ["new", project, "--non-interactive"] : ["new", "HttpTrigger", project, "--non-interactive"];
             if (force)
             {
                 args.Add("--force");
@@ -66,7 +66,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             }
             else
             {
-                args.AddRange(["--template", "HttpTrigger", "--name", "Example"]);
+                args.AddRange(["--name", "Example"]);
             }
 
             CliProcessTestRunner.CliResult result = await runner.RunAsync(
@@ -136,7 +136,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 "C#",
                 authLevelChoices: ["Anonymous", "Function", "Admin"]);
             await new WorkloadStore(workloads).SaveWorkloadAsync(entry, token);
-            List<string> args = ["new", "--format=JSON", "--template", template];
+            List<string> args = ["new", template, "--format=JSON"];
             if (authLevel is not null)
             {
                 args.AddRange(["--auth-level", authLevel]);
@@ -252,7 +252,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             CliProcessTestRunner runner = new(output);
             CliProcessTestRunner.CliResult result = await runner.RunAsync(
                 root.FullName, paths.Home, workloads.Home, project.FullName,
-                ["new", "--format", "json", "--template", "http", "--name", "Orders"], token);
+                ["new", "http", "--format", "json", "--name", "Orders"], token);
 
             int expectedExit = registered && succeeds && !throws ? 0 : 1;
             result.ExitCode.Should().Be(expectedExit, "stderr: {0}", result.StandardError);
@@ -299,7 +299,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
 
             CliProcessTestRunner.CliResult plain = await runner.RunAsync(
                 root.FullName, paths.Home, workloads.Home, project.FullName,
-                ["new", "--template", "http", "--name", "PlainOrders"], token);
+                ["new", "http", "--name", "PlainOrders"], token);
             plain.ExitCode.Should().Be(result.ExitCode);
             File.Exists(Path.Combine(project.FullName, "PlainOrders.cs")).Should().BeTrue();
         }
