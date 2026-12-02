@@ -366,29 +366,39 @@ namespace Azure.Functions.Cli.Actions.HostActions
             Environment.SetEnvironmentVariable("DOTNET_STARTUP_HOOKS", "Microsoft.Azure.Functions.Worker.Core");
         }
 
-        private void UpdateEnvironmentVariables(IDictionary<string, string> secrets)
+        internal void UpdateEnvironmentVariables(IDictionary<string, string> secrets)
         {
             foreach (var secret in secrets)
             {
-                if (string.IsNullOrEmpty(secret.Key))
+                var key = secret.Key;
+                if (string.Equals(key, Constants.AppKind, StringComparison.OrdinalIgnoreCase))
+                {
+                    key = Constants.AppKind;
+                }
+                else if (string.Equals(key, Constants.LogicAppInProcRedirect, StringComparison.OrdinalIgnoreCase))
+                {
+                    key = Constants.LogicAppInProcRedirect;
+                }
+
+                if (string.IsNullOrEmpty(key))
                 {
                     ColoredConsole.WriteLine(WarningColor($"Skipping local setting with empty key."));
                 }
-                else if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(secret.Key)))
+                else if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(key)))
                 {
-                    ColoredConsole.WriteLine(WarningColor($"Skipping '{secret.Key}' from local settings as it's already defined in current environment variables."));
+                    ColoredConsole.WriteLine(WarningColor($"Skipping '{key}' from local settings as it's already defined in current environment variables."));
                 }
                 else if (!string.IsNullOrEmpty(secret.Value))
                 {
-                    Environment.SetEnvironmentVariable(secret.Key, secret.Value, EnvironmentVariableTarget.Process);
+                    Environment.SetEnvironmentVariable(key, secret.Value, EnvironmentVariableTarget.Process);
                 }
                 else if (secret.Value == string.Empty)
                 {
-                    EnvironmentNativeMethods.SetEnvironmentVariable(secret.Key, secret.Value);
+                    EnvironmentNativeMethods.SetEnvironmentVariable(key, secret.Value);
                 }
                 else
                 {
-                    ColoredConsole.WriteLine(WarningColor($"Skipping '{secret.Key}' because value is null"));
+                    ColoredConsole.WriteLine(WarningColor($"Skipping '{key}' because value is null"));
                 }
             }
 

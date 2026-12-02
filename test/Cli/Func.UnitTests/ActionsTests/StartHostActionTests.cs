@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Helpers;
 using Azure.Functions.Cli.Interfaces;
 using Colors.Net;
+using Microsoft.Azure.WebJobs.Script;
 using Microsoft.Azure.WebJobs.Script.Configuration;
 using Microsoft.Extensions.Configuration;
 using Moq;
@@ -433,6 +434,65 @@ namespace Azure.Functions.Cli.UnitTests.ActionsTests
                 environmentRedirect);
         }
 
+        [Theory]
+        [InlineData("0", null, null, "default")]
+        [InlineData("1", null, null, "inproc8")]
+        [InlineData("0", "workflowapp", "1", "inproc8")]
+        [InlineData("0", "functionapp", "0", "inproc8")]
+        public async Task ResolveHostRuntimeAsync_NormalizesRoutingKeysWhenApplyingLocalSettings(
+            string localRedirect,
+            string environmentAppKind,
+            string environmentRedirect,
+            string expected)
+        {
+            await WithLogicAppSettingsAsync(
+                "workflowapp",
+                localRedirect,
+                async action =>
+                {
+                    Assert.Equal(expected, await action.ResolveHostRuntimeAsync(WorkerRuntime.Dotnet, () => Task.FromResult(true)));
+
+                    action.UpdateEnvironmentVariables(new Dictionary<string, string>
+                    {
+                        [Constants.AppKind.ToLowerInvariant()] = "workflowapp",
+                        [Constants.LogicAppInProcRedirect.ToLowerInvariant()] = localRedirect
+                    });
+
+                    var environmentKeys = Environment.GetEnvironmentVariables().Keys.Cast<string>();
+                    Assert.Contains(Constants.AppKind, environmentKeys);
+                    Assert.Contains(Constants.LogicAppInProcRedirect, environmentKeys);
+                    Assert.Equal(environmentAppKind ?? "workflowapp", SystemEnvironment.Instance.GetEnvironmentVariable(Constants.AppKind));
+                    Assert.Equal(environmentRedirect ?? localRedirect, SystemEnvironment.Instance.GetEnvironmentVariable(Constants.LogicAppInProcRedirect));
+                    Assert.Equal(expected, await action.ResolveHostRuntimeAsync(WorkerRuntime.Dotnet, () => Task.FromResult(true)));
+                },
+                environmentAppKind,
+                environmentRedirect);
+        }
+
+        [Fact]
+        public void UpdateEnvironmentVariables_PreservesUnrelatedSettingName()
+        {
+            const string settingName = "CoreTools_Test_CustomSetting";
+            var originalValue = Environment.GetEnvironmentVariable(settingName);
+            try
+            {
+                Environment.SetEnvironmentVariable(settingName, null);
+                var action = new StartHostAction(new Mock<ISecretsManager>().Object, new Mock<IProcessManager>().Object);
+
+                action.UpdateEnvironmentVariables(new Dictionary<string, string>
+                {
+                    [settingName] = "local-value"
+                });
+
+                Assert.Contains(settingName, Environment.GetEnvironmentVariables().Keys.Cast<string>());
+                Assert.Equal("local-value", Environment.GetEnvironmentVariable(settingName));
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(settingName, originalValue);
+            }
+        }
+
         private static async Task WithLogicAppSettingsAsync(
             string appKind,
             string redirect,
@@ -440,10 +500,22 @@ namespace Azure.Functions.Cli.UnitTests.ActionsTests
             string environmentAppKind = null,
             string environmentRedirect = null)
         {
-            var originalAppKind = Environment.GetEnvironmentVariable(Constants.AppKind);
-            var originalRedirect = Environment.GetEnvironmentVariable(Constants.LogicAppInProcRedirect);
+            var settingNames = new[]
+            {
+                Constants.AppKind,
+                Constants.AppKind.ToLowerInvariant(),
+                Constants.LogicAppInProcRedirect,
+                Constants.LogicAppInProcRedirect.ToLowerInvariant()
+            };
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var originalValues = settingNames.Distinct(comparer).ToDictionary(name => name, Environment.GetEnvironmentVariable);
             try
             {
+                foreach (var name in originalValues.Keys)
+                {
+                    Environment.SetEnvironmentVariable(name, null);
+                }
+
                 Environment.SetEnvironmentVariable(Constants.AppKind, environmentAppKind);
                 Environment.SetEnvironmentVariable(Constants.LogicAppInProcRedirect, environmentRedirect);
                 var settings = new Dictionary<string, string>
@@ -459,8 +531,10 @@ namespace Azure.Functions.Cli.UnitTests.ActionsTests
             }
             finally
             {
-                Environment.SetEnvironmentVariable(Constants.AppKind, originalAppKind);
-                Environment.SetEnvironmentVariable(Constants.LogicAppInProcRedirect, originalRedirect);
+                foreach (var setting in originalValues)
+                {
+                    Environment.SetEnvironmentVariable(setting.Key, setting.Value);
+                }
             }
         }
 

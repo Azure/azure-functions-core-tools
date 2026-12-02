@@ -235,7 +235,11 @@ and `--runtime inproc6` retain their existing validation and take precedence ove
 automatic selection.
 
 Core Tools reads `APP_KIND` and `LOGICAPP_INPROC_REDIRECT` from process environment
-variables first, then from `Values` in `local.settings.json`. The redirect accepts
+variables first, then from `Values` in `local.settings.json`. Local keys for these
+two settings are matched case-insensitively and normalized to their uppercase
+names before checking environment overrides and exporting them to the host.
+This keeps host recognition consistent on case-sensitive platforms. Other
+setting names are not normalized. The redirect accepts
 `0`, `1`, or an absent/empty value; other values are reported as configuration
 errors when selecting the default host for a Logic App.
 
