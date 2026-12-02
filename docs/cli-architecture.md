@@ -437,7 +437,7 @@ selection is `--features go`, and the profile worker key remains `go`.
 
 ```
 1. Resolve the existing Functions project and its effective language.
-2. Filter installed item templates by language and item type, then select the positional or --template reference by
+2. Filter installed item templates by language and item type, then select the positional template reference by
    identity, then short name, or by interactive prompt.
 3. Bind template-owned options and require a nonblank function name.
 4. Run native dry-run preflight and create only the selected item's files.
