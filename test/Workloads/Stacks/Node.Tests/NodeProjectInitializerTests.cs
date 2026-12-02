@@ -240,7 +240,7 @@ public class NodeProjectInitializerTests : IDisposable
         await RunAsync(language, force: false);
         LanguageDescriptor descriptor = NodeWorkloadTests.Stack.SupportedLanguages.Single(value => value.IsMatch(language));
         var directory = WorkingDirectory.FromExplicit(_projectDir.FullName);
-        NodeFunctionsProject project = new(directory, NodeWorkloadTests.Stack, descriptor);
+        NodeFunctionsProject project = new(directory, NodeWorkloadTests.Stack, descriptor, NSubstitute.Substitute.For<INpmCliRunner>());
         InitContext context = new(directory, ProjectName: null, Language: descriptor, Force: false);
         NodeProjectInitializer initializer = new(NodeWorkloadTests.Stack);
         IReadOnlyDictionary<string, string> declared =

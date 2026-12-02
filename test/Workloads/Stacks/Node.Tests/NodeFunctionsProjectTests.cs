@@ -1,14 +1,17 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.ComponentModel;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
 
 public class NodeFunctionsProjectTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
+    private readonly INpmCliRunner _npmCli = Substitute.For<INpmCliRunner>();
 
     public NodeFunctionsProjectTests()
     {
@@ -174,8 +177,10 @@ public class NodeFunctionsProjectTests : IDisposable
     [Fact]
     public void Language_ReflectsValuePassedToConstructor()
     {
-        var ts = new NodeFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.TypeScript);
-        var js = new NodeFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.JavaScript);
+        var ts = new NodeFunctionsProject(
+            WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.TypeScript, _npmCli);
+        var js = new NodeFunctionsProject(
+            WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.JavaScript, _npmCli);
 
         ts.Language!.DisplayName.Should().Be("TypeScript");
         js.Language!.DisplayName.Should().Be("JavaScript");
@@ -277,17 +282,86 @@ public class NodeFunctionsProjectTests : IDisposable
         => new(WorkingDirectory.FromExplicit(_projectDir.FullName), read);
 
     private sealed class AttributeProject(WorkingDirectory directory, Func<CancellationToken, Task<string?>> read)
-        : NodeFunctionsProject(directory, NodeWorkloadTests.Stack, NodeProjectStack.JavaScript)
+        : NodeFunctionsProject(directory, NodeWorkloadTests.Stack, NodeProjectStack.JavaScript, Substitute.For<INpmCliRunner>())
     {
         internal override Task<string?> ReadPackageJsonAsync(CancellationToken cancellationToken)
             => read(cancellationToken);
     }
 
-    private NodeFunctionsProject CreateProject(Func<string, IReadOnlyList<string>, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.JavaScript)
+    [Fact]
+    public async Task PrepareForHostRun_ForwardsWorkingDirectoryAndCancellation()
+    {
+        WritePackageJson("""{ "scripts": { "build": "tsc" } }""");
+        using CancellationTokenSource cancellation = new();
+        NodeFunctionsProject project = CreateProject((directory, _, _, _, token) =>
         {
-            RunNpm = runner,
-        };
+            directory.Should().Be(_projectDir.FullName);
+            token.Should().Be(cancellation.Token);
+            return Task.FromResult(0);
+        });
+
+        await project.PrepareForHostRunAsync(CreateContext(), cancellation.Token);
+
+        _npmCli.ReceivedCalls().Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PrepareForHostRun_ExpectedStartupFailure_ThrowsGracefulException(bool osFailure)
+    {
+        WritePackageJson("{}");
+        Exception failure = osFailure ? new Win32Exception(2) : new InvalidOperationException("Cannot start npm");
+        NodeFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromException<int>(failure));
+
+        GracefulException exception = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        exception.InnerException.Should().BeSameAs(failure);
+        exception.IsUserError.Should().BeTrue();
+        exception.Message.Should().Contain("npm install");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PrepareForHostRun_CancellationOrUnexpectedFailure_Propagates(bool cancel)
+    {
+        WritePackageJson("""{ "scripts": { "build": "tsc" } }""");
+        Exception failure = cancel ? new OperationCanceledException() : new IOException("Unexpected failure");
+        NodeFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromException<int>(failure));
+
+        Exception? exception = await Record.ExceptionAsync(
+            () => project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken));
+
+        exception.Should().BeSameAs(failure);
+        _npmCli.ReceivedCalls().Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Constructor_NullDependencies_Throws()
+    {
+        var directory = WorkingDirectory.FromExplicit(_projectDir.FullName);
+        FluentActions.Invoking(() => new NodeFunctionsProject(null!, NodeWorkloadTests.Stack, NodeProjectStack.JavaScript, _npmCli))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => new NodeFunctionsProject(directory, null!, NodeProjectStack.JavaScript, _npmCli))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => new NodeFunctionsProject(directory, NodeWorkloadTests.Stack, null!, _npmCli))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => new NodeFunctionsProject(directory, NodeWorkloadTests.Stack, NodeProjectStack.JavaScript, null!))
+            .Should().Throw<ArgumentNullException>();
+    }
+
+    private NodeFunctionsProject CreateProject(Func<string, IReadOnlyList<string>, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
+    {
+        _npmCli.RunStreamingAsync(
+            Arg.Any<IReadOnlyList<string>>(), Arg.Any<string>(), Arg.Any<Action<string>>(),
+            Arg.Any<Action<string>>(), Arg.Any<CancellationToken>()).Returns(call =>
+                runner(call.Arg<string>(), call.Arg<IReadOnlyList<string>>(),
+                    call.ArgAt<Action<string>>(2), call.ArgAt<Action<string>>(3), call.Arg<CancellationToken>()));
+        return new(WorkingDirectory.FromExplicit(_projectDir.FullName), NodeWorkloadTests.Stack, NodeProjectStack.JavaScript, _npmCli);
+    }
 
     private void WritePackageJson(string contents)
         => File.WriteAllText(Path.Combine(_projectDir.FullName, "package.json"), contents);

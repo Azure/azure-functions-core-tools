@@ -80,8 +80,8 @@ extends:
           - script: >-
               dotnet test test/Func.Tests/Func.Tests.csproj -c Release --no-restore -p:CI=true
               --report-azdo $(test_reporting_args)
-              --filter "FullyQualifiedName~Console.Terminal|FullyQualifiedName~Console.Clipboard|FullyQualifiedName~Hosting.Dashboard|FullyQualifiedName~FullScreenInputHandoffTests|FullyQualifiedName~ConsoleInterruptCoordinatorTests|FullyQualifiedName~RunInvocationPolicyTests|FullyQualifiedName~ProcessRunnerTests"
-            displayName: Qualify native input and dashboard lifecycle
+              --filter "FullyQualifiedName~Console.Terminal|FullyQualifiedName~Console.Clipboard|FullyQualifiedName~Hosting.Dashboard|FullyQualifiedName~FullScreenInputHandoffTests|FullyQualifiedName~ConsoleInterruptCoordinatorTests|FullyQualifiedName~RunInvocationPolicyTests|FullyQualifiedName~ProcessRunnerTests|FullyQualifiedName~Templates.Packages.TemplatePackageLifecycleTests"
+            displayName: Qualify native input, dashboard, and template package lifecycle
             env:
               FUNC_TERMINAL_NATIVE_TESTS: '1'
               SYSTEM_ACCESSTOKEN: $(System.AccessToken)

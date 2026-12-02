@@ -146,7 +146,6 @@ internal static class TemplateFixtures
         string alternateIdentity = $"{InitProjectTemplateIdentity}.Alternative",
         string targetFrameworkAlias = "target-framework",
         string targetFrameworkShortName = "tfm",
-        bool alternateFirst = false,
         string? binding = null,
         Guid? postActionId = null,
         string? constraints = null,
@@ -170,9 +169,9 @@ internal static class TemplateFixtures
                 ]
                 """;
         string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
-        string templateDirectory = Path.Combine(packageDirectory, alternateFirst ? "z-project" : "project");
-        void WriteAlternativeTemplate() => WriteTemplate(
-            Path.Combine(packageDirectory, alternateFirst ? "a-project-alternative" : "project-alternative"),
+        string templateDirectory = Path.Combine(packageDirectory, "project");
+        WriteTemplate(
+            Path.Combine(packageDirectory, "project-alternative"),
             $$"""
             {
               "identity": "{{alternateIdentity}}",
@@ -182,11 +181,6 @@ internal static class TemplateFixtures
             }
             """,
             ("Alternative.txt", "Alternative project"));
-
-        if (alternateFirst)
-        {
-            WriteAlternativeTemplate();
-        }
 
         WriteTemplate(
             templateDirectory,
@@ -254,11 +248,6 @@ internal static class TemplateFixtures
             string outputFile = Path.Combine(templateDirectory, extraOutput);
             Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
             File.WriteAllText(outputFile, "{}");
-        }
-
-        if (!alternateFirst)
-        {
-            WriteAlternativeTemplate();
         }
 
         return packageDirectory;

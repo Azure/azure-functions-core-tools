@@ -487,6 +487,12 @@ directory are an error.
 Its project-reference handler resolves references to absolute paths, following
 template renames when the reference matches exactly one generated file.
 
+The Node workload registers the same action for `node` templates tagged with
+`JavaScript` or `TypeScript` (case-insensitive). It runs `npm install` in the
+directory containing each matched `package.json`; process-start and non-zero
+exit failures are reported as restore failures so the template's manual
+instructions can be displayed.
+
 ### Selecting a Processor
 
 Implement `bool CanProcess(PostActionSelectionContext context)` to declare

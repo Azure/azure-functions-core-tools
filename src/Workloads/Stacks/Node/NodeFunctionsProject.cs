@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.ObjectModel;
-using System.Diagnostics;
+using System.ComponentModel;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
@@ -15,37 +15,30 @@ namespace Azure.Functions.Cli.Workloads.Node;
 /// <c>node_modules</c> (when missing) and runs the project's <c>build</c>
 /// script (when defined) so the host can launch compiled output.
 /// </summary>
-internal class NodeFunctionsProject : FunctionsProject
+internal class NodeFunctionsProject(
+    WorkingDirectory workingDirectory,
+    NodeProjectStack stack,
+    LanguageDescriptor language,
+    INpmCliRunner npmCli)
+    : FunctionsProject
 {
     private const string PackageJsonFileName = "package.json";
     private const string NodeModulesFolderName = "node_modules";
 
-    private readonly WorkingDirectory _workingDirectory;
-    private readonly FunctionsWorkerReference _workerReference;
+    private readonly INpmCliRunner _npmCli = npmCli ?? throw new ArgumentNullException(nameof(npmCli));
 
-    public NodeFunctionsProject(WorkingDirectory workingDirectory, NodeProjectStack stack, LanguageDescriptor language)
-    {
-        _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
-        Language = language ?? throw new ArgumentNullException(nameof(language));
-        Stack = stack ?? throw new ArgumentNullException(nameof(stack));
-        _workerReference = FunctionsWorkerReference.FromWorkload("node", stack.Descriptor.WorkerRuntime);
-    }
+    public override WorkingDirectory WorkingDirectory { get; }
+        = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
 
-    // Internal seam so tests can stub npm invocations without spawning real
-    // processes. Args is forwarded as a single argv list to keep tests
-    // simple to assert against (e.g. ["install"], ["run", "build"]). stdout and
-    // stderr lines are streamed to the callbacks as the process produces them.
-    internal Func<string, IReadOnlyList<string>, Action<string>, Action<string>, CancellationToken, Task<int>> RunNpm { get; set; } = DefaultRunNpm;
-
-    public override WorkingDirectory WorkingDirectory => _workingDirectory;
-
-    public override IProjectStack Stack { get; }
+    public override IProjectStack Stack { get; } = stack ?? throw new ArgumentNullException(nameof(stack));
 
     public override bool SupportsExtensionBundles => true;
 
-    public override FunctionsWorkerReference WorkerReference => _workerReference;
+    public override FunctionsWorkerReference WorkerReference { get; }
+        = FunctionsWorkerReference.FromWorkload("node", stack.Descriptor.WorkerRuntime);
 
     public override LanguageDescriptor Language { get; }
+        = language ?? throw new ArgumentNullException(nameof(language));
 
     /// <inheritdoc />
     /// <exception cref="InvalidDataException">
@@ -101,7 +94,7 @@ internal class NodeFunctionsProject : FunctionsProject
         }
         catch (JsonException ex)
         {
-            string path = Path.Combine(_workingDirectory.Info.FullName, PackageJsonFileName);
+            string path = Path.Combine(WorkingDirectory.Info.FullName, PackageJsonFileName);
             throw new InvalidDataException($"Cannot detect programmingModel from '{path}'. Fix the invalid package.json: {ex.Message}", ex);
         }
     }
@@ -110,7 +103,7 @@ internal class NodeFunctionsProject : FunctionsProject
     {
         try
         {
-            return await File.ReadAllTextAsync(Path.Combine(_workingDirectory.Info.FullName, PackageJsonFileName), cancellationToken);
+            return await File.ReadAllTextAsync(Path.Combine(WorkingDirectory.Info.FullName, PackageJsonFileName), cancellationToken);
         }
         catch (FileNotFoundException)
         {
@@ -137,7 +130,7 @@ internal class NodeFunctionsProject : FunctionsProject
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string root = _workingDirectory.Info.FullName;
+        string root = WorkingDirectory.Info.FullName;
         string packageJsonPath = Path.Combine(root, PackageJsonFileName);
         if (!File.Exists(packageJsonPath))
         {
@@ -147,13 +140,13 @@ internal class NodeFunctionsProject : FunctionsProject
 
         if (!Directory.Exists(Path.Combine(root, NodeModulesFolderName)))
         {
-            await RunAsync(root, ["install"], "npm install", context.Reporter, cancellationToken).ConfigureAwait(false);
+            await RunAsync(root, ["install"], "npm install", context.Reporter, cancellationToken);
         }
 
         // --no-build skips compilation only; npm install above is restore, not build.
         if (!context.SkipBuild && HasBuildScript(packageJsonPath))
         {
-            await RunAsync(root, ["run", "build"], "npm run build", context.Reporter, cancellationToken).ConfigureAwait(false);
+            await RunAsync(root, ["run", "build"], "npm run build", context.Reporter, cancellationToken);
         }
     }
 
@@ -184,18 +177,29 @@ internal class NodeFunctionsProject : FunctionsProject
         }
     }
 
-    private async Task RunAsync(string root, IReadOnlyList<string> args, string display, IFunctionsReporter reporter, CancellationToken cancellationToken)
+    private async Task RunAsync(
+        string root,
+        IReadOnlyList<string> args,
+        string display,
+        IFunctionsReporter reporter,
+        CancellationToken cancellationToken)
     {
         reporter.ReportStatus($"Running {display}");
 
-        // Stream stdout as informational and stderr as error output as the process produces it, so the
-        // build/restore progress shows up live under the spinner instead of appearing all at once on exit.
-        int exitCode = await RunNpm(
-            root,
-            args,
-            line => reporter.WriteLog(line, FunctionsReportSeverity.Info),
-            line => reporter.WriteLog(line, FunctionsReportSeverity.Error),
-            cancellationToken).ConfigureAwait(false);
+        int exitCode;
+        try
+        {
+            exitCode = await _npmCli.RunStreamingAsync(
+                args,
+                root,
+                line => reporter.WriteLog(line, FunctionsReportSeverity.Info),
+                line => reporter.WriteLog(line, FunctionsReportSeverity.Error),
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            throw new GracefulException($"Could not start '{display}': {ex.Message}", ex, isUserError: true);
+        }
 
         if (exitCode != 0)
         {
@@ -207,126 +211,4 @@ internal class NodeFunctionsProject : FunctionsProject
         }
     }
 
-    private static async Task<int> DefaultRunNpm(
-        string workingDirectory,
-        IReadOnlyList<string> args,
-        Action<string> onOutputLine,
-        Action<string> onErrorLine,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            // Windows resolves `npm` via the `npm.cmd` shim, which only works
-            // when launched through the shell. Direct Process.Start of "npm"
-            // fails on Windows otherwise.
-            bool isWindows = OperatingSystem.IsWindows();
-            var psi = new ProcessStartInfo
-            {
-                FileName = isWindows ? "cmd.exe" : "npm",
-                WorkingDirectory = workingDirectory,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            };
-
-            if (isWindows)
-            {
-                psi.ArgumentList.Add("/c");
-                psi.ArgumentList.Add("npm");
-            }
-
-            foreach (string arg in args)
-            {
-                psi.ArgumentList.Add(arg);
-            }
-
-            return await RunProcessStreamingAsync(psi, onOutputLine, onErrorLine, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            onErrorLine(ex.Message);
-            return -1;
-        }
-    }
-
-    // Streams each line of stdout and stderr to the supplied callbacks as the process produces them, waits
-    // for exit, and returns the exit code. Mirrors the live-streaming process core used by the .NET stack.
-    private static async Task<int> RunProcessStreamingAsync(
-        ProcessStartInfo startInfo,
-        Action<string> onOutputLine,
-        Action<string> onErrorLine,
-        CancellationToken cancellationToken)
-    {
-        using var process = new Process { StartInfo = startInfo };
-
-        // stdout and stderr are delivered on separate thread-pool threads, so each stream gets its own
-        // completion signal; each line callback is invoked only from its own stream's thread.
-        TaskCompletionSource stdoutComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource stderrComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        process.OutputDataReceived += (_, e) =>
-        {
-            if (e.Data is null)
-            {
-                stdoutComplete.TrySetResult();
-            }
-            else
-            {
-                onOutputLine(e.Data);
-            }
-        };
-
-        process.ErrorDataReceived += (_, e) =>
-        {
-            if (e.Data is null)
-            {
-                stderrComplete.TrySetResult();
-            }
-            else
-            {
-                onErrorLine(e.Data);
-            }
-        };
-
-        if (!process.Start())
-        {
-            onErrorLine("Failed to start 'npm' process.");
-            return -1;
-        }
-
-        try
-        {
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-
-            // WaitForExitAsync does not guarantee the async stream readers have drained, so wait for the
-            // trailing (null Data) sentinel on both streams to ensure every line has been delivered.
-            await stdoutComplete.Task.ConfigureAwait(false);
-            await stderrComplete.Task.ConfigureAwait(false);
-
-            return process.ExitCode;
-        }
-        finally
-        {
-            KillProcess(process);
-        }
-    }
-
-    private static void KillProcess(Process process)
-    {
-        try
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(entireProcessTree: true);
-            }
-        }
-        catch (Exception)
-        {
-            // Best effort: don't mask the original outcome if the process has already exited.
-        }
-    }
 }
