@@ -62,3 +62,17 @@ separate work.
   whether to start Azurite. v4 also checked that the storage setting and each
   binding's connection setting existed before starting the host; v5 leaves
   those errors to the host.
+
+## Removed v4 settings commands
+
+v5 does not include the v4 commands that managed `local.settings.json` or synced
+app settings with Azure. Use these replacements instead.
+
+| v4 command | v5 replacement |
+| --- | --- |
+| `func settings add`, `delete`, `list` | Edit `local.settings.json` directly. |
+| `func settings encrypt` | Not supported. Keep secrets out of the file by setting them as environment variables. |
+| `func settings decrypt` | Run it with v4 Core Tools before using v5, since v5 cannot start with an encrypted file. |
+| `func azure functionapp fetch-app-settings` (`fetch`) | `az functionapp config appsettings list -g <resource-group> -n <app-name>` |
+| `func azure functionapp publish --publish-local-settings` (`-i`) or `--publish-settings-only` (`-o`) | See [Configure function app settings](https://learn.microsoft.com/azure/azure-functions/functions-how-to-use-azure-function-app-settings). |
+| `func azure storage fetch-connection-string` | `az storage account show-connection-string -g <resource-group> -n <account-name>` |
