@@ -111,13 +111,27 @@ public sealed class DotNetRestorePostActionProcessorTests
     }
 
     [Theory]
-    [InlineData("", null)]
-    [InlineData("  ", null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task ProcessAsync_BlankFiles_FallsBackToPrimaryOutputs(string files)
+    {
+        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
+        List<string> restored = RecordTargets();
+        PostActionContext context = Context(["fallback.csproj"], new Dictionary<string, string> { ["files"] = files }, matcher);
+
+        bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
+
+        result.Should().BeTrue();
+        restored.Should().Equal(Path.Combine(_outputDirectory, "fallback.csproj"));
+        matcher.DidNotReceiveWithAnyArgs().MatchTargetPaths(default!);
+    }
+
+    [Theory]
     [InlineData("missing.csproj", "missing.csproj")]
     [InlineData("[]", "[]")]
     [InlineData("{\"other\":true}", "{\"other\":true}")]
     [InlineData("[\"invalid\"", "[\"invalid\"")]
-    public async Task ProcessAsync_NoConfiguredMatches_FallsBackToPrimaryOutputs(string files, string? expectedPattern)
+    public async Task ProcessAsync_NoConfiguredMatches_FailsWithoutFallingBack(string files, string expectedPattern)
     {
         IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
         matcher.MatchTargetPaths(Arg.Any<string>()).Returns([]);
@@ -126,16 +140,11 @@ public sealed class DotNetRestorePostActionProcessorTests
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
-        result.Should().BeTrue();
-        restored.Should().Equal(Path.Combine(_outputDirectory, "fallback.csproj"));
-        if (expectedPattern is null)
-        {
-            matcher.DidNotReceiveWithAnyArgs().MatchTargetPaths(default!);
-        }
-        else
-        {
-            matcher.Received(1).MatchTargetPaths(expectedPattern);
-        }
+        result.Should().BeFalse();
+        restored.Should().BeEmpty();
+        matcher.Received(1).MatchTargetPaths(expectedPattern);
+        _reporter.Received(1).WriteLog(
+            "No generated files matched the configured 'files' patterns.", FunctionsReportSeverity.Error);
     }
 
     [Fact]
@@ -182,19 +191,19 @@ public sealed class DotNetRestorePostActionProcessorTests
     }
 
     [Fact]
-    public async Task ProcessAsync_SourcePathsUnavailable_FallsBackToPrimaryOutputs()
+    public async Task ProcessAsync_SourcePathsUnavailable_FailsWithoutFallingBack()
     {
         List<string> restored = RecordTargets();
         PostActionContext context = Context(["fallback.csproj"], new Dictionary<string, string> { ["files"] = "*.csproj" });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
-        result.Should().BeTrue();
-        restored.Should().Equal(Path.Combine(_outputDirectory, "fallback.csproj"));
+        result.Should().BeFalse();
+        restored.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task ProcessAsync_NoTargets_SucceedsWithoutLaunching()
+    public async Task ProcessAsync_NoConfiguredMatches_FailsWithoutLaunching()
     {
         IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
         matcher.MatchTargetPaths("missing.csproj").Returns([]);
@@ -202,7 +211,7 @@ public sealed class DotNetRestorePostActionProcessorTests
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
-        result.Should().BeTrue();
+        result.Should().BeFalse();
         _runner.ReceivedCalls().Should().BeEmpty();
     }
 

@@ -172,7 +172,7 @@ Render into command-scoped private temporary output within defined asset and exp
 - Workloads implement the public `IPostActionProcessor : ITemplateComponent` from `Abstractions` and call `builder.AddTemplateComponent<T>()` or the instance overload. The generic overload uses singleton activation through DI; the instance overload leaves disposal with the caller. The CLI adapter projects immutable CLI-owned context types, with no engine types crossing workload assembly load contexts.
 - `PostActionContext.FileMatcher` resolves source-relative template globs to generated target paths, using a snapshot of engine file changes. It is null when source paths are unavailable.
 - `PostActionContext` extension methods provide reusable argument parsing, source matching, and output-relative path resolution.
-- `RestorePostAction` provides the standard restore action ID, target selection, fallback, and per-target execution; workloads implement applicability and restoration.
+- `RestorePostAction` provides the standard restore action ID, configured target selection, overridable fallback when `files` is absent or blank, and per-target execution. Configured patterns with no matches fail; workloads implement applicability and restoration.
 - `AddReferencePostAction<TReference>` provides the standard add-reference action ID, argument validation,
   `targetFiles` selection, a virtual discovery fallback only when `targetFiles` is absent or blank, and
   stop-on-first-failure processing. Explicit patterns that match no generated files fail rather than discovering
@@ -195,7 +195,7 @@ Render into command-scoped private temporary output within defined asset and exp
 - Dry runs list the actions that would run without evaluating predicates or executing processors.
 - No core run-script processor (`3A7C4B45-1F5D-4A30-959A-51B88E82B5D2`) is implemented. Without a matching workload processor it falls back to manual instructions; its allow, deny, or prompt policy is still to be designed.
 
-The .NET stack workload supplies the standard NuGet restore processor (`210D431B-A78B-4D2F-B762-4ED3E3EA9025`), declared by its bundled project template. Its `files` argument matches source paths with `dotnet new` semantics and falls back to primary outputs when no files match.
+The .NET stack workload supplies the standard NuGet restore processor (`210D431B-A78B-4D2F-B762-4ED3E3EA9025`), declared by its bundled project template. Its `files` argument matches source paths with `dotnet new` semantics; primary outputs are used only when `files` is absent or blank.
 
 See [workload authoring](../building-a-workload.md#template-post-actions) for registration, context, reporting, and lifetime details.
 
