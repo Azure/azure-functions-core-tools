@@ -38,8 +38,10 @@ output directory is used, filtered by the literal `projectFileExtensions`.
 Multiple projects there are an error. Configured `targetFiles` with no matches
 fail. Processing stops at the first failure. Framework references are unsupported.
 
-The dispatcher runs during template-based `func init` but is not yet wired into
-`func new`. F# item templates emit `.fs` files and declare `.fsproj` package
+Template-based `func init` and `func new` both run these post actions after the
+template's files are created.
+
+F# item templates emit `.fs` files and declare `.fsproj` package
 references. Include each generated file in a `Compile` item before `Program.fs`;
 the current post-action processors do not update F# source-file ordering.
 HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
