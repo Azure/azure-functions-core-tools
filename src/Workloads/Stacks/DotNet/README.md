@@ -2,8 +2,9 @@
 
 ## Bundled templates
 
-The workload package includes C# and F# project templates and C# HTTP and timer
-trigger templates from `Workloads.Templates.DotNet` under `content/templates`.
+The workload package includes C# and F# project, HTTP trigger, and timer
+trigger templates from `Workloads.Templates.DotNet` under
+`content/templates/csharp` and `content/templates/fsharp`, respectively.
 Its generated `workload.json` declares that directory as `templateRoot` so the CLI
 template engine can discover the templates after workload installation.
 
@@ -37,7 +38,10 @@ Multiple projects there are an error. Configured `targetFiles` with no matches
 fail. Processing stops at the first failure. Framework references are unsupported.
 
 The dispatcher runs during template-based `func init` but is not yet wired into
-`func new`.
+`func new`. F# item templates emit `.fs` files and declare `.fsproj` package
+references. Include each generated file in a `Compile` item before `Program.fs`;
+the current post-action processors do not update F# source-file ordering.
+HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
 
 ## Target frameworks
 
