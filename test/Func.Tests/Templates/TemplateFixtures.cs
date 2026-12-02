@@ -42,18 +42,7 @@ internal static class TemplateFixtures
         dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider([dispatcher, .. components ?? [], JsonReaderComponent()], [], interaction));
-    }
-
-    /// <summary>
-    /// Creates the template JSON reader component that <c>AddTemplating</c> registers in production.
-    /// </summary>
-    public static ICoreTemplateComponent JsonReaderComponent()
-    {
-        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
-        component.InterfaceType.Returns(typeof(ITemplateJsonReader));
-        component.Instance.Returns(new TemplateJsonReader());
-        return component;
+            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction));
     }
 
     /// <summary>
@@ -160,7 +149,6 @@ internal static class TemplateFixtures
         string? binding = null,
         Guid? postActionId = null,
         string? constraints = null,
-        string? fragmentConstraints = null,
         string? extraOutput = null,
         string target = "./")
     {
@@ -181,14 +169,6 @@ internal static class TemplateFixtures
                 ]
                 """;
         string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
-        if (fragmentConstraints is not null)
-        {
-            constraintsJson += "\n  \"additionalConfigFiles\": [ \"extra.template.json\" ],";
-        }
-
-        (string Name, string Content)[] fragment = fragmentConstraints is null
-            ? []
-            : [("extra.template.json", $$"""{ "constraints": {{fragmentConstraints}} }""")];
         string templateDirectory = Path.Combine(packageDirectory, "project");
         WriteTemplate(
             Path.Combine(packageDirectory, "project-alternative"),
@@ -242,7 +222,7 @@ internal static class TemplateFixtures
             }
             """,
             ("FunctionsProject.txt", "net10.0"),
-            [("func.host.json", $$"""
+            ("func.host.json", $$"""
                 {
                   "symbolInfo": {
                     "TargetFramework": {
@@ -254,7 +234,7 @@ internal static class TemplateFixtures
                     "RemovedParameter": { "longName": "stale" }
                   }
                 }
-                """), .. fragment]);
+                """));
         File.WriteAllText(Path.Combine(templateDirectory, "Http.txt"), "HTTP function");
         File.WriteAllText(Path.Combine(templateDirectory, "Program.cs"), """
             var builder = FunctionsApplication.CreateBuilder(args);
