@@ -32,9 +32,11 @@ case-insensitive stack ID and attribute names, with exact attribute values, usin
 `Templater.EvaluateConstraintsAsync` calls `TemplateConstraintManager`; the CLI does not read template JSON itself.
 Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
 `TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
-After the dry run, it resolves each planned output path against the project folder (`.` and `..`, either separator)
-and rejects any path under `.func/` (any case) or outside the folder, with or without `--force`, before destination
-preparation.
+After the dry run, it checks each planned output path as written against the project folder (`.` and `..`, either
+separator) and rejects any path under `.func/` (any case) or outside the folder, with or without `--force`, before
+destination preparation, so before any cleanup or configuration write. The check does not follow links or junctions
+or resolve Windows short names such as `FUNC~1`. Limiting where templates can write, for `func init` and `func new`
+together, is a follow-up.
 A result without its own guidance, such as `NotEvaluated` for an unknown constraint type, and `func-stack` argument
 errors carry author guidance; unavailable facts carry init guidance. Native loading drops a constraint without `type`,
 so it is never evaluated. There is no legacy
