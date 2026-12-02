@@ -46,11 +46,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         Description = "Function name.",
     };
 
-    public Option<string?> TemplateOption { get; } = new("--template", "-t")
-    {
-        Description = "Template identity or short name.",
-    };
-
     public Option<bool> ForceOption { get; } = new("--force")
     {
         Description = "Overwrite files the template creates.",
@@ -95,7 +90,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         Arguments.Add(TemplateArgument);
         AddPathArgument();
         Options.Add(NameOption);
-        Options.Add(TemplateOption);
         Options.Add(ForceOption);
         Options.Add(NonInteractiveOption);
         Options.Add(ListOption);
@@ -115,18 +109,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
 
         bool json = outputMode == "json";
-        string? positionalTemplate = parseResult.GetValue(TemplateArgument)?.Trim();
-        string? optionTemplate = parseResult.GetValue(TemplateOption)?.Trim();
-        if (!string.IsNullOrEmpty(positionalTemplate) && !string.IsNullOrEmpty(optionTemplate)
-            && !string.Equals(positionalTemplate, optionTemplate, StringComparison.OrdinalIgnoreCase))
-        {
-            // The template argument comes before [path], so a bare path such as 'func new app -t X' also lands here.
-            WriteError(
-                $"The template is specified twice: '{positionalTemplate}' and --template '{optionTemplate}'. "
-                    + $"Specify it once; to also set the project path, use 'func new {optionTemplate} <path>'.");
-            return 1;
-        }
-
+        string? reference = parseResult.GetValue(TemplateArgument)?.Trim();
         WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
         if (!workingDirectory.Exists)
         {
@@ -204,7 +187,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             workingDirectory,
             new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language)));
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
-        string? reference = string.IsNullOrEmpty(positionalTemplate) ? optionTemplate : positionalTemplate;
         FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
         if (template is null)
         {
@@ -355,7 +337,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         reference = reference?.Trim();
         try
         {
-            // Validate every eligible item's host configuration even when --template names a single item.
+            // Validate every eligible item's host configuration even when the template argument names a single item.
             TemplateResolutionResult discovered = await templater.ListItemTemplatesAsync(language, cancellationToken);
             candidates = discovered.Templates;
             if (candidates.Count != 0 && !string.IsNullOrEmpty(reference))
