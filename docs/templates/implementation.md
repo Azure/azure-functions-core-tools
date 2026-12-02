@@ -56,8 +56,8 @@ by hand, and still refuses an initialized project. Completing a missing language
 or setup fails after the first write, the configuration stays and a plain rerun is refused; `--force` starts over.
 
 `IProjectStackConfiguration` owns attribute I/O: `Read` returns saved attributes in `ProjectStackSettings`, with a
-read error instead of an exception when they're malformed, and `CreateAsync` (whose attributes default to none) writes
-them.
+read error instead of an exception when they're malformed, and the `CreateAsync` overload that takes attributes writes
+them; the overload without attributes writes none.
 `ProjectConfigurationJsonProvider` drops only attributes from general startup configuration, so the standard
 JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
 `TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` exposes
