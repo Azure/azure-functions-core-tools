@@ -745,16 +745,19 @@ public class StartInitializationTests : IDisposable
         failed.RootElement.GetProperty("message").GetString().Should().Be("build failed");
     }
 
-    [Fact]
-    public async Task PlainRenderer_EmitsInitializationLogRecords()
+    [Theory]
+    [InlineData(FunctionsReportSeverity.Info, "[init] prepare  npm output")]
+    [InlineData(FunctionsReportSeverity.Warning, "WARNING: [init] prepare  npm output")]
+    [InlineData(FunctionsReportSeverity.Error, "ERROR: [init] prepare  npm output")]
+    public async Task PlainRenderer_EmitsInitializationLogRecordsBySeverity(FunctionsReportSeverity severity, string expected)
     {
         var interaction = new TestInteractionService();
         var renderer = new PlainStartInitializationRenderer(interaction);
-        var logEvent = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", FunctionsReportSeverity.Info);
+        var logEvent = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", severity);
 
         await renderer.OnEventAsync(logEvent, CancellationToken.None);
 
-        interaction.Lines.Should().Contain("[init] prepare  npm output");
+        interaction.Lines.Should().Contain(expected);
     }
 
     [Fact]
