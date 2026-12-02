@@ -96,7 +96,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
         using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
-        values.TryGetProperty("AzureWebJobsStorage", out _).Should().BeFalse();
+        values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
         File.Exists(Path.Combine(output, ".gitignore")).Should().BeFalse();
         Directory.Exists(Path.Combine(output, "local-settings")).Should().BeFalse();
@@ -238,7 +238,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
         using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
-        values.TryGetProperty("AzureWebJobsStorage", out _).Should().BeFalse();
+        values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
         Directory.Exists(Path.Combine(output, ".template.config")).Should().BeFalse();
         foreach (string file in Directory.EnumerateFiles(output))
