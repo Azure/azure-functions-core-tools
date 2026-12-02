@@ -38,7 +38,7 @@ internal sealed class ProcessRunner : IProcessRunner
             UseShellExecute = false,
 
             // A child writing directly to the CLI's console must stay attached to it.
-            CreateNoWindow = request.RedirectStandardOutput && request.RedirectStandardError,
+            CreateNoWindow = request.CreateNoWindow ?? (request.RedirectStandardOutput && request.RedirectStandardError),
         };
 
         if (request.ArgumentString is not null)

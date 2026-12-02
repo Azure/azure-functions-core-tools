@@ -26,6 +26,11 @@ internal sealed record ProcessRunRequest(
     /// </summary>
     public bool RedirectStandardError { get; init; } = true;
 
+    /// <summary>
+    /// Gets an override for whether the child process starts without a console window; when unset, the value is derived from output redirection.
+    /// </summary>
+    public bool? CreateNoWindow { get; init; }
+
     // Stdin can contain a private clipboard selection; diagnostic formatting must not expose it.
     public override string ToString() => $"{nameof(ProcessRunRequest)} {{ FileName = {FileName}, Timeout = {Timeout}, StandardInput = <redacted> }}";
 }

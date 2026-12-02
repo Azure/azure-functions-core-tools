@@ -86,7 +86,8 @@ public sealed class ProcessStartPostActionProcessorTests
                 && request.WorkingDirectory == _outputPath
                 && request.Timeout == Timeout.InfiniteTimeSpan
                 && request.RedirectStandardOutput
-                && request.RedirectStandardError),
+                && request.RedirectStandardError
+                && request.CreateNoWindow == false),
             TestContext.Current.CancellationToken);
         _interaction.Lines.Should().ContainInOrder(
             "Running command 'setup.cmd --flag \"quoted value\"'...", "SUCCESS: Command succeeded.");

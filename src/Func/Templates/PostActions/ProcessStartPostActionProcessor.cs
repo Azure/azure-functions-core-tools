@@ -61,6 +61,7 @@ internal sealed class ProcessStartPostActionProcessor(
             ArgumentString = arguments,
             RedirectStandardOutput = redirectStandardOutput,
             RedirectStandardError = redirectStandardError,
+            CreateNoWindow = false,
         };
 
         ProcessOutcome outcome;
