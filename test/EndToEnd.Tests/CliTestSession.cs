@@ -127,6 +127,7 @@ internal sealed class CliTestSession : IDisposable
         string[] inheritedVariables =
         [
             "PATH", "SystemRoot", "WINDIR", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "ALLUSERSPROFILE",
+            "DOTNET_ROOT",
         ];
         foreach (string name in inheritedVariables)
         {
@@ -150,7 +151,9 @@ internal sealed class CliTestSession : IDisposable
         startInfo.Environment["FUNC_CLI_TELEMETRY_OPTOUT"] = "1";
         startInfo.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         startInfo.Environment["DOTNET_GENERATE_ASPNET_CERTIFICATE"] = "false";
-        // A shared compiler can keep analyzer copies locked in the isolated temp directory on Windows.
+        // Build servers can keep assemblies in the isolated NuGet cache locked after the CLI exits.
+        startInfo.Environment["DOTNET_CLI_USE_MSBUILD_SERVER"] = "0";
+        startInfo.Environment["MSBUILDDISABLENODEREUSE"] = "1";
         startInfo.Environment["UseSharedCompilation"] = "false";
         startInfo.Environment["NO_COLOR"] = "1";
         // A fresh cache suppresses update network traffic and advisories.

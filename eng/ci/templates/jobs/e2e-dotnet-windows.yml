@@ -27,6 +27,9 @@ jobs:
 
   - powershell: |
       $ErrorActionPreference = 'Stop'
+      $dotnet = Get-Command dotnet.exe -CommandType Application | Select-Object -First 1
+      $env:DOTNET_ROOT = Split-Path -Parent $dotnet.Source
+      Write-Host "Using .NET installation for CLI subprocesses: $env:DOTNET_ROOT"
       $results = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'e2e-dotnet\results'
       New-Item -ItemType Directory -Path $results | Out-Null
       $testArgs = @('--project', '.\test\EndToEnd.Tests\EndToEnd.Tests.csproj', '-c', 'Release',
