@@ -4051,7 +4051,7 @@ public class InitCommandTests
         }
 
         ProjectStackConfiguration config = new(new PhysicalFileSystem(), new LocalSettingsProvider());
-        void VerifyConfig() => config.ReadAttributes(new DirectoryInfo(project))["model"].Should().Be("v4");
+        void VerifyConfig() => config.Read(new DirectoryInfo(project)).Attributes["model"].Should().Be("v4");
         FakeProjectInitializer initializer = new("python", [_python],
             onInitialize: (_, _) => VerifyConfig(), onConfigure: _ => VerifyConfig(),
             attributes: new Dictionary<string, string> { ["model"] = "v4" });
@@ -4108,7 +4108,7 @@ public class InitCommandTests
         attempts.Should().Be(1);
         File.ReadAllText(configPath).Should().Be(before);
         new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider())
-            .ReadAttributes(new DirectoryInfo(project))["model"].Should().Be("v4");
+            .Read(new DirectoryInfo(project)).Attributes["model"].Should().Be("v4");
         AssertExistingProjectRefused(nextLine);
         _interaction.Lines.Skip(nextLine).Any(line => line.Contains("\"additional\": \"certain\""))
             .Should().Be(detectsAdditionalFact, _interaction.AllOutput);
@@ -4131,7 +4131,7 @@ public class InitCommandTests
 
         result.Should().Be(0, _interaction.AllOutput);
         new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider())
-            .ReadAttributes(new DirectoryInfo(root.Path)).Should().BeEquivalentTo(detected);
+            .Read(new DirectoryInfo(root.Path)).Attributes.Should().BeEquivalentTo(detected);
         initializer.NewProjectContext.Should().BeNull();
         initializer.WasInvoked.Should().BeFalse();
         initializer.ConfigureCount.Should().Be(0);
@@ -4184,7 +4184,7 @@ public class InitCommandTests
         result.Should().Be(0, _interaction.AllOutput);
         ProjectStackConfiguration configuration = new(new PhysicalFileSystem(), new LocalSettingsProvider());
         configuration.Read(new DirectoryInfo(root.Path)).Language.Should().Be(_python.LanguageIdentifier);
-        configuration.ReadAttributes(new DirectoryInfo(root.Path)).Should().BeEmpty();
+        configuration.Read(new DirectoryInfo(root.Path)).Attributes.Should().BeEmpty();
         _interaction.Lines.Should().Contain(
             $"HINT: {CliConfigurationPathsOptions.ProjectConfigDisplayPath} doesn't record attributes detected in this " +
             "project, and func init doesn't add them to an existing project. To record them, add \"model\": \"v4\" " +
