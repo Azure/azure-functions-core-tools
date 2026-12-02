@@ -101,7 +101,8 @@ public sealed class AddReferencePostActionTests
         action.DiscoveryCalls.Should().Be(1);
         action.Calls.Should().BeEmpty();
         _reporter.Received(1).WriteLog(
-            Arg.Is<string>(message => message.Contains("targetFiles")), FunctionsReportSeverity.Error);
+            "Could not find a target to add the reference to.",
+            FunctionsReportSeverity.Error);
     }
 
     [Theory]

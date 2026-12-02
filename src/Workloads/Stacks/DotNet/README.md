@@ -16,14 +16,22 @@ glob patterns as a semicolon-delimited string or JSON array, following
 otherwise primary outputs are used. Targets resolving outside the output directory
 are rejected before any restore. No targets is a success.
 Every target is attempted even after a restore failure; cancellation propagates.
-The post-action reporter is currently a no-op, so restore output and detailed
-errors are discarded; the dispatcher still displays the template's manual
-instructions on failure.
+Restore output and detailed errors are streamed through the shared post-action
+reporter. The dispatcher also displays the template's manual instructions on
+failure.
 
-The post-action dispatcher is not yet wired into `func init` or `func new`.
-This registration and template declaration do not change their current behavior.
-Item-template package-reference actions are separate and are not implemented by
-the restore processor.
+The HTTP and timer trigger templates declare the standard add-reference post
+action (`B17581D1-C5C9-4489-8F0A-004BE667B814`) for their extension packages.
+The workload processes it for the same templates by running `dotnet add <target>
+package <id>` (with `--version` when set) or `dotnet add <target> reference
+<project>`. Targets come from `targetFiles` matches; if that argument is absent or blank, as in
+`dotnet new`, the single project file in the nearest directory at or above the
+output directory is used, filtered by the literal `projectFileExtensions`.
+Multiple projects there are an error. Configured `targetFiles` with no matches
+fail. Processing stops at the first failure. Framework references are unsupported.
+
+The dispatcher runs during template-based `func init` but is not yet wired into
+`func new`.
 
 ## Target frameworks
 

@@ -483,6 +483,17 @@ directory containing each matched `package.json`; process-start and non-zero
 exit failures are reported as restore failures so the template's manual
 instructions can be displayed.
 
+The .NET workload also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
+for the same templates, running `dotnet add <target> package <id> [--version <v>]`
+or `dotnet add <target> reference <project>`. When `targetFiles` is absent or
+blank, it follows `dotnet new`: it uses the single project file in the
+nearest directory at or above the output directory, filtered by the literal
+`projectFileExtensions` (compared ordinally). Project-file discovery uses the
+platform's file-name casing rules. Multiple projects in that
+directory are an error.
+Its project-reference handler resolves references to absolute paths, following
+template renames when the reference matches exactly one generated file.
+
 ### Selecting a Processor
 
 Implement `bool CanProcess(PostActionSelectionContext context)` to declare
@@ -532,9 +543,9 @@ to try another processor after possible side effects. Manual instructions and
 `continueOnError` apply as for other post-action failures. Predicate exceptions
 propagate just like unexpected execution exceptions.
 
-The dispatcher is not yet wired into `func init` or `func new`; registering a
-processor alone does not activate template-based generation. Dry runs never
-evaluate predicates or execute processors. Script permission policy remains deferred.
+The dispatcher runs during template-based `func init`, but is not yet wired into
+`func new`. Dry runs never evaluate predicates or execute processors. Script
+permission policy remains deferred.
 
 ## Reading Workload-Specific Options
 
