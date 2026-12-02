@@ -19,7 +19,7 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// </summary>
 /// <remarks>
 /// Project content is owned by the template, which also owns the meaning of every option after the project path. The
-/// selected stack contributes only non-scaffolding setup through
+/// selected stack can supply template values and contribute non-scaffolding setup through
 /// <see cref="IProjectInitializer.ConfigureProjectAsync"/>, and stack init options are never parsed in this flow.
 /// The stack and language are validated by <see cref="InitWorkflow.ResolveAsync"/> before this handler runs.
 /// </remarks>
@@ -152,6 +152,25 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         }
 
         InitContext context = new(request.WorkingDirectory, request.ProjectName, resolution.Language, request.Force);
+        IReadOnlyDictionary<string, string> values;
+        try
+        {
+            values = StackAttributeRules.Validate(await initializer.GetTemplateValuesAsync(context, cancellationToken), stackId);
+        }
+        catch (Exception ex) when (ex is ArgumentException || InitWorkflow.IsExpectedStackFailure(ex))
+        {
+            _workflow.Interaction.WriteError($"Couldn't get template values for stack '{stackId}': {ex.Message}");
+            return 1;
+        }
+
+        // Discovery may fall back to legacy init. Only create a new host when the selected template needs additional defaults.
+        using Templater? creation = values.Count == 0 ? null : _templaterFactory.Create(new TemplateEngineContext(
+            request.WorkingDirectory, new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, resolution.Attributes, values)));
+        if (creation is not null)
+        {
+            template = new FuncTemplateInfo(template.Template, template.HostData, creation.Settings);
+        }
+
         IProjectStack stack = resolution.Stack;
         string outputPath = request.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
@@ -210,7 +229,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return _workflow.ReportCreationFailed(request, DescribeCreationFailure(stack, template, result, parameters));
         }
 
-        PostActionExecutionStatus postActionStatus = await templater.ProcessPostActionsAsync(
+        PostActionExecutionStatus postActionStatus = await (creation ?? templater).ProcessPostActionsAsync(
             template, result, isDryRun: false, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (postActionStatus != PostActionExecutionStatus.Success)

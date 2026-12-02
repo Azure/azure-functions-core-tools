@@ -253,6 +253,33 @@ internal static class TemplateFixtures
         return packageDirectory;
     }
 
+    public static string WriteComputedValuesProjectPackage(string parentDirectory)
+    {
+        string package = Path.Combine(parentDirectory, "computed-values");
+        WriteTemplate(package, """
+            {
+              "identity": "Func.Tests.ComputedValues",
+              "name": "Computed values project",
+              "shortName": "func-test",
+              "tags": { "type": "project", "language": "test" },
+              "symbols": {
+                "PackageManager": {
+                  "type": "parameter", "datatype": "choice",
+                  "choices": [ { "choice": "pip" }, { "choice": "uv" } ]
+                },
+                "SuggestedManager": { "type": "bind", "binding": "host:func:stack:value:defaultPackageManager" },
+                "EffectiveManager": {
+                  "type": "generated", "generator": "coalesce", "replaces": "__MANAGER__",
+                  "parameters": { "sourceVariableName": "PackageManager", "fallbackVariableName": "SuggestedManager" }
+                },
+                "Version": { "type": "bind", "binding": "host:func:stack:value:version", "replaces": "__VERSION__" }
+              }
+            }
+            """, ("result.txt", "__MANAGER__:__VERSION__"),
+            ("func.host.json", """{ "symbolInfo": { "PackageManager": { "longName": "package-manager" } } }"""));
+        return package;
+    }
+
     /// <summary>
     /// Installs a folder package into the template engine settings at <paramref name="settingsLocation"/>.
     /// </summary>

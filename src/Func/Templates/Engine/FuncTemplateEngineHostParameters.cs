@@ -17,6 +17,8 @@ internal static class FuncTemplateEngineHostParameters
 
     public static string StackAttribute(string name) => StackAttributePrefix + name;
 
+    public static string StackValue(string name) => "func:stack:value:" + name;
+
     /// <summary>
     /// Resolved project root directory.
     /// </summary>

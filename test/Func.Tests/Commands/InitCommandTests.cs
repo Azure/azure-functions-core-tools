@@ -3893,6 +3893,72 @@ public class InitCommandTests
     }
 
     [Theory]
+    [InlineData(null, "uv")]
+    [InlineData("pip", "pip")]
+    public async Task Init_TemplateValues_UseComputedDefaultUnlessExplicitlyOverridden(string? requested, string expected)
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.Path, "home");
+        string project = Path.Combine(root.Path, "project");
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteComputedValuesProjectPackage(root.Path), Path.Combine(home, "templates"));
+        TemplateValuesInitializer initializer = new(new Dictionary<string, string> { ["DefaultPackageManager"] = "uv", ["Version"] = "3.13" });
+
+        int result = await RunInitAsync(project, [initializer], stack: "test", extraArgs: requested is null ? [] : ["--package-manager", requested],
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+        result.Should().Be(0, _interaction.AllOutput);
+        initializer.Calls.Should().ContainSingle().Which.Language.Should().Be(initializer.Stack.SupportedLanguages.Single());
+        File.ReadAllText(Path.Combine(project, "result.txt")).Should().Be($"{expected}:3.13");
+        using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(project, ".func", "config.json")));
+        using var expectedConfig = JsonDocument.Parse("""{ "stack": { "runtime": "test" } }""");
+        JsonElement.DeepEquals(config.RootElement, expectedConfig.RootElement).Should().BeTrue(config.RootElement.GetRawText());
+    }
+
+    [Theory]
+    [InlineData("bad-name", "ok", false)]
+    [InlineData("Version", "bad value", true)]
+    public async Task Init_InvalidTemplateValues_LeaveDestinationUntouched(string key, string value, bool force)
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.Path, "home");
+        string project = Path.Combine(root.Path, "project");
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteComputedValuesProjectPackage(root.Path), Path.Combine(home, "templates"));
+        if (force)
+        {
+            Directory.CreateDirectory(project);
+            File.WriteAllText(Path.Combine(project, "keep"), "original");
+        }
+
+        TemplateValuesInitializer initializer = new(new Dictionary<string, string> { [key] = value });
+        int result = await RunInitAsync(project, [initializer], stack: "test", force: force, templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+        result.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("template values for stack 'test'").And.Contain(key);
+        if (force)
+        {
+            Directory.GetFileSystemEntries(project).Should().Equal(Path.Combine(project, "keep"));
+            File.ReadAllText(Path.Combine(project, "keep")).Should().Be("original");
+        }
+        else
+        {
+            Directory.Exists(project).Should().BeFalse();
+        }
+    }
+
+    [Fact]
+    public async Task Init_LegacyCreation_DoesNotRequestTemplateValues()
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        TemplateValuesInitializer initializer = new(new Dictionary<string, string> { ["invalid-name"] = "invalid value" });
+
+        int result = await RunInitAsync(root.Path, [initializer], stack: "test");
+
+        result.Should().Be(0, _interaction.AllOutput);
+        initializer.WasInvoked.Should().BeTrue();
+        initializer.Calls.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
@@ -4310,7 +4376,7 @@ public class InitCommandTests
             => Task.FromResult(attributes ?? ReadOnlyDictionary<string, string>.Empty);
     }
 
-    private sealed class FakeProjectInitializer(
+    private class FakeProjectInitializer(
         string stack,
         LanguageDescriptor[]? supportedLanguages = null,
         Func<IInitOptionRegistry, IReadOnlyList<Option>>? optionFactory = null,
@@ -4359,6 +4425,17 @@ public class InitCommandTests
             ConfigureCount++;
             onConfigure?.Invoke(context);
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TemplateValuesInitializer(IReadOnlyDictionary<string, string> values) : FakeProjectInitializer("test"), IProjectInitializer
+    {
+        public List<InitContext> Calls { get; } = [];
+
+        public Task<IReadOnlyDictionary<string, string>> GetTemplateValuesAsync(InitContext context, CancellationToken cancellationToken)
+        {
+            Calls.Add(context);
+            return Task.FromResult(values);
         }
     }
 
