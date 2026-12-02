@@ -30,8 +30,8 @@ output directory is used, filtered by the literal `projectFileExtensions`.
 Multiple projects there are an error. Configured `targetFiles` with no matches
 fail. Processing stops at the first failure. Framework references are unsupported.
 
-The dispatcher runs during template-based `func init` but is not yet wired into
-`func new`.
+Template-based `func init` and `func new` both run these post actions after the
+template's files are created.
 
 ## Target frameworks
 
