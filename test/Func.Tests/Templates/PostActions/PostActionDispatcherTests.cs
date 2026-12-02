@@ -66,7 +66,8 @@ public sealed class PostActionDispatcherTests : IDisposable
         ITemplateCreationResult result = CreateResult([]);
         result.CreationResult.Returns((ICreationResult?)null);
 
-        Func<Task> act = () => _dispatcher.ProcessAsync(_templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+        Func<Task> act = () => _dispatcher.ProcessAsync(
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<ArgumentException>();
     }
@@ -77,7 +78,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         ITemplateCreationResult result = CreateResult([]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Success);
         _interaction.ReceivedCalls().Should().BeEmpty();
@@ -90,7 +91,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         ITemplateCreationResult result = CreateResult([], dryRunActions: [action]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: true, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: true, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Success);
         _interaction.Received().WriteLine("Action would have been taken automatically:");
@@ -105,7 +106,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         ITemplateCreationResult result = CreateResult([action]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Success);
         await _processor.Received(1).ProcessAsync(
@@ -128,7 +129,7 @@ public sealed class PostActionDispatcherTests : IDisposable
             [CreateAction(_knownActionId, description: "Restore packages", instructions: "Do it by hand.")]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.Received().WriteError("Post action failed.");
@@ -143,7 +144,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         ITemplateCreationResult result = CreateResult([CreateAction(_knownActionId, description: "Restore packages")]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.Received().WriteError("Post action failed.");
@@ -159,7 +160,7 @@ public sealed class PostActionDispatcherTests : IDisposable
             [CreateAction(unknown, description: "Add a package", instructions: "Add the package yourself.")]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.Received().WriteError($"Post action '{unknown}' is not supported.");
@@ -173,7 +174,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         ITemplateCreationResult result = CreateResult([CreateAction(Guid.NewGuid())]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.DidNotReceive().WriteLine(Arg.Is<string>(text => text.StartsWith("Manual instructions", StringComparison.Ordinal)));
@@ -187,7 +188,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         ITemplateCreationResult result = CreateResult([action]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.Received().WriteLine("Manual instructions: Complete this action manually.");
@@ -200,7 +201,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         ITemplateCreationResult result = CreateResult([CreateAction(Guid.NewGuid()), CreateAction(_knownActionId)]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         await _processor.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
@@ -213,7 +214,7 @@ public sealed class PostActionDispatcherTests : IDisposable
             [CreateAction(Guid.NewGuid(), continueOnError: true), CreateAction(_knownActionId)]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         await _processor.ReceivedWithAnyArgs(1).ProcessAsync(default!, TestContext.Current.CancellationToken);
@@ -226,7 +227,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         using CancellationTokenSource cts = new();
         await cts.CancelAsync();
 
-        Func<Task> act = () => _dispatcher.ProcessAsync(_templater, _template, result, isDryRun: false, cts.Token);
+        Func<Task> act = () => _dispatcher.ProcessAsync(_templater, _template, result, isDryRun: false, allowRunScripts: null, cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         await _processor.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
@@ -253,7 +254,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         ITemplateCreationResult result = CreateResult([action], dryRunActions: [action]);
 
         PostActionExecutionStatus status = await templater.ProcessPostActionsAsync(
-            _template, result, isDryRun, TestContext.Current.CancellationToken);
+            _template, result, isDryRun, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(expectedSuccess ? PostActionExecutionStatus.Success : PostActionExecutionStatus.Failure);
         if (isDryRun)
@@ -273,7 +274,7 @@ public sealed class PostActionDispatcherTests : IDisposable
     public void ProcessPostActionsAsync_MissingDispatcher_Throws()
     {
         Action act = () => _templater.ProcessPostActionsAsync(
-            _template, CreateResult([]), isDryRun: false, TestContext.Current.CancellationToken);
+            _template, CreateResult([]), isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*AddTemplating*");
     }
@@ -282,7 +283,7 @@ public sealed class PostActionDispatcherTests : IDisposable
     public void ProcessPostActionsAsync_NullTemplater_Throws()
     {
         Action act = () => ((Templater)null!).ProcessPostActionsAsync(
-            _template, CreateResult([]), isDryRun: false, TestContext.Current.CancellationToken);
+            _template, CreateResult([]), isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("templater");
     }
@@ -291,7 +292,7 @@ public sealed class PostActionDispatcherTests : IDisposable
     public void ProcessPostActionsAsync_NullCreationResult_Throws()
     {
         Action act = () => _templater.ProcessPostActionsAsync(
-            _template, null!, isDryRun: false, TestContext.Current.CancellationToken);
+            _template, null!, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("creationResult");
     }
@@ -300,7 +301,7 @@ public sealed class PostActionDispatcherTests : IDisposable
     public void ProcessPostActionsAsync_NullTemplate_Throws()
     {
         Action act = () => _templater.ProcessPostActionsAsync(
-            null!, CreateResult([]), isDryRun: false, TestContext.Current.CancellationToken);
+            null!, CreateResult([]), isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("template");
     }
