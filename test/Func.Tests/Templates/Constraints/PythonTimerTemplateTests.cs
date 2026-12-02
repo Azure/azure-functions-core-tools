@@ -41,15 +41,20 @@ public sealed class PythonTimerTemplateTests : IAsyncDisposable
     [InlineData("v2", Status.Allowed)]
     [InlineData("v1", Status.Restricted)]
     [InlineData(null, Status.NotEvaluated)]
-    public async Task Timer_EvaluatesShippedConstraint(string? model, Status expected)
+    public async Task HttpAndTimer_RequirePythonV2(string? model, Status expected)
     {
         using Templater templater = CreateTemplater(model);
-        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates
-            .Single(value => value.Identity == Identity);
-
-        var result = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
-
-        result.Should().ContainSingle().Which.EvaluationStatus.Should().Be(expected);
+        TemplateSelection selection = await templater.SelectTemplatesAsync("item", null, TestContext.Current.CancellationToken);
+        if (expected == Status.Allowed)
+        {
+            selection.Available.Templates.Select(template => template.ShortName).Should().BeEquivalentTo(["httptrigger", "timertrigger"]);
+        }
+        else
+        {
+            selection.Available.Templates.Should().BeEmpty();
+            selection.Excluded.Select(template => template.Match.Info.ShortNameList.Single()).Should().BeEquivalentTo(["httptrigger", "timertrigger"]);
+            selection.Excluded.Should().AllSatisfy(template => template.Reason.Should().Contain(expected.ToString()).And.Contain("programmingModel"));
+        }
     }
 
     [Fact]

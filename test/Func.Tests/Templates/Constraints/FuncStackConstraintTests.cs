@@ -11,6 +11,7 @@ using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
+using Microsoft.TemplateEngine.Edge;
 using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
 using Status = Microsoft.TemplateEngine.Abstractions.Constraints.TemplateConstraintResult.Status;
@@ -63,7 +64,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         using Templater templater = CreateTemplater(stack, attributes);
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
 
-        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+        var results = await EvaluateAsync(templater, template);
 
         var result = results.Should().ContainSingle().Subject;
         result.EvaluationStatus.Should().Be(expected);
@@ -91,7 +92,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         using Templater templater = CreateTemplater("node", new Dictionary<string, string> { ["programmingModel"] = "v3" });
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
 
-        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+        var results = await EvaluateAsync(templater, template);
 
         results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(Status.Allowed);
     }
@@ -112,7 +113,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         using Templater templater = CreateTemplater("node");
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
 
-        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+        var results = await EvaluateAsync(templater, template);
 
         var result = results.Should().ContainSingle().Subject;
         result.EvaluationStatus.Should().Be(Status.NotEvaluated);
@@ -132,7 +133,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         using Templater templater = CreateTemplater("node");
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
 
-        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+        var results = await EvaluateAsync(templater, template);
 
         results.Should().Contain(result => result.EvaluationStatus == expected);
         results.Should().NotContain(result => result.EvaluationStatus == Status.NotEvaluated);
@@ -166,7 +167,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         using Templater templater = CreateTemplater("node", new Dictionary<string, string> { ["programmingModel"] = "v4" });
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
 
-        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+        var results = await EvaluateAsync(templater, template);
 
         results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(Status.Allowed);
     }
@@ -181,7 +182,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         using Templater templater = CreateTemplater(stack);
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
 
-        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+        var results = await EvaluateAsync(templater, template);
 
         results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(expected);
     }
@@ -253,6 +254,12 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         var directory = WorkingDirectory.FromExplicit(Path.Combine(_root.Path, "project"));
         TemplateEngineProjectContext? project = stack is null ? null : new(directory, stack, attributes: attributes);
         return _services.GetRequiredService<ITemplaterFactory>().Create(new(directory, project));
+    }
+
+    private static async Task<IReadOnlyList<TemplateConstraintResult>> EvaluateAsync(Templater templater, FuncTemplateInfo template)
+    {
+        using TemplateConstraintManager manager = new(templater.Settings);
+        return (await manager.EvaluateConstraintsAsync([template.Template], TestContext.Current.CancellationToken)).Single().Result;
     }
 
     private void WriteTemplate(

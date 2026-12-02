@@ -60,28 +60,29 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
-    public async Task ListProjectTemplatesAsync_UsesEngineTypeAndLanguageFilters()
+    public async Task SelectTemplatesAsync_RejectsProjectWithoutStackDeclaration()
     {
         string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
         await TemplateFixtures.InstallAsync(packageDirectory, _hive);
-        using Templater templater = CreateTemplater();
+        using Templater templater = CreateTemplater("python", "python");
 
-        TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
+        TemplateSelection result = await templater.SelectTemplatesAsync("project", null, CancellationToken.None);
 
-        result.Templates.Select(template => template.Identity).Should().Equal(TemplateFixtures.ProjectTemplateIdentity);
+        result.Available.Templates.Should().BeEmpty();
+        result.Excluded.Should().ContainSingle().Which.Reason.Should().Contain(TemplateFixtures.ProjectTemplateIdentity).And.Contain("No stack is declared");
     }
 
     [Fact]
-    public async Task ListItemTemplatesAsync_UsesEngineTypeAndLanguageFilters()
+    public async Task SelectTemplatesAsync_UsesEngineTypeAndLanguageFilters()
     {
         await TemplateFixtures.InstallAsync(TemplateFixtures.WriteBasicPackage(_root), _hive);
         string functions = Path.Combine(_root, "functions");
         TemplateFixtures.WriteFunctionTemplate(functions, "Func.Tests.Http.CSharp", "C#");
         TemplateFixtures.WriteFunctionTemplate(functions, "Func.Tests.Http.FSharp", "F#");
         await TemplateFixtures.InstallAsync(functions, _hive);
-        using Templater templater = CreateTemplater();
+        using Templater templater = CreateTemplater("dotnet", "C#");
 
-        TemplateResolutionResult result = await templater.ListItemTemplatesAsync("C#", CancellationToken.None);
+        TemplateResolutionResult result = (await templater.SelectTemplatesAsync("item", null, CancellationToken.None)).Available;
 
         result.Templates.Select(template => template.Identity).Should().Equal("Func.Tests.Http.CSharp");
         result.Matches[result.Templates[0]].MatchDisposition.Should()
@@ -90,16 +91,16 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
-    public async Task MatchItemTemplatesAsync_IdentityWinsOverAmbiguousShortName()
+    public async Task SelectTemplatesAsync_IdentityWinsOverAmbiguousShortName()
     {
         string functions = Path.Combine(_root, "functions");
         TemplateFixtures.WriteFunctionTemplate(functions, "Func.A", "C#", name: "shared", shortName: "shared");
         TemplateFixtures.WriteFunctionTemplate(functions, "Func.B", "C#", shortName: "shared");
         TemplateFixtures.WriteFunctionTemplate(functions, "shared", "C#", shortName: "third");
         await TemplateFixtures.InstallAsync(functions, _hive);
-        using Templater templater = CreateTemplater();
+        using Templater templater = CreateTemplater("dotnet", "C#");
 
-        TemplateResolutionResult result = await templater.MatchItemTemplatesAsync("C#", "SHARED", TestContext.Current.CancellationToken);
+        TemplateResolutionResult result = (await templater.SelectTemplatesAsync("item", "SHARED", TestContext.Current.CancellationToken)).Available;
 
         FuncTemplateInfo winner = result.Templates.Should().ContainSingle().Subject;
         winner.Identity.Should().Be("shared");
@@ -108,15 +109,15 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
-    public async Task MatchItemTemplatesAsync_ReturnsBothExactShortNamesWithNativeMatchDetails()
+    public async Task SelectTemplatesAsync_ReturnsBothExactShortNamesWithNativeMatchDetails()
     {
         string functions = Path.Combine(_root, "functions");
         TemplateFixtures.WriteFunctionTemplate(functions, "Func.A", "C#", name: "http");
         TemplateFixtures.WriteFunctionTemplate(functions, "Func.B", "C#");
         await TemplateFixtures.InstallAsync(functions, _hive);
-        using Templater templater = CreateTemplater();
+        using Templater templater = CreateTemplater("dotnet", "C#");
 
-        TemplateResolutionResult result = await templater.MatchItemTemplatesAsync("C#", "HTTP", TestContext.Current.CancellationToken);
+        TemplateResolutionResult result = (await templater.SelectTemplatesAsync("item", "HTTP", TestContext.Current.CancellationToken)).Available;
 
         result.Templates.Select(template => template.Identity).Should().BeEquivalentTo(["Func.A", "Func.B"]);
         result.Templates.Should().AllSatisfy(template => result.Matches[template].MatchDisposition.Should()
@@ -126,13 +127,13 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
-    public async Task ListProjectTemplatesAsync_ReturnsMultipleApplicableTemplates()
+    public async Task SelectTemplatesAsync_ReturnsMultipleApplicableTemplates()
     {
         string packageDirectory = TemplateFixtures.WriteInitProjectPackage(_root);
         await TemplateFixtures.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
-        TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
+        TemplateResolutionResult result = (await templater.SelectTemplatesAsync("project", null, CancellationToken.None)).Available;
 
         result.Templates.Select(template => template.Identity).Should().BeEquivalentTo(
             TemplateFixtures.InitProjectTemplateIdentity,
@@ -140,13 +141,13 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
-    public async Task ListProjectTemplatesAsync_KeepsEachCandidatesNativeMatchDetails()
+    public async Task SelectTemplatesAsync_KeepsEachCandidatesNativeMatchDetails()
     {
         string packageDirectory = TemplateFixtures.WriteInitProjectPackage(_root);
         await TemplateFixtures.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
-        TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
+        TemplateResolutionResult result = (await templater.SelectTemplatesAsync("project", null, CancellationToken.None)).Available;
 
         result.Templates.Should().HaveCount(2);
         result.Matches.Should().HaveCount(2);
@@ -502,13 +503,16 @@ public sealed class TemplaterTests : IDisposable
 
     private async Task<FuncTemplateInfo> GetInitProjectTemplateAsync(Templater templater)
     {
-        TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
+        TemplateResolutionResult result = (await templater.SelectTemplatesAsync("project", null, CancellationToken.None)).Available;
         return result.Templates.Single(template => template.Identity == TemplateFixtures.InitProjectTemplateIdentity);
     }
 
-    private Templater CreateTemplater()
-        => new(Context(), _hive,
+    private Templater CreateTemplater(string stack = "python", string language = "python")
+    {
+        var directory = WorkingDirectory.FromExplicit(_root);
+        return new(new(directory, new(directory, stack, language)), _hive,
             new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
+    }
 
     private Templater CreateWorkloadTemplater(IWorkloadProvider provider)
     {

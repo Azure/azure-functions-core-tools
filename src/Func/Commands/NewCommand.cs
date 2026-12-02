@@ -353,35 +353,27 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         bool canPrompt,
         CancellationToken cancellationToken)
     {
-        ProjectTemplateSelection selection;
+        TemplateSelection selection;
         reference = reference?.Trim();
         try
         {
-            selection = await templater.FindApplicableItemsAsync(cancellationToken);
+            selection = await templater.SelectTemplatesAsync("item", reference, cancellationToken);
         }
-        catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException
-            or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             WriteError(ex.Message);
             return null;
         }
 
-        IReadOnlyList<FuncTemplateInfo> candidates = selection.Available;
-        // An exact identity is unambiguous even when excluded; don't silently substitute another template's alias.
-        bool exactIdentity = selection.DiscoveredIdentities.Contains(reference, StringComparer.OrdinalIgnoreCase);
-        bool Matches(ITemplateInfo candidate) => exactIdentity
-            ? string.Equals(candidate.Identity, reference, StringComparison.OrdinalIgnoreCase)
-            : candidate.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase);
-
-        FuncTemplateInfo[] matches = [.. candidates.Where(Matches)];
+        IReadOnlyList<FuncTemplateInfo> candidates = selection.Available.Templates;
         List<string> rejections = [];
         foreach (ExcludedTemplate excluded in selection.Excluded)
         {
-            if (matches.Length == 0 && !string.IsNullOrEmpty(reference) && Matches(excluded.Template))
+            if (candidates.Count == 0 && excluded.MatchesReference)
             {
                 rejections.Add(excluded.Reason);
             }
-            else if (excluded.BrokenHost)
+            else if (excluded.HostFileError)
             {
                 _interaction.WriteWarning(excluded.Reason);
             }
@@ -395,21 +387,24 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         if (candidates.Count == 0)
         {
+            foreach (ExcludedTemplate excluded in selection.Excluded.Where(candidate => !candidate.HostFileError))
+            {
+                WriteError(excluded.Reason);
+            }
+
             WriteError($"No function item templates are available for this {projectLabel} project.");
             return null;
         }
 
         if (!string.IsNullOrEmpty(reference))
         {
-            if (matches is [var match])
+            if (!selection.UnknownItem && candidates is [var match])
             {
                 return match;
             }
 
-            bool noMatch = matches.Length == 0;
-            string identities = string.Join(", ", (noMatch ? candidates : matches)
-                .Select(template => template.Identity).Order(StringComparer.Ordinal));
-            WriteError(noMatch
+            string identities = string.Join(", ", candidates.Select(template => template.Identity).Order(StringComparer.Ordinal));
+            WriteError(selection.UnknownItem
                 ? $"No function item template '{reference}' is available for this {projectLabel} project. "
                     + $"Available templates: {identities}."
                 : $"Multiple function item templates match '{reference}': {identities}. "

@@ -285,18 +285,28 @@ public sealed class NewCommandTests : IDisposable
                 + "so no function item template can be selected.");
     }
 
-    [Fact]
-    public async Task Template_PrefersIdentityOverShortName()
+    [Theory]
+    [InlineData("dotnet", 0)]
+    [InlineData("other", 1)]
+    public async Task Template_PrefersIdentityOverShortNameEvenWhenExcluded(string stack, int expectedExit)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
-        TemplateFixtures.WriteFunctionTemplate(_packages, "http", "C#", name: "Exact", shortName: "exact");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "http", "C#", name: "Exact", shortName: "exact", stack: stack);
         await InstallAsync();
         ResolveProject();
 
         int exitCode = await RunAsync(CreateCommand(), "--template", " HTTP ", "--name", "Orders");
 
-        exitCode.Should().Be(0, _interaction.AllOutput);
-        _interaction.Lines[0].Should().Be("SUCCESS: Created function 'Orders' from template 'http'.");
+        exitCode.Should().Be(expectedExit, _interaction.AllOutput);
+        if (expectedExit == 0)
+        {
+            _interaction.Lines[0].Should().Be("SUCCESS: Created function 'Orders' from template 'http'.");
+        }
+        else
+        {
+            _interaction.AllOutput.Should().Contain("Template 'http'").And.Contain("requires a 'other' project");
+            AssertOnlyProjectConfig();
+        }
     }
 
     [Theory]
@@ -580,10 +590,15 @@ public sealed class NewCommandTests : IDisposable
             {
                 "list" => "Available templates: current, http.",
                 "old" => "'model' = 'old'; this project has 'current'",
-                "unknown" => "Report this to the template author.",
+                "unknown" => "If the project uses it, add \"absent\": \"current\"",
                 "foreign" => "'other'",
                 _ => "tags.stack",
             });
+            if (selection == "unknown")
+            {
+                interaction.AllOutput.Should().NotContain("Report this to the template author.");
+            }
+
             AssertOnlyProjectConfig();
         }
     }

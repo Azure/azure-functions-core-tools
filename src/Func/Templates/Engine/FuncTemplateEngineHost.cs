@@ -29,6 +29,9 @@ internal class FuncTemplateEngineHost(
 
     private readonly TemplateEngineContext _context = context ?? throw new ArgumentNullException(nameof(context));
 
+    /// <summary>
+    /// The resolved project facts used by CLI-owned engine components, or null outside a project.
+    /// </summary>
     public TemplateEngineProjectContext? Project => _context.Project;
 
     /// <summary>

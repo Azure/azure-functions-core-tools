@@ -43,15 +43,20 @@ public sealed class NodeTimerTemplateTests : IAsyncDisposable
     [InlineData("TypeScript", "v4", Status.Allowed)]
     [InlineData("TypeScript", "v3", Status.Restricted)]
     [InlineData("TypeScript", null, Status.NotEvaluated)]
-    public async Task Timer_EvaluatesShippedConstraint(string language, string? model, Status expected)
+    public async Task HttpAndTimer_RequireNodeV4(string language, string? model, Status expected)
     {
         using Templater templater = CreateTemplater(language, model);
-        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates
-            .Single(value => value.Identity == $"Azure.Functions.Cli.Node.TimerTrigger.{language}");
-
-        var result = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
-
-        result.Should().ContainSingle().Which.EvaluationStatus.Should().Be(expected);
+        TemplateSelection selection = await templater.SelectTemplatesAsync("item", null, TestContext.Current.CancellationToken);
+        if (expected == Status.Allowed)
+        {
+            selection.Available.Templates.Select(template => template.ShortName).Should().BeEquivalentTo(["httptrigger", "timertrigger"]);
+        }
+        else
+        {
+            selection.Available.Templates.Should().BeEmpty();
+            selection.Excluded.Select(template => template.Match.Info.ShortNameList.Single()).Should().BeEquivalentTo(["httptrigger", "timertrigger"]);
+            selection.Excluded.Should().AllSatisfy(template => template.Reason.Should().Contain(expected.ToString()).And.Contain("programmingModel"));
+        }
     }
 
     [Theory]

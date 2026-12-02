@@ -369,7 +369,7 @@ public class InitCommandTests
             exitCode.Should().Be(1);
             initializer.WasInvoked.Should().BeFalse();
             Directory.Exists(output).Should().BeFalse();
-            _interaction.Lines.Should().Contain(line => line.Contains("Expected one default project template"));
+            _interaction.Lines.Last().Should().Contain("No default project template 'func-python' applies").And.NotContain("Matching templates");
         }
         finally
         {
@@ -1410,7 +1410,7 @@ public class InitCommandTests
                 workingDirectory, new TemplateEngineProjectContext(workingDirectory, "dotnet", "C#"))))
             {
                 IReadOnlyList<FuncTemplateInfo> candidates =
-                    (await templater.ListProjectTemplatesAsync("C#", TestContext.Current.CancellationToken)).Templates;
+                    (await templater.SelectTemplatesAsync("project", "func-dotnet", TestContext.Current.CancellationToken)).Available.Templates;
                 candidates.Should().ContainSingle(template => template.ShortNameList.Contains("func-dotnet"))
                     .Which.Identity.Should().Be("Azure.Functions.Cli.DotNet.Project.CSharp");
             }
@@ -4021,6 +4021,7 @@ public class InitCommandTests
     [InlineData("neither", false, false)]
     [InlineData("neither", true, false)]
     [InlineData("second", false, true)]
+    [InlineData("neither", true, true)]
     public async Task Init_FiltersDefaultCandidatesBeforePreparingDestination(string model, bool force, bool broken)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
@@ -4047,7 +4048,15 @@ public class InitCommandTests
         if (model == "neither")
         {
             result.Should().Be(1);
-            _interaction.AllOutput.Should().Contain("'model' = 'first'").And.Contain("'model' = 'second'");
+            _interaction.AllOutput.Should().Contain("'model' = 'second'").And.NotContain("Matching templates");
+            if (broken)
+            {
+                _interaction.Lines.Should().ContainSingle(line => line.StartsWith("ERROR:") && line.Contains("func.host.json"));
+            }
+            else
+            {
+                _interaction.AllOutput.Should().Contain("'model' = 'first'");
+            }
             Directory.EnumerateFileSystemEntries(project).Should().Equal(Path.Combine(project, "keep.txt"));
             File.ReadAllText(Path.Combine(project, "keep.txt")).Should().Be("keep");
         }
@@ -4066,7 +4075,8 @@ public class InitCommandTests
     [Theory]
     [InlineData("""{"stack":{"type":"func-stack","args":{"name":"python","version":"v4"}}}""", "Unknown argument 'version'")]
     [InlineData("""{"stack":{"type":"func-unknown","args":{"name":"python"}}}""", "(NotEvaluated)")]
-    public async Task Init_MalformedProjectConstraint_BlocksWithoutLegacyFallback(string constraints, string expectedError)
+    [InlineData("""{"stack":{"type":"func-stack","args":{"name":"node"}}}""", "(Restricted)")]
+    public async Task Init_ExcludedDefault_ExplainsFailureWithoutLegacyFallback(string constraints, string expectedError)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string home = Path.Combine(root.Path, "home");
@@ -4083,6 +4093,11 @@ public class InitCommandTests
 
         result.Should().Be(1, _interaction.AllOutput);
         _interaction.AllOutput.Should().Contain(expectedError).And.Contain("Report this to the template author.");
+        _interaction.Lines.Last().Should().Contain("No default project template 'func-python' applies").And.NotContain("Matching templates");
+        if (expectedError == "(Restricted)")
+        {
+            _interaction.Lines.Last().Should().EndWith("Report this to the template author.");
+        }
         initializer.WasInvoked.Should().BeFalse();
         initializer.ConfigureCount.Should().Be(0);
         Directory.Exists(project).Should().BeFalse();

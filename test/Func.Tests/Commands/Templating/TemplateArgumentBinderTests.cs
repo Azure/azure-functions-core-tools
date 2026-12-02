@@ -71,11 +71,11 @@ public sealed class TemplateArgumentBinderTests : IDisposable
     {
         string hive = Path.Combine(_root, "hive");
         await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(_root), hive);
+        var directory = WorkingDirectory.FromExplicit(_root);
         using Templater templater = new(
-            new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
+            new TemplateEngineContext(directory, new(directory, "python", "python")),
             hive,
             new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
-        TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
-        return result.Templates.Single(template => template.Identity == TemplateFixtures.InitProjectTemplateIdentity);
+        return (await templater.SelectTemplatesAsync("project", "func-python", CancellationToken.None)).Available.Templates.Single();
     }
 }

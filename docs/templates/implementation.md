@@ -53,7 +53,10 @@ No separate constraint catalog, resolver, or evaluator is introduced.
 
 `AddTemplating` registers `FuncStackConstraintFactory` through `AddTemplateComponent`. Its constraint compares the
 case-insensitive stack ID and attribute names, with exact attribute values, using the typed project on `FuncTemplateEngineHost`.
-`Templater` submits candidates to `TemplateConstraintManager` in one batch; the CLI does not read template JSON itself.
+`Templater.SelectTemplatesAsync` uses the engine's type, language and reference filters, and submits candidates to
+`TemplateConstraintManager` in one batch. Item references match an exact identity before a short name; init requests the
+`func-{stack}` short name. The caller decides what to do with the matches. This path requires a resolved stack and language;
+listing outside a project is a separate mode for `func templates list` (#6050).
 Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
 `TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
 After the dry run, it checks each planned output path as written against the project folder (`.` and `..`, either
@@ -61,7 +64,9 @@ separator) and rejects any path under `.func/` (any case) or outside the folder,
 destination preparation, so before any cleanup or configuration write. The check does not follow links or junctions
 or resolve Windows short names such as `FUNC~1`. Limiting where templates can write, for `func init` and `func new`
 together, is a follow-up.
-`NotEvaluated` carries author guidance in addition to any action suggested by the constraint. Native loading drops a constraint without `type`,
+`NotEvaluated` without its own guidance (for example an unknown constraint type) and malformed `func-stack` arguments
+carry author guidance. Missing facts keep the constraint's own guidance: initialize the project or add the missing attribute.
+Native loading drops a constraint without `type`,
 so it is never evaluated. There is no legacy
 fallback after a project template has been selected, and `--force` does not bypass constraints.
 
@@ -97,14 +102,15 @@ The Node initializer returns `programmingModel: "v4"` for new JavaScript and Typ
 Detection recognizes `@azure/functions` major 4 in `dependencies` or `devDependencies`: exact numeric versions,
 simple caret/tilde ranges, and `4`, `4.x`, or `4.*`. Other ranges, prereleases, conflicting declarations, and
 missing dependencies stay unknown rather than guessing. Invalid JSON reports the package path and a correction.
-Both shipped Node Timer item templates require this attribute. Other Node items are unchanged in this slice.
+The JavaScript and TypeScript HTTP and Timer items all require `programmingModel: "v4"`.
 
 The Python initializer returns `programmingModel: "v2"` for new projects from `GetNewProjectAttributesAsync`.
 Detection requires `function_app.py` and no `function.json` anywhere in the project; a linked entry keeps the result
 unknown instead of following it.
 I/O failures remain visible, and directory traversal honors cancellation.
-The existing shipped Python Timer item requires only `programmingModel: "v2"` in addition to the Python stack ID.
-It does not constrain the interpreter version.
+The shipped Python HTTP and Timer items require `programmingModel: "v2"` in addition to the Python stack ID;
+neither constrains the interpreter version. Without a recorded `programmingModel`, these Node and Python items are
+blocked with guidance to add the attribute if it matches the project. Non-destructive repair through `func init` is tracked in #5969.
 
 The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter;
 `func new` binds them like any other template-owned option, but Python item creation is not yet qualified.

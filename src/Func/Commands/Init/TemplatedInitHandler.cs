@@ -82,43 +82,48 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             request.WorkingDirectory,
             new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, resolution.Attributes)));
         string defaultShortName = $"func-{stackId}";
-        ProjectTemplateSelection selection;
+        TemplateSelection selection;
         try
         {
-            selection = await templater.FindApplicableDefaultsAsync(defaultShortName, cancellationToken);
+            selection = await templater.SelectTemplatesAsync("project", defaultShortName, cancellationToken);
         }
-        catch (Exception ex)
-            when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             _workflow.Interaction.WriteError(ex.Message);
             return 1;
         }
 
-        if (selection.DiscoveredIdentities.Count == 0)
+        if (!selection.HasLanguageTemplates)
         {
             return null;
         }
 
         // Once project templates exist for the language, failures never fall back to stack scaffolding.
-        foreach (ExcludedTemplate excluded in selection.Excluded)
+        IReadOnlyList<FuncTemplateInfo> candidates = selection.Available.Templates;
+        if (candidates.Count == 0)
         {
-            if (excluded.BrokenHost)
-            {
-                _workflow.Interaction.WriteWarning(excluded.Reason);
-            }
-            else if (selection.Available.Count == 0)
+            foreach (ExcludedTemplate excluded in selection.Excluded)
             {
                 _workflow.Interaction.WriteError(excluded.Reason);
             }
+
+            string guidance = selection.Excluded.Count == 0 || selection.Excluded.Any(candidate => candidate.NeedsAuthorGuidance || candidate.HostFileError)
+                ? " Report this to the template author." : string.Empty;
+            _workflow.Interaction.WriteError($"No default project template '{defaultShortName}' applies to this {language} project.{guidance}");
+            return 1;
         }
 
-        if (selection.Available is not [var template])
+        foreach (ExcludedTemplate excluded in selection.Excluded.Where(candidate => candidate.HostFileError))
         {
-            string identities = string.Join(", ", selection.Available.Count == 0
-                ? selection.DiscoveredIdentities : selection.Available.Select(candidate => candidate.Identity));
+            _workflow.Interaction.WriteWarning(excluded.Reason);
+        }
+
+        if (candidates is not [var template])
+        {
+            string identities = string.Join(", ", candidates.Select(candidate => candidate.Identity));
             _workflow.Interaction.WriteError(
                 $"Expected one default project template named '{defaultShortName}' for language '{language}', " +
-                $"but found {selection.Available.Count}. Matching templates: {identities}.");
+                $"but found {candidates.Count}. Matching templates: {identities}.");
             return 1;
         }
 

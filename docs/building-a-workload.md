@@ -379,12 +379,15 @@ This produces `func durable get-instances`, `func durable start-new`, and so on.
 
 ### Declaring which projects a template supports
 
-Set `tags.type` (`project` or `item`), `tags.language` (for example `JavaScript`), and `tags.stack`
-(the stack identifier, for example `node`) in `.template.config/template.json`. To require project attributes, add a
-[native `func-stack` constraint](templates/architecture.md#stack-constraints-and-attributes). Without that constraint,
-the CLI checks `tags.stack`; it doesn't infer the stack from the language. Only templates whose constraints are all
-allowed can be selected. A `func.host.json` is optional, but if a declared file cannot be read or parsed, the CLI
-skips the candidate with a warning. Naming that item explicitly reports the error instead of creating files.
+In `.template.config/template.json`, set `tags.type` (`project` or `item`) and `tags.language` (for example `JavaScript`).
+
+- Every project and item template must declare its stack with `tags.stack` (for example `node`) or a
+  [`func-stack` constraint](templates/architecture.md#stack-constraints-and-attributes). A template with neither is never
+  offered or chosen. Naming it reports “No stack is declared through tags.stack or a func-stack constraint.”
+- All constraints must allow the project. Use `func-stack` attributes to require facts such as a programming model.
+- `func.host.json` is optional. If a declared file cannot be read or parsed, `func new` skips the template with a warning
+  naming the file; naming that template fails with the file error. `func init` skips a broken default if another applies.
+  If no default remains, it reports the reasons before changing the project folder, even with `--force`.
 
 ## Template Post Actions
 
