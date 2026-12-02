@@ -33,15 +33,10 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
 
         JsonObject? stack = GetStack(root);
-        return new(HasProjectConfig: true,
+        ProjectStackSettings settings = new(HasProjectConfig: true,
             StackIdentifier: GetString(stack, CliConfigurationNames.StackRuntimeKey),
             Language: GetString(stack, CliConfigurationNames.StackLanguageKey));
-    }
-
-    public IReadOnlyDictionary<string, string> ReadAttributes(DirectoryInfo projectDirectory)
-    {
-        JsonObject? root = ReadRoot(projectDirectory);
-        return ReadAttributes(root is null ? null : GetStack(root), CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory));
+        return WithSavedAttributes(settings, stack, CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory));
     }
 
     public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
@@ -126,21 +121,22 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
     }
 
-    private static IReadOnlyDictionary<string, string> ReadAttributes(JsonObject? section, string path)
+    private static ProjectStackSettings WithSavedAttributes(ProjectStackSettings settings, JsonObject? section, string path)
     {
-        if (section is null || !TryGetProperty(section, CliConfigurationNames.StackAttributesKey, out JsonNode? node))
-        {
-            return ReadOnlyDictionary<string, string>.Empty;
-        }
-
-        using var document = JsonDocument.Parse(node?.ToJsonString() ?? "null");
         try
         {
-            return StackAttributeRules.Read(document.RootElement, path);
+            if (section is null || !TryGetProperty(section, CliConfigurationNames.StackAttributesKey, out JsonNode? node))
+            {
+                return settings;
+            }
+
+            using var document = JsonDocument.Parse(node?.ToJsonString() ?? "null");
+            return settings with { Attributes = StackAttributeRules.Read(document.RootElement, path) };
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or ProjectStackConfigurationException)
         {
-            throw new ProjectStackConfigurationException(ex.Message, ex);
+            // Commands that don't use attributes must still run with a bad attributes section.
+            return settings with { AttributesReadError = ex.Message };
         }
     }
 
