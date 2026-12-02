@@ -60,8 +60,8 @@ read error instead of an exception when they're malformed, and the `CreateAsync`
 them; the overload without attributes writes none.
 `ProjectConfigurationJsonProvider` drops only attributes from general startup configuration, so the standard
 JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
-`TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` exposes
-`func:stack:attribute:<name>` through native `host:` binding, with a case-insensitive name suffix.
+`TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` adds `func:stack:attribute:<name>` to its
+host defaults, whose `func:` names match ignoring case, and templates read them through native `host:` binding.
 
 Workload additions, including Java, Go, and PowerShell, require only defaults, conservative detection, and template
 declarations; the CLI never interprets stack IDs or attribute meanings. `--model` is not added. A future workload
