@@ -37,13 +37,6 @@ internal class FuncTemplateEngineHost(
     /// <inheritdoc />
     public override bool TryGetHostParamDefault(string paramName, out string? value)
     {
-        if (paramName.StartsWith(FuncTemplateEngineHostParameters.StackAttributePrefix, StringComparison.Ordinal))
-        {
-            value = null;
-            return _context.Project?.Attributes.TryGetValue(
-                paramName[FuncTemplateEngineHostParameters.StackAttributePrefix.Length..], out value) == true;
-        }
-
         // The base host answers WorkingDirectory with the process current directory before it consults defaults.
         if (string.Equals(paramName, WorkingDirectoryParameter, StringComparison.Ordinal))
         {
@@ -69,7 +62,8 @@ internal class FuncTemplateEngineHost(
 
     private static Dictionary<string, string> CreateDefaults(TemplateEngineContext context)
     {
-        Dictionary<string, string> defaults = [with(StringComparer.Ordinal)];
+        // Attribute names are case-insensitive, so these defaults match parameter names ignoring case.
+        Dictionary<string, string> defaults = [with(StringComparer.OrdinalIgnoreCase)];
 
         if (context.Project is { } project)
         {
@@ -82,6 +76,11 @@ internal class FuncTemplateEngineHost(
             if (project.Language is not null)
             {
                 defaults[FuncTemplateEngineHostParameters.Language] = project.Language;
+            }
+
+            foreach ((string name, string value) in project.Attributes)
+            {
+                defaults[FuncTemplateEngineHostParameters.StackAttribute(name)] = value;
             }
         }
 
