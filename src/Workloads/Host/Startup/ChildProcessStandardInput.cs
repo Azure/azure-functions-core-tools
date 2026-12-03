@@ -40,9 +40,17 @@ internal sealed class ChildProcessStandardInput(INativeHandleApi nativeHandleApi
 
     public void Dispose()
     {
-        if (_nullInput is not null)
+        if (_nullInput is null)
+        {
+            return;
+        }
+
+        try
         {
             _nativeHandleApi.SetStandardInputHandle(_originalInput);
+        }
+        finally
+        {
             _nullInput.Dispose();
             _nullInput = null;
         }

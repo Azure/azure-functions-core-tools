@@ -23,6 +23,8 @@ internal sealed partial class Win32NativeHandleApi : INativeHandleApi
 
     public nint GetStandardInputHandle() => GetStdHandle(StandardInputHandle);
 
+    // Non-inheritable on purpose: Process.Start duplicates the standard handles as inheritable
+    // for each launch, so NUL reaches workers without leaking into other inheriting children.
     public SafeFileHandle OpenNullInput()
         => File.OpenHandle(@"\\.\NUL", FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 

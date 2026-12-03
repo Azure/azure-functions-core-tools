@@ -47,4 +47,20 @@ public sealed class ChildProcessStandardInputTests
 
         nullInput.IsClosed.Should().BeTrue();
     }
+
+    [Fact]
+    public void Dispose_WhenRestoreFails_DisposesNullHandleAndPropagatesError()
+    {
+        INativeHandleApi nativeHandleApi = Substitute.For<INativeHandleApi>();
+        using SafeFileHandle nullInput = new((nint)0x20, ownsHandle: false);
+        nativeHandleApi.GetStandardInputHandle().Returns((nint)0x10);
+        nativeHandleApi.OpenNullInput().Returns(nullInput);
+        nativeHandleApi.When(api => api.SetStandardInputHandle((nint)0x10)).Throw(new Win32Exception(6));
+        ChildProcessStandardInput input = new(nativeHandleApi);
+        input.RedirectToNull();
+
+        input.Invoking(value => value.Dispose()).Should().ThrowExactly<Win32Exception>();
+
+        nullInput.IsClosed.Should().BeTrue();
+    }
 }
