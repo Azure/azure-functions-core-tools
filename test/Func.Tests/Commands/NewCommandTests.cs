@@ -9,11 +9,13 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workers;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Commands;
@@ -934,11 +936,180 @@ public sealed class NewCommandTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("node", "JavaScript", "v4", "v4", false)]
+    [InlineData("python", "Python", "v2", "v2", false)]
+    [InlineData("node", "JavaScript", "v3", "v4", false)]
+    [InlineData("node", "JavaScript", "v3", "v4", true)]
+    public async Task Constraints_UseRecordedModelBeforeCreating(
+        string stack, string language, string recorded, string required, bool force)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Timer", language, shortName: "timer",
+            constraints: $$"""{ "model": { "type": "func-stack", "args": { "name": "{{stack}}", "attributes": { "programmingModel": "{{required}}" } } } }""");
+        await InstallAsync();
+        ResolveProject(language, new TestStack(stack, language));
+        _configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(HasProjectConfig: true)
+        {
+            Attributes = new Dictionary<string, string> { ["programmingModel"] = recorded },
+        });
+        File.WriteAllText(Path.Combine(_project, "keep.txt"), "preserve");
+        Dictionary<string, byte[]> before = Directory.GetFiles(_project, "*", SearchOption.AllDirectories)
+            .ToDictionary(path => path, File.ReadAllBytes);
+
+        string[] forceOptions = force ? ["--force"] : [];
+        int exitCode = await RunTemplateAsync(CreateCommand(), "timer", ["--name", "Clock", "--non-interactive", .. forceOptions]);
+
+        if (recorded == required)
+        {
+            exitCode.Should().Be(0, _interaction.AllOutput);
+            File.ReadAllText(Path.Combine(_project, "Clock.cs")).Should().Be("class Clock { Function }");
+            _configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(HasProjectConfig: true)
+            {
+                Attributes = new Dictionary<string, string> { ["programmingModel"] = "other" },
+            });
+
+            int refused = await RunTemplateAsync(CreateCommand(), "timer", "--name", "Refused", "--non-interactive");
+
+            refused.Should().Be(1);
+            _interaction.Lines.Last().Should().Contain("func-stack (Restricted)");
+            Directory.GetFiles(_project, "*", SearchOption.AllDirectories)
+                .Should().BeEquivalentTo(before.Keys.Append(Path.Combine(_project, "Clock.cs")));
+        }
+        else
+        {
+            exitCode.Should().Be(1);
+            _interaction.Lines.Should().ContainSingle().Which.Should().Contain("func-stack (Restricted)")
+                .And.Contain($"'programmingModel' = '{required}'").And.Contain($"has '{recorded}'")
+                .And.NotContain("Report this to the template author");
+            Directory.GetFiles(_project, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(before.Keys);
+        }
+
+        foreach ((string path, byte[] bytes) in before)
+        {
+            File.ReadAllBytes(path).Should().Equal(bytes);
+        }
+    }
+
+    [Theory]
+    [InlineData("unknown", "Report this to the template author.")]
+    [InlineData("missing", "add \"programmingModel\": \"v4\"")]
+    [InlineData("malformed", "Report this to the template author.")]
+    public async Task Constraints_NotEvaluated_ReportsGuidanceBeforePrompting(string kind, string guidance)
+    {
+        string constraint = kind switch
+        {
+            "unknown" => """{"rule":{"type":"not-registered"}}""",
+            "missing" => """{"rule":{"type":"func-stack","args":{"name":"node","attributes":{"programmingModel":"v4"}}}}""",
+            _ => """{"rule":{"type":"func-stack","args":{}}}""",
+        };
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Timer", "JavaScript", shortName: "timer", constraints: constraint);
+        await InstallAsync();
+        ResolveProject("JavaScript", new TestStack("node", "JavaScript"));
+        ScriptedInteractionService interaction = new();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction), "timer");
+
+        exitCode.Should().Be(1);
+        interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR: Template 'Func.Tests.Timer':")
+            .And.Contain("(NotEvaluated)").And.Contain(guidance);
+        if (kind == "missing")
+        {
+            interaction.AllOutput.Should().NotContain("Report this to the template author.");
+        }
+
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Constraints_OsMismatch_IsRefusedBeforeNamePromptOrWrites(bool force)
+    {
+        string os = OperatingSystem.IsWindows() ? "Linux" : "Windows";
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#",
+            constraints: $$"""{ "platform": { "type": "os", "args": "{{os}}" } }""");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction), "http", force ? ["--force"] : []);
+
+        exitCode.Should().Be(1);
+        interaction.Lines.Should().ContainSingle().Which.Should().Contain("os (Restricted)")
+            .And.ContainEquivalentOf(os).And.NotContain("Report this to the template author.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("picker")]
+    [InlineData("list")]
+    [InlineData("missing-reference")]
+    [InlineData("unknown-picker")]
+    public async Task Constraints_Discovery_UsesNativeFiltersButDoesNotAuthorizeUnknownConstraints(string mode)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Available", "C#", name: "Available", shortName: "available");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Unknown", "C#", name: "Unknown", shortName: "unknown",
+            constraints: """{"rule":{"type":"not-registered"}}""");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Restricted", "C#", shortName: "restricted",
+            constraints: """{"rule":{"type":"func-stack","args":{"name":"node"}}}""");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.MissingFact", "C#", shortName: "missing-fact",
+            constraints: """{"rule":{"type":"func-stack","args":{"name":"dotnet","attributes":{"model":"v1"}}}}""");
+        string os = OperatingSystem.IsWindows() ? "Linux" : "Windows";
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.OtherOs", "C#", shortName: "other-os",
+            constraints: $$"""{ "platform": { "type": "os", "args": "{{os}}" } }""");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new(selections: [mode == "unknown-picker" ? "Unknown" : "Available"]);
+        NewCommand command = CreateCommand(interaction);
+
+        int exitCode = mode == "missing-reference"
+            ? await RunTemplateAsync(command, "not-installed", "--non-interactive")
+            : await RunAsync(command, mode == "list" ? ["--non-interactive"] : ["--name", "Orders"]);
+
+        if (mode is "picker" or "unknown-picker")
+        {
+            interaction.Lines[0].Should().Be("SELECT: Select a template [Available, Unknown]");
+            exitCode.Should().Be(mode == "picker" ? 0 : 1);
+            if (mode == "unknown-picker")
+            {
+                interaction.Lines.Should().HaveCount(2);
+                interaction.Lines[1].Should().Contain("(NotEvaluated)").And.Contain("Report this to the template author.");
+                AssertOnlyProjectConfig();
+            }
+        }
+        else
+        {
+            exitCode.Should().Be(1);
+            interaction.Lines.Should().ContainSingle().Which.Should().EndWith(mode == "list"
+                ? "Available templates: available, unknown."
+                : "Available templates: Func.Tests.Available, Func.Tests.Unknown.");
+            AssertOnlyProjectConfig();
+        }
+    }
+
+    [Fact]
+    public async Task Constraints_InvalidSavedAttributes_FailEvenWhenLanguageWasDetected()
+    {
+        ResolveProject();
+        _configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(HasProjectConfig: true)
+        {
+            AttributesReadError = "Invalid stack.attributes in .func/config.json.",
+        });
+        ScriptedInteractionService interaction = new();
+
+        int exitCode = await RunAsync(CreateCommand(interaction));
+
+        exitCode.Should().Be(1);
+        interaction.Lines.Should().Equal("ERROR: Invalid stack.attributes in .func/config.json.");
+        AssertOnlyProjectConfig();
+    }
+
     private NewCommand CreateCommand(IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
         => new(
             interaction ?? _interaction,
             _projectResolver,
-            templaterFactory ?? TemplateFixtures.CreateTemplaterFactory(_home),
+            templaterFactory ?? TemplateFixtures.CreateTemplaterFactory(_home,
+                [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory())]),
             _configuration);
 
     private async Task InstallAsync(bool includeBasicPackage = false)
