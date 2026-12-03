@@ -73,7 +73,7 @@
         "projectFileExtensions": ".fsproj"
       },
       "manualInstructions": [
-        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore version 2.1.1 to your .fsproj. Include the generated .fs file in a Compile item before Program.fs and ensure Program.fs calls ConfigureFunctionsWebApplication()." }
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore version 2.1.1 to your .fsproj. If your .fsproj doesn't already compile the generated .fs file, include it in a Compile item before Program.fs. Ensure Program.fs calls ConfigureFunctionsWebApplication()." }
       ]
     }
   ]

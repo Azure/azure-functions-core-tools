@@ -7,9 +7,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!--#if (!NoHttp)-->
-    <Compile Include="HelloWorld.fs" />
-    <!--#endif-->
+    <!-- F# compiles files in order; Program.fs holds the entry point and must stay last. -->
+    <Compile Include="*.fs" Exclude="Program.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
 
