@@ -14,7 +14,7 @@ public sealed class ProgramTests
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows worker standard-input isolation.");
 
         DirectoryInfo directory = Directory.CreateTempSubdirectory("func-host-stdin-");
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using CancellationTokenSource deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
         using Process process = new();
         bool started = false;
@@ -97,7 +97,7 @@ public sealed class ProgramTests
     public async Task StartStandardInputClosedMonitorAsync_DoesNotBlockCallerWhenReadLineBlocks()
     {
         using CancellationTokenSource shutdownTokenSource = new();
-        var reader = new BlockingTextReader();
+        BlockingTextReader reader = new();
 
         Task monitorTask = Program.StartStandardInputClosedMonitorAsync(reader, shutdownTokenSource);
 
@@ -121,14 +121,14 @@ public sealed class ProgramTests
     [Fact]
     public void ReadDeferredWorkerEnvironment_ExtractsPrefixedVariables_StrippingPrefix()
     {
-        var environment = new Dictionary<string, string>
+        Dictionary<string, string> environment = new()
         {
             ["PATH"] = "/usr/bin",
             ["FUNCTIONS_CORETOOLS_DEFER_ENV__DOTNET_STARTUP_HOOKS"] = "Microsoft.Azure.Functions.Worker.Core",
             ["FUNCTIONS_CORETOOLS_DEFER_ENV__DOTNET_gcServer"] = "0",
         };
 
-        var deferred = Program.ReadDeferredWorkerEnvironment(environment).ToDictionary(x => x.Name, x => x.Value);
+        Dictionary<string, string> deferred = Program.ReadDeferredWorkerEnvironment(environment).ToDictionary(x => x.Name, x => x.Value);
 
         deferred.Should().HaveCount(2);
         deferred["DOTNET_STARTUP_HOOKS"].Should().Be("Microsoft.Azure.Functions.Worker.Core");
@@ -138,7 +138,7 @@ public sealed class ProgramTests
     [Fact]
     public void ReadDeferredWorkerEnvironment_WithoutPrefixedVariables_IsEmpty()
     {
-        var environment = new Dictionary<string, string>
+        Dictionary<string, string> environment = new()
         {
             ["PATH"] = "/usr/bin",
             ["DOTNET_STARTUP_HOOKS"] = "already.set",
@@ -150,7 +150,7 @@ public sealed class ProgramTests
     [Fact]
     public void ReadDeferredWorkerEnvironment_IgnoresBarePrefixWithNoTargetName()
     {
-        var environment = new Dictionary<string, string>
+        Dictionary<string, string> environment = new()
         {
             ["FUNCTIONS_CORETOOLS_DEFER_ENV__"] = "orphaned",
         };

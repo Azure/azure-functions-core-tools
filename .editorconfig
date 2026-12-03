@@ -327,5 +327,8 @@ dotnet_diagnostic.CA1861.severity = none
 dotnet_diagnostic.CA2208.severity = none
 dotnet_diagnostic.xUnit1000.severity = none
 
+[test/Workloads/Host.Tests/ProgramTests.cs]
+csharp_style_var_when_type_is_apparent = false:warning
+
 [**/generated/**/*.cs]
 dotnet_analyzer_diagnostic.severity = none
