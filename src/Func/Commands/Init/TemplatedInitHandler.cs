@@ -180,7 +180,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, resolution.Attributes, values)));
         if (creation is not null)
         {
-            template = new FuncTemplateInfo(template.Template, template.HostData, creation.Settings);
+            template = new(template.Template, template.HostData, creation.Settings);
         }
 
         IProjectStack stack = resolution.Stack;
