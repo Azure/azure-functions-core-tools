@@ -31,6 +31,12 @@ where functions are decorated on a `FunctionApp` instance in
    func run
    ```
 
+`func run --offline` (also `func start --offline`) stops with guidance before
+installing dependencies when `requirements.txt` exists. Remove `--offline` to
+allow dependency installation. Without `requirements.txt`, a pip project can
+still reuse or create a local virtual environment. `--no-build` does not bypass
+this check.
+
 ## Add a function
 
 Edit `function_app.py` and add a decorated handler, for example an HTTP

@@ -8,7 +8,7 @@ The proposed Template Engine is intended to let `func init` create a Functions p
 
 The initial goal is a working local journey: `func init` creates a valid project; `func new` adds a parameterized function; the Functions Host discovers that function. A small set of representative templates can establish this integration before the complete template catalog is migrated. This is not, by itself, release qualification.
 
-The first slice is .NET 10 isolated and C#, with the project, HTTP trigger, and Timer trigger templates supplied by the .NET workload. Other Stacks, custom constraints, and standalone package management follow separately. Language and template kind select the initial templates using the default programming model.
+The first slice is .NET 10 isolated for C# and F#, with the project, HTTP trigger, and Timer trigger templates supplied by the .NET workload. Other Stacks, custom constraints, and standalone package management follow separately. Language and template kind select the initial templates using the default programming model.
 
 ## Current foundation
 
@@ -16,7 +16,7 @@ The current code provides a command-scoped `Templater` using the persistent CLI 
 
 Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter aliases and presentation flags, with `usageExamples` and template-level `isHidden` alongside it. `HostData.SymbolInfo` exposes a read-only dictionary of `FuncTemplateSymbol` values keyed by symbol name. Loading prefers the engine's cached `ITemplateInfoHostJsonCache.HostData` content and falls back to the selected `HostConfigPlace` through the engine mount when cached content is unavailable. An absent configuration yields empty metadata; malformed metadata or an unreadable declared file fails explicitly.
 
-`func init` uses this discovery API for template-driven project initialization. It filters project candidates by language, selects the unique `func-{stack}` short name, binds host aliases to native parameter definitions, dry-runs validation, and instantiates the result. With no candidates, it falls back to the existing Stack initializer; when candidates exist without a unique default, it fails rather than silently falling back. `func new` does not use this API yet. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, and a workload template package provider exposes active runtime workloads' roots without installing them in the CLI hive. The current foundation does not evaluate Functions-specific constraints, verify selected-content integrity, render privately, or perform all the checks described below before writing generated files. The rest of this document describes proposed work beyond the current `func init` integration.
+`func init` uses this discovery API for template-driven project initialization. It filters project candidates by language, selects the unique `func-{stack}` short name, binds host aliases to native parameter definitions, dry-runs validation, and instantiates the result. With no candidates, it falls back to the Stack initializer only when that initializer supports legacy scaffolding; template-only stacks fail before changing the destination. When candidates exist without a unique default, it fails rather than silently falling back. `func new` does not use this API yet. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, and a workload template package provider exposes active runtime workloads' roots without installing them in the CLI hive. The current foundation does not evaluate Functions-specific constraints, verify selected-content integrity, render privately, or perform all the checks described below before writing generated files. The rest of this document describes proposed work beyond the current `func init` integration.
 
 <a id="end-to-end-proof"></a>
 
@@ -163,15 +163,15 @@ Render into command-scoped private temporary output within defined asset and exp
 
 `PostActionDispatcher` (`src/Func/Templates/PostActions/`) processes a creation result's post actions in declared order. `func init` invokes it after successful template creation and before Stack setup. It is not yet wired into `func new`.
 
-- Call `templater.ProcessPostActionsAsync(selectedTemplate, creationResult, isDryRun, cancellationToken)` to resolve the dispatcher from the template engine components and run it. Supply the exact selected template, not a rediscovered sibling or ambient project context. `AddTemplating()` registers the dispatcher with dependency injection and the engine.
-- Core actions resolve through the engine by `actionId`. Core processors implement the internal `ICorePostActionProcessor` and use `services.AddTemplateComponent<ICorePostActionProcessor, T>()`.
+- Call `templater.ProcessPostActionsAsync(selectedTemplate, creationResult, isDryRun, [allowRunScripts,] cancellationToken)` to resolve the dispatcher from the template engine components and run it. Supply the exact selected template, not a rediscovered sibling or ambient project context. `AddTemplating()` registers the dispatcher with dependency injection and the engine.
+- Core actions resolve through the engine by `actionId`. Core processors implement the internal `ICorePostActionProcessor` and use `services.AddTemplateComponent<ICorePostActionProcessor, T>()`. `AddTemplating()` registers the run-script processor described below.
 - `ChmodPostActionProcessor` (`cb9a6cf3-4f5c-4860-b9d2-03a574959774`) ports the `dotnet new` chmod action. Each argument name is a chmod mode; each value is a file expression, or a JSON array of them, relative to the output directory. It succeeds without changes on Windows. On Unix, like `dotnet new`, each entry runs as `/bin/sh -c "chmod {mode} {file}"` from the output directory, so the shell handles word splitting and wildcards. Template values are not escaped, so templates are trusted as much as the workload that ships them. A nonzero exit or start failure reports an error and fails the action after the remaining entries run.
 - `InstructionDisplayPostActionProcessor` (`AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C`) ports the `dotnet new` instruction display action. It prints the action's description and manual instructions and, when the `executable` argument is set, `Actual command: <executable> <args>`. It always succeeds, so the dispatcher's failure fallback never prints the instructions twice.
 - `IFuncTemplateComponentProvider.Get()` assembles the engine's full component list. Its DI implementation, `FuncTemplateComponentsProvider`, combines built-in engine components, `ICoreTemplateComponent` registrations, and supported workload bridges. `TemplaterFactory` consumes the provider rather than assembling components itself. Workload registrations retain a CLI-owned `ITemplateComponent`; unsupported contracts are ignored when building bridges.
 - Workloads implement the public `IPostActionProcessor : ITemplateComponent` from `Abstractions` and call `builder.AddTemplateComponent<T>()` or the instance overload. The generic overload uses singleton activation through DI; the instance overload leaves disposal with the caller. The CLI adapter projects immutable CLI-owned context types, with no engine types crossing workload assembly load contexts.
 - `PostActionContext.FileMatcher` resolves source-relative template globs to generated target paths, using a snapshot of engine file changes. It is null when source paths are unavailable.
 - `PostActionContext` extension methods provide reusable argument parsing, source matching, and output-relative path resolution.
-- `RestorePostAction` provides the standard restore action ID, target selection, fallback, and per-target execution; workloads implement applicability and restoration.
+- `RestorePostAction` provides the standard restore action ID, configured target selection, overridable fallback when `files` is absent or blank, and per-target execution. Configured patterns with no matches fail; workloads implement applicability and restoration.
 - `AddReferencePostAction<TReference>` provides the standard add-reference action ID, argument validation,
   `targetFiles` selection, a virtual discovery fallback only when `targetFiles` is absent or blank, and
   stop-on-first-failure processing. Explicit patterns that match no generated files fail rather than discovering
@@ -192,14 +192,16 @@ Render into command-scoped private temporary output within defined asset and exp
 - A `false` execution result reports failure without trying another processor after potential side effects. Unexpected predicate and execution exceptions propagate, as does cancellation.
 - When no processor is found, or a processor returns `false`, the dispatcher reports the failure with the action's description and manual instructions, if any. A failure remains in the aggregate status; `continueOnError` controls whether later actions run.
 - Dry runs list the actions that would run without evaluating predicates or executing processors.
-- No core run-script processor (`3A7C4B45-1F5D-4A30-959A-51B88E82B5D2`) is implemented. Without a matching workload processor it falls back to manual instructions; its allow, deny, or prompt policy is still to be designed.
+- `ProcessStartPostActionProcessor` handles the 'Run script' action (`3A7C4B45-1F5D-4A30-959A-51B88E82B5D2`), ported from the .NET SDK. It supports the `executable`, `args`, `redirectStandardOutput` and `redirectStandardError` arguments. The executable resolves from the output directory first, then `PATH`, and runs with the output directory as its working directory. Output streams are redirected unless set to `"false"`, and are shown only when the command fails. A nonzero exit fails the action.
+  On Windows, as with `dotnet new`, a bare name such as `npm` does not find `npm.cmd`. Even `npm.cmd` on `PATH` can run with incorrect script-relative paths, so use its full path or set `executable` to `cmd.exe` and `args` to `/d /c npm ...`. A `.cmd` file in the output directory resolves by its exact filename, including the extension.
+- The dispatcher authorizes every 'Run script' action, whichever processor handles it, using `AllowRunScripts`: `Yes` runs it, `No` declines it, and `Prompt` shows the description and exact command before asking. `Prompt` also declines safely when no interactive console is available. Without an explicit policy, it prompts on interactive consoles and declines otherwise. A declined action shows its manual instructions and command, and contributes `Cancelled` rather than `Failure`. This consent check is not a sandbox.
 
 The .NET stack workload supplies the standard NuGet restore processor (`210D431B-A78B-4D2F-B762-4ED3E3EA9025`),
-declared by its bundled project template. Its `files` argument matches source paths with `dotnet new` semantics and
-falls back to primary outputs when no files match. It also supplies the add-reference processor
+declared by its bundled project template. Its `files` argument matches source paths with `dotnet new` semantics;
+primary outputs are used only when `files` is absent or blank. It also supplies the add-reference processor
 (`B17581D1-C5C9-4489-8F0A-004BE667B814`), declared by its bundled trigger templates, which runs `dotnet add` with
 `dotnet new` target discovery. The dispatcher runs during `func init` but is not yet wired into `func new`.
-See [workload authoring](../building-a-workload.md#template-post-actions) for registration, context, reporting, and lifetime details.
+See [workload authoring](../building-a-workload.md#template-post-actions) for registration, context, reporting, and lifetime details. No `--allow-scripts` option exists yet.
 
 <a id="non-force-init"></a>
 
@@ -215,7 +217,7 @@ Public parsing is route-neutral for Stack-contributed syntax. Stack options appe
 - The existing Stack route parses the same tokens against the Stack's typed options before any change.
 - Adoption and repair create no project content; they reject template and Stack options, including registered Stack options, before prompting or writing.
 
-On the template route, creation proceeds in this order: Template Engine dry run, destination preparation, the `.func/config.json` write, native Template Engine creation, post-action dispatch using the same templater and selected template, a cancellation check, Stack setup through `IProjectInitializer.ConfigureProjectAsync`, another cancellation check, then success. Preflight never executes post-actions. Adoption, configuration repair, and Stack scaffolding do not dispatch template post-actions. A failed or unsupported post-action status still runs Stack setup, then exits 1 without reporting initialization success; generated files and config remain, and diagnostics direct the user to any manual instructions rather than destructive reinitialization. If Stack setup also fails, both failures are reported. Unexpected processor exceptions and cancellation propagate without running Stack setup or falling back to Stack scaffolding. If Stack setup fails or is cancelled, completed post-action effects remain.
+On the template route, creation proceeds in this order: Template Engine dry run, destination preparation, the `.func/config.json` write, native Template Engine creation, post-action dispatch using the same templater and selected template, a cancellation check, Stack setup through `IProjectInitializer.ConfigureProjectAsync`, another cancellation check, then success. Preflight never executes post-actions. Adoption, configuration repair, and Stack scaffolding do not dispatch template post-actions. A declined run-script action does not fail initialization. A failed or unsupported post-action status still runs Stack setup, then exits 1 without reporting initialization success; generated files and config remain, and diagnostics direct the user to any manual instructions rather than destructive reinitialization. If Stack setup also fails, both failures are reported. Unexpected processor exceptions and cancellation propagate without running Stack setup or falling back to Stack scaffolding. If Stack setup fails or is cancelled, completed post-action effects remain.
 
 The Stack scaffolding route also writes the config before `InitializeAsync`, and both routes write it only through `IProjectStackConfiguration`. Writing the config first marks the folder as a project, so another `func init` there stops unless it passes `--force`. If the config can't be saved, `func init` exits 1 before any project file is created. If creation or Stack setup fails, the config stays and the folder may hold a partly created project: `func init` exits 1, names what failed, and says to start over with `--force`, which deletes everything in the folder except `.git`. If the project folder can't be created or cleared, `func init` exits 1 without writing a new config. Exceptions that escape CLI-owned operations reach the CLI's unexpected-error handling; Template Engine generation failures come back as a failed result. #6022 tracks keeping the old content until the new project is created. Cancellation after creation does not remove created files or fall back to Stack scaffolding. Without `--force`, if a file the template would write appears after the dry run, creation stops before writing any template file; the config stays, so a retry needs `--force`. With `--force`, the template overwrites that file. An unrelated new file does not cause this conflict.
 
@@ -290,7 +292,7 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 
 ### Standalone template packages
 
-[`func templates install/uninstall`](package-management.md)
+[`func templates install/uninstall/update`](package-management.md)
 manages independently packaged templates rather than using the historical
 `func new` package-management commands.
 
@@ -298,7 +300,13 @@ manages independently packaged templates rather than using the historical
 resolves an exact version. `Templater.InstallPackageAsync` takes that resolved
 package, calls the managed provider, and returns an explicit
 installed/already-installed result; `Templater.UninstallPackageAsync` removes an
-installed package by ID.
+installed package by ID. `Templater.UpdatePackagesAsync` selects one or all
+managed NuGet packages, repairs missing archives using the recorded version and
+source, and checks each package through its managed provider. It uses the
+provider's update path only when a newer version is available. The command
+renders each result as it arrives, preserving earlier output on cancellation,
+and returns a nonzero exit code if any fail; other packages are still processed.
+Workload template roots are not updated.
 `TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
 its `IInstaller` / `ISerializableInstaller` implementation downloads through
 `TemplateCatalog`, verifies signed archive integrity and package identity/type,
@@ -311,7 +319,10 @@ then nuget.org, without reading `NuGet.Config`, even if it exists. Feed URLs con
 query parameters, or fragments are rejected to avoid persisting credentials.
 The installer saves `PackageId`, `Version`, and `NuGetSource` in the engine's
 `TemplatePackageData.Details`. Deserialization restores remote package identity
-and source.
+and source. Update checks and replacements use this recorded source, regardless
+of current feed configuration. Stable packages select stable updates;
+prerelease packages include prerelease candidates. This follows the installer's
+existing policy, without a command-level prerelease override or check-only mode.
 
 The engine owns registration, storage, and discovery. Replacement follows the
 same behavior as `dotnet new install`: it uninstalls the old version before
@@ -343,7 +354,7 @@ This document defines the proposed initial contract. Archived task lists are not
 | `func init` | Retain existing Stack selection, adoption/repair and configuration behavior. Occupied non-project targets preserve safe files. Public template selection, new noninteractive/dry-run options, template-first UX, a general action framework and removal of working initializers are deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Raw validation and fail-closed evaluation belong to the separate constraints increment. They do not block the initial constraint-free .NET/HTTP slice. Installer preflight and producer-specific rules are deferred with those workflows. |
-| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall` commands are shipped. |
+| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall/update` commands are shipped. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |
 

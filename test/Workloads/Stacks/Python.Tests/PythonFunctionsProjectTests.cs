@@ -1255,11 +1255,82 @@ public class PythonFunctionsProjectTests : IDisposable
             ReadEnvironmentVariable = _ => null,
         };
 
-    private FunctionsProjectHostRunContext CreateContext(DirectoryInfo? directory = null)
+    [Theory]
+    [InlineData("azure-functions")]
+    [InlineData("package @ https://example.com/package.whl")]
+    public async Task Offline_fails_before_running_pip_or_creating_venv_when_requirements_exist(string requirement)
+    {
+        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), requirement);
+        bool invoked = false;
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
+        {
+            RunCreateVenv = (_, _, _, _, _) => { invoked = true; return Task.FromResult(0); },
+            RunPipInstall = (_, _, _, _, _, _) => { invoked = true; return Task.FromResult(0); },
+        };
+
+        GracefulException ex = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(CreateContext(offline: true), default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        invoked.Should().BeFalse();
+        ex.Message.Should().Contain("requirements.txt").And.Contain("--offline");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Offline_uv_project_fails_before_sync_or_export_even_with_no_build(bool skipBuild)
+    {
+        CreateUvProjectFiles();
+        PythonFunctionsProject project = CreateUvProject();
+        project.RunUvSync = (_, _, _, _, _) => throw new InvalidOperationException("uv sync must not run");
+        project.RunUvExport = (_, _, _, _, _) => throw new InvalidOperationException("uv export must not run");
+
+        GracefulException ex = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(CreateContext(offline: true, skipBuild: skipBuild), TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Contain("uv").And.Contain("--offline");
+    }
+
+    [Fact]
+    public async Task Offline_uv_fallback_fails_before_pip_or_venv_creation()
+    {
+        CreateUvProjectFiles();
+        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
+        PythonFunctionsProject project = CreateUvProject();
+        project.FindUv = () => null;
+
+        GracefulException ex = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(CreateContext(offline: true), TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Contain("requirements.txt").And.Contain("--offline");
+    }
+
+    [Fact]
+    public async Task Offline_reuses_local_venv_when_no_requirements_exist()
+    {
+        string venv = Path.Combine(_projectDir.FullName, ".venv");
+        Directory.CreateDirectory(venv);
+        var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack)
+        {
+            RunPipInstall = (_, _, _, _, _, _) => throw new InvalidOperationException("pip must not run"),
+            ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.11"),
+            ReadEnvironmentVariable = _ => null,
+        };
+        FunctionsProjectHostRunContext context = CreateContext(offline: true);
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerExecutablePathEnvVar]
+            .Should().Be(PythonFunctionsProject.GetVenvExecutablePath(venv, "python"));
+    }
+
+    private FunctionsProjectHostRunContext CreateContext(DirectoryInfo? directory = null, bool offline = false, bool skipBuild = false)
         => new(directory ?? _projectDir, "python", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
             ["FUNCTIONS_WORKER_RUNTIME"] = "python",
-        });
+        }, skipBuild: skipBuild, offline: offline);
 
     private sealed class FailingManifestReader(Exception failure, params string[] lines) : TextReader
     {

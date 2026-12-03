@@ -17,9 +17,8 @@ namespace Azure.Functions.Cli.Commands;
 /// <summary>
 /// Initializes an Azure Functions project. Routes to <see cref="TemplatedInitHandler"/>, which creates projects from
 /// installed project templates and adopts or completes existing projects, or to <see cref="LegacyInitCommand"/>,
-/// which runs the stack's existing scaffolding when no project template is installed for the language.
-/// Each registered initializer may also contribute options used by its existing scaffolding
-/// (e.g. dotnet's <c>--target-framework</c>).
+/// which runs the stack's existing scaffolding when no project template is installed for the language and the stack
+/// supports legacy scaffolding. Registered initializers may also contribute options shown in help.
 /// </summary>
 /// <remarks>
 /// <para>

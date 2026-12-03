@@ -48,6 +48,11 @@ is exact. As a result, `func run` is not guaranteed to be a no-op after running
 `uv run`; it may remove packages installed only for extras or dependency groups
 passed to `uv run`.
 
+`func run --offline` (also `func start --offline`) stops with guidance before
+`uv sync`; remove `--offline` to allow dependency installation. `--no-build`
+does not bypass this check. Avoid starting through `uv run` when avoiding
+network access, because uv may sync before func starts.
+
 The CLI recognizes uv projects when `uv.lock` exists or `pyproject.toml`
 contains `[tool.uv]` or a `[tool.uv.*]` table. A `poetry.lock` without
 `uv.lock` selects pip, and generic `[project]` metadata or `[tool.uv.pip]`

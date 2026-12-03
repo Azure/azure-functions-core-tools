@@ -174,6 +174,52 @@ public class NodeFunctionsProjectTests : IDisposable
         commands[0].Should().Equal(["install"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Offline_requires_existing_node_modules_even_when_build_is_skipped(bool skipBuild)
+    {
+        WritePackageJson("""{ "name": "x", "dependencies": { "x": "git+https://example.com/x.git" } }""");
+        bool invoked = false;
+        NodeFunctionsProject project = CreateProject((_, _, _, _, _) =>
+        {
+            invoked = true;
+            return Task.FromResult(0);
+        });
+
+        GracefulException ex = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(CreateContext(skipBuild, offline: true), default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        invoked.Should().BeFalse();
+        ex.Message.Should().Contain("npm install").And.Contain("--offline");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Offline_allows_project_build_when_dependencies_exist_unless_skipped(bool skipBuild)
+    {
+        WritePackageJson("""{ "name": "x", "scripts": { "build": "tsc" } }""");
+        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "node_modules"));
+        var commands = new List<IReadOnlyList<string>>();
+        NodeFunctionsProject project = CreateProject((_, args, _, _, _) =>
+        {
+            commands.Add(args);
+            return Task.FromResult(0);
+        });
+
+        await project.PrepareForHostRunAsync(CreateContext(skipBuild, offline: true), TestContext.Current.CancellationToken);
+
+        if (skipBuild)
+        {
+            commands.Should().BeEmpty();
+        }
+        else
+        {
+            commands.Should().ContainSingle().Which.Should().Equal("run", "build");
+        }
+    }
+
     [Fact]
     public void Language_ReflectsValuePassedToConstructor()
     {
@@ -264,10 +310,10 @@ public class NodeFunctionsProjectTests : IDisposable
     private void WritePackageJson(string contents)
         => File.WriteAllText(Path.Combine(_projectDir.FullName, "package.json"), contents);
 
-    private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false)
+    private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false, bool offline = false)
         => new(_projectDir, "node", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
-        }, skipBuild);
+        }, skipBuild, offline);
 
     private sealed class CapturingReporter : IFunctionsReporter
     {

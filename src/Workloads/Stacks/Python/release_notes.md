@@ -15,6 +15,7 @@
 - Non-root uv workspace-member apps are rejected before dependency preparation; use an independent project outside the workspace or explicitly exclude the app from membership. This does not add full workspace support.
 - If an existing `pyproject.toml` or required workspace metadata is unreadable, `func run` stops before dependency preparation or host startup with an actionable access error instead of choosing a package manager from partial settings.
 - If worker-payload enumeration is unavailable or fails with an I/O/access error, Python version validation uses the complete per-RID fallback table rather than partial payload results.
+- `func run --offline` fails before uv sync, or before pip installation when `requirements.txt` exists, instead of accessing the network.
 
 ### Template support
 

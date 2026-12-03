@@ -74,6 +74,16 @@ uv, and neither do `[tool.uv.pip]` settings, which only configure the
 conventional `.venv` when available. Pip installs from `requirements.txt` only
 when that file exists.
 
+With `--offline`, `func run` (or its `func start` alias) stops with guidance
+before `uv sync` for uv projects or before pip restore when `requirements.txt`
+exists, including the uv-to-pip fallback. Remove `--offline` to allow dependency
+installation. A pip project without `requirements.txt` can still reuse or create
+a local virtual environment. `--no-build` does not skip Python dependency
+preparation or bypass this check.
+
+Avoid `uv run func run --offline` when avoiding network access: `uv run` may
+sync the environment before func starts.
+
 To keep a project on the pip flow even though it has `uv.lock` or other uv
 settings, opt out of uv project management:
 

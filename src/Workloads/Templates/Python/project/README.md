@@ -14,6 +14,9 @@ for more information.
 
 For a uv project, run `uv sync`; for a pip project, create a Python virtual
 environment and install `requirements.txt`. Then run `func run`.
+`func run --offline` stops before uv sync, or pip installation when
+`requirements.txt` exists; remove `--offline` to allow it. `uv run` may access
+the network before func starts, even if `--offline` is passed to func.
 Running this app as a non-root member of a uv workspace is not supported; use
 an independent project outside the workspace or explicitly exclude the app from
 workspace membership. If `pyproject.toml` or required workspace metadata cannot

@@ -160,6 +160,13 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
     private async Task<string> PrepareUvEnvironmentAsync(FunctionsProjectHostRunContext context, string root, string uv, CancellationToken cancellationToken)
     {
+        if (context.Offline)
+        {
+            throw new GracefulException(
+                "Python dependency synchronization with uv cannot run safely with --offline. Remove --offline to sync dependencies.",
+                isUserError: true);
+        }
+
         context.Reporter.ReportStatus("Syncing Python environment with uv");
 
         // uv writes progress (and errors) to stderr; stream it as regular output and let the
@@ -267,6 +274,14 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     private async Task<string> PreparePipEnvironmentAsync(
         FunctionsProjectHostRunContext context, string root, bool usePipFallback, CancellationToken cancellationToken)
     {
+        string requirementsPath = Path.Combine(root, RequirementsFileName);
+        if (context.Offline && File.Exists(requirementsPath))
+        {
+            throw new GracefulException(
+                "Python dependency synchronization from requirements.txt cannot run safely with --offline. Remove --offline to install dependencies.",
+                isUserError: true);
+        }
+
         (string venvPath, bool venvAlreadyExisted) = ResolveVenvPath(root);
 
         if (!venvAlreadyExisted)
@@ -297,7 +312,6 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                 isUserError: true);
         }
 
-        string requirementsPath = Path.Combine(root, RequirementsFileName);
         if (File.Exists(requirementsPath))
         {
             Task<int> RunAsync(IReadOnlyList<string> arguments) => RunPipProcess(

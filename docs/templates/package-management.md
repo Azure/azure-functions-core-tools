@@ -1,6 +1,6 @@
 # Template Package Management
 
-**Status:** Install and uninstall are implemented in CLI v5. Search is not yet
+**Status:** Install, uninstall, and update are implemented in CLI v5. Search is not yet
 available; it requires the CDN-backed template index and its client.
 Acceptance criteria describe behavior to validate, not a claim of release
 qualification on every platform.
@@ -16,10 +16,11 @@ workloads automatically.
 ```text
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
+func templates update [<package-id>]
 ```
 
 The initial surface excludes folder and local archive installation, batch
-operations, package aliases, and advanced search. Package IDs identify
+install/uninstall operations, package aliases, and advanced search. Package IDs identify
 NuGet packages, not individual template identities or short names.
 
 The future `func templates search [query]` command's options and output contracts
@@ -161,6 +162,33 @@ Uninstalling a managed package may reveal a template previously shadowed by
 that package. This command does not introduce a new duplicate-template or
 precedence policy.
 
+## Update
+
+`func templates update [<package-id>]` updates one installed managed NuGet
+package. Omit the ID to update all managed template packages; workload-provided
+templates are not targets. IDs are matched case-insensitively. An unknown ID is
+a user error; an empty managed inventory reports that no packages are installed.
+No initialized project or workload setup is required.
+
+Each package is checked against its recorded `NuGetSource`, not the current
+`FUNC_CLI_TEMPLATES_SOURCE`. The engine's installer chooses the latest listed
+stable version for an installed stable package, and includes prereleases when
+the installed version is a prerelease. It never downgrades a newer installed
+version. There is no `--prerelease` override, `--source`, or check-only mode.
+Use `install --prerelease` to opt a stable package into previews, or
+`install --version` for an exact version.
+
+The command reports updated, repaired, up-to-date, or failed as each package
+finishes. If an installed archive is missing, it first attempts to restore the
+recorded version from its recorded feed, then checks for updates. A failed repair,
+check, or update does not stop the remaining packages; any failure produces exit
+code 1. Cancellation stops processing, preserving results already reported.
+Updates use the engine's managed-provider update path. As with install
+replacement, a failed update can leave the prior version removed; no rollback
+is attempted. The failure message includes an install command pinned to the
+previously installed version and recorded `--source` so recovery does not
+resolve the same invalid replacement again.
+
 ## Engine boundary and failure safety
 
 Use the same func hive and DI-registered engine components as installed-template
@@ -176,8 +204,8 @@ with focused integration tests. Replacement removes the prior package before
 acquisition and verification, matching the engine's managed-provider semantics.
 Feed and version-resolution failures occur before replacement. Template
 operations do not coordinate concurrent CLI processes that share a func home,
-matching workload package operations. Avoid running template installs or
-uninstalls concurrently against the same home.
+matching workload package operations. Avoid running template installs,
+uninstalls, or updates concurrently against the same home.
 
 If replacement or cancellation fails after mutation begins, the previous
 package may already be removed. Report the failure; there is no recovery

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workloads.DotNet.Templates;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -25,6 +26,7 @@ public class DotNetWorkloadTests
         IProjectStack stack = provider.GetRequiredService<IProjectStack>();
         stack.Should().BeSameAs(provider.GetRequiredService<DotNetProjectStack>());
         initializer.Stack.Should().BeSameAs(stack);
+        initializer.RequiresProjectTemplate.Should().BeTrue();
         stack.Descriptor.Should().BeSameAs(Stack.Descriptor);
         stack.SupportedLanguages.Select(l => l.LanguageIdentifier).Should().Equal("csharp", "fsharp");
     }
