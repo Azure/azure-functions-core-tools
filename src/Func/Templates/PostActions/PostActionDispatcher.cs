@@ -155,7 +155,7 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
     /// </summary>
     private async Task<bool> AuthorizeRunScriptAsync(IPostAction action, AllowRunScripts? allowRunScripts, CancellationToken cancellationToken)
     {
-        switch (allowRunScripts ?? (_interaction.IsInteractive ? AllowRunScripts.Prompt : AllowRunScripts.No))
+        switch (allowRunScripts ?? AllowRunScripts.Prompt)
         {
             case AllowRunScripts.Yes:
                 return true;

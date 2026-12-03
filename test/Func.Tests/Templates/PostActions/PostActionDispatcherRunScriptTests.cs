@@ -163,6 +163,12 @@ public sealed class PostActionDispatcherRunScriptTests : IDisposable
 
         status.Should().Be(expectPrompt ? PostActionExecutionStatus.Success : PostActionExecutionStatus.Cancelled);
         _interaction.Lines.Any(line => line.StartsWith("CONFIRM:", StringComparison.Ordinal)).Should().Be(expectPrompt);
+        if (!isInteractive)
+        {
+            _interaction.Lines.Should().Contain(
+                "WARNING: Execution of 'Run script' post action was declined because confirmation is unavailable.");
+            _interaction.Lines.Should().NotContain("WARNING: Execution of 'Run script' post action is not allowed.");
+        }
     }
 
     [Fact]

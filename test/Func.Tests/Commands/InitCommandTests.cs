@@ -1019,7 +1019,8 @@ public class InitCommandTests
             exitCode.Should().Be(otherActionFails ? 1 : 0, _interaction.AllOutput);
             initializer.ConfigureCount.Should().Be(1);
             await processor.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
-            _interaction.AllOutput.Should().Contain("Execution of 'Run script' post action is not allowed.");
+            _interaction.AllOutput.Should().Contain(
+                "Execution of 'Run script' post action was declined because confirmation is unavailable.");
             _interaction.AllOutput.Should().Contain("Restore dependencies manually.");
             _interaction.AllOutput.Should().Contain("Actual command: setup --restore");
             if (otherActionFails)
