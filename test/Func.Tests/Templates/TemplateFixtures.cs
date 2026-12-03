@@ -261,22 +261,30 @@ internal static class TemplateFixtures
               "identity": "Func.Tests.ComputedValues",
               "name": "Computed values project",
               "shortName": "func-test",
-              "tags": { "type": "project", "language": "test" },
+              "tags": { "type": "project", "language": "test", "stack": "test" },
               "symbols": {
                 "PackageManager": {
                   "type": "parameter", "datatype": "choice",
                   "choices": [ { "choice": "pip" }, { "choice": "uv" } ]
                 },
-                "SuggestedManager": { "type": "bind", "binding": "host:func:stack:value:defaultPackageManager" },
+                "SuggestedManager": { "type": "bind", "binding": "host:func:stack:value:defaultPackageManager", "defaultValue": "pip" },
                 "EffectiveManager": {
                   "type": "generated", "generator": "coalesce", "replaces": "__MANAGER__",
                   "parameters": { "sourceVariableName": "PackageManager", "fallbackVariableName": "SuggestedManager" }
                 },
-                "Version": { "type": "bind", "binding": "host:func:stack:value:version", "replaces": "__VERSION__" }
-              }
+                "Version": { "type": "bind", "binding": "host:func:stack:value:version", "defaultValue": "3.11", "replaces": "__VERSION__" }
+              },
+              "sources": [
+                { "modifiers": [
+                  { "condition": "(EffectiveManager == \"uv\")", "exclude": [ "requirements.txt" ] },
+                  { "condition": "(EffectiveManager != \"uv\")", "exclude": [ "pyproject.toml" ] }
+                ] }
+              ]
             }
             """, ("result.txt", "__MANAGER__:__VERSION__"),
             ("func.host.json", """{ "symbolInfo": { "PackageManager": { "longName": "package-manager" } } }"""));
+        File.WriteAllText(Path.Combine(package, "requirements.txt"), "azure-functions");
+        File.WriteAllText(Path.Combine(package, "pyproject.toml"), "[project]\nrequires-python = \">=__VERSION__\"");
         return package;
     }
 

@@ -19,8 +19,8 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// </summary>
 /// <remarks>
 /// Project content is owned by the template, which also owns the meaning of every option after the project path. The
-/// selected stack can supply template values and contribute non-scaffolding setup through
-/// <see cref="IProjectInitializer.ConfigureProjectAsync"/>, and stack init options are never parsed in this flow.
+/// selected stack can supply template values through <see cref="IProjectInitializer.GetTemplateValuesAsync"/> and contribute
+/// non-scaffolding setup through <see cref="IProjectInitializer.ConfigureProjectAsync"/>. This flow does not parse stack init options.
 /// The stack and language are validated by <see cref="InitWorkflow.ResolveAsync"/> before this handler runs.
 /// </remarks>
 internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory)
@@ -155,7 +155,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         IReadOnlyDictionary<string, string> values;
         try
         {
-            values = StackAttributeRules.Validate(await initializer.GetTemplateValuesAsync(context, cancellationToken), stackId);
+            values = await initializer.GetTemplateValuesAsync(context, cancellationToken);
         }
         catch (Exception ex) when (ex is ArgumentException || InitWorkflow.IsExpectedStackFailure(ex))
         {
@@ -163,9 +163,21 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return 1;
         }
 
-        // Discovery may fall back to legacy init. Only create a new host when the selected template needs additional defaults.
+        try
+        {
+            values = StackAttributeRules.Validate(values, $"from stack '{stackId}'",
+                "Template value", "Report this to the workload author.");
+        }
+        catch (ArgumentException ex)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return 1;
+        }
+
+        // Discovery precedes the hook. Create a second host only if the stack returned values.
         using Templater? creation = values.Count == 0 ? null : _templaterFactory.Create(new TemplateEngineContext(
-            request.WorkingDirectory, new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, resolution.Attributes, values)));
+            request.WorkingDirectory,
+            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, resolution.Attributes, values)));
         if (creation is not null)
         {
             template = new FuncTemplateInfo(template.Template, template.HostData, creation.Settings);
