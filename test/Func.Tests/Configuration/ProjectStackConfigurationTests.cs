@@ -136,6 +136,24 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     }
 
     [Theory]
+    [InlineData("attributes")]
+    [InlineData("Attributes")]
+    public void Attributes_DuplicateSections_FailsOnlyAttributeReaders(string duplicate)
+    {
+        string path = WriteAttributes("{}");
+        File.WriteAllText(path,
+            $$$"""{"stack":{"runtime":"go","language":"go","attributes":{},"{{{duplicate}}}":{}},"keep":"untouched"}""");
+        AssertStartupAndIdentityStillWork();
+
+        ProjectStackSettings settings = _config.Read(Directory);
+
+        settings.Language.Should().Be("go");
+        settings.Attributes.Should().BeEmpty();
+        settings.AttributesReadError.Should().Contain(path).And.Contain("attributes").And.Contain("declared more than once");
+        File.ReadAllText(path).Should().Contain($"\"{duplicate}\":{{}}");
+    }
+
+    [Theory]
     [InlineData("null")]
     [InlineData("[]")]
     [InlineData("\"v4\"")]

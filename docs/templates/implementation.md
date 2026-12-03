@@ -37,8 +37,9 @@ separator) and rejects any path under `.func/` (any case) or outside the folder,
 destination preparation, so before any cleanup or configuration write. The check does not follow links or junctions
 or resolve Windows short names such as `FUNC~1`. Limiting where templates can write, for `func init` and `func new`
 together, is a follow-up.
-A result without its own guidance, such as `NotEvaluated` for an unknown constraint type, and `func-stack` argument
-errors carry author guidance; unavailable facts carry init guidance. Native loading drops a constraint without `type`,
+A `NotEvaluated` result without its own guidance, such as an unknown constraint type, and `func-stack` argument
+errors carry author guidance; unavailable facts carry init guidance. A valid `Restricted` result without guidance,
+such as an OS mismatch, shows only its restriction reason. Native loading drops a constraint without `type`,
 so it is never evaluated. There is no legacy
 fallback after a project template has been selected, and `--force` does not bypass constraints.
 
@@ -62,6 +63,8 @@ read error instead of an exception when they're malformed, and the `CreateAsync`
 them; the overload without attributes writes none.
 `ProjectConfigurationJsonProvider` drops only attributes from general startup configuration, so the standard
 JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
+Exact and case-different duplicate `stack.attributes` sections are deferred attribute errors too. Init reports them
+without changing the project; start reports a warning and continues because it does not use template attributes.
 `TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` adds `func:stack:attribute:<name>` to its
 host defaults, whose `func:` names match ignoring case, and templates read them through native `host:` binding.
 
