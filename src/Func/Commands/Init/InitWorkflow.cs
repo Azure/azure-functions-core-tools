@@ -287,8 +287,8 @@ internal sealed class InitWorkflow(
 
     /// <summary>
     /// Whether <paramref name="exception"/> is a failure that stack-owned project creation or setup is expected to
-    /// throw: a file system error, or a <see cref="GracefulException"/> for a user-facing failure such as a failed
-    /// <c>dotnet new</c>. Anything else is a bug and goes to the CLI's unexpected-error handling.
+    /// throw: a file system error, or a <see cref="GracefulException"/> for a user-facing failure.
+    /// Anything else is a bug and goes to the CLI's unexpected-error handling.
     /// </summary>
     public static bool IsExpectedStackFailure(Exception exception)
         => exception is IOException or UnauthorizedAccessException or GracefulException;

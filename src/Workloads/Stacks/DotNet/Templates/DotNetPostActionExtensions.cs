@@ -5,7 +5,7 @@ using System.ComponentModel;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.PostActions;
 
-namespace Azure.Functions.Cli.Workloads.DotNet;
+namespace Azure.Functions.Cli.Workloads.DotNet.Templates;
 
 /// <summary>
 /// Shared helpers for .NET template post actions.

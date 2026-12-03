@@ -61,6 +61,75 @@ public sealed class NodeRestorePostActionProcessorTests
     }
 
     [Fact]
+    public async Task ProcessAsync_UnmatchedConfiguredFiles_DoesNotRestorePrimaryOutput()
+    {
+        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
+        matcher.MatchTargetPaths("missing.json").Returns([]);
+        PostActionContext context = Context(["package.json"], new Dictionary<string, string> { ["files"] = "missing.json" }, matcher);
+
+        bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
+
+        result.Should().BeFalse();
+        _npmCli.ReceivedCalls().Should().BeEmpty();
+        _reporter.Received(1).WriteLog(
+            "No generated files matched the configured 'files' patterns.", FunctionsReportSeverity.Error);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ConfiguredPackageJson_RunsNpmInMatchedDirectory()
+    {
+        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
+        matcher.MatchTargetPaths("package.json").Returns([Path.Combine("nested", "package.json")]);
+        PostActionContext context = Context(["other.json"], new Dictionary<string, string> { ["files"] = "package.json" }, matcher);
+
+        bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
+
+        result.Should().BeTrue();
+        await _npmCli.Received(1).RunStreamingAsync(
+            Arg.Any<IReadOnlyList<string>>(), Path.Combine(_outputDirectory, "nested"),
+            Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_FallbackFiltersOtherPrimaryOutputs()
+    {
+        PostActionContext context = Context(["host.json", Path.Combine("nested", "package.json")]);
+
+        bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
+
+        result.Should().BeTrue();
+        await _npmCli.Received(1).RunStreamingAsync(
+            Arg.Is<IReadOnlyList<string>>(args => args.SequenceEqual(new[] { "install" })),
+            Path.Combine(_outputDirectory, "nested"), Arg.Any<Action<string>>(),
+            Arg.Any<Action<string>>(), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_FallbackWithoutPackageJson_ReportsFailure()
+    {
+        bool result = await CreateProcessor().ProcessAsync(Context(["host.json"]), TestContext.Current.CancellationToken);
+
+        result.Should().BeFalse();
+        _npmCli.ReceivedCalls().Should().BeEmpty();
+        _reporter.Received(1).WriteLog("No package.json was found in the primary outputs.", FunctionsReportSeverity.Error);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_InvalidConfiguredTarget_DoesNotRunNpm()
+    {
+        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
+        matcher.MatchTargetPaths("configured").Returns(["other.json"]);
+        PostActionContext context = Context(["package.json"], new Dictionary<string, string> { ["files"] = "configured" }, matcher);
+
+        bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
+
+        result.Should().BeFalse();
+        _npmCli.ReceivedCalls().Should().BeEmpty();
+        _reporter.Received(1).WriteLog(
+            Arg.Is<string>(message => message.Contains("not a package.json")), FunctionsReportSeverity.Error);
+    }
+
+    [Fact]
     public async Task ProcessAsync_NonzeroExit_ReportsFailure()
     {
         _npmCli.RunStreamingAsync(
@@ -124,7 +193,10 @@ public sealed class NodeRestorePostActionProcessorTests
     private NodeRestorePostActionProcessor CreateProcessor()
         => new(_npmCli, NodeWorkloadTests.Stack);
 
-    private PostActionContext Context()
-        => new(CreateProcessor().Id, new Dictionary<string, string>(), null, null, false, _outputDirectory,
-            ["package.json"], [], _reporter);
+    private PostActionContext Context(
+        IReadOnlyList<string>? outputs = null,
+        IReadOnlyDictionary<string, string>? arguments = null,
+        IPostActionFileMatcher? matcher = null)
+        => new(CreateProcessor().Id, arguments ?? new Dictionary<string, string>(), null, null, false, _outputDirectory,
+            outputs ?? ["package.json"], [], _reporter, matcher);
 }

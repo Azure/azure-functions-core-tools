@@ -107,6 +107,55 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
     }
 
     [Fact]
+    public async Task Update_UsesRecordedFeedReportsNoOpAndFailedReplacementWithoutRollback()
+    {
+        await using LoopbackTemplateFeed feed = new();
+        feed.Add("1.0.0", TemplatePackageArchives.MakeArchive());
+        byte[] replacement = TemplatePackageArchives.MakeArchive("2.0.0");
+        feed.Add("2.0.0", replacement);
+        feed.Add("4.0.0-preview.1", TemplatePackageArchives.MakeArchive("4.0.0-preview.1"));
+        string home = Path.Combine(_root, "update-home");
+        (await RunCliAsync(home, ["templates", "install", "test.templates", "--version", "1.0.0", "--source", feed.Source]))
+            .ExitCode.Should().Be(0);
+        Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SOURCE"] = CliProcessTestRunner.UnusedSource };
+
+        var updated = await RunCliAsync(home, ["templates", "update", "TEST.TEMPLATES"], environment);
+        var noOp = await RunCliAsync(home, ["templates", "update"], environment);
+
+        updated.ExitCode.Should().Be(0, updated.StandardOutput + updated.StandardError);
+        updated.StandardOutput.Should().Contain("Updated template package 'test.templates' from 1.0.0 to 2.0.0.");
+        noOp.ExitCode.Should().Be(0, noOp.StandardOutput + noOp.StandardError);
+        noOp.StandardOutput.Should().Contain("is up to date");
+        await AssertCliPackageAsync(home, "2.0.0", feed.Source, replacement);
+
+        var listed = await RunCliAsync(home, ["templates", "list", "--format", "json"]);
+
+        listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
+        using (var document = JsonDocument.Parse(listed.StandardOutput))
+        {
+            document.RootElement.EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("identity").GetString().Should().Be("Test.2.0.0");
+        }
+
+        feed.Add("3.0.0", TemplatePackageArchives.MakeArchive("3.0.0", types: "Other"));
+        var failed = await RunCliAsync(home, ["templates", "update"], environment);
+
+        failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
+        (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed")
+            .And.Contain("func templates install test.templates")
+            .And.Contain("--version 2.0.0")
+            .And.Contain(feed.Source);
+        using Templater templater = CreateFactory(home).Create(Context());
+        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+
+        var recovered = await RunCliAsync(home,
+            ["templates", "install", "test.templates", "--version", "2.0.0", "--source", feed.Source], environment);
+
+        recovered.ExitCode.Should().Be(0, recovered.StandardOutput + recovered.StandardError);
+        await AssertCliPackageAsync(home, "2.0.0", feed.Source, replacement);
+    }
+
+    [Fact]
     public async Task Install_UsesConfiguredFeedAndFailedReplacementLeavesNothingUntilRetry()
     {
         await using LoopbackTemplateFeed feed = new();

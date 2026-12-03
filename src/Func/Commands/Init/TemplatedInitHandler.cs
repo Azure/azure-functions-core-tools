@@ -67,7 +67,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
     /// template for the resolved language.
     /// </summary>
     /// <returns>
-    /// The exit code, or <see langword="null"/> when no project template is installed for the resolved language.
+    /// The exit code, or <see langword="null"/> when no project template is installed and legacy scaffolding is supported.
     /// </returns>
     public async Task<int?> TryCreateAsync(InitRequest request,
         InitResolution resolution, CancellationToken cancellationToken)
@@ -95,6 +95,14 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         if (candidates.Count == 0)
         {
+            if (initializer.RequiresProjectTemplate)
+            {
+                _workflow.Interaction.WriteError(
+                    $"No project template available for stack '{stackId}' and language " +
+                    $"'{resolution.Language.LanguageIdentifier}'. Install a compatible project template or choose another language.");
+                return 1;
+            }
+
             return null;
         }
 
@@ -183,7 +191,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         PostActionExecutionStatus postActionStatus = await templater.ProcessPostActionsAsync(
             template, result, isDryRun: false, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        if (postActionStatus != PostActionExecutionStatus.Success)
+        if ((postActionStatus & PostActionExecutionStatus.Failure) != 0)
         {
             _workflow.Interaction.WriteError(
                 "The project was created, but post-creation actions did not complete successfully. " +
@@ -205,7 +213,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         // Stack setup may observe cancellation and return normally; a cancelled init never reports success.
         cancellationToken.ThrowIfCancellationRequested();
 
-        if (postActionStatus != PostActionExecutionStatus.Success)
+        if ((postActionStatus & PostActionExecutionStatus.Failure) != 0)
         {
             return 1;
         }

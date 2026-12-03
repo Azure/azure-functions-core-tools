@@ -12,12 +12,17 @@ namespace Azure.Functions.Cli.Projects;
 /// Implementations are registered via DI and consumed by <c>func init</c>.
 ///
 /// An initializer may also contribute additional <see cref="Option"/>s to the
-/// init command via <see cref="GetInitOptions"/>; the option values are read
-/// back inside <see cref="InitializeAsync"/> via the supplied <see cref="ParseResult"/>.
+/// init command via <see cref="GetInitOptions"/>. Legacy scaffolding reads their
+/// values inside <see cref="InitializeAsync"/> via the supplied <see cref="ParseResult"/>.
 /// </summary>
 public interface IProjectInitializer
 {
     public IProjectStack Stack { get; }
+
+    /// <summary>
+    /// Whether project creation requires an installed template instead of legacy scaffolding.
+    /// </summary>
+    public bool RequiresProjectTemplate => false;
 
     /// <summary>
     /// Stack-default validator for function names, applied by <c>func new</c>'s
@@ -34,8 +39,8 @@ public interface IProjectInitializer
 
     /// <summary>
     /// Registers the options this initializer contributes to <c>func init</c> via
-    /// <paramref name="registry"/>, and returns the canonical instances to use when reading
-    /// values back inside <see cref="InitializeAsync"/>. Options shared across workloads
+    /// <paramref name="registry"/>, and returns the canonical instances for help and legacy scaffolding.
+    /// Template-based initialization binds options from the template instead. Options shared across workloads
     /// (e.g. <c>--no-bundles</c>) appear once in <c>--help</c> and resolve to the same instance
     /// for every contributing workload.
     /// </summary>
@@ -50,6 +55,7 @@ public interface IProjectInitializer
     /// returned from <see cref="GetInitOptions"/>.
     /// </param>
     /// <param name="cancellationToken">A token to cancel initialization.</param>
+    /// <exception cref="NotSupportedException">This initializer requires a project template.</exception>
     public Task InitializeAsync(InitContext context, ParseResult parseResult, CancellationToken cancellationToken = default);
 
     /// <summary>
