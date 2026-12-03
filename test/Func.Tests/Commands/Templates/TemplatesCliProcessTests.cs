@@ -46,10 +46,24 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
 
         listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
         using var document = JsonDocument.Parse(listed.StandardOutput);
-        var package = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
-        package.GetProperty("packageId").GetString().Should().Be("test.templates");
-        package.GetProperty("version").GetString().Should().Be("1.0.0");
-        package.GetProperty("source").GetString().Should().Be(feed.Source);
+        var template = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+        template.GetProperty("name").GetString().Should().Be("Test");
+        template.GetProperty("identity").GetString().Should().Be("Test.1.0.0");
+        template.GetProperty("shortNames").EnumerateArray().Select(name => name.GetString()).Should().Equal("test");
+        template.GetProperty("type").GetString().Should().Be("item");
+        template.TryGetProperty("packageId", out _).Should().BeFalse();
+
+        var filtered = await RunCliAsync(home, ["templates", "list", "TeS", "--format", "json"]);
+
+        filtered.ExitCode.Should().Be(0, filtered.StandardOutput + filtered.StandardError);
+        using var filteredDocument = JsonDocument.Parse(filtered.StandardOutput);
+        filteredDocument.RootElement.EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("identity").GetString().Should().Be("Test.1.0.0");
+
+        var unmatched = await RunCliAsync(home, ["templates", "list", "test.templates", "--format", "json"]);
+
+        unmatched.ExitCode.Should().Be(0, unmatched.StandardOutput + unmatched.StandardError);
+        unmatched.StandardOutput.Trim().Should().Be("[]");
     }
 
     [Fact]
@@ -87,7 +101,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         }
         else
         {
-            result.StandardOutput.Should().Contain("No user-installed template packages")
+            result.StandardOutput.Should().Contain("No templates found")
                 .And.Contain("A newer version").And.Contain(cachedVersion);
         }
     }

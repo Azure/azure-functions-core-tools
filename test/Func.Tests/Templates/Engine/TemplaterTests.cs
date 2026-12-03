@@ -317,6 +317,18 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
+    public async Task ListVisibleTemplatesAsync_CanceledToken_ThrowsOperationCanceledException()
+    {
+        using Templater templater = CreateTemplater();
+        using CancellationTokenSource cancellation = new();
+        await cancellation.CancelAsync();
+
+        Func<Task> act = () => templater.ListVisibleTemplatesAsync(null, cancellation.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
     public async Task ListAsync_AfterDispose_ThrowsObjectDisposedException()
     {
         Templater templater = CreateTemplater();

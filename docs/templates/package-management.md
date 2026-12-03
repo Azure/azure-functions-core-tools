@@ -5,18 +5,18 @@ available; it requires the CDN-backed template index and its client.
 Acceptance criteria describe behavior to validate, not a claim of release
 qualification on every platform.
 
-`func templates` manages template NuGet packages independently of function
-generation. `func new` remains the command for adding a function, and `func init`
-remains the command for initializing a project. Package management does not
-require an initialized project, resolve project compatibility, or acquire
-workloads automatically.
+`func templates` lists installed templates and manages template NuGet packages
+independently of function generation. `func new` remains the command for adding
+a function, and `func init` remains the command for initializing a project.
+These commands do not require an initialized project, resolve project
+compatibility, or acquire workloads automatically.
 
 ## Command surface
 
 ```text
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
-func templates list [--format <plain|json>]
+func templates list [filter] [--format <plain|json>]
 ```
 
 The initial surface excludes folder and local archive installation, batch
@@ -164,29 +164,34 @@ precedence policy.
 
 ## List
 
-`func templates list` shows user-installed managed NuGet template packages in
-the func hive, sorted by package ID, with **Package ID**, **Version**, and
-**Source** columns. Source is the feed recorded at installation, not the
-currently configured feed. Inventory enumeration is local: it does not contact
-a template package feed, check packages for updates, or scan template contents.
-The normal CLI version advisory is separate: in `plain` mode it may contact
-GitHub when the cached check is absent or expired. `--format json` suppresses
-that advisory to keep standard output valid JSON. Listing does not require an
-initialized project.
-Packages with no discoverable templates are still listed. Workload-provided
-and built-in template roots are excluded; manage their owning workloads with
-`func workload` instead.
+`func templates list` shows individual, non-hidden templates from managed
+packages and active workload roots, including both project and item templates.
+It sorts by template name and identity. The optional `filter` matches a
+case-insensitive substring of the template name or any short name; it does not
+match package IDs. Templates are listed without checking compatibility with a
+particular project. A package with no discovered templates contributes no rows.
 
-An empty hive prints installation guidance in the default `plain` format.
-`--format json` emits only an array of objects with `packageId`, `version`, and
-`source` fields, or `[]` when empty. `--format` accepts `plain` or `json`:
+Discovery uses the local template engine and its cache; it may scan installed
+template contents but does not contact a template package feed or check for
+updates. The normal CLI version advisory is separate: in `plain` mode it may
+contact GitHub when the cached check is absent or expired. `--format json`
+suppresses that advisory to keep standard output valid JSON.
+
+The default `plain` format shows template name, short names, language, stack,
+and type. An empty list or unmatched filter prints guidance. `--format json`
+emits an array with `name`, `identity`, and `shortNames`; `language`, `stack`,
+and `type` appear when present in the template metadata. An empty result is
+`[]`. `--format` accepts `plain` or `json`:
 
 ```json
 [
   {
-    "packageId": "Contoso.Functions.Templates",
-    "version": "1.0.0",
-    "source": "https://api.nuget.org/v3/index.json"
+    "name": "Azure Functions HTTP trigger (C#)",
+    "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
+    "shortNames": ["httptrigger"],
+    "language": "C#",
+    "stack": "dotnet",
+    "type": "item"
   }
 ]
 ```
@@ -223,8 +228,9 @@ and leave unexpected runtime failures distinguishable from user errors.
 Focused coverage must establish:
 
 - Command registration, help, input validation, and operation without a project.
-- Local managed-package listing, stable ordering, recorded sources, table and
-  JSON output (including an empty array), and exclusion of workload templates.
+- Local template listing from managed packages and workloads, visibility,
+  name/short-name filtering, stable ordering, and table and JSON output
+  (including an empty array).
 - Dedicated template feed precedence and unchanged workload configuration.
 - Explicit unavailable-search and cancellation behavior for the CDN stub.
   The search/index workstream must separately qualify CDN manifest retrieval,

@@ -47,38 +47,6 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task ListPackages_ReflectsInstallReplacementAndUninstallWithoutTemplateDiscovery()
-    {
-        using var templater = CreateTemplater();
-        (await templater.ListPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-        await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
-        (await templater.ListPackagesAsync(TestContext.Current.CancellationToken)).Should()
-            .Equal(new TemplatePackageInfo("test.templates", "1.0.0", Feed));
-        _catalog.Archive = MakeArchive("2.0.0", includeTemplate: false);
-        const string otherFeed = "https://other.test/v3/index.json";
-
-        await templater.InstallPackageAsync(Reference("2.0.0", source: otherFeed), TestContext.Current.CancellationToken);
-
-        (await templater.ListPackagesAsync(TestContext.Current.CancellationToken)).Should()
-            .Equal(new TemplatePackageInfo("test.templates", "2.0.0", otherFeed));
-        await templater.UninstallPackageAsync("test.templates", TestContext.Current.CancellationToken);
-        (await templater.ListPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ListPackages_PropagatesCancellation()
-    {
-        using var templater = CreateTemplater();
-        using var cancellation = new CancellationTokenSource();
-        await cancellation.CancelAsync();
-
-        Func<Task> act = () => templater.ListPackagesAsync(cancellation.Token);
-
-        await act.Should().ThrowAsync<OperationCanceledException>();
-        _catalog.Downloads.Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task Install_PersistsRemoteIdentityAndFeedAndSupportsDiscoveryAfterReopen()
     {
         var result = await InstallAsync();

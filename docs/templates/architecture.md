@@ -60,7 +60,7 @@ These are responsibilities and useful object-model concepts, not a requirement t
 
 ## Installed sources, hive, and cache
 
-`Templater.ListAsync` currently lists the templates found in the roots that active workloads declare, plus any packages installed in the isolated CLI hive. The API does not provide template registration or installation. `func init` uses the filtered project-template API; `func new` does not use it yet.
+`Templater.ListAsync` lists the templates found in the roots that active workloads declare, plus packages installed in the isolated CLI hive. `func templates list` uses this discovery path; `func init` uses the filtered project-template API, and `func new` does not use it yet.
 
 `TemplaterFactory` uses `<CLI home>/templates` for `EngineEnvironmentSettings`. Microsoft.TemplateEngine stores `templatecache.json` under its host-version settings directory inside that hive. Its managed provider also keeps installed-package state in the hive. Workload payloads remain in the workload store; exposing them through a read-only provider still uses the same engine and hive. There is no second CLI-owned template inventory or cache.
 
@@ -106,7 +106,7 @@ The repository currently pins `Microsoft.TemplateEngine.*` to **11.0.100**. Curr
 
 Historical source analysis against Microsoft.TemplateEngine **10.0.301** found that providers were ordered by priority and the last scanned template with a given identity won; the workload provider had default priority 0 and the built-in managed provider priority 1000. It also found that template `precedence` was not used for cache identity deduplication, and that the managed provider normally kept one installed version of a package identifier per installer: changing versions replaced the previous package and could uninstall it before the new install succeeded. These are findings about 10.0.301, not verified implementation details of the current 11.0.100 dependency.
 
-The tests above cover observed duplicate-identity selection and workload/managed-provider aggregation. This foundation does not introduce public standalone-template management commands, finalize package-source or version-selection UX, or add a Core Tools duplicate-identity/version-resolution framework.
+The tests above cover observed duplicate-identity selection and workload/managed-provider aggregation. The CLI does not add a separate duplicate-identity/version-resolution framework.
 
 The historical source analysis above used Microsoft.TemplateEngine **10.0.301**: [cache refresh](https://github.com/dotnet/templating/blob/v10.0.301/src/Microsoft.TemplateEngine.Edge/Settings/TemplatePackageManager.cs), [identity normalization](https://github.com/dotnet/templating/blob/v10.0.301/src/Microsoft.TemplateEngine.Edge/Settings/TemplateCache.cs), [native scanning](https://github.com/dotnet/templating/blob/v10.0.301/src/Microsoft.TemplateEngine.Edge/Settings/Scanner.cs), and [managed-package lifecycle](https://github.com/dotnet/templating/blob/v10.0.301/src/Microsoft.TemplateEngine.Edge/BuiltInManagedProvider/GlobalSettingsTemplatePackageProvider.cs). It is not source-level evidence for the currently pinned 11.0.100. Rerun the focused tests when upgrading the engine.
 
@@ -290,23 +290,23 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 
 ### Standalone template packages
 
-[`func templates install/uninstall/list`](package-management.md)
-manages independently packaged templates rather than using the historical
-`func new` package-management commands.
+[`func templates install/uninstall`](package-management.md) manages independently
+packaged templates rather than using the historical `func new` package-management
+commands. `func templates list` shows discovered individual templates from those
+packages and active workloads.
 
 `TemplateCatalog.ResolvePackageAsync` validates the package ID and feed and
 resolves an exact version. `Templater.InstallPackageAsync` takes that resolved
 package, calls the managed provider, and returns an explicit
 installed/already-installed result; `Templater.UninstallPackageAsync` removes an
 installed package by ID.
-`Templater.ListPackagesAsync` projects managed NuGet registrations into package
-ID, version, and recorded source, sorted by package ID. `func templates list`
-renders this local inventory as a table or `--format json` array without scanning
-templates or contacting template package feeds. The normal CLI version advisory
-is separate: it may contact GitHub for plain output when its cache is absent or
-expired, while JSON output suppresses the advisory. Workload and built-in
-template roots are not managed NuGet registrations and are excluded; packages
-with no discovered templates remain visible.
+`Templater.ListVisibleTemplatesAsync` uses the engine's discovery path, excludes
+hidden templates, and optionally filters template names and short names.
+`func templates list` renders the resulting templates as a table or
+`--format json` array. The engine can scan installed content to refresh its
+cache, but listing does not contact template package feeds. The normal CLI
+version advisory is separate: it may contact GitHub for plain output when its
+cache is absent or expired, while JSON output suppresses the advisory.
 `TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
 its `IInstaller` / `ISerializableInstaller` implementation downloads through
 `TemplateCatalog`, verifies signed archive integrity and package identity/type,

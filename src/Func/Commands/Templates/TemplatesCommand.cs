@@ -6,12 +6,12 @@ using Azure.Functions.Cli.Hosting;
 namespace Azure.Functions.Cli.Commands.Templates;
 
 /// <summary>
-/// Groups project-independent template package management commands.
+/// Groups project-independent template discovery and package management commands.
 /// </summary>
 internal sealed class TemplatesCommand : FuncCliCommand, IBuiltInCommand
 {
     public TemplatesCommand(TemplatesInstallCommand install, TemplatesUninstallCommand uninstall, TemplatesListCommand list)
-        : base("templates", "Manage template packages.")
+        : base("templates", "List templates and manage template packages.")
     {
         ArgumentNullException.ThrowIfNull(install);
         ArgumentNullException.ThrowIfNull(uninstall);
