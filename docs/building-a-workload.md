@@ -324,21 +324,33 @@ the option's declared choices and help metadata don't change.
       "type": "parameter", "datatype": "choice",
       "choices": [ { "choice": "pip" }, { "choice": "uv" } ]
     },
-    "SuggestedManager": { "type": "bind", "binding": "host:func:stack:value:defaultPackageManager" },
+    "SuggestedManager": { "type": "bind", "binding": "host:func:stack:value:defaultPackageManager", "defaultValue": "pip" },
     "EffectiveManager": {
       "type": "generated", "generator": "coalesce", "replaces": "__MANAGER__",
       "parameters": { "sourceVariableName": "PackageManager", "fallbackVariableName": "SuggestedManager" }
     },
-    "Version": { "type": "bind", "binding": "host:func:stack:value:version", "replaces": "__VERSION__" }
-  }
+    "Version": { "type": "bind", "binding": "host:func:stack:value:version", "defaultValue": "3.11", "replaces": "__VERSION__" }
+  },
+  "sources": [
+    { "modifiers": [
+      { "condition": "(EffectiveManager == \"uv\")", "exclude": [ "requirements.txt" ] },
+      { "condition": "(EffectiveManager != \"uv\")", "exclude": [ "pyproject.toml" ] }
+    ] }
+  ]
 }
 ```
 
 In `.template.config/func.host.json`, expose the choice with
 `"symbolInfo": { "PackageManager": { "longName": "package-manager" } }`.
-If the stack returns `uv`, omitting the option renders `uv`; `--package-manager pip` renders `pip`.
-Return a suggestion that is one of the template's choices. Put `__VERSION__` in a template file to write the
-platform's version without adding it to CLI configuration.
+
+If the stack suggests `uv`, the template emits `pyproject.toml`; an explicit `--package-manager pip` wins and emits
+`requirements.txt` instead. Give each `bind` a `defaultValue`: when no host value is available, this example uses
+`pip` and replaces `__VERSION__` with `3.11`, including when the user explicitly selects `uv`.
+
+The CLI checks the shape of names and values, not membership in the template's choices. An unknown suggestion such
+as `poetry` reaches `EffectiveManager` unchanged: a direct `__MANAGER__` replacement would write `poetry`. Use the
+catch-all condition above for project files: every result other than `uv` gets the pip files. An unknown **explicit
+option** is different: the engine rejects it as an invalid choice.
 
 ## Step 4 (optional): Contribute New Commands
 
