@@ -164,7 +164,7 @@ precedence policy.
 
 ## Update
 
-`func templates update <package-id>` updates one installed managed NuGet
+`func templates update [<package-id>]` updates one installed managed NuGet
 package. Omit the ID to update all managed template packages; workload-provided
 templates are not targets. IDs are matched case-insensitively. An unknown ID is
 a user error; an empty managed inventory reports that no packages are installed.

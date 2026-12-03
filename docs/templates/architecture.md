@@ -298,7 +298,7 @@ manages independently packaged templates rather than using the historical
 resolves an exact version. `Templater.InstallPackageAsync` takes that resolved
 package, calls the managed provider, and returns an explicit
 installed/already-installed result; `Templater.UninstallPackageAsync` removes an
-installed package by ID. `TemplatePackageService.UpdateAsync` selects one or all
+installed package by ID. `Templater.UpdatePackagesAsync` selects one or all
 managed NuGet packages, checks each package through its managed provider, and
 uses the provider's update path only when a newer version is available. The
 command renders per-package results and returns a nonzero exit code if any fail;
