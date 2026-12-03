@@ -302,9 +302,11 @@ installed package by ID.
 `Templater.ListPackagesAsync` projects managed NuGet registrations into package
 ID, version, and recorded source, sorted by package ID. `func templates list`
 renders this local inventory as a table or `--format json` array without scanning
-templates or contacting a feed. Workload and built-in template roots are not
-managed NuGet registrations and are excluded; packages with no discovered
-templates remain visible.
+templates or contacting template package feeds. The normal CLI version advisory
+is separate: it may contact GitHub for plain output when its cache is absent or
+expired, while JSON output suppresses the advisory. Workload and built-in
+template roots are not managed NuGet registrations and are excluded; packages
+with no discovered templates remain visible.
 `TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
 its `IInstaller` / `ISerializableInstaller` implementation downloads through
 `TemplateCatalog`, verifies signed archive integrity and package identity/type,

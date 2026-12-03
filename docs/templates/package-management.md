@@ -167,8 +167,12 @@ precedence policy.
 `func templates list` shows user-installed managed NuGet template packages in
 the func hive, sorted by package ID, with **Package ID**, **Version**, and
 **Source** columns. Source is the feed recorded at installation, not the
-currently configured feed. Listing is local: it does not contact a feed,
-check for updates, scan template contents, or require an initialized project.
+currently configured feed. Inventory enumeration is local: it does not contact
+a template package feed, check packages for updates, or scan template contents.
+The normal CLI version advisory is separate: in `plain` mode it may contact
+GitHub when the cached check is absent or expired. `--format json` suppresses
+that advisory to keep standard output valid JSON. Listing does not require an
+initialized project.
 Packages with no discoverable templates are still listed. Workload-provided
 and built-in template roots are excluded; manage their owning workloads with
 `func workload` instead.

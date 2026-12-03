@@ -105,10 +105,12 @@ template pre-scan. Replacement follows the engine's managed-provider semantics:
 the previous version is removed first and is not restored if the replacement
 fails. The engine records the package ID, version, and feed; matching ID/version
 is a no-op regardless of feed. List shows package IDs, versions, and recorded
-sources from the managed hive without contacting feeds; `--format json` emits an
-array (empty when no packages are installed), while `plain` is the default.
-Workload-provided and built-in template
-roots are excluded. Install, uninstall, and list do not require an initialized Functions
+sources from the managed hive without contacting template package feeds;
+`--format json` emits an array (empty when no packages are installed), while
+`plain` is the default. The normal CLI version advisory is separate and may
+contact GitHub for plain output when its cache is absent or expired; JSON output
+suppresses it to keep standard output machine-readable. Workload-provided and
+built-in template roots are excluded. Install, uninstall, and list do not require an initialized Functions
 project and skip first-run workload setup. The NuGet acquisition, package
 lifecycle, and CLI integration layers are shipped. The future
 `func templates search [query]` command remains disabled until the CDN search
