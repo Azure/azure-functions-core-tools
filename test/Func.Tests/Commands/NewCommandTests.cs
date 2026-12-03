@@ -891,6 +891,34 @@ public sealed class NewCommandTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("--non-interactive")]
+    [InlineData("--format", "json")]
+    public async Task RunScript_NonPromptingOptionsDeclineEvenOnInteractiveConsole(params string[] options)
+    {
+        Guid actionId = PostActionDispatcher.RunScriptActionId;
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: actionId);
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+        ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds: true);
+        processor.Id.Returns(actionId);
+        NewCommand command = CreateCommand(interaction, CreatePostActionTemplaterFactory(processor, interaction));
+
+        int exitCode = await RunTemplateAsync(command, "http", ["--name", "Orders", .. options]);
+
+        interaction.Lines.Should().NotContain(line => line.StartsWith("CONFIRM:", StringComparison.Ordinal));
+        await processor.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
+        exitCode.Should().Be(1);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        if (options.Contains("json"))
+        {
+            string json = interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..];
+            using var document = JsonDocument.Parse(json);
+            document.RootElement.GetProperty("post_action_status").GetString().Should().Be("cancelled");
+        }
+    }
+
     private NewCommand CreateCommand(IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
         => new(
             interaction ?? _interaction,
@@ -948,17 +976,18 @@ public sealed class NewCommandTests : IDisposable
         return processor;
     }
 
-    private TemplaterFactory CreatePostActionTemplaterFactory(ICorePostActionProcessor? processor = null)
+    private TemplaterFactory CreatePostActionTemplaterFactory(ICorePostActionProcessor? processor = null, IInteractionService? interaction = null)
     {
+        interaction ??= _interaction;
         List<ICoreTemplateComponent> components =
-            [CreateComponent(typeof(PostActionDispatcher), new PostActionDispatcher(_interaction))];
+            [CreateComponent(typeof(PostActionDispatcher), new PostActionDispatcher(interaction))];
         if (processor is not null)
         {
             components.Add(CreateComponent(typeof(ICorePostActionProcessor), processor));
         }
 
         return new(
-            new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], _interaction));
+            new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], interaction));
     }
 
     private static ICoreTemplateComponent CreateComponent(Type interfaceType, IIdentifiedComponent instance)
