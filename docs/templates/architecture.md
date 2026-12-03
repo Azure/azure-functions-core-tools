@@ -202,7 +202,7 @@ primary outputs are used only when `files` is absent or blank. It also supplies 
 (`B17581D1-C5C9-4489-8F0A-004BE667B814`), declared by its bundled trigger templates, which runs `dotnet add` with
 `dotnet new` target discovery. The dispatcher runs during `func init` but is not yet wired into `func new`.
 
-`func init --allow-scripts yes|no|prompt` sets this policy for template post-actions. Omitting it preserves the console-dependent default above. The option is CLI-owned, not a template parameter; it has no effect on adoption, configuration repair, or Stack scaffolding, which do not dispatch template post-actions.
+`func init --allow-scripts yes|no|prompt` sets the `AllowRunScripts` policy described above for 'Run script' post-actions. Omitting it preserves the console-dependent default above. The option is CLI-owned, not a template parameter; it has no effect on adoption, configuration repair, or Stack scaffolding, which do not dispatch template post-actions.
 
 See [workload authoring](../building-a-workload.md#template-post-actions) for registration, context, reporting, and lifetime details.
 
