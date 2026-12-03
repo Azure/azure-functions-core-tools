@@ -17,6 +17,7 @@ internal class SpectreInteractionService : IInteractionService
     private readonly IAnsiConsole _stdout;
     private readonly IAnsiConsole _stderr;
     private readonly ITheme _theme;
+    private IAnsiConsole _textOutput;
     private IAnsiConsole? _managedInputConsole;
 
     public SpectreInteractionService(ITheme theme, IAnsiConsole? stdout = null, IAnsiConsole? stderr = null)
@@ -28,7 +29,10 @@ internal class SpectreInteractionService : IInteractionService
         {
             Out = new AnsiConsoleOutput(System.Console.Error)
         });
+        _textOutput = _stdout;
     }
+
+    internal void RedirectTextToStandardError() => _textOutput = _stderr;
 
     public ITheme Theme => _theme;
 
@@ -75,38 +79,38 @@ internal class SpectreInteractionService : IInteractionService
         return pending.Count == 0 ? session : new PrefixedTerminalSession(session, pending);
     }
 
-    public void WriteLine(string text) => _stdout.WriteLine(text);
+    public void WriteLine(string text) => _textOutput.WriteLine(text);
 
     public void WriteRawLine(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        _stdout.Profile.Out.Writer.WriteLine(text);
+        _textOutput.Profile.Out.Writer.WriteLine(text);
     }
 
-    public void WriteBlankLine() => _stdout.WriteLine();
+    public void WriteBlankLine() => _textOutput.WriteLine();
 
     public void WriteLine(Action<InlineLine> build)
     {
         var line = new InlineLine(_theme);
         build(line);
-        _stdout.Write(line.ToRenderable());
-        _stdout.WriteLine();
+        _textOutput.Write(line.ToRenderable());
+        _textOutput.WriteLine();
     }
 
-    public void Write(IRenderable renderable) => _stdout.Write(renderable);
+    public void Write(IRenderable renderable) => _textOutput.Write(renderable);
 
     public void WriteTitle(string text) =>
-        _stdout.Write(new Paragraph(text, _theme.Title).Append(Environment.NewLine));
+        _textOutput.Write(new Paragraph(text, _theme.Title).Append(Environment.NewLine));
 
     public void WriteSectionHeader(string title) =>
-        _stdout.Write(new Paragraph(title, _theme.Heading).Append(Environment.NewLine));
+        _textOutput.Write(new Paragraph(title, _theme.Heading).Append(Environment.NewLine));
 
     public void WriteHint(string message) =>
-        _stdout.Write(new Paragraph(message, _theme.Muted).Append(Environment.NewLine));
+        _textOutput.Write(new Paragraph(message, _theme.Muted).Append(Environment.NewLine));
 
     public void WriteSuccess(string message)
     {
-        _stdout.Write(new Paragraph()
+        _textOutput.Write(new Paragraph()
             .Append("✓ ", _theme.Success)
             .Append(message, _theme.Success)
             .Append(Environment.NewLine));
@@ -141,7 +145,7 @@ internal class SpectreInteractionService : IInteractionService
                 new Text(item.Description, _theme.Muted));
         }
 
-        _stdout.Write(grid);
+        _textOutput.Write(grid);
     }
 
     public void WriteTable(string[] columns, IEnumerable<string[]> rows)
@@ -160,7 +164,7 @@ internal class SpectreInteractionService : IInteractionService
             table.AddRow(row.Select(cell => (IRenderable)new Text(cell)).ToArray());
         }
 
-        _stdout.Write(table);
+        _textOutput.Write(table);
     }
 
     public void WriteJson(object value)

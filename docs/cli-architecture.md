@@ -322,7 +322,7 @@ Until any workload SDK lands, no `workloads.json` exists in `~/.azure-functions/
 
 - `func workload list` prints `No workloads installed.`
 - `func init` prints "No stacks installed." and a hint to install one (exit code 1).
-- `func new` continues to work the same way it does on `vnext`.
+- In an uninitialized directory, `func new` exits 1 with `Missing '.func\config.json'. Run 'func init' in the project directory first.`
 
 ## Error Handling
 
@@ -441,9 +441,16 @@ selection is `--features go`, and the profile worker key remains `go`.
 ### `func new`
 
 ```
-1. Resolve the owning workload from the directory (IWorkloadResolver: --stack → FUNCTIONS_WORKER_RUNTIME → IProjectDetector pass)
-2. If no project detected, run func init first (interactive flow)
-3. Select template (--template or prompt)
-4. Get function name (--name or prompt with editable default)
-5. Scaffold the function
+1. Resolve the existing Functions project and its effective language.
+2. Filter installed item templates by language and item type, then select the positional template reference by
+   identity, then short name, or by interactive prompt.
+3. Bind template-owned options and require a nonblank function name.
+4. Run native dry-run preflight and create only the selected item's files.
+5. Dispatch merged post actions and report plain or JSON output, retaining created files if an action fails.
 ```
+
+`--list` reports unavailable before checking initialization. JSON writes one document with `success`, `exit_code`,
+`error` on failure, template/name/language/output-path metadata, `files`, and one overall `post_action_status`
+(`success`, `failure`, or `cancelled`; snake_case keys and lowercase status values, matching `func setup`). A post
+action that throws keeps the created files and exits 1. In JSON mode, dispatcher diagnostics and workload reporter
+output go to stderr, leaving stdout for [the JSON result](templates/architecture.md#func-new-json).
