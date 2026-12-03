@@ -110,6 +110,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
 
         SetProperty(section, CliConfigurationNames.StackLanguageKey, JsonValue.Create(supported.LanguageIdentifier));
+        SetProperty(root!, CliConfigurationNames.StackSectionName, section);
         await WriteUpdateAsync(path, root!, cancellationToken);
     }
 
@@ -140,7 +141,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         catch (Exception ex) when (ex is ArgumentException or ProjectStackConfigurationException)
         {
             // Commands that don't use attributes must still run with a bad attributes section.
-            return settings with { AttributesReadError = ex.Message };
+            return settings with { AttributesReadError = $"Invalid 'stack.attributes' in '{path}': {ex.Message}" };
         }
     }
 
@@ -201,9 +202,11 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
     {
         value = null;
         bool found = false;
-        foreach ((string key, JsonNode? node) in source)
+        // Enumerate the JSON before JsonObject materializes its dictionary, which rejects exact duplicate keys.
+        using var document = JsonDocument.Parse(source.ToJsonString());
+        foreach (JsonProperty property in document.RootElement.EnumerateObject())
         {
-            if (!key.Equals(name, StringComparison.OrdinalIgnoreCase))
+            if (!property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -214,7 +217,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
                     $"Property '{name}' in .func/config.json is declared more than once. Remove the duplicate.");
             }
 
-            value = node;
+            value = JsonNode.Parse(property.Value.GetRawText(), _nodeOptions);
             found = true;
         }
 

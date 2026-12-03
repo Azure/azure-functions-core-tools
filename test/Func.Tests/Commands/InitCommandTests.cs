@@ -4057,6 +4057,31 @@ public class InitCommandTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Init_NativeOsRestriction_DoesNotSuggestAnAuthoringProblem(bool force)
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.Path, "home");
+        string project = Path.Combine(root.Path, "app");
+        string otherOs = OperatingSystem.IsWindows() ? "Linux" : "Windows";
+        string constraints = $$$"""{"platform":{"type":"os","args":"{{{otherOs}}}"}}""";
+        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, constraints: constraints);
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        FakeProjectInitializer initializer = new("python", [_python]);
+
+        int result = await RunInitAsync(project, [initializer], stack: "python", force: force,
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+        result.Should().Be(1, _interaction.AllOutput);
+        _interaction.AllOutput.Should().Contain("os (Restricted)").And.ContainEquivalentOf(otherOs)
+            .And.NotContain("Report this to the template author.");
+        Directory.Exists(project).Should().BeFalse();
+        initializer.WasInvoked.Should().BeFalse();
+        initializer.ConfigureCount.Should().Be(0);
+    }
+
+    [Theory]
     [InlineData("""{"stack":{"type":"func-stack","args":{"name":"python","version":"v4"}}}""", "Unknown argument 'version'")]
     [InlineData("""{"stack":{"type":"func-unknown","args":{"name":"python"}}}""", "(NotEvaluated)")]
     public async Task Init_MalformedProjectConstraint_BlocksWithoutLegacyFallback(string constraints, string expectedError)
@@ -4244,6 +4269,28 @@ public class InitCommandTests
         initializer.ConfigureCount.Should().Be(0);
         File.ReadAllText(config).Should().Be(written);
         AssertExistingProjectRefused(nextLine);
+    }
+
+    [Theory]
+    [InlineData("attributes")]
+    [InlineData("Attributes")]
+    public async Task Init_DuplicateAttributeSections_ReportsWithoutThrowingOrChangingFiles(string duplicate)
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        Directory.CreateDirectory(Path.Combine(root.Path, ".func"));
+        string path = Path.Combine(root.Path, ".func", "config.json");
+        string original = $$$$"""{"stack":{"runtime":"python","attributes":{},"{{{{duplicate}}}}":{}}}""";
+        File.WriteAllText(path, original);
+        FakeProjectInitializer initializer = new("python", [_python]);
+        RootCommand rootCommand = [CreateCommand([initializer])];
+
+        int result = await rootCommand.Parse(["init", root.Path]).InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken);
+
+        result.Should().Be(1, _interaction.AllOutput);
+        _interaction.AllOutput.Should().Contain(path).And.Contain("attributes").And.Contain("declared more than once");
+        File.ReadAllText(path).Should().Be(original);
+        initializer.WasInvoked.Should().BeFalse();
     }
 
     [Theory]

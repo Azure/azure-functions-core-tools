@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Commands.Start.Initialization;
@@ -9,12 +10,14 @@ namespace Azure.Functions.Cli.Commands.Start.Initialization;
 /// <summary>
 /// Resolves the Functions project.
 /// </summary>
-internal sealed class ResolveFunctionsProjectInitializationStep(IFunctionsProjectResolver projectResolver) : FuncStartInitializationStep
+internal sealed class ResolveFunctionsProjectInitializationStep(
+    IFunctionsProjectResolver projectResolver, IProjectStackConfiguration configuration) : FuncStartInitializationStep
 {
     public const string StepId = "resolve_project";
 
     private readonly IFunctionsProjectResolver _projectResolver = projectResolver
         ?? throw new ArgumentNullException(nameof(projectResolver));
+    private readonly IProjectStackConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
 
     public override string Id => StepId;
 
@@ -32,6 +35,11 @@ internal sealed class ResolveFunctionsProjectInitializationStep(IFunctionsProjec
         };
 
         context.State.Project = project;
+
+        if (_configuration.Read(context.Options.WorkingDirectory.Info).AttributesReadError is { } error)
+        {
+            await context.ReportLogAsync(error, FunctionsReportSeverity.Warning, cancellationToken);
+        }
 
         return StartInitializationStepResult.Completed(project.Stack.Descriptor.DisplayName);
     }
