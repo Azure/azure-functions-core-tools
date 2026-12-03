@@ -40,6 +40,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
         await AssertCliPackageAsync(home, "1.0.0", feed.Source, archive);
+        await File.WriteAllTextAsync(new CliConfigurationPathsOptions(home).VersionCachePath, "9999.0.0", TestContext.Current.CancellationToken);
 
         var listed = await RunCliAsync(home, ["templates", "list", "--format", "json"]);
 
@@ -58,6 +59,37 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
         result.StandardOutput.Trim().Should().Be("[]");
+    }
+
+    [Theory]
+    [InlineData(true, "--format", "json")]
+    [InlineData(true, "--format=JSON")]
+    [InlineData(false)]
+    [InlineData(false, "--format=plain")]
+    public async Task List_CachedVersionNoticeDoesNotCorruptJson(bool json, params string[] options)
+    {
+        const string cachedVersion = "9999.0.0";
+        string home = Path.Combine(_root, "advisory-home");
+        Directory.CreateDirectory(home);
+        CliConfigurationPathsOptions paths = new(home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, cachedVersion, TestContext.Current.CancellationToken);
+
+        var result = await RunCliAsync(home, ["templates", "list", .. options]);
+
+        result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
+        result.StandardError.Should().BeEmpty();
+        if (json)
+        {
+            result.StandardOutput.Should().NotContain("A newer version").And.NotContain(cachedVersion);
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            document.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
+            document.RootElement.GetArrayLength().Should().Be(0);
+        }
+        else
+        {
+            result.StandardOutput.Should().Contain("No user-installed template packages")
+                .And.Contain("A newer version").And.Contain(cachedVersion);
+        }
     }
 
     [Fact]

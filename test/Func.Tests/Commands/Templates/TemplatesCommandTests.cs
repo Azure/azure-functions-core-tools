@@ -234,6 +234,62 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         error.Which.Message.Should().Contain("--format").And.Contain("plain, json");
     }
 
+    [Theory]
+    [InlineData(true, "templates", "list", "--format", "json")]
+    [InlineData(true, "templates", "list", "--format=JSON")]
+    [InlineData(true, "templates", "list", "--format=json", "--bad-option")]
+    [InlineData(false, "templates", "list")]
+    [InlineData(false, "templates", "list", "--format", "plain")]
+    [InlineData(false, "templates", "list", "--format", "jsonl")]
+    [InlineData(false, "templates", "install", "json")]
+    [InlineData(false, "templates", "list", "--format")]
+    [InlineData(false, "--version", "templates", "list", "--format")]
+    [InlineData(false, "--version", "templates", "list", "--format=json", "--format=plain")]
+    public void List_AdvisoryPolicyUsesParsedFormatWithoutChangingParserState(bool expected, params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+        var parsed = root.Parse(args, new ParserConfiguration { EnablePosixBundling = false });
+        var action = parsed.Action;
+        var errors = parsed.Errors.ToArray();
+
+        bool suppress = TemplatesListCommand.ShouldSuppressAdvisories(parsed);
+
+        suppress.Should().Be(expected);
+        parsed.Action.Should().BeSameAs(action);
+        parsed.Errors.Should().Equal(errors);
+    }
+
+    [Theory]
+    [InlineData("--format")]
+    [InlineData("--format=json", "--format=plain")]
+    public async Task List_AdvisoryPolicyPreservesVersionActionForMalformedOptions(params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+        var parsed = root.Parse(["--version", "templates", "list", .. args], new ParserConfiguration { EnablePosixBundling = false });
+        var action = parsed.Action;
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+
+        TemplatesListCommand.ShouldSuppressAdvisories(parsed).Should().BeFalse();
+        int exitCode = await parsed.InvokeAsync(new InvocationConfiguration
+        {
+            EnableDefaultExceptionHandler = false,
+            Output = stdout,
+            Error = stderr,
+        }, TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        parsed.Action.Should().BeSameAs(action);
+        stderr.ToString().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void List_AdvisoryPolicyRejectsNullParseResult()
+    {
+        FluentActions.Invoking(() => TemplatesListCommand.ShouldSuppressAdvisories(null!))
+            .Should().ThrowExactly<ArgumentNullException>().WithParameterName("parseResult");
+    }
+
     [Fact]
     public void List_NullDependenciesAreRejected()
     {

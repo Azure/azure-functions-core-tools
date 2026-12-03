@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
@@ -28,6 +29,21 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         Options.Add(FormatOption);
+    }
+
+    internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
+    {
+        ArgumentNullException.ThrowIfNull(parseResult);
+
+        if (parseResult.CommandResult.Command is not TemplatesListCommand list)
+        {
+            return false;
+        }
+
+        OptionResult? format = parseResult.GetResult(list.FormatOption);
+        // Avoid changing parser errors or preempting help/version actions for malformed options.
+        return format is not null && !format.Errors.Any() && format.Tokens.Count == 1
+            && string.Equals(format.GetValueOrDefault<string?>(), "json", StringComparison.OrdinalIgnoreCase);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
