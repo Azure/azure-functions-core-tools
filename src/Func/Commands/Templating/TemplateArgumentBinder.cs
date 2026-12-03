@@ -14,8 +14,7 @@ namespace Azure.Functions.Cli.Commands.Templating;
 /// </summary>
 /// <remarks>
 /// Binding only maps tokens to parameter names. Conversion, defaults, choices, and semantic validation remain owned
-/// by the Template Engine, except that a caller can have an empty choice value rejected here: the engine accepts it,
-/// although a template cannot list a blank choice.
+/// by the Template Engine.
 /// </remarks>
 internal static class TemplateArgumentBinder
 {
@@ -29,13 +28,12 @@ internal static class TemplateArgumentBinder
     /// The tokens no template option consumed, in command-line order. When any remain, nothing is bound and the
     /// caller reports them.
     /// </param>
-    /// <param name="rejectEmptyChoices">Whether to reject an empty or whitespace value for a choice parameter.</param>
     /// <returns>Native parameter values keyed by parameter name.</returns>
     /// <exception cref="InvalidOperationException">
     /// The template authors conflicting option names, or <paramref name="tokens"/> cannot be bound.
     /// </exception>
     public static IReadOnlyDictionary<string, string> Bind(FuncTemplateInfo template, IReadOnlyList<string> tokens,
-        IReadOnlyList<Option> reservedOptions, out IReadOnlyList<string> unrecognizedTokens, bool rejectEmptyChoices = false)
+        IReadOnlyList<Option> reservedOptions, out IReadOnlyList<string> unrecognizedTokens)
     {
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(tokens);
@@ -117,7 +115,7 @@ internal static class TemplateArgumentBinder
         Dictionary<string, string> values = [with(StringComparer.Ordinal)];
         foreach ((Option option, ITemplateParameter parameter) in parametersByOption)
         {
-            AddValue(values, parameter, parseResult.GetResult(option), rejectEmptyChoices);
+            AddValue(values, parameter, parseResult.GetResult(option));
         }
 
         return values;
@@ -157,8 +155,7 @@ internal static class TemplateArgumentBinder
         return descriptions.Count == 0 ? null : string.Join(" ", descriptions);
     }
 
-    private static void AddValue(Dictionary<string, string> values,
-        ITemplateParameter parameter, OptionResult? optionResult, bool rejectEmptyChoices)
+    private static void AddValue(Dictionary<string, string> values, ITemplateParameter parameter, OptionResult? optionResult)
     {
         if (optionResult is null || optionResult.Implicit)
         {
@@ -168,13 +165,7 @@ internal static class TemplateArgumentBinder
         string alias = optionResult.IdentifierToken?.Value ?? optionResult.Option.Name;
         if (optionResult.Tokens.Count > 0)
         {
-            string value = optionResult.Tokens[0].Value;
-            if (rejectEmptyChoices && string.IsNullOrWhiteSpace(value) && IsChoice(parameter))
-            {
-                throw new InvalidOperationException(DescribeInvalidValue(alias, value, parameter));
-            }
-
-            values[parameter.Name] = value;
+            values[parameter.Name] = optionResult.Tokens[0].Value;
         }
         else if (!string.IsNullOrEmpty(parameter.DefaultIfOptionWithoutValue))
         {

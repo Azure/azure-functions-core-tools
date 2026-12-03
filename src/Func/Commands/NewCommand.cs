@@ -200,8 +200,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                 template,
                 templateTokens,
                 GetReservedOptions([]),
-                out IReadOnlyList<string> unrecognizedTokens,
-                rejectEmptyChoices: true);
+                out IReadOnlyList<string> unrecognizedTokens);
             if (unrecognizedTokens.Count > 0)
             {
                 return RejectUnrecognizedTokens(unrecognizedTokens, template);
