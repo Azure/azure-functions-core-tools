@@ -30,8 +30,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         ?? throw new ArgumentNullException(nameof(templaterFactory));
 
     /// <summary>
-    /// Adopts a project that predates <c>.func/config.json</c>, or completes a config missing its language, without
-    /// creating project content. Completion can also record missing attributes.
+    /// Adopts a project that predates <c>.func/config.json</c>, or records missing facts without creating project content.
     /// </summary>
     /// <remarks>
     /// The stack and language are resolved by <see cref="InitWorkflow.ResolveAsync"/>, which never auto-selects the

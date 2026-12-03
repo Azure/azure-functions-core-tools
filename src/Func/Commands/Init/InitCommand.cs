@@ -29,8 +29,8 @@ namespace Azure.Functions.Cli.Commands;
 /// project path is therefore given before template and stack options: <c>func init &lt;path&gt; [options]</c>.
 /// </para>
 /// <para>
-/// <c>init</c> adopts a project with <c>host.json</c> but no CLI config, or fills in a missing language for a
-/// multi-language stack. <c>--force</c> skips adoption and repair and reinitializes the directory instead.
+/// <c>init</c> adopts a project with <c>host.json</c> but no CLI config, or fills missing facts in an existing
+/// config. <c>--force</c> skips adoption and repair and reinitializes the directory instead.
 /// </para>
 /// </remarks>
 internal class InitCommand : TemplateCommand, IBuiltInCommand

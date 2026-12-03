@@ -3897,7 +3897,7 @@ public class InitCommandTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task Init_FailedCreateOrSetupWithAttributes_PlainRerunIsStillRefused(bool templated, bool detectsAdditionalFact)
+    public async Task Init_AfterFailedCreateOrSetup_OnlyRepairsMissingFacts(bool templated, bool detectsAdditionalFact)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string project = Path.Combine(root.Path, "app");
@@ -3930,14 +3930,18 @@ public class InitCommandTests
         int second = await RunInitAsync(project, [initializer], stack: "python", templaterFactory: factory);
 
         first.Should().Be(1);
-        second.Should().Be(1);
+        second.Should().Be(detectsAdditionalFact ? 0 : 1);
         attempts.Should().Be(1);
-        File.ReadAllText(configPath).Should().Be(before);
-        new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider())
-            .Read(new DirectoryInfo(project)).Attributes["model"].Should().Be("v4");
-        AssertExistingProjectRefused(nextLine);
-        _interaction.Lines.Skip(nextLine).Any(line => line.Contains("\"additional\": \"certain\""))
-            .Should().Be(detectsAdditionalFact, _interaction.AllOutput);
+        if (detectsAdditionalFact)
+        {
+            new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider())
+                .Read(new DirectoryInfo(project)).Attributes.Should().BeEquivalentTo(detected);
+        }
+        else
+        {
+            File.ReadAllText(configPath).Should().Be(before);
+            AssertExistingProjectRefused(nextLine);
+        }
     }
 
     [Theory]
