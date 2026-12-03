@@ -17,6 +17,11 @@ Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter a
 
 `func init` uses this discovery API for template-driven project initialization. It filters project candidates by language, selects the unique `func-{stack}` short name, evaluates native constraints, binds host aliases to native parameter definitions, dry-runs validation, and instantiates the result. With no candidates, it falls back to the Stack initializer only when that initializer supports legacy scaffolding; template-only stacks fail before changing the destination. When candidates exist without a unique default, or a constraint is not `Allowed`, it fails rather than silently falling back. `func new` uses the item-template discovery API. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, and a workload template package provider exposes active runtime workloads' roots without installing them in the CLI hive. The current foundation does not verify selected-content integrity, render privately, or perform all the checks described below before writing generated files.
 
+`func new` captures the project's saved attributes and evaluates all declared constraints before creating an item.
+Its picker and available-template suggestions use the engine's initialized constraint filters, as `dotnet new list`
+does. Unknown constraints can remain visible but fail the selected-template check. Stack and model eligibility
+come from authored constraints, not additional CLI matching rules.
+
 <a id="end-to-end-proof"></a>
 
 The first working journey defines the representative project, item and Functions Host proof.

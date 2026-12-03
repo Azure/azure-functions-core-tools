@@ -270,7 +270,8 @@ internal static class TemplateFixtures
         string? hostJson = null,
         Guid? postActionId = null,
         IReadOnlyList<string>? authLevelChoices = null,
-        string authLevelDataType = "text")
+        string authLevelDataType = "text",
+        string? constraints = null)
     {
         string authLevelType = authLevelChoices is null
             ? $"\"datatype\": \"{authLevelDataType}\""
@@ -299,6 +300,7 @@ internal static class TemplateFixtures
               "defaultName": "HttpFunction",
               "sourceName": "Function1",
               "tags": { "type": "item", "language": "{{language}}" },
+              "constraints": {{constraints ?? "{}"}},
               "symbols": {
                 "AuthLevel": {
                   "type": "parameter",

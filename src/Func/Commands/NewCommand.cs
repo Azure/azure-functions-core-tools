@@ -14,6 +14,7 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Commands;
@@ -158,9 +159,16 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         // The detected language wins; otherwise use the language persisted for a multi-language stack, or the only
         // language a single-language stack declares.
         LanguageDescriptor? languageDescriptor = project.Language;
+        ProjectStackSettings settings;
         try
         {
-            languageDescriptor ??= _configuration.Read(workingDirectory.Info).Language is { } configured
+            settings = _configuration.Read(project.WorkingDirectory.Info);
+            if (settings.AttributesReadError is { } error)
+            {
+                throw new ProjectStackConfigurationException(error);
+            }
+
+            languageDescriptor ??= settings.Language is { } configured
                 ? InstalledProjectStackCatalog.ResolveLanguage(stack, configured, ProjectStackSettings.LanguageSource)
                 : null;
         }
@@ -185,11 +193,21 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         string language = TemplateLanguage.ToTemplateTag(languageDescriptor);
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
-            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language)));
+            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language, settings.Attributes)));
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
         if (template is null)
         {
+            return 1;
+        }
+
+        IReadOnlyList<TemplateConstraintResult> results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
+        string[] failures = [.. results
+            .Where(result => result.EvaluationStatus != TemplateConstraintResult.Status.Allowed)
+            .Select(result => DescribeConstraintFailure(template, result))];
+        if (failures.Length > 0)
+        {
+            WriteError(string.Join(Environment.NewLine, failures));
             return 1;
         }
 
@@ -347,6 +365,11 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             {
                 TemplateResolutionResult resolved = await templater.MatchItemTemplatesAsync(language, reference, cancellationToken);
                 matches = resolved.Templates;
+            }
+
+            if (matches is null || matches.Count == 0)
+            {
+                candidates = (await templater.ListAvailableItemTemplatesAsync(language, cancellationToken)).Templates;
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException

@@ -103,8 +103,12 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [InlineData("http", true, 1)]
     [InlineData("http", false, 0, "")]
     [InlineData("http", false, 1, "Bogus")]
+    [InlineData("http", false, 1, null, "os")]
+    [InlineData("http", false, 1, null, "unknown")]
+    [InlineData("http", false, 1, null, "model")]
+    [InlineData("http", false, 1, null, "multiple")]
     public async Task Program_New_JsonContainsOnlyResultDespiteCachedUpdate(
-        string template, bool missingNameValue, int expectedExit, string? authLevel = null)
+        string template, bool missingNameValue, int expectedExit, string? authLevel = null, string? constraint = null)
     {
         DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-advisory-");
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -132,11 +136,21 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
             Directory.CreateDirectory(payload);
             File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
+            string os = OperatingSystem.IsWindows() ? "Linux" : "Windows";
+            string? constraints = constraint switch
+            {
+                "os" => $$"""{ "platform": { "type": "os", "args": "{{os}}" } }""",
+                "unknown" => """{"rule":{"type":"not-registered"}}""",
+                "model" => """{"rule":{"type":"func-stack","args":{"name":"dotnet","attributes":{"model":"v1"}}}}""",
+                "multiple" => $$"""{ "platform": { "type": "os", "args": "{{os}}" }, "rule": { "type": "not-registered" } }""",
+                _ => null,
+            };
             TemplateFixtures.WriteFunctionTemplate(
                 Path.Combine(payload, entry.TemplateRoot),
                 "Test.Http",
                 "C#",
-                authLevelChoices: ["Anonymous", "Function", "Admin"]);
+                authLevelChoices: ["Anonymous", "Function", "Admin"],
+                constraints: constraints);
             await new WorkloadStore(workloads).SaveWorkloadAsync(entry, token);
             List<string> args = ["new", template, "--format=JSON"];
             if (authLevel is not null)
@@ -167,11 +181,22 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             {
                 document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
                 document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(expectedExit);
-                string expectedError = authLevel is not null ? "Invalid value"
+                string expectedError = constraint is "os" or "multiple" ? "os (Restricted)"
+                    : constraint is not null ? "(NotEvaluated)"
+                    : authLevel is not null ? "Invalid value"
                     : missingNameValue ? "--name"
                     : "No function item template";
                 result.StandardError.Should().Contain(expectedError);
                 document.RootElement.GetProperty("error").GetString().Should().Contain(expectedError);
+                if (constraint is "unknown" or "multiple")
+                {
+                    document.RootElement.GetProperty("error").GetString().Should().Contain("Report this to the template author.");
+                }
+                else if (constraint == "model")
+                {
+                    document.RootElement.GetProperty("error").GetString().Should()
+                        .Contain("add \"model\": \"v1\"").And.NotContain("Report this to the template author.");
+                }
                 File.Exists(Path.Combine(project.FullName, "Orders.cs")).Should().BeFalse();
                 Directory.EnumerateFiles(project.FullName, "*", SearchOption.AllDirectories).Should().HaveCount(2);
                 File.ReadAllText(CliConfigurationPathsOptions.GetProjectConfigPath(project)).Should().Be(DotNetConfig);
