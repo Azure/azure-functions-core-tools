@@ -247,6 +247,8 @@ internal sealed class Templater : IDisposable
                 MissingArchive: checkOnly && missingArchive);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (!check.Success)
         {
             return new(package.Identifier, package.Version, null, $"Could not check for updates. {check.ErrorMessage}",

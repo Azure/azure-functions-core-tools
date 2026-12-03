@@ -575,6 +575,26 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Update_CheckOnlyCancellationAfterVersionResolverReturnsDoesNotReportResult()
+    {
+        await InstallForUpdateAsync("test.templates", "1.0.0");
+        using var cancellation = new CancellationTokenSource();
+        _catalog.ResolveVersionAsync("test.templates", null, Feed, false, Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            cancellation.Cancel();
+            return Task.FromResult(NuGetVersion.Parse("2.0.0"));
+        });
+        var root = new RootCommand();
+        root.Subcommands.Add(new TemplatesUpdateCommand(_factory, _interaction));
+
+        Func<Task> act = () => root.Parse(["update", "--check-only"]).InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        _interaction.Lines.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Update_ConstructorsRejectNullDependencies()
     {
         Action noFactory = () => _ = new TemplatesUpdateCommand(null!, _interaction);
