@@ -128,13 +128,16 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         {
             foreach (TemplateConstraintResult failure in failures)
             {
-                // Init evaluates with the chosen stack and its defaults, so a result without guidance is an authoring problem.
-                string guidance = string.IsNullOrWhiteSpace(failure.CallToAction)
-                    ? "Report this to the template author."
-                    : failure.CallToAction;
+                string? guidance = failure.CallToAction;
+                if (string.IsNullOrWhiteSpace(guidance)
+                    && failure.EvaluationStatus == TemplateConstraintResult.Status.NotEvaluated)
+                {
+                    guidance = "Report this to the template author.";
+                }
+
                 _workflow.Interaction.WriteError(
                     $"Template '{template.Identity}': {failure.ConstraintType} ({failure.EvaluationStatus}): " +
-                    $"{failure.LocalizedErrorMessage} {guidance}");
+                    failure.LocalizedErrorMessage + (string.IsNullOrWhiteSpace(guidance) ? string.Empty : $" {guidance}"));
             }
 
             return 1;
