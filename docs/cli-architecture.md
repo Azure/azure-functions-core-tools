@@ -87,8 +87,8 @@ adds a top-level group separate from function generation:
 ```text
 func templates
 ├── install <package-id>  Install a template NuGet package
-├── uninstall <package-id>  Uninstall a managed template package
 ├── list [filter] [--format <plain|json>]  List installed templates
+├── uninstall <package-id>  Uninstall a managed template package
 └── update [<package-id>]  Update one or all managed template packages
 ```
 
@@ -115,8 +115,8 @@ machine-readable. Update checks each managed NuGet package against
 its recorded feed and uses the managed provider's update path, reporting
 per-package results and continuing after failures. Stable packages select
 stable updates; installed prerelease packages include prereleases. Workload
-template roots are not updated. Install, uninstall, list, and update do not
-require an initialized Functions project and skip first-run workload setup. The NuGet acquisition, package
+template roots are not updated. Install, uninstall, list, and update do not require an initialized Functions
+project and skip first-run workload setup. The NuGet acquisition, package
 lifecycle, and CLI integration layers are shipped. The future
 `func templates search [query]` command remains disabled until the CDN search
 implementation is available.

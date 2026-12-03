@@ -301,13 +301,7 @@ packages and active workloads.
 resolves an exact version. `Templater.InstallPackageAsync` takes that resolved
 package, calls the managed provider, and returns an explicit
 installed/already-installed result; `Templater.UninstallPackageAsync` removes an
-installed package by ID. `Templater.UpdatePackagesAsync` selects one or all
-managed NuGet packages, repairs missing archives using the recorded version and
-source, and checks each package through its managed provider. It uses the
-provider's update path only when a newer version is available. The command
-renders each result as it arrives, preserving earlier output on cancellation,
-and returns a nonzero exit code if any fail; other packages are still processed.
-Workload template roots are not updated.
+installed package by ID.
 `Templater.ListVisibleTemplatesAsync` uses the engine's discovery path, excludes
 hidden templates, and optionally filters template names and short names.
 `func templates list` renders the resulting templates as a table or
@@ -315,6 +309,13 @@ hidden templates, and optionally filters template names and short names.
 cache, but listing does not contact template package feeds. The normal CLI
 version advisory is separate: it may contact GitHub for plain output when its
 cache is absent or expired, while JSON output suppresses the advisory.
+`Templater.UpdatePackagesAsync` selects one or all
+managed NuGet packages, repairs missing archives using the recorded version and
+source, and checks each package through its managed provider. It uses the
+provider's update path only when a newer version is available. The command
+renders each result as it arrives, preserving earlier output on cancellation,
+and returns a nonzero exit code if any fail; other packages are still processed.
+Workload template roots are not updated.
 `TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
 its `IInstaller` / `ISerializableInstaller` implementation downloads through
 `TemplateCatalog`, verifies signed archive integrity and package identity/type,
