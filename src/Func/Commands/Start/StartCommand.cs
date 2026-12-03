@@ -76,7 +76,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
     public Option<bool> OfflineOption { get; } = new("--offline")
     {
-        Description = "Use only locally installed workloads and skip network installs"
+        Description = "Use locally installed workloads and avoid network dependency installation during project preparation"
     };
 
     public Option<string?> FormatOption { get; } = new("--format")
@@ -198,9 +198,15 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         // Contributors can reuse built-in options; those must remain in the general help section.
         Option[] builtInOptions = [.. Options];
         var registry = new StartOptionRegistry(this);
+        HashSet<StackDescriptor> contributorStacks = [];
         foreach (IStartHostOptionContributor contributor in _startOptionContributors)
         {
             StackDescriptor descriptor = contributor.Stack.Descriptor;
+            if (!contributorStacks.Add(descriptor))
+            {
+                throw new InvalidOperationException($"Multiple start option contributors are registered for stack '{descriptor.Identifier}'.");
+            }
+
             registry.SetActiveStack(descriptor.Identifier);
             IReadOnlyList<Option> options = contributor.GetStartOptions(registry);
             RegisterStackOptionHelp(descriptor, options.Except(builtInOptions));
@@ -396,7 +402,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         Dictionary<IProjectStack, StartHostConfiguration> configurations = [with(ReferenceEqualityComparer.Instance)];
         foreach (IStartHostOptionContributor contributor in _startOptionContributors)
         {
-            configurations[contributor.Stack] = contributor.Configure(parseResult);
+            configurations.Add(contributor.Stack, contributor.Configure(parseResult));
         }
 
         return configurations;
