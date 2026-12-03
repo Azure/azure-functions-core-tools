@@ -138,9 +138,13 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
             using var document = JsonDocument.Parse(node?.ToJsonString() ?? "null");
             return settings with { Attributes = StackAttributeRules.Read(document.RootElement, path) };
         }
-        catch (Exception ex) when (ex is ArgumentException or ProjectStackConfigurationException)
+        catch (ArgumentException ex)
         {
             // Commands that don't use attributes must still run with a bad attributes section.
+            return settings with { AttributesReadError = ex.Message };
+        }
+        catch (ProjectStackConfigurationException ex)
+        {
             return settings with { AttributesReadError = $"Invalid 'stack.attributes' in '{path}': {ex.Message}" };
         }
     }

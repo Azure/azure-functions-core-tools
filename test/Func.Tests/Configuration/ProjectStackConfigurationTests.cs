@@ -101,6 +101,18 @@ public sealed class ProjectStackConfigurationTests : IDisposable
         settings.AttributesReadError.Should().Match($"*Attribute '{name}'*{path}*{StackAttributeRules.NameRule}*Rename*");
     }
 
+    [Fact]
+    public void Attributes_InvalidName_ReportsPathExactlyOnce()
+    {
+        string path = WriteAttributes("""{"2model":"v4"}""");
+
+        ProjectStackSettings settings = _config.Read(Directory);
+
+        settings.AttributesReadError.Should().Be(
+            $"Attribute '2model' in '{path}' has an invalid name. Names must use ASCII letters and digits, starting with a letter. " +
+            "Rename the attribute; whitespace is not trimmed.");
+    }
+
     [Theory]
     [InlineData("\"\"")]
     [InlineData("\"v 4\"")]
