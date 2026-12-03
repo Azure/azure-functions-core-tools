@@ -471,10 +471,11 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         string workloadRoot = Directory.CreateDirectory(Path.Combine(_root, "workload-templates")).FullName;
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(workloadRoot, "workload.templates", "1.0.0", DateTime.UtcNow)]);
-        var packages = _services.GetRequiredService<TemplatePackageService>();
+        using Templater templater = _services.GetRequiredService<ITemplaterFactory>()
+            .Create(new(WorkingDirectory.FromExplicit(_root)));
 
-        var results = await packages.UpdateAsync(null, TestContext.Current.CancellationToken);
-        Func<Task> updateWorkload = () => packages.UpdateAsync("workload.templates", TestContext.Current.CancellationToken);
+        var results = await templater.UpdatePackagesAsync(null, TestContext.Current.CancellationToken);
+        Func<Task> updateWorkload = () => templater.UpdatePackagesAsync("workload.templates", TestContext.Current.CancellationToken);
 
         results.Should().BeEmpty();
         await updateWorkload.Should().ThrowAsync<TemplatePackageException>().WithMessage("*not installed*");

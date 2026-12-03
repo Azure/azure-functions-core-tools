@@ -133,7 +133,6 @@ internal static class TestParser
             Options.Create(new TemplateCatalogOptions()),
             (Func<NuGet.Configuration.PackageSource, Cli.Workloads.Catalog.NuGetProtocolSourceClient>)(_ => null!));
         services.AddSingleton(templateCatalog);
-        services.AddSingleton<TemplatePackageService>();
 
         // Update: stub network, installation metadata, and updater boundaries.
         services.AddSingleton(Substitute.For<IReleaseFeed>());

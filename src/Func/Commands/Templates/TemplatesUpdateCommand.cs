@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 
 namespace Azure.Functions.Cli.Commands.Templates;
@@ -13,7 +14,7 @@ namespace Azure.Functions.Cli.Commands.Templates;
 /// </summary>
 internal sealed class TemplatesUpdateCommand : FuncCliCommand
 {
-    private readonly TemplatePackageService _packages;
+    private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
 
     private Argument<string?> PackageArgument { get; } = new("package-id")
@@ -22,20 +23,22 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
         Description = "Installed template package ID to update. Omit to update all managed template packages.",
     };
 
-    public TemplatesUpdateCommand(TemplatePackageService packages, IInteractionService interaction)
+    public TemplatesUpdateCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("update", "Update one or all managed template packages from their recorded feeds.")
     {
-        _packages = packages ?? throw new ArgumentNullException(nameof(packages));
+        _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         Arguments.Add(PackageArgument);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         IReadOnlyList<TemplatePackageUpdateResult> results;
         try
         {
-            results = await _packages.UpdateAsync(parseResult.GetValue(PackageArgument), cancellationToken);
+            using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
+            results = await templater.UpdatePackagesAsync(parseResult.GetValue(PackageArgument), cancellationToken);
         }
         catch (TemplatePackageException ex)
         {

@@ -156,7 +156,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _catalog.ResolveVersionAsync("test.templates", null, Feed, prerelease, Arg.Any<CancellationToken>())
             .Returns(NuGetVersion.Parse(latestVersion));
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(new TemplatePackageService(_factory), _interaction), "TEST.TEMPLATES");
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "TEST.TEMPLATES");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains($"Updated template package 'test.templates' from {previousVersion} to {latestVersion}."));
@@ -180,7 +180,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Returns(NuGetVersion.Parse(latestVersion));
         _catalog.ClearReceivedCalls();
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(new TemplatePackageService(_factory), _interaction));
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction));
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("'test.templates' 1.0.0 is up to date."));
@@ -211,7 +211,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             _catalog.OpenPackageAsync("a.templates", NuGetVersion.Parse("2.0.0"), Feed, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
         }
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(new TemplatePackageService(_factory), _interaction));
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction));
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Contain(l => l.StartsWith("ERROR: Update failed for template package 'a.templates'") && l.Contains("Feed unavailable"));
@@ -234,7 +234,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Fact]
     public async Task Update_EmptyInventoryReportsNoManagedPackages()
     {
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(new TemplatePackageService(_factory), _interaction));
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction));
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("No managed template packages installed."));
@@ -245,7 +245,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData("not a package", "NuGet package ID")]
     public async Task Update_InvalidOrUnknownPackageIsUserError(string packageId, string message)
     {
-        var command = new TemplatesUpdateCommand(new TemplatePackageService(_factory), _interaction);
+        var command = new TemplatesUpdateCommand(_factory, _interaction);
 
         Func<Task> act = () => InvokeAsync(command, packageId);
 
@@ -260,10 +260,10 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(true)]
     public async Task Update_StorageFailuresAreUserErrorsWithInnerException(bool denied)
     {
-        var packages = Substitute.For<TemplatePackageService>(_factory);
+        var factory = Substitute.For<ITemplaterFactory>();
         Exception failure = denied ? new UnauthorizedAccessException("Denied.") : new IOException("Unavailable.");
-        packages.UpdateAsync(null, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
-        var command = new TemplatesUpdateCommand(packages, _interaction);
+        factory.Create(Arg.Any<TemplateEngineContext>()).Throws(failure);
+        var command = new TemplatesUpdateCommand(factory, _interaction);
 
         Func<Task> act = () => InvokeAsync(command);
 
@@ -293,7 +293,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
                 .ThrowsAsync(new OperationCanceledException());
         }
 
-        var command = new TemplatesUpdateCommand(new TemplatePackageService(_factory), _interaction);
+        var command = new TemplatesUpdateCommand(_factory, _interaction);
 
         Func<Task> act = () => InvokeAsync(command);
 
@@ -305,48 +305,50 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public async Task Update_CanceledTokenDoesNotCreateEngine()
     {
         var factory = Substitute.For<ITemplaterFactory>();
-        var packages = new TemplatePackageService(factory);
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
+        var command = new TemplatesUpdateCommand(factory, _interaction);
+        var root = new RootCommand();
+        root.Subcommands.Add(command);
 
-        Func<Task> act = () => packages.UpdateAsync(null, cancellation.Token);
+        Func<Task> act = () => root.Parse(["update"]).InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
-        (await act.Should().ThrowAsync<OperationCanceledException>()).Which.CancellationToken.Should().Be(cancellation.Token);
+        (await act.Should().ThrowAsync<OperationCanceledException>()).Which.CancellationToken.IsCancellationRequested.Should().BeTrue();
         factory.DidNotReceiveWithAnyArgs().Create(default!);
     }
 
     [Fact]
     public async Task Update_ForwardsLinkedInvocationCancellationToken()
     {
-        var packages = Substitute.For<TemplatePackageService>(_factory);
+        await InstallForUpdateAsync("test.templates", "1.0.0");
         using var cancellation = new CancellationTokenSource();
-        bool canceledInService = false;
-        packages.UpdateAsync("test.templates", Arg.Any<CancellationToken>()).Returns(call =>
+        bool canceledInTemplater = false;
+        _catalog.ResolveVersionAsync("test.templates", null, Feed, false, Arg.Any<CancellationToken>()).Returns(call =>
         {
             var token = call.Arg<CancellationToken>();
             cancellation.Cancel();
-            canceledInService = token.IsCancellationRequested;
-            return Task.FromResult<IReadOnlyList<TemplatePackageUpdateResult>>([]);
+            canceledInTemplater = token.IsCancellationRequested;
+            return Task.FromResult(NuGetVersion.Parse("1.0.0"));
         });
-        var command = new TemplatesUpdateCommand(packages, _interaction);
+        var command = new TemplatesUpdateCommand(_factory, _interaction);
         var root = new RootCommand();
         root.Subcommands.Add(command);
 
-        await root.Parse(["update", "test.templates"]).InvokeAsync(
+        Func<Task> act = () => root.Parse(["update", "test.templates"]).InvokeAsync(
             new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
-        canceledInService.Should().BeTrue();
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        canceledInTemplater.Should().BeTrue();
     }
 
     [Fact]
     public void Update_ConstructorsRejectNullDependencies()
     {
-        Action noFactory = () => _ = new TemplatePackageService(null!);
-        Action noService = () => _ = new TemplatesUpdateCommand(null!, _interaction);
-        Action noInteraction = () => _ = new TemplatesUpdateCommand(new TemplatePackageService(_factory), null!);
+        Action noFactory = () => _ = new TemplatesUpdateCommand(null!, _interaction);
+        Action noInteraction = () => _ = new TemplatesUpdateCommand(_factory, null!);
 
         noFactory.Should().Throw<ArgumentNullException>().WithParameterName("templaterFactory");
-        noService.Should().Throw<ArgumentNullException>().WithParameterName("packages");
         noInteraction.Should().Throw<ArgumentNullException>().WithParameterName("interaction");
     }
 
@@ -355,7 +357,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         var parent = new TemplatesCommand(
             new TemplatesInstallCommand(_catalog, _factory, _interaction), new TemplatesUninstallCommand(_factory, _interaction),
-            new TemplatesUpdateCommand(new TemplatePackageService(_factory), _interaction));
+            new TemplatesUpdateCommand(_factory, _interaction));
 
         parent.Subcommands.Select(c => c.Name).Should().Equal("install", "uninstall", "update");
         parent.Arguments.Should().BeEmpty();
