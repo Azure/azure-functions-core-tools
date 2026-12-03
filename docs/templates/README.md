@@ -6,12 +6,12 @@ CLI v5 Templates Architecture describes the Template Engine for creating Functio
 
 Template-driven project initialization is not release-qualified, and `func new` still reports that function generation and template listing are temporarily unavailable.
 
-The first generation command slice targets .NET 10 isolated/C# with the workload-provided project, HTTP trigger, and Timer trigger templates. Microsoft.TemplateEngine owns discovery and the persistent cache in the CLI hive. Custom constraints remain a separate increment. Standalone package install and uninstall are available through `func templates`, independently of generation. Search awaits the separate CDN-backed index and client.
+The first generation command slice targets .NET 10 isolated/C# with the workload-provided project, HTTP trigger, and Timer trigger templates. Microsoft.TemplateEngine owns discovery and the persistent cache in the CLI hive. Custom constraints remain a separate increment. Standalone package search, install, and uninstall are available through `func templates`, independently of generation. Search reads a configured index URL until the Functions template index is published.
 
 - [Architecture](architecture.md) — current foundation, proposed design, and component responsibilities.
 - [Implementation](implementation.md) — existing infrastructure, remaining work, and validation.
 - [Template package management](package-management.md) — `func templates`
-  install and uninstall behavior, including the dedicated template feed, and the
-  future CDN-backed search design.
+  search, install, and uninstall behavior, including the dedicated template
+  feed and the search index format.
 
 Earlier designs and investigations are preserved in the [archive](archive/). Their old command names, source-registration plans, helper inventories, and first-slice constraints are historical; use the current architecture and implementation pages rather than treating archived task lists as requirements.

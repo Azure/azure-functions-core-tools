@@ -86,28 +86,28 @@ adds a top-level group separate from function generation:
 
 ```text
 func templates
+├── search [query]  Search templates and show the package that provides each one
 ├── install <package-id>  Install a template NuGet package
 └── uninstall <package-id>  Uninstall a managed template package
 ```
 
 Like workload commands, install uses one feed: `--source`, then
 `FUNC_CLI_TEMPLATES_SOURCE`, then nuget.org. It does not read `NuGet.Config`.
-Search instead reads a CDN-hosted JSON manifest produced by scanning NuGet
-packages and indexing individual templates, mapping matches to the package ID
-to install. It does not query NuGet search or use the install feed configuration.
-The CDN client is currently an explicit unavailable stub; its manifest and
-result contracts belong to the separate search/index workstream.
+Search instead downloads a CDN-hosted JSON index in the `dotnet new search`
+cache format (version `2.0`), produced by scanning NuGet packages and indexing
+individual templates, and maps matches to the package ID to install. It does not
+query NuGet search or use the install feed configuration. Until a Functions
+index is published there is no default URL; `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
+selects the index, and search fails with guidance when it is unset.
 Install delegates package storage and registration to the engine's managed
 provider through a source-aware installer that verifies archive integrity,
 package identity/version, and the `FuncTemplate` package type, without a
 template pre-scan. Replacement follows the engine's managed-provider semantics:
 the previous version is removed first and is not restored if the replacement
 fails. The engine records the package ID, version, and feed; matching ID/version
-is a no-op regardless of feed. Install and uninstall do not require an initialized Functions
+is a no-op regardless of feed. Template commands do not require an initialized Functions
 project and skip first-run workload setup. The NuGet acquisition, package
-lifecycle, and CLI integration layers are shipped. The future
-`func templates search [query]` command remains disabled until the CDN search
-implementation is available.
+lifecycle, search, and CLI integration layers are implemented.
 
 ## In-place CLI updates
 

@@ -13,6 +13,7 @@ using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Tests.Templates.Packages;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -24,8 +25,13 @@ namespace Azure.Functions.Cli.Tests.Commands.Templates;
 public sealed class TemplatesCommandTests : IAsyncDisposable
 {
     private const string Feed = "https://feed.test/v3/index.json";
+    private static readonly TemplateSearchResult _timerTemplate = new(
+        "Contoso.Functions.Templates", "1.2.0", "Contoso.Timer", "Timer trigger", ["timer"], null, null, ["Trigger"]);
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-templates-command-" + Guid.NewGuid().ToString("N"));
     private readonly TestInteractionService _interaction = new();
+    private readonly TemplateSearch _search = Substitute.For<TemplateSearch>(
+        Substitute.For<IHttpClientFactory>(), Options.Create(new TemplateSearchOptions()), NullLogger<TemplateSearch>.Instance);
     private readonly TemplateCatalog _catalog = Substitute.For<TemplateCatalog>(
         Options.Create(new TemplateCatalogOptions()), (Func<PackageSource, NuGetProtocolSourceClient>)(_ => null!));
     private readonly ServiceProvider _services;
@@ -66,7 +72,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         services.Where(d => d.ServiceType == typeof(FuncCliCommand)).Should()
             .Contain(d => d.ImplementationType == typeof(TemplatesCommand))
-            .And.NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand) || d.ImplementationType == typeof(TemplatesUninstallCommand));
+            .And.NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand)
+                || d.ImplementationType == typeof(TemplatesUninstallCommand)
+                || d.ImplementationType == typeof(TemplatesSearchCommand));
     }
 
     [Theory]
@@ -143,12 +151,66 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Search_RendersTemplatesWithOwningPackageAndInstallHint()
+    {
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Package ID, Version]")
+            .And.Contain("  ROW: [Timer trigger, timer, Contoso.Functions.Templates, 1.2.0]")
+            .And.Contain(l => l.Contains("Showing 1 template."))
+            .And.Contain(l => l.Contains("func templates install <package-id>"));
+    }
+
+    [Fact]
+    public async Task Search_JsonEmitsTemplateAndPackageFields()
+    {
+        _search.SearchAsync(null, Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "--json");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().ContainSingle().Which.Should().Be(
+            "JSON: [{\"name\":\"Timer trigger\",\"identity\":\"Contoso.Timer\",\"shortNames\":[\"timer\"],\"classifications\":[\"Trigger\"]," +
+            "\"packageId\":\"Contoso.Functions.Templates\",\"packageVersion\":\"1.2.0\"}]");
+    }
+
+    [Fact]
+    public async Task Search_NoMatchesWarnsAndSucceeds()
+    {
+        _search.SearchAsync("missing", Arg.Any<CancellationToken>()).Returns([]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "missing");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Equal("WARNING: No templates match 'missing'.");
+    }
+
+    [Fact]
+    public async Task Search_IndexFailureIsUserError()
+    {
+        var failure = new TemplateSearchException("Template search is not configured.");
+        _search.SearchAsync(null, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+
+        Func<Task> act = () => InvokeAsync(new TemplatesSearchCommand(_search, _interaction));
+
+        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Be(failure.Message);
+        error.InnerException.Should().BeSameAs(failure);
+    }
+
+    [Fact]
     public void Parent_ContainsOnlyApprovedSubcommandsWithoutProjectPath()
     {
         var parent = new TemplatesCommand(
-            new TemplatesInstallCommand(_catalog, _factory, _interaction), new TemplatesUninstallCommand(_factory, _interaction));
+            new TemplatesSearchCommand(_search, _interaction),
+            new TemplatesInstallCommand(_catalog, _factory, _interaction),
+            new TemplatesUninstallCommand(_factory, _interaction));
 
-        parent.Subcommands.Select(c => c.Name).Should().Equal("install", "uninstall");
+        parent.Subcommands.Select(c => c.Name).Should().Equal("search", "install", "uninstall");
         parent.Arguments.Should().BeEmpty();
         parent.Subcommands.SelectMany(c => c.Options).Should().NotContain(o => o.Name == "--stack" || o.Name == "--skip");
     }
