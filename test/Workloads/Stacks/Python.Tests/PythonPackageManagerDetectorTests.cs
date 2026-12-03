@@ -136,7 +136,75 @@ public class PythonPackageManagerDetectorTests : IDisposable
         Detect().Should().Be(PythonPackageManager.Pip);
     }
 
-    private PythonPackageManager Detect() => PythonPackageManagerDetector.Detect(_dir.FullName);
+    [Theory]
+    [InlineData("\"\"\"")]
+    [InlineData("'''")]
+    public void Fake_uv_header_inside_multiline_string_does_not_select_uv(string delimiter)
+    {
+        Write("pyproject.toml", $"[project]\ndescription = {delimiter}# text, not a comment\n[tool.uv]\n{delimiter} # end\n");
+
+        Detect().Should().Be(PythonPackageManager.Pip);
+    }
+
+    [Theory]
+    [InlineData("\"\"\"")]
+    [InlineData("'''")]
+    public void Opt_out_inside_multiline_string_does_not_override_uv_lock(string delimiter)
+    {
+        Write("uv.lock", "version = 1");
+        Write("pyproject.toml", $"[tool.uv]\ntext = {delimiter}\n[tool.uv]\nmanaged = false\n{delimiter}\n");
+
+        Detect().Should().Be(PythonPackageManager.Uv);
+    }
+
+    [Theory]
+    [InlineData("\"\"\"inline\"\"\" # \"\"\"", true)]
+    [InlineData("'''inline''' # '''", true)]
+    [InlineData("\"\"\"\ninline\"\"\"\" # trailing literal quote", true)]
+    [InlineData("'''\ninline''''' # two trailing literal quotes", true)]
+    [InlineData("\"\"\"\ninline\\\\\"\"\" # escaped backslash, then closing delimiter", true)]
+    [InlineData("\"\"\"\n  \\\"\"\"\n[tool.uv]\nmanaged = false\n\"\"\"", false)]
+    [InlineData("\"\"\"line continuation\\   \n \n [tool.uv]\nmanaged = false\n\"\"\"", false)]
+    [InlineData("'''line with backslash\\'''\n", true)]
+    [InlineData("\"# \\\"\\\"\\\"\" # \"\"\"", true)]
+    [InlineData("'# \"\"\"' # '''", true)]
+    public void Real_settings_after_string_are_recognized(string value, bool hasOptOutAfterString)
+    {
+        Write("uv.lock", "version = 1");
+        string settings = hasOptOutAfterString ? "[ tool . 'uv' ] # real table\n\"managed\" = false" : "[project]\nname = 'app'";
+        Write("pyproject.toml", $"[other]\nvalue = {value}\n{settings}\n");
+
+        Detect().Should().Be(hasOptOutAfterString ? PythonPackageManager.Pip : PythonPackageManager.Uv);
+    }
+
+    [Fact]
+    public void Real_uv_header_after_multiline_array_string_selects_uv()
+    {
+        Write("pyproject.toml", """
+            [project]
+            classifiers = [
+              '''
+              [tool.uv.pip]
+              ''', # comment
+            ]
+            [[tool.uv.index]]
+            """);
+
+        Detect().Should().Be(PythonPackageManager.Uv);
+    }
+
+    [Theory]
+    [InlineData("[tool]\nuv.managed = false")]
+    [InlineData("[tool]\nuv = { managed = false }")]
+    public void Dotted_or_inline_management_assignment_does_not_change_detection_precedence(string manifest)
+    {
+        Write("uv.lock", "version = 1");
+        Write("pyproject.toml", manifest);
+
+        Detect().Should().Be(PythonPackageManager.Uv);
+    }
+
+    private PythonPackageManager Detect() => new PythonPackageManagerDetector().Detect(_dir.FullName);
 
     private void Write(string name, string content) => File.WriteAllText(Path.Combine(_dir.FullName, name), content);
 }

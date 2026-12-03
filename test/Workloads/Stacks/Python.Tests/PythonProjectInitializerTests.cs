@@ -47,6 +47,48 @@ public class PythonProjectInitializerTests : IDisposable
         new PythonProjectInitializer(PythonWorkloadTests.Stack).Stack.Descriptor.Identifier.Should().Be("python");
     }
 
+    [Theory]
+    [InlineData(true, "linux-x64", "uv", "3.13")]
+    [InlineData(false, "linux-x64", "pip", "3.13")]
+    [InlineData(true, "win-arm64", "uv", "3.15")]
+    public void TemplateDefaults_AutoDetectsUvAndPinsPlatform(bool hasUv, string rid, string manager, string version)
+    {
+        PythonProjectInitializer initializer = new(PythonWorkloadTests.Stack)
+        {
+            FindUv = () => hasUv ? "uv" : null,
+            GetRuntimeIdentifier = () => rid,
+        };
+        InitContext context = new(WorkingDirectory.FromExplicit(_projectDir.FullName), "My App!", null, false);
+
+        IReadOnlyDictionary<string, string> defaults = initializer.GetTemplateDefaults(
+            PythonProjectInitializer.ProjectTemplateIdentity, context, new Dictionary<string, string>());
+
+        defaults["PackageManager"].Should().Be(manager);
+        defaults["PythonVersion"].Should().Be(version);
+        defaults["ProjectName"].Should().Be("my-app");
+    }
+
+    [Theory]
+    [InlineData("pip")]
+    [InlineData("uv")]
+    [InlineData("invalid")]
+    public void TemplateDefaults_ExplicitManagerAvoidsDetection(string manager)
+    {
+        PythonProjectInitializer initializer = new(PythonWorkloadTests.Stack)
+        {
+            FindUv = () => throw new InvalidOperationException("Must not detect explicit choice."),
+            GetRuntimeIdentifier = () => "win-arm64",
+        };
+        InitContext context = new(WorkingDirectory.FromExplicit(_projectDir.FullName), null, null, false);
+
+        IReadOnlyDictionary<string, string> defaults = initializer.GetTemplateDefaults(PythonProjectInitializer.ProjectTemplateIdentity, context,
+            new Dictionary<string, string> { ["PackageManager"] = manager });
+
+        defaults.Should().NotContainKey("PackageManager");
+        defaults["PythonVersion"].Should().Be("3.15");
+        initializer.GetTemplateDefaults("other", context, new Dictionary<string, string>()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task InitializeAsync_UnsupportedLanguage_Throws()
     {
@@ -225,7 +267,7 @@ public class PythonProjectInitializerTests : IDisposable
         File.Exists(Path.Combine(_projectDir.FullName, "host.json")).Should().BeTrue();
         File.Exists(Path.Combine(_projectDir.FullName, "local.settings.json")).Should().BeTrue();
         File.Exists(Path.Combine(_projectDir.FullName, ".gitignore")).Should().BeTrue();
-        PythonPackageManagerDetector.Detect(_projectDir.FullName).Should().Be(PythonPackageManager.Uv);
+        new PythonPackageManagerDetector().Detect(_projectDir.FullName).Should().Be(PythonPackageManager.Uv);
     }
 
     [Theory]

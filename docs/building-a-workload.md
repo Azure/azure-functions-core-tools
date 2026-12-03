@@ -483,6 +483,28 @@ directory containing each matched `package.json`; process-start and non-zero
 exit failures are reported as restore failures so the template's manual
 instructions can be displayed.
 
+The Python workload supports this action for uv-managed `pyproject.toml`
+targets in Python templates. Set `files` to the generated `pyproject.toml`
+and provide manual `uv sync` instructions. It runs `uv sync` in the target
+directory, honoring uv's configuration and `UV_PROJECT_ENVIRONMENT`; it does
+not use an activated `VIRTUAL_ENV` unless uv is configured to do so. Missing
+uv and failed syncs report failure. Restore of `requirements.txt` is not
+implemented by this post-action.
+
+The Python project template accepts `--package-manager uv|pip`, defaulting to
+uv when found and pip otherwise. Template-based init restores uv projects with `uv sync`;
+explicitly selecting uv when it is missing will fail with installation guidance.
+Full pip template restore remains a follow-up in
+[#6074](https://github.com/Azure/azure-functions-core-tools/issues/6074).
+Separately, when `func run` falls back from uv to pip using `requirements.txt`,
+it can bootstrap missing pip with `ensurepip` only in a verified, non-symlink
+project-local `.venv`; other environments require pip to be supplied by the user.
+
+An initializer may implement `ITemplateInitDefaults` to supply environment-dependent
+native parameter defaults for a specific template identity. The CLI ignores
+undeclared parameters and never overrides explicit template arguments. It computes
+the merged values once before preflight and reuses them for creation.
+
 The .NET workload also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
 for the same templates, running `dotnet add <target> package <id> [--version <v>]`
 or `dotnet add <target> reference <project>`. When `targetFiles` is absent or

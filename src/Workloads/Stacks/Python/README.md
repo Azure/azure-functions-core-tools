@@ -16,6 +16,8 @@ func workload install python
 
 Preview. `func init --stack python` scaffolds a v2 programming model app, and
 `func run` prepares the Python environment (uv or pip) before starting the host.
+When a Python project template is installed, init uses it instead of the legacy
+stack initializer.
 
 ## Using uv
 
@@ -24,18 +26,26 @@ environment and installs packages from `pyproject.toml` / `uv.lock`.
 
 ### Creating a project
 
+Both the project template and the legacy stack initializer support:
+
 ```bash
 func init --stack python                          # uv if installed, otherwise pip
 func init --stack python --package-manager uv     # explicitly choose uv
 func init --stack python --package-manager pip    # explicitly choose pip
 ```
 
-The initializer uses uv when it is on PATH; otherwise it creates a pip project.
-Use `--package-manager` to override that default.
+Init uses uv when it is available; otherwise it creates a pip
+project. Use `--package-manager` to override that default.
 A uv project gets `pyproject.toml` (depends on `azure-functions`,
 `requires-python = ">=3.10"`, and an empty `[tool.uv]` table) and
-`.python-version` instead of `requirements.txt`. Existing files are
-kept unless `--force` is passed.
+`.python-version` instead of `requirements.txt`. `--force` reinitializes the
+directory, deleting its contents except `.git`.
+
+For uv projects, template-based init restores dependencies with `uv sync`.
+Explicitly choosing uv without an available uv leaves the generated files in
+place and fails with guidance to [install uv](https://docs.astral.sh/uv/getting-started/installation/).
+Full pip template restore remains follow-up
+[#6074](https://github.com/Azure/azure-functions-core-tools/issues/6074).
 
 The `.python-version` pin depends on the platform, because the Python worker
 ships a payload only for some versions on some platforms. func pins `3.13`
@@ -77,14 +87,32 @@ as `managed = false` directly under the `[tool.uv]` header.
 
 If the project uses uv but uv is not on PATH, `func run` warns and falls back to
 pip when `requirements.txt` exists; otherwise it fails with install guidance.
+In the fallback, if an existing environment is verified and pip is missing, func
+may bootstrap pip with `ensurepip` only in the project's non-symlink `.venv`.
+For other environments, seed pip yourself or install uv. A failed verification
+or bootstrap stops the run with guidance.
 
 `UV_PROJECT_ENVIRONMENT` is respected for the environment location.
 
 Before starting the host, `func run` checks the environment's Python version
 against the installed Python worker: a version is supported only when the worker
 has `<version>/<OS>/<Arch>/worker.py` for the current platform. If the worker
-payload can't be read, func uses a built-in table (Windows ARM64: 3.15; other
-platforms: 3.10-3.15). Pip projects get the same check.
+payload is unavailable or can't be read, func uses the complete built-in
+per-RID table (Windows ARM64: 3.15; other platforms: 3.10-3.15). Pip projects
+get the same check.
+
+### Workspace and manifest limits
+
+Running a Functions app as a non-root member of a uv workspace is not
+supported. `func run` rejects actual workspace members before dependency
+preparation; workspace membership patterns and exclusions are respected. Use
+an independent uv project outside the workspace, or explicitly exclude the app
+from workspace membership. This is not full uv workspace support.
+
+If an existing `pyproject.toml` or required workspace metadata cannot be read,
+`func run` stops before dependency preparation or host startup and reports the
+manifest access error. Restore access and retry. It does not choose pip based
+on partial settings or treat an unreadable manifest as absent.
 
 ### Restricted package feeds
 

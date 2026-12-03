@@ -55,6 +55,19 @@ settings alone do not select uv. Setting `managed = false` under `[tool.uv]`
 opts the project out of uv and back to the pip flow, even when `uv.lock`
 exists.
 
+## Workspace and manifest limits
+
+Running a Functions app as a non-root member of a uv workspace is not
+supported. `func run` rejects actual workspace members before dependency
+preparation and respects workspace membership patterns and exclusions. Use an
+independent uv project outside the workspace, or explicitly exclude the app
+from workspace membership. This is not full uv workspace support.
+
+If an existing `pyproject.toml` or required workspace metadata cannot be read,
+`func run` stops before dependency preparation or host startup with an
+actionable access error. Restore access and retry; func will not choose a
+package manager using partial settings or treat the unreadable file as absent.
+
 ## Deployment requirements
 
 The exported requirements use `uv export --frozen --no-dev --no-hashes
@@ -80,7 +93,9 @@ uv python pin 3.12
 
 The Python worker supports different versions on different platforms (for
 example, only 3.15 on Windows ARM64). `func run` checks the pinned version
-before starting and suggests a supported one if needed.
+before starting and suggests a supported one if needed. If the installed worker
+payload is unavailable or cannot be read, it uses the complete per-RID fallback
+table instead.
 
 ## Use an internal package feed
 

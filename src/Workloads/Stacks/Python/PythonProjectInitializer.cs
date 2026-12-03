@@ -13,8 +13,9 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// <summary>
 /// Scaffolds a Python (v2 model) Functions project and merges the default extension bundle into <c>host.json</c>.
 /// </summary>
-internal sealed partial class PythonProjectInitializer(PythonProjectStack stack) : IProjectInitializer
+internal sealed partial class PythonProjectInitializer(PythonProjectStack stack) : IProjectInitializer, ITemplateInitDefaults
 {
+    internal const string ProjectTemplateIdentity = "Azure.Functions.Cli.Python.Project.Python";
     internal const string PackageManagerOptionName = "--package-manager";
     internal const string UvValue = "uv";
     internal const string PipValue = "pip";
@@ -39,6 +40,29 @@ internal sealed partial class PythonProjectInitializer(PythonProjectStack stack)
 
     // Seam so tests control the platform the `.python-version` pin is chosen for.
     internal Func<string> GetRuntimeIdentifier { get; set; } = PythonSupportedVersions.GetCurrentRuntimeIdentifier;
+
+    public IReadOnlyDictionary<string, string> GetTemplateDefaults(
+        string templateIdentity, InitContext context, IReadOnlyDictionary<string, string> explicitParameters)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(explicitParameters);
+        if (!string.Equals(templateIdentity, ProjectTemplateIdentity, StringComparison.Ordinal))
+        {
+            return new Dictionary<string, string>();
+        }
+
+        Dictionary<string, string> defaults = new(StringComparer.Ordinal)
+        {
+            ["PythonVersion"] = PythonSupportedVersions.GetDefault(PythonSupportedVersions.GetFallback(GetRuntimeIdentifier())),
+            ["ProjectName"] = SanitizeProjectName(context.ProjectName ?? context.WorkingDirectory.Info.Name),
+        };
+        if (!explicitParameters.ContainsKey("PackageManager"))
+        {
+            defaults["PackageManager"] = FindUv() is null ? PipValue : UvValue;
+        }
+
+        return defaults;
+    }
 
     public IReadOnlyList<Option> GetInitOptions(IInitOptionRegistry registry)
     {

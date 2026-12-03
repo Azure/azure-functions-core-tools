@@ -132,6 +132,20 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         }
 
         InitContext context = new(request.WorkingDirectory, request.ProjectName, resolution.Language, request.Force);
+        if (initializer is ITemplateInitDefaults defaultsProvider)
+        {
+            Dictionary<string, string> merged = new(parameters, StringComparer.Ordinal);
+            foreach ((string name, string value) in defaultsProvider.GetTemplateDefaults(template.Identity, context, parameters))
+            {
+                if (template.ParameterDefinitions.ContainsKey(name))
+                {
+                    merged.TryAdd(name, value);
+                }
+            }
+
+            parameters = merged;
+        }
+
         IProjectStack stack = resolution.Stack;
         string outputPath = request.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
