@@ -58,6 +58,52 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         AssertCleanOutput(output);
     }
 
+    [Theory]
+    [InlineData("uv", "3.15")]
+    [InlineData("pip", "3.13")]
+    public async Task Project_PackageManager_ProducesOnlySelectedManifest(string manager, string version)
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, "SampleProject",
+            new Dictionary<string, string?>
+            {
+                ["PackageManager"] = manager,
+                ["PythonVersion"] = version,
+                ["ProjectName"] = "sample-project",
+            }, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string output = result.OutputBaseDirectory!;
+        File.Exists(Path.Combine(output, "requirements.txt")).Should().Be(manager == "pip");
+        File.Exists(Path.Combine(output, "pyproject.toml")).Should().Be(manager == "uv");
+        File.Exists(Path.Combine(output, ".python-version")).Should().Be(manager == "uv");
+        if (manager == "uv")
+        {
+            File.ReadAllText(Path.Combine(output, ".python-version")).Trim().Should().Be(version);
+            File.ReadAllText(Path.Combine(output, "pyproject.toml"))
+                .Should().ContainAll("name = \"sample-project\"", "azure-functions", "[tool.uv]");
+            result.CreationResult!.PostActions.Should().ContainSingle();
+            IPostAction action = result.CreationResult.PostActions.Single();
+            action.ActionId.Should().Be(new Guid("210D431B-A78B-4D2F-B762-4ED3E3EA9025"));
+            action.Args["files"].Should().Contain("pyproject.toml");
+            action.ManualInstructions.Should().Contain("uv sync");
+        }
+        else
+        {
+            result.CreationResult!.PostActions.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task Project_InvalidPackageManager_IsRejected()
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, "SampleProject",
+            new Dictionary<string, string?> { ["PackageManager"] = "invalid" },
+            cancellationToken: TestContext.Current.CancellationToken);
+        result.Status.Should().Be(CreationResultStatus.InvalidParamValues);
+    }
+
     [Fact]
     public async Task Project_DefaultExclusions_OmitBuildAndUserFiles()
     {

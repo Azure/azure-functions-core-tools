@@ -201,6 +201,74 @@ public class InitCommandTests
         }
     }
 
+    [Theory]
+    [InlineData(false, "net11.0")]
+    [InlineData(true, "net10.0")]
+    public async Task InitCommand_TemplateDefaults_AreAppliedOnceAndExplicitOptionsWin(bool explicitOption, string expected)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-defaults-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            string package = TemplateFixtures.WriteInitProjectPackage(root);
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            int calls = 0;
+            FakeProjectInitializer initializer = new("python", [_python])
+            {
+                TemplateDefaults = (identity, context, supplied) =>
+                {
+                    calls++;
+                    identity.Should().Be(TemplateFixtures.InitProjectTemplateIdentity);
+                    return new Dictionary<string, string>
+                    {
+                        ["TargetFramework"] = "net11.0",
+                        ["NotDeclared"] = "ignored",
+                    };
+                },
+            };
+
+            int exitCode = await RunInitAsync(output, initializer, "python", "python",
+                extraArgs: explicitOption ? ["--target-framework", "net10.0"] : [],
+                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+            exitCode.Should().Be(0, _interaction.AllOutput);
+            calls.Should().Be(1);
+            File.ReadAllText(Path.Combine(output, "App.txt")).Should().Be(expected);
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task InitCommand_InvalidTemplateDefault_FailsBeforeCreatingDestination()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-defaults-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            string package = TemplateFixtures.WriteInitProjectPackage(root);
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            FakeProjectInitializer initializer = new("python", [_python])
+            {
+                TemplateDefaults = (_, _, _) => new Dictionary<string, string> { ["TargetFramework"] = "invalid" },
+            };
+
+            int exitCode = await RunInitAsync(output, initializer, "python", "python",
+                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+            exitCode.Should().Be(1);
+            Directory.Exists(output).Should().BeFalse();
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
     [Fact]
     public async Task InitCommand_InvalidTemplateChoices_ReportEachOptionBeforeCreatingFiles()
     {
@@ -4047,11 +4115,17 @@ public class InitCommandTests
         Action<FakeProjectInitializer, ParseResult>? onInitialize = null,
         string? workerRuntime = null,
         string? displayName = null,
-        Action<InitContext>? onConfigure = null) : IProjectInitializer
+        Action<InitContext>? onConfigure = null) : IProjectInitializer, ITemplateInitDefaults
     {
         public IProjectStack Stack { get; } = new TestProjectStack(stack, displayName ?? stack, workerRuntime, supportedLanguages ?? [new(stack, stack)]);
 
         public bool WasInvoked { get; private set; }
+
+        public Func<string, InitContext, IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>>? TemplateDefaults { get; init; }
+
+        public IReadOnlyDictionary<string, string> GetTemplateDefaults(
+            string templateIdentity, InitContext context, IReadOnlyDictionary<string, string> explicitParameters)
+            => TemplateDefaults?.Invoke(templateIdentity, context, explicitParameters) ?? new Dictionary<string, string>();
 
         public LanguageDescriptor? SelectedLanguage { get; private set; }
 

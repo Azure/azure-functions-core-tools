@@ -12,16 +12,67 @@
     "type": "project"
   },
   "preferNameDirectory": true,
+  "symbols": {
+    "HostIdentifier": {
+      "type": "bind",
+      "binding": "host:HostIdentifier"
+    },
+    "PackageManager": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "pip",
+      "description": "Python package manager.",
+      "choices": [
+        { "choice": "pip", "description": "Use requirements.txt and pip." },
+        { "choice": "uv", "description": "Use a uv-managed project." }
+      ]
+    },
+    "PythonVersion": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "3.13",
+      "replaces": "PythonVersionPlaceholder"
+    },
+    "ProjectName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "function-app",
+      "replaces": "PythonProjectNamePlaceholder"
+    }
+  },
   "sources": [
     {
       "source": "./",
       "target": "./",
       "rename": {
-        "funcignore.txt": ".funcignore"
-      }
+        "funcignore.txt": ".funcignore",
+        "python-version.txt": ".python-version"
+      },
+      "modifiers": [
+        {
+          "condition": "(PackageManager == \"uv\")",
+          "exclude": [ "requirements.txt" ]
+        },
+        {
+          "condition": "(PackageManager != \"uv\")",
+          "exclude": [ "pyproject.toml", "python-version.txt" ]
+        }
+      ]
     }
   ],
   "primaryOutputs": [
     { "path": "function_app.py" }
+  ],
+  "postActions": [
+    {
+      "condition": "(HostIdentifier == \"func\" && PackageManager == \"uv\")",
+      "description": "Sync the Python project with uv.",
+      "actionId": "210D431B-A78B-4D2F-B762-4ED3E3EA9025",
+      "continueOnError": false,
+      "args": { "files": [ "pyproject.toml" ] },
+      "manualInstructions": [
+        { "text": "Install uv and run 'uv sync' in the generated project directory." }
+      ]
+    }
   ]
 }
