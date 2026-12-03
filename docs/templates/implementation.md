@@ -158,10 +158,7 @@ This order is a delivery plan, not a mandate for a large framework or a complete
 
 - **Per-action results (#6002/#6008):** once the dispatcher returns individual results, include each action's outcome
   in JSON and identify the action that failed or threw.
-- **Run-script policy (#6054/#6088):** `func new` uses the dispatcher's default: ask before running a script on an
-  interactive console (default: no), and decline when confirmation is unavailable. The template and name prompt
-  flags do not set a script policy. Explicit denial for `--format json` and `--non-interactive`, and an
-  `--allow-scripts` opt-in, are follow-ups.
+- **Run-script opt-in (#6054/#6088):** ordinary interactive `func new` uses the dispatcher's prompt policy, defaulting to no. JSON mode, `--non-interactive`, and unavailable interactive consoles use `AllowRunScripts.No`. A public `--allow-scripts` opt-in remains future work.
 
 ## Stack behavior to preserve
 
