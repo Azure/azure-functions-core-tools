@@ -66,6 +66,14 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         // Python has no compile step, so --no-build (context.SkipBuild) is a no-op
         // here: venv creation and pip install are restore, not build.
         string root = _workingDirectory.Info.FullName;
+        string requirementsPath = Path.Combine(root, RequirementsFileName);
+        if (context.Offline && File.Exists(requirementsPath))
+        {
+            throw new GracefulException(
+                "Python dependency synchronization from requirements.txt cannot run safely with --offline. Remove --offline to install dependencies.",
+                isUserError: true);
+        }
+
         (string venvPath, bool venvAlreadyExisted) = ResolveVenvPath(root);
 
         if (!venvAlreadyExisted)
@@ -96,7 +104,6 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                 isUserError: true);
         }
 
-        string requirementsPath = Path.Combine(root, RequirementsFileName);
         if (File.Exists(requirementsPath))
         {
             context.Reporter.ReportStatus($"Installing Python dependencies from {RequirementsFileName}");

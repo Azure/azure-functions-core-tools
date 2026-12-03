@@ -54,7 +54,10 @@ public class DotNetStartOptionContributorTests
         (DotNetStartOptionContributor contributor, RootCommand root) = CreateContributor();
         ParseResult parseResult = root.Parse(string.Empty);
 
-        contributor.Configure(parseResult).Should().BeSameAs(StartHostConfiguration.Empty);
+        StartHostConfiguration configuration = contributor.Configure(parseResult);
+
+        configuration.EnvironmentVariables.Should().BeEmpty();
+        configuration.Items.Should().BeEmpty();
     }
 
     [Fact]

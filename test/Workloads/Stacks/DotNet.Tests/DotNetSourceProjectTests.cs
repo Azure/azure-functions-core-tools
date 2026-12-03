@@ -56,6 +56,42 @@ public class DotNetSourceProjectTests : IDisposable
     }
 
     [Fact]
+    public async Task Offline_build_disables_implicit_restore()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        File.WriteAllText(projectFile, "<Project></Project>");
+        string assemblyPath = Path.Combine(_projectDir.FullName, "bin", "MyApp.dll");
+        SetupStreamingBuild("--getTargetResult:Build", BuildTargetResultJson(assemblyPath, "Build"));
+
+        await CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(offline: true), TestContext.Current.CancellationToken);
+
+        await _dotnetCli.Received(1).RunStreamingAsync(
+            Arg.Is<IReadOnlyList<string>>(args => args.Contains("--no-restore")),
+            _projectDir.FullName,
+            Arg.Any<Action<string>?>(),
+            Arg.Any<Action<string>?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Offline_skip_build_resolves_existing_output_without_restore()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        File.WriteAllText(projectFile, "<Project></Project>");
+        string assemblyPath = Path.Combine(_projectDir.FullName, "bin", "MyApp.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(assemblyPath)!);
+        File.WriteAllText(assemblyPath, string.Empty);
+        SetupTargetPathResult(BuildTargetResultJson(assemblyPath, "GetTargetPath"));
+
+        await CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(skipBuild: true, offline: true), TestContext.Current.CancellationToken);
+
+        await _dotnetCli.Received(1).RunAsync(
+            Arg.Is<IReadOnlyList<string>>(args => args.Contains("--getTargetResult:GetTargetPath") && args.Contains("--no-restore")),
+            _projectDir.FullName,
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task PrepareForHostRunAsync_streams_build_output_to_reporter()
     {
         string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
@@ -415,8 +451,8 @@ public class DotNetSourceProjectTests : IDisposable
     private DotNetSourceProject CreateProject(string projectFile)
         => new(WorkingDirectory.FromExplicit(_projectDir.FullName), projectFile, _dotnetCli, DotNetWorkloadTests.Stack);
 
-    private FunctionsProjectHostRunContext CreateHostRunContext(bool skipBuild = false)
-        => new(_projectDir, "dotnet", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild);
+    private FunctionsProjectHostRunContext CreateHostRunContext(bool skipBuild = false, bool offline = false)
+        => new(_projectDir, "dotnet", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
 
     private void SetupTargetPathResult(string json)
     {

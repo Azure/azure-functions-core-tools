@@ -9,7 +9,7 @@ namespace Azure.Functions.Cli.Commands.Init;
 
 /// <summary>
 /// Creates a project through the selected stack's existing <see cref="IProjectInitializer.InitializeAsync"/>
-/// scaffolding when no installed project template applies.
+/// scaffolding when no installed project template applies and the stack supports it.
 /// </summary>
 /// <remarks>
 /// Transitional: removed together with <see cref="InitCommand"/> routing once every stack creates projects from

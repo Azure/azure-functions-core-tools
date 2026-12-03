@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Runtime.CompilerServices;
 using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Installer;
@@ -164,6 +165,105 @@ internal sealed class Templater : IDisposable
         {
             throw new TemplatePackageException($"Could not uninstall '{packageId}'. {result.ErrorMessage}");
         }
+    }
+
+    /// <summary>
+    /// Updates one installed package, or all managed NuGet packages when no ID is supplied, using their recorded feeds.
+    /// </summary>
+    /// <exception cref="TemplatePackageException">The package ID is invalid or not installed.</exception>
+    /// <exception cref="IOException">Access to local template storage failed.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to local template storage was denied.</exception>
+    public async IAsyncEnumerable<TemplatePackageUpdateResult> UpdatePackagesAsync(
+        string? packageId, [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (packageId is not null)
+        {
+            TemplateCatalog.ValidatePackageId(packageId);
+        }
+
+        TemplateNuGetPackage[] packages = [.. (await GetManagedPackagesAsync(cancellationToken))
+            .OfType<TemplateNuGetPackage>()
+            .Where(package => packageId is null || string.Equals(package.Identifier, packageId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(package => package.Identifier, StringComparer.OrdinalIgnoreCase)];
+        if (packageId is not null && packages.Length == 0)
+        {
+            throw new TemplatePackageException(
+                $"Template package '{packageId}' is not installed. Supply its NuGet package ID, not a template name.");
+        }
+
+        foreach (TemplateNuGetPackage package in packages)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield return await UpdatePackageAsync(package, cancellationToken);
+        }
+    }
+
+    private async Task<TemplatePackageUpdateResult> UpdatePackageAsync(TemplateNuGetPackage package, CancellationToken cancellationToken)
+    {
+        bool repaired = false;
+        if (!package.Exists)
+        {
+            try
+            {
+                await InstallPackageAsync(
+                    new TemplatePackageReference(package.Identifier, NuGetVersion.Parse(package.Version), package.Source), cancellationToken);
+            }
+            catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
+            {
+                return new(package.Identifier, package.Version, null,
+                    $"Could not repair the missing package archive. {ex.Message} Run 'func templates install {package.Identifier} " +
+                    $"--version {package.Version} --source \"{package.Source}\"' to recover.");
+            }
+
+            package = await FindPackageAsync(package.Identifier, cancellationToken)
+                ?? throw new InvalidOperationException("The repaired template package was not registered.");
+            repaired = true;
+        }
+
+        CheckUpdateResult check;
+        try
+        {
+            check = (await package.ManagedProvider.GetLatestVersionsAsync([package], cancellationToken)).Single();
+        }
+        catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
+        {
+            return new(package.Identifier, package.Version, null, $"Could not check for updates. {ex.Message}");
+        }
+
+        if (!check.Success)
+        {
+            return new(package.Identifier, package.Version, null, $"Could not check for updates. {check.ErrorMessage}");
+        }
+
+        if (check.IsLatestVersion)
+        {
+            return new(package.Identifier, package.Version, null, null, repaired);
+        }
+
+        string latestVersion = check.LatestVersion
+            ?? throw new InvalidOperationException("The template installer returned an update without a version.");
+        string? failure;
+        try
+        {
+            UpdateResult updated = (await package.ManagedProvider.UpdateAsync(
+                [new UpdateRequest(package, latestVersion)], cancellationToken)).Single();
+            if (updated.Success)
+            {
+                return new(package.Identifier, package.Version, latestVersion, null);
+            }
+
+            failure = updated.ErrorMessage;
+        }
+        catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
+        {
+            failure = ex.Message;
+        }
+
+        return new(package.Identifier, package.Version, null,
+            $"{failure} The previous version may have been removed; run 'func templates install {package.Identifier} " +
+            $"--version {package.Version} --source \"{package.Source}\"' to recover.");
     }
 
     private async Task<TemplateNuGetPackage?> FindPackageAsync(string packageId, CancellationToken cancellationToken)

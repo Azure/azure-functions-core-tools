@@ -23,6 +23,20 @@ public sealed class FunctionsProjectHostRunContextTests
         environmentVariables[FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable].Should().Be("dotnet-isolated");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Constructor_SetsOfflinePolicy(bool offline)
+    {
+        var context = new FunctionsProjectHostRunContext(
+            new DirectoryInfo(Environment.CurrentDirectory),
+            "dotnet-isolated",
+            new Dictionary<string, string>(),
+            offline: offline);
+
+        context.Offline.Should().Be(offline);
+    }
+
     [Fact]
     public void WorkerRuntime_Set_UpdatesEnvironmentVariable()
     {

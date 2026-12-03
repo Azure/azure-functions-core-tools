@@ -58,6 +58,8 @@ extends:
             projects: Azure.Functions.Cli.slnx
             sign: false
 
+        - template: /eng/ci/templates/jobs/e2e-dotnet-windows.yml@self
+
         - job: terminal_windows
           displayName: Windows terminal qualification
 

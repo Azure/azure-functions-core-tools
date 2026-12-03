@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(SrcRoot)Func/Func.csproj" Private="false" />
+    <AssemblyMetadata Include="RepositoryPath" Value="$(RepoRoot)" />
+    <AssemblyMetadata Include="WorkloadBuildConfiguration" Value="$(Configuration)" />
+  </ItemGroup>
+
+  <Target Name="RecordCliProductOutput" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <_CliProductAssembly Include="@(_ResolvedProjectReferencePaths)" Condition="'%(_ResolvedProjectReferencePaths.Filename)' == 'func'" />
+      <AssemblyMetadata Include="CliProductAssemblyPath" Value="%(_CliProductAssembly.FullPath)" />
+    </ItemGroup>
+    <Error Condition="'@(_CliProductAssembly)' == ''" Text="Could not resolve the CLI build output for end-to-end tests." />
+  </Target>
+
+</Project>

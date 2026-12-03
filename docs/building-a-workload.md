@@ -242,7 +242,9 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 
 ## Step 3: Implement IProjectInitializer
 
-`IProjectInitializer` extends `func init`. Each registered initializer owns a stack, contributes any extra options it needs, and scaffolds the project.
+`IProjectInitializer` extends `func init`. Each registered initializer owns a stack and contributes any extra options it needs. Project templates own template-based scaffolding; an initializer can also provide legacy scaffolding.
+
+Set `RequiresProjectTemplate` to `true` and throw `NotSupportedException` from `InitializeAsync` when a stack no longer supports legacy scaffolding. If no compatible project template is installed, `func init` fails before modifying the destination. Template parameters are bound from template metadata, although an initializer may register their aliases for help.
 
 ```csharp
 // NodeProjectInitializer.cs
@@ -418,9 +420,12 @@ argument is absent or blank. It returns true with an empty list when no files
 match or source matching is unavailable.
 
 For the standard restore action, derive from `RestorePostAction`. It supplies
-the action ID, selects `files` or falls back to primary outputs, and attempts
-each target. Implement `CanProcess` for the supported template tags and
-`RestoreAsync` for one target; return false for expected restore failures.
+the action ID, selects configured `files`, and attempts each unique target.
+Configured patterns that match no files fail without falling back. When `files`
+is absent or blank, `TryFindTargets` defaults to primary outputs; override it to
+choose different targets or report a discovery failure. Implement `CanProcess`
+for the supported template tags and `RestoreAsync` for one target; return false
+for expected restore failures.
 
 For the standard add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`),
 derive from `AddReferencePostAction<TReference>`, where `TReference` is the
@@ -474,14 +479,16 @@ The .NET stack workload registers the standard NuGet restore action
 (`210D431B-A78B-4D2F-B762-4ED3E3EA9025`) for `dotnet` templates tagged with
 `C#`, `csharp`, `F#`, or `fsharp` (case-insensitive). Its optional `files`
 argument accepts the same source-relative patterns as `dotnet new`, either as a
-semicolon-delimited string or a JSON array. If no files match, it restores the
-primary outputs instead; no matching files and no primary outputs is a success.
+semicolon-delimited string or a JSON array. When `files` is absent or blank, it
+restores primary outputs; no primary outputs is a success. Configured patterns
+that match no files fail.
 
 The Node workload registers the same action for `node` templates tagged with
 `JavaScript` or `TypeScript` (case-insensitive). It runs `npm install` in the
-directory containing each matched `package.json`; process-start and non-zero
-exit failures are reported as restore failures so the template's manual
-instructions can be displayed.
+directory containing each matched `package.json`. When `files` is absent
+or blank, it selects `package.json` primary outputs; no such output is a failure.
+Targets not named `package.json`, process-start failures, and non-zero exits are
+reported as restore failures so the template's manual instructions can be displayed.
 
 The .NET workload also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
 for the same templates, running `dotnet add <target> package <id> [--version <v>]`
@@ -558,6 +565,12 @@ var packageManager = parseResult.GetValue(PackageManagerOption);
 This is how workloads read their own options without the CLI needing to know about them.
 
 `func init` and `func run` / `func start` group contributed options under `Stack.Descriptor.DisplayName`. Stack headings follow the general `Options` section in ordinal, case-insensitive alphabetical order; options within each group retain their registration order. Return the canonical options from the registry so shared options remain in the general `Options` section without duplicates. Built-in and bundle options also stay in that general section.
+
+In `IStartHostOptionContributor.Configure`, add values needed for project preparation to `StartHostConfiguration.Items`. The CLI copies only the matching stack's entries to `FunctionsProjectHostRunContext.Items` for `PrepareForHostRunAsync`; it does not add them to the host or worker environment. Only one start option contributor may register for a given stack ID.
+
+Use `Items.Add<IMyOptions>(value)` and `Items.Get<IMyOptions>()` when both sides share the same contract type. Otherwise, agree on a case-sensitive string key and a value both sides can read, for example `Items.Add("my-stack:sync-mode", "local")` and `Items.Get<string>("my-stack:sync-mode")`. Type keys and string keys are distinct. Adding a duplicate key throws rather than replacing the original value. Keep payloads free of `System.CommandLine` types.
+
+Preparation must honor `context.Offline`: use local resources for workload-managed preparation or fail with actionable guidance. User-controlled build scripts and plugins are not sandboxed. `context.SkipBuild` independently skips optional builds, not dependency installation, so workload-specific options that skip synchronization should be handled separately.
 
 ## Testing
 
