@@ -55,6 +55,13 @@ internal sealed class NodeFunctionsProject(
 
         if (!Directory.Exists(Path.Combine(root, NodeModulesFolderName)))
         {
+            if (context.Offline)
+            {
+                throw new GracefulException(
+                    "Node.js dependencies are not installed. Run 'npm install' before using --offline, or remove --offline.",
+                    isUserError: true);
+            }
+
             await RunAsync(root, ["install"], "npm install", context.Reporter, cancellationToken);
         }
 
