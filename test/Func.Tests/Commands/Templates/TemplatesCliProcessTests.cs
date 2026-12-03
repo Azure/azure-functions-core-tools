@@ -53,6 +53,14 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         template.GetProperty("type").GetString().Should().Be("item");
         template.TryGetProperty("packageId", out _).Should().BeFalse();
 
+        var defaultTable = await RunCliAsync(home, ["templates", "list"]);
+        var explicitTable = await RunCliAsync(home, ["templates", "list", "--format", "table"]);
+
+        defaultTable.ExitCode.Should().Be(0, defaultTable.StandardOutput + defaultTable.StandardError);
+        defaultTable.StandardOutput.Should().Contain("Template").And.Contain("Short names").And.Contain("Test");
+        explicitTable.ExitCode.Should().Be(0, explicitTable.StandardOutput + explicitTable.StandardError);
+        explicitTable.StandardOutput.Should().Be(defaultTable.StandardOutput);
+
         var filtered = await RunCliAsync(home, ["templates", "list", "TeS", "--format", "json"]);
 
         filtered.ExitCode.Should().Be(0, filtered.StandardOutput + filtered.StandardError);
@@ -75,11 +83,21 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         result.StandardOutput.Trim().Should().Be("[]");
     }
 
+    [Fact]
+    public async Task List_HelpDescribesTableAndJsonFormats()
+    {
+        var result = await RunCliAsync(Path.Combine(_root, "help-home"), ["templates", "list", "--help"]);
+
+        result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
+        result.StandardOutput.Should().Contain("table or json").And.Contain("Defaults to table").And.NotContain("plain");
+    }
+
     [Theory]
     [InlineData(true, "--format", "json")]
     [InlineData(true, "--format=JSON")]
     [InlineData(false)]
-    [InlineData(false, "--format=plain")]
+    [InlineData(false, "--format=table")]
+    [InlineData(false, "--format=TABLE")]
     public async Task List_CachedVersionNoticeDoesNotCorruptJson(bool json, params string[] options)
     {
         const string cachedVersion = "9999.0.0";

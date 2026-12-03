@@ -152,8 +152,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
     [Theory]
     [InlineData(null, false)]
-    [InlineData("plain", false)]
-    [InlineData("PlAiN", false)]
+    [InlineData("table", false)]
+    [InlineData("TaBlE", false)]
     [InlineData("json", true)]
     [InlineData("JSON", true)]
     public async Task List_ReturnsVisibleTemplatesFromManagedAndWorkloadSourcesWithoutContactingFeed(string? format, bool json)
@@ -484,6 +484,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
     [Theory]
     [InlineData("xml")]
+    [InlineData("plain")]
     [InlineData("0")]
     [InlineData("1")]
     [InlineData("2")]
@@ -503,7 +504,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         }, TestContext.Current.CancellationToken);
 
         exitCode.Should().NotBe(0);
-        stderr.ToString().Should().Contain(format);
+        stderr.ToString().Should().Contain(format).And.Contain("table, json");
         factory.DidNotReceiveWithAnyArgs().Create(default!);
     }
 
@@ -619,6 +620,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(true, "templates", "list", "--format=json", "--bad-option")]
     [InlineData(true, "templates", "list", "timer", "--format", "json")]
     [InlineData(false, "templates", "list")]
+    [InlineData(false, "templates", "list", "--format", "table")]
+    [InlineData(false, "templates", "list", "--format", "TABLE")]
     [InlineData(false, "templates", "list", "--format", "plain")]
     [InlineData(false, "templates", "list", "--format", "jsonl")]
     [InlineData(false, "templates", "list", "--format", "1")]
@@ -626,7 +629,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(false, "templates", "list", "--format")]
     [InlineData(false, "--version", "templates", "list", "--format")]
     [InlineData(false, "--version", "templates", "list", "--format=1")]
-    [InlineData(false, "--version", "templates", "list", "--format=json", "--format=plain")]
+    [InlineData(false, "--version", "templates", "list", "--format=json", "--format=table")]
     public void List_AdvisoryPolicyUsesParsedFormatWithoutChangingParserState(bool expected, params string[] args)
     {
         var root = TestParser.CreateRoot(_interaction);
@@ -644,7 +647,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Theory]
     [InlineData("--format")]
     [InlineData("--format=1")]
-    [InlineData("--format=json", "--format=plain")]
+    [InlineData("--format=json", "--format=table")]
     public async Task List_AdvisoryPolicyPreservesVersionActionForMalformedOptions(params string[] args)
     {
         var root = TestParser.CreateRoot(_interaction);

@@ -304,10 +304,10 @@ installed/already-installed result; `Templater.UninstallPackageAsync` removes an
 installed package by ID.
 `Templater.ListVisibleTemplatesAsync` uses the engine's discovery path, excludes
 hidden templates, and optionally filters template names and short names.
-`func templates list` renders the resulting templates as a table or
-`--format json` array. The engine can scan installed content to refresh its
+`func templates list` renders the resulting templates as a table by default
+or a `--format json` array. The engine can scan installed content to refresh its
 cache, but listing does not contact template package feeds. The normal CLI
-version advisory is separate: it may contact GitHub for plain output when its
+version advisory is separate: it may contact GitHub for table output when its
 cache is absent or expired, while JSON output suppresses the advisory.
 `Templater.UpdatePackagesAsync` selects one or all
 managed NuGet packages, repairs missing archives using the recorded version and
