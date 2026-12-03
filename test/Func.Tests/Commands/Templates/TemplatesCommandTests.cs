@@ -416,22 +416,157 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Update_EmptyInventoryReportsNoManagedPackages()
+    public async Task Update_CheckOnlyReportsEachResultAndLeavesHiveUnchanged()
     {
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction));
+        await InstallForUpdateAsync("a.templates", "1.0.0");
+        await InstallForUpdateAsync("b.templates", "1.0.0");
+        await InstallForUpdateAsync("c.templates", "1.0.0");
+        _catalog.ResolveVersionAsync("a.templates", null, Feed, false, Arg.Any<CancellationToken>())
+            .Returns(NuGetVersion.Parse("2.0.0"));
+        _catalog.ResolveVersionAsync("b.templates", null, Feed, false, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new TemplatePackageException("Feed unavailable."));
+        _catalog.ResolveVersionAsync("c.templates", null, Feed, false, Arg.Any<CancellationToken>())
+            .Returns(NuGetVersion.Parse("1.0.0"));
+        var filesBefore = SnapshotFiles();
+        _catalog.ClearReceivedCalls();
+
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "--check-only");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Contain(l => l.Contains("Update available") && l.Contains("'a.templates'") && l.Contains("1.0.0 to 2.0.0"))
+            .And.Contain(l => l.Contains("Update check failed") && l.Contains("'b.templates'") && l.Contains("Feed unavailable"))
+            .And.Contain(l => l.Contains("'c.templates' 1.0.0 is up to date"));
+        SnapshotFiles().Should().BeEquivalentTo(filesBefore);
+        await _catalog.DidNotReceive().OpenPackageAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("--check-only")]
+    [InlineData("--dry-run")]
+    public async Task Update_CheckOnlyTargetsRecordedFeedAndDoesNotRepairMissingArchive(string option)
+    {
+        const string otherFeed = "https://other.test/v3/index.json";
+        await InstallForUpdateAsync("other.templates", "1.0.0");
+        _catalog.GetSource(otherFeed).Returns(new PackageSource(otherFeed));
+        ConfigureArchive("test.templates", "1.0.0");
+        _catalog.ResolveVersionAsync("test.templates", "1.0.0", otherFeed, false, Arg.Any<CancellationToken>())
+            .Returns(NuGetVersion.Parse("1.0.0"));
+        _catalog.OpenPackageAsync("test.templates", NuGetVersion.Parse("1.0.0"), otherFeed, Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream(TemplatePackageArchives.MakeArchive()));
+        using (Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root))))
+        {
+            await templater.InstallPackageAsync(new TemplatePackageReference("test.templates", NuGetVersion.Parse("1.0.0"), otherFeed),
+                TestContext.Current.CancellationToken);
+            var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
+                .Single(p => p.Identifier == "test.templates");
+            File.Delete(package.MountPointUri);
+        }
+
+        _catalog.ResolveVersionAsync("test.templates", null, otherFeed, false, Arg.Any<CancellationToken>())
+            .Returns(NuGetVersion.Parse("2.0.0"));
+        var filesBefore = SnapshotFiles();
+        _catalog.ClearReceivedCalls();
+
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "TEST.TEMPLATES", option);
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain(l => l.Contains("Update available") && l.Contains("'test.templates'") && l.Contains("1.0.0 to 2.0.0"));
+        _interaction.Lines.Should().Contain(l => l.Contains("local package archive is missing"));
+        SnapshotFiles().Should().BeEquivalentTo(filesBefore);
+        await _catalog.Received(1).ResolveVersionAsync("test.templates", null, otherFeed, false, Arg.Any<CancellationToken>());
+        await _catalog.DidNotReceive().ResolveVersionAsync("other.templates", Arg.Any<string?>(), Arg.Any<string?>(),
+            Arg.Any<bool>(), Arg.Any<CancellationToken>());
+        await _catalog.DidNotReceive().OpenPackageAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Update_CheckOnlyReportsMissingArchiveWhenPackageIsUpToDate()
+    {
+        await InstallForUpdateAsync("test.templates", "1.0.0");
+        using (Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root))))
+        {
+            var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single();
+            File.Delete(package.MountPointUri);
+        }
+
+        _catalog.ResolveVersionAsync("test.templates", null, Feed, false, Arg.Any<CancellationToken>())
+            .Returns(NuGetVersion.Parse("1.0.0"));
+
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "--check-only");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain(l => l.Contains("1.0.0 is up to date") && l.Contains("local package archive is missing"));
+    }
+
+    [Fact]
+    public async Task Update_CheckOnlyIncludesPrereleasesForPrereleaseInstallation()
+    {
+        await InstallForUpdateAsync("test.templates", "2.0.0-preview.1");
+        _catalog.ResolveVersionAsync("test.templates", null, Feed, true, Arg.Any<CancellationToken>())
+            .Returns(NuGetVersion.Parse("2.0.0-preview.2"));
+
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "--check-only");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain(l => l.Contains("2.0.0-preview.1 to 2.0.0-preview.2"));
+    }
+
+    [Fact]
+    public async Task Update_CheckOnlyWithEmptyHiveDoesNotCreateStorage()
+    {
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "--check-only");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain(l => l.Contains("No managed template packages installed."));
+        Directory.GetFileSystemEntries(_root).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Update_CheckOnlyDoesNotRecreateMissingPackagesDirectory()
+    {
+        await InstallForUpdateAsync("test.templates", "1.0.0");
+        using (Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root))))
+        {
+            var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single();
+            File.Delete(package.MountPointUri);
+            Directory.Delete(Path.GetDirectoryName(package.MountPointUri)!);
+        }
+
+        _catalog.ResolveVersionAsync("test.templates", null, Feed, false, Arg.Any<CancellationToken>())
+            .Returns(NuGetVersion.Parse("1.0.0"));
+        var filesBefore = SnapshotFiles();
+
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "--check-only");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain(l => l.Contains("'test.templates' 1.0.0 is up to date"));
+        Directory.Exists(Path.Combine(_root, "templates", "packages")).Should().BeFalse();
+        SnapshotFiles().Should().BeEquivalentTo(filesBefore);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Update_EmptyInventoryReportsNoManagedPackages(bool checkOnly)
+    {
+        string[] args = checkOnly ? ["--check-only"] : [];
+        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), args);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("No managed template packages installed."));
     }
 
     [Theory]
-    [InlineData("missing.templates", "not installed")]
-    [InlineData("not a package", "NuGet package ID")]
-    public async Task Update_InvalidOrUnknownPackageIsUserError(string packageId, string message)
+    [InlineData("missing.templates", "not installed", false)]
+    [InlineData("not a package", "NuGet package ID", false)]
+    [InlineData("missing.templates", "not installed", true)]
+    [InlineData("not a package", "NuGet package ID", true)]
+    public async Task Update_InvalidOrUnknownPackageIsUserError(string packageId, string message, bool checkOnly)
     {
         var command = new TemplatesUpdateCommand(_factory, _interaction);
+        string[] args = checkOnly ? [packageId, "--check-only"] : [packageId];
 
-        Func<Task> act = () => InvokeAsync(command, packageId);
+        Func<Task> act = () => InvokeAsync(command, args);
 
         var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
@@ -527,9 +662,10 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Update_CancellationDuringCheckOrReplacementPropagatesWithoutReportingSuccess(bool duringDownload)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task Update_CancellationDuringCheckOrReplacementPropagatesWithoutReportingSuccess(bool duringDownload, bool checkOnly)
     {
         await InstallForUpdateAsync("test.templates", "1.0.0");
         ConfigureArchive("test.templates", "2.0.0");
@@ -548,7 +684,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         var command = new TemplatesUpdateCommand(_factory, _interaction);
 
-        Func<Task> act = () => InvokeAsync(command);
+        string[] args = checkOnly ? ["--check-only"] : [];
+        Func<Task> act = () => InvokeAsync(command, args);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         _interaction.Lines.Should().BeEmpty();
@@ -750,6 +887,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _catalog.ResolveVersionAsync(id, version, Feed, false, Arg.Any<CancellationToken>()).Returns(parsed);
         _catalog.OpenPackageAsync(id, parsed, Feed, Arg.Any<CancellationToken>()).Returns(_ => new MemoryStream(archive));
     }
+
+    private Dictionary<string, byte[]> SnapshotFiles()
+        => Directory.GetFiles(_root, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes);
 
     private static Task<int> InvokeAsync(FuncCliCommand command, params string[] arguments)
     {

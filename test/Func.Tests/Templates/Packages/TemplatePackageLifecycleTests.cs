@@ -465,8 +465,10 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         _catalog.Downloads.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Update_WorkloadTemplatesAreNotManagedUpdateTargets()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Update_WorkloadTemplatesAreNotManagedUpdateTargets(bool checkOnly)
     {
         string workloadRoot = Directory.CreateDirectory(Path.Combine(_root, "workload-templates")).FullName;
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
@@ -475,14 +477,14 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             .Create(new(WorkingDirectory.FromExplicit(_root)));
 
         List<TemplatePackageUpdateResult> results = [];
-        await foreach (var result in templater.UpdatePackagesAsync(null, TestContext.Current.CancellationToken))
+        await foreach (var result in templater.UpdatePackagesAsync(null, TestContext.Current.CancellationToken, checkOnly))
         {
             results.Add(result);
         }
 
         async Task UpdateWorkloadAsync()
         {
-            await foreach (var result in templater.UpdatePackagesAsync("workload.templates", TestContext.Current.CancellationToken))
+            await foreach (var result in templater.UpdatePackagesAsync("workload.templates", TestContext.Current.CancellationToken, checkOnly))
             {
                 results.Add(result);
             }
