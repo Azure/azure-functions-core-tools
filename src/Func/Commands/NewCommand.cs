@@ -252,12 +252,17 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         {
             // TODO: include per-action results, and name the action that failed or threw, once PostActionDispatcher
             // returns them; it returns only one PostActionExecutionStatus today.
-            // TODO (#6088): pass an explicit script policy for --format json, --non-interactive and the proposed --allow-scripts.
+            // TODO (#6054/#6088): support an explicit --allow-scripts opt-in.
             string? postActionError = null;
             Exception? postActionException = null;
             try
             {
-                status = await templater.ProcessPostActionsAsync(template, result, isDryRun: false, cancellationToken);
+                status = await templater.ProcessPostActionsAsync(
+                    template,
+                    result,
+                    isDryRun: false,
+                    allowRunScripts: canPrompt ? AllowRunScripts.Prompt : AllowRunScripts.No,
+                    cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException
                 || !cancellationToken.IsCancellationRequested)
