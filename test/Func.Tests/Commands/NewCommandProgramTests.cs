@@ -101,7 +101,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [InlineData("http", false, 0)]
     [InlineData("missing", false, 1)]
     [InlineData("http", true, 1)]
-    [InlineData("http", false, 1, "")]
+    [InlineData("http", false, 0, "")]
+    [InlineData("http", false, 1, "Bogus")]
     public async Task Program_New_JsonContainsOnlyResultDespiteCachedUpdate(
         string template, bool missingNameValue, int expectedExit, string? authLevel = null)
     {
@@ -160,7 +161,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(0);
                 document.RootElement.GetProperty("post_action_status").GetString().Should().Be("success");
                 document.RootElement.GetProperty("template").GetString().Should().Be("Test.Http");
-                File.ReadAllText(Path.Combine(project.FullName, "Orders.cs")).Should().Be("class Orders { Function }");
+                File.ReadAllText(Path.Combine(project.FullName, "Orders.cs")).Should().Be($"class Orders {{ {authLevel ?? "Function"} }}");
             }
             else
             {

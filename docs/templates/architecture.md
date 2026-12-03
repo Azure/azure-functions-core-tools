@@ -376,9 +376,9 @@ Creation proceeds as follows:
    JSON output, or no terminal), fail and list the available templates with an example such as `func new httptrigger`.
 3. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
    the selected template's options), and require a nonblank
-   function name. Blank interactive input is prompted again. The binder rejects an empty or whitespace value for a
-   choice parameter unless the template lists that choice, because the Template Engine would accept it; when preflight
-   rejects a choice value, the error lists the template's valid values.
+   function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the
+   Template Engine unchanged, clearing the choice; when preflight rejects a choice value, the error lists the template's
+   valid values.
 4. Run native template dry-run preflight before creation. Without `--force`, any existing item-template output blocks
    creation. With `--force`, only files the item template changes may be overwritten; the project directory is never
    cleared.
