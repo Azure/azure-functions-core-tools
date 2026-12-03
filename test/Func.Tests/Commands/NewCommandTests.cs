@@ -646,7 +646,22 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
-    [InlineData("")]
+    [InlineData("--auth-level")]
+    [InlineData("-a")]
+    public async Task EmptyChoiceValue_IsPassedToTemplateEngine(string option)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", authLevelChoices: ["Anonymous", "Function", "Admin"]);
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", option, "", "--non-interactive");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders {  }");
+        File.ReadAllText(Path.Combine(_project, ".func", "config.json")).Should().Be("{}");
+    }
+
+    [Theory]
     [InlineData("  ")]
     [InlineData("Bogus")]
     public async Task InvalidChoiceValue_ListsValidValuesWithoutWriting(string value)
