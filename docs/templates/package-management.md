@@ -14,7 +14,7 @@ workloads automatically.
 ## Command surface
 
 ```text
-func templates search [query] [--json]
+func templates search [query] [--format plain|json]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 ```
@@ -79,10 +79,15 @@ The index is downloaded on every search, with no local cache.
 
 The index uses the version `2.0` search cache format that `dotnet new search`
 reads (`Microsoft.TemplateSearch.Common` in the .NET SDK, matching the pinned
-Microsoft.TemplateEngine 11.0.100). Compatibility is provisional until the
-Functions index producer is published. The CLI reads the format with
-`System.Text.Json` because the SDK's reader is internal and tied to its own
-providers.
+Microsoft.TemplateEngine 11.0.100). A Functions index should be produced with
+the same serializer, or byte-for-byte compatible output, so one file works with
+both tools. Compatibility is provisional until the Functions index producer is
+published. The CLI reads the format with `System.Text.Json` because the SDK's
+reader is internal and tied to its own providers.
+
+The SDK serializer writes every property (including `null` values), always
+writes `ShortNameList` and `Classifications` as arrays, writes `Owners` as a
+string when there is one owner, and sorts packages by name. Abbreviated:
 
 ```json
 {
@@ -91,14 +96,26 @@ providers.
     {
       "Name": "Contoso.Functions.Templates",
       "Version": "1.2.0",
+      "TotalDownloads": 1200,
+      "Owners": "contoso",
+      "Reserved": true,
+      "Description": "Contoso Functions templates",
+      "IconUrl": null,
       "Templates": [
         {
           "Identity": "Contoso.Functions.Timer.CSharp",
+          "GroupIdentity": "Contoso.Functions.Timer",
+          "Precedence": 100,
           "Name": "Timer trigger",
-          "ShortNameList": "timer",
+          "ShortNameList": ["timer"],
           "Author": "Contoso",
           "Description": "Runs on a schedule.",
-          "Classifications": ["Azure Functions", "Trigger"]
+          "ThirdPartyNotices": null,
+          "Classifications": ["Azure Functions", "Trigger"],
+          "TagsCollection": { "language": "C#", "type": "item" },
+          "Parameters": [],
+          "BaselineInfo": {},
+          "PostActions": []
         }
       ]
     }
@@ -107,16 +124,17 @@ providers.
 ```
 
 - Property names are case-insensitive, so properties whose names differ only
-  by case are duplicates and reject the index. Other properties in the SDK format,
-  such as `TotalDownloads`, `Owners`, `TagsCollection`, and `Parameters`, are
-  ignored.
+  by case are duplicates and reject the index. Search reads only the package
+  `Name` and `Version` and the template `Identity`, `Name`, `ShortNameList`,
+  `Author`, `Description`, and `Classifications`; other properties are ignored.
 - `Version` must be exactly `2.0`. Legacy `1.0.0.x` caches, a non-object root,
   invalid JSON, or a missing `TemplatePackages` array are rejected.
 - A package needs `Name` (its NuGet package ID) and a `Templates` array;
-  `Version` is optional. A template needs `Identity`, `Name`, and
-  `ShortNameList`, which may be a string or an array, as may
-  `Classifications`. Like the SDK reader, search skips malformed package or
-  template entries and logs the skipped count at debug level.
+  `Version` is optional. A template needs `Identity`, `Name`, and at least one
+  `ShortNameList` entry. Matching the SDK reader, a bare-string `ShortNameList`
+  is also accepted, and `Classifications` is read only when it is an array.
+  Search skips malformed package or template entries, as the SDK reader does,
+  and logs the skipped count at debug level.
 
 ### Matching and output
 
@@ -125,10 +143,12 @@ the template name, any short name, any classification, or the package ID.
 Without a query, every indexed template is listed. Results are one row per
 template, sorted by template name and then package ID, and show the template,
 short names, package ID, and version with an install hint. No matches produce a
-warning and exit code 0. `--json` writes an array of objects with `name`,
-`identity`, `shortNames`, `author`, `description`, `classifications`,
-`packageId`, and `packageVersion`; it is `[]` when nothing matches. Search does
-not check project compatibility or install packages.
+warning and exit code 0. `--format json` writes an array of objects with
+`name`, `identity`, `shortNames`, `classifications`, and `packageId`, plus
+`author`, `description`, and `packageVersion` when the index provides them
+(null values are omitted); it is `[]` when nothing matches. An unrecognized
+`--format` value is a user error. Search does not check project compatibility
+or install packages.
 
 Missing or invalid configuration, HTTP failures, network failures, timeouts,
 and unsupported index content are user errors with guidance. URLs in the error

@@ -164,17 +164,30 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .And.Contain(l => l.Contains("func templates install <package-id>"));
     }
 
-    [Fact]
-    public async Task Search_JsonEmitsTemplateAndPackageFields()
+    [Theory]
+    [InlineData("json")]
+    [InlineData(" JSON ")]
+    public async Task Search_JsonFormatEmitsTemplateAndPackageFields(string format)
     {
         _search.SearchAsync(null, Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
 
-        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "--json");
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "--format", format);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainSingle().Which.Should().Be(
             "JSON: [{\"name\":\"Timer trigger\",\"identity\":\"Contoso.Timer\",\"shortNames\":[\"timer\"],\"classifications\":[\"Trigger\"]," +
             "\"packageId\":\"Contoso.Functions.Templates\",\"packageVersion\":\"1.2.0\"}]");
+    }
+
+    [Fact]
+    public async Task Search_InvalidFormatIsUserErrorWithoutSearching()
+    {
+        Func<Task> act = () => InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "--format", "yaml");
+
+        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Be("--format must be one of: plain, json. Got 'yaml'.");
+        await _search.DidNotReceive().SearchAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]

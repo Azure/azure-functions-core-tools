@@ -131,7 +131,7 @@ internal sealed class TemplateSearchIndex
             || string.IsNullOrWhiteSpace(identity)
             || GetString(template, "Name") is not { } name
             || string.IsNullOrWhiteSpace(name)
-            || GetStrings(template, "ShortNameList") is not { } shortNames)
+            || GetShortNames(template) is not { Count: > 0 } shortNames)
         {
             return null;
         }
@@ -144,7 +144,7 @@ internal sealed class TemplateSearchIndex
             shortNames,
             GetString(template, "Author"),
             GetString(template, "Description"),
-            GetStrings(template, "Classifications") ?? []);
+            template["Classifications"] is JsonArray classifications ? ReadStrings(classifications) : []);
     }
 
     private static bool Matches(TemplateSearchResult template, string text)
@@ -156,15 +156,18 @@ internal sealed class TemplateSearchIndex
     private static string? GetString(JsonObject node, string propertyName)
         => node[propertyName] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
 
-    // The SDK writes single-value lists as a bare string.
-    private static IReadOnlyList<string>? GetStrings(JsonObject node, string propertyName)
-        => node[propertyName] switch
+    // The SDK writes ShortNameList as an array but its reader also accepts a bare string.
+    private static IReadOnlyList<string>? GetShortNames(JsonObject template)
+        => template["ShortNameList"] switch
         {
             JsonValue value when value.TryGetValue(out string? text) => string.IsNullOrWhiteSpace(text) ? [] : [text],
-            JsonArray array => [.. array.OfType<JsonValue>()
-                .Select(v => v.TryGetValue(out string? item) ? item : null)
-                .Where(item => !string.IsNullOrWhiteSpace(item))
-                .Select(item => item!)],
+            JsonArray array => ReadStrings(array),
             _ => null,
         };
+
+    private static IReadOnlyList<string> ReadStrings(JsonArray array)
+        => [.. array.OfType<JsonValue>()
+            .Select(v => v.TryGetValue(out string? item) ? item : null)
+            .Where(item => !string.IsNullOrWhiteSpace(item))
+            .Select(item => item!)];
 }

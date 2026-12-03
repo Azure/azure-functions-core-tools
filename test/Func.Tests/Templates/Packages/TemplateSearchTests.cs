@@ -15,8 +15,8 @@ public sealed class TemplateSearchTests
 {
     private const string IndexUrl = "https://cdn.test/templates/searchCacheV2.json";
 
-    // Mirrors the dotnet new search cache v2.0 shape, including the SDK's bare-string single-value lists,
-    // mixed-case property names, and fields this reader ignores.
+    // Matches what the .NET SDK's template search cache serializer writes for version 2.0: every property is emitted (nulls included),
+    // ShortNameList and Classifications are always arrays, a single owner is a bare string, and packages are sorted by name.
     private const string Index = """
         {
           "Version": "2.0",
@@ -31,37 +31,71 @@ public sealed class TemplateSearchTests
               "IconUrl": "https://cdn.test/icon.png",
               "Templates": [
                 {
+                  "Identity": "Contoso.Functions.Http.CSharp",
+                  "GroupIdentity": "Contoso.Functions.Http",
+                  "Precedence": 0,
+                  "Name": "HTTP trigger",
+                  "ShortNameList": [ "http", "httptrigger" ],
+                  "Author": null,
+                  "Description": null,
+                  "ThirdPartyNotices": null,
+                  "Classifications": [ "Azure Functions", "Web" ],
+                  "TagsCollection": { "language": "C#", "type": "item" },
+                  "Parameters": [],
+                  "BaselineInfo": {},
+                  "PostActions": []
+                },
+                {
                   "Identity": "Contoso.Functions.Timer.CSharp",
                   "GroupIdentity": "Contoso.Functions.Timer",
                   "Precedence": 100,
                   "Name": "Timer trigger",
-                  "ShortNameList": "timer",
+                  "ShortNameList": [ "timer" ],
                   "Author": "Contoso",
                   "Description": "Runs on a schedule.",
+                  "ThirdPartyNotices": null,
                   "Classifications": [ "Azure Functions", "Trigger" ],
                   "TagsCollection": { "language": "C#", "type": "item" },
-                  "Parameters": [ { "Name": "schedule", "DataType": "string", "Choices": null } ],
+                  "Parameters": [
+                    {
+                      "Name": "schedule",
+                      "DataType": "choice",
+                      "Description": "CRON schedule.",
+                      "DefaultIfOptionWithoutValue": null,
+                      "Choices": { "0 */5 * * * *": { "Description": "Every five minutes", "DisplayName": null } }
+                    }
+                  ],
                   "BaselineInfo": {},
                   "PostActions": [ "210d431b-a78b-4d2f-b762-4ed3e3ea9025" ]
-                },
-                {
-                  "identity": "Contoso.Functions.Http.CSharp",
-                  "name": "HTTP trigger",
-                  "shortNameList": [ "http", "httptrigger" ],
-                  "classifications": [ "Azure Functions", "Web" ]
-                },
-                { "Identity": "Contoso.Broken", "ShortNameList": "broken" }
+                }
               ]
             },
             {
               "Name": "Fabrikam.Queue.Templates",
-              "Owners": [ "fabrikam" ],
+              "Version": null,
+              "TotalDownloads": 0,
+              "Owners": [ "fabrikam", "fabrikam-bot" ],
+              "Reserved": false,
+              "Description": null,
+              "IconUrl": null,
               "Templates": [
-                { "Identity": "Fabrikam.Queue", "Name": "Queue trigger", "ShortNameList": [ "queue" ], "Classifications": [ "Trigger" ] }
+                {
+                  "Identity": "Fabrikam.Queue",
+                  "GroupIdentity": null,
+                  "Precedence": 0,
+                  "Name": "Queue trigger",
+                  "ShortNameList": [ "queue" ],
+                  "Author": null,
+                  "Description": null,
+                  "ThirdPartyNotices": null,
+                  "Classifications": [ "Trigger" ],
+                  "TagsCollection": {},
+                  "Parameters": [],
+                  "BaselineInfo": {},
+                  "PostActions": []
+                }
               ]
-            },
-            { "Version": "1.0.0", "Templates": [] },
-            42
+            }
           ]
         }
         """;
@@ -71,7 +105,7 @@ public sealed class TemplateSearchTests
     {
         TemplateSearchIndex index = await ReadIndexAsync(Index);
 
-        index.SkippedEntryCount.Should().Be(3);
+        index.SkippedEntryCount.Should().Be(0);
         index.Search(null).Should().BeEquivalentTo(
             [
                 new TemplateSearchResult(
@@ -85,6 +119,36 @@ public sealed class TemplateSearchTests
             o => o.WithStrictOrdering());
     }
 
+    [Fact]
+    public async Task ReadAsync_AcceptsWhatTheDotnetReaderAcceptsAndSkipsWhatItRejects()
+    {
+        const string json = """
+            {
+              "version": "2.0",
+              "templatePackages": [
+                {
+                  "name": "Lenient.Templates",
+                  "templates": [
+                    { "identity": "Lenient.Bare", "name": "Bare short name", "shortNameList": "bare", "classifications": "ignored" },
+                    { "Identity": "Lenient.Empty", "Name": "Empty short names", "ShortNameList": [] },
+                    { "Identity": "Lenient.NoName", "ShortNameList": [ "noname" ] },
+                    { "Name": "No identity", "ShortNameList": [ "noidentity" ] },
+                    "not-an-object"
+                  ]
+                },
+                { "Version": "1.0.0", "Templates": [] },
+                { "Name": "No.Templates" },
+                42
+              ]
+            }
+            """;
+
+        TemplateSearchIndex index = await ReadIndexAsync(json);
+
+        index.SkippedEntryCount.Should().Be(7);
+        index.Templates.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new TemplateSearchResult("Lenient.Templates", null, "Lenient.Bare", "Bare short name", ["bare"], null, null, []));
+    }
     [Theory]
     [InlineData("TIMER", "Timer trigger")]
     [InlineData("httptrig", "HTTP trigger")]
