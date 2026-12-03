@@ -109,8 +109,8 @@ internal sealed class Templater : IDisposable
     /// The engine removes the previous version before downloading the new one, so a failed replacement leaves neither.
     /// </remarks>
     /// <exception cref="TemplatePackageException">Installation failed.</exception>
-    /// <exception cref="IOException">Access to the template hive failed.</exception>
-    /// <exception cref="UnauthorizedAccessException">Access to the template hive was denied.</exception>
+    /// <exception cref="IOException">Access to local template storage failed.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to local template storage was denied.</exception>
     public async Task<TemplatePackageInstallResult> InstallPackageAsync(
         TemplatePackageReference package, CancellationToken cancellationToken)
     {
@@ -149,8 +149,8 @@ internal sealed class Templater : IDisposable
     /// Removes an installed NuGet template package without contacting a feed.
     /// </summary>
     /// <exception cref="TemplatePackageException">The package is not installed or removal failed.</exception>
-    /// <exception cref="IOException">Access to the template hive failed.</exception>
-    /// <exception cref="UnauthorizedAccessException">Access to the template hive was denied.</exception>
+    /// <exception cref="IOException">Access to local template storage failed.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to local template storage was denied.</exception>
     public async Task UninstallPackageAsync(string packageId, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
