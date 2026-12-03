@@ -11,8 +11,8 @@ template engine can discover the templates after workload installation.
 Both project templates accept `--no-http` and `--no-telemetry`. The HTTP extension
 supplies the ASP.NET Core framework reference transitively. The F# project uses
 `Microsoft.Azure.Functions.Worker.Sdk` to generate function metadata from the
-compiled assembly; F# does not run the C# source generator. Its source files are
-explicitly ordered with `Program.fs` last.
+compiled assembly; F# does not run the C# source generator. It compiles every
+`.fs` file in the project folder, with `Program.fs` last.
 
 The project templates declare the standard NuGet restore post action
 (`210D431B-A78B-4D2F-B762-4ED3E3EA9025`). The workload registers a processor
@@ -40,8 +40,9 @@ fail. Processing stops at the first failure. Framework references are unsupporte
 
 The dispatcher runs during template-based `func init` but is not yet wired into
 `func new`. F# item templates emit `.fs` files and declare `.fsproj` package
-references. Include each generated file in a `Compile` item before `Program.fs`;
-the current post-action processors do not update F# source-file ordering.
+references. Projects from the F# project template compile every `.fs` file in the
+project folder before `Program.fs`; in other F# projects, include each generated
+file in a `Compile` item before `Program.fs`.
 HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
 
 ## Target frameworks

@@ -58,7 +58,7 @@
         "projectFileExtensions": ".fsproj"
       },
       "manualInstructions": [
-        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Timer version 4.3.1 to your .fsproj. Include the generated .fs file in a Compile item before Program.fs and configure AzureWebJobsStorage for the timer schedule monitor." }
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Timer version 4.3.1 to your .fsproj. If your .fsproj doesn't already compile the generated .fs file, include it in a Compile item before Program.fs. Configure AzureWebJobsStorage for the timer schedule monitor." }
       ]
     }
   ]
