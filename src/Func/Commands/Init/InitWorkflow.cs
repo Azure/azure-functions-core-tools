@@ -30,7 +30,7 @@ internal enum InitMode
     Adopt,
 
     /// <summary>
-    /// Adds the missing language to <c>.func/config.json</c> for a multi-language stack.
+    /// Completes missing facts in an existing config without scaffolding.
     /// </summary>
     Complete,
 }
@@ -43,15 +43,9 @@ internal sealed record InitResolution(IProjectInitializer Initializer, LanguageD
     public IProjectStack Stack => Initializer.Stack;
 
     /// <summary>
-    /// The attributes a new config records: the initializer's attributes for a new project, or those detected in an adopted one.
+    /// The attributes to record. For repair these are only facts the existing config does not contain.
     /// </summary>
     public IReadOnlyDictionary<string, string> Attributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
-
-    /// <summary>
-    /// Attributes detected in the project that an existing config doesn't record. <c>func init</c> reports them but
-    /// never adds them.
-    /// </summary>
-    public IReadOnlyDictionary<string, string> MissingAttributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
 }
 
 /// <summary>
@@ -120,7 +114,7 @@ internal sealed class InitWorkflow(
 
         // No project content is created for an existing project, so options only a template or stack scaffolding
         // consumes are rejected before any prompt or write.
-        if (settings.IsAdoptable && request.UnmatchedTokens.Count > 0)
+        if (settings.IsAdoptable && request.UnmatchedTokens.Count > 0 && !Initializers.OfType<IProjectAdopter>().Any())
         {
             RejectExistingProjectTokens(request);
             return null;
@@ -153,14 +147,16 @@ internal sealed class InitWorkflow(
         }
 
         bool complete = settings.HasProjectConfig && settings.Language is null && stack.SupportedLanguages.Count > 1;
-        if (settings.HasProjectConfig && request.UnmatchedTokens.Count > 0)
+        bool existing = settings.IsAdoptable || settings.HasProjectConfig;
+        var adopter = initializer as IProjectAdopter;
+        if (existing && request.UnmatchedTokens.Count > 0 && (adopter is null || adopter.AdoptionOptions.Count == 0))
         {
             RejectExistingProjectTokens(request);
             return null;
         }
 
         IReadOnlyDictionary<string, string> attributes = ReadOnlyDictionary<string, string>.Empty;
-        if (settings.IsAdoptable || settings.HasProjectConfig)
+        if (existing)
         {
             (LanguageDescriptor? detected, FunctionsProject? project) = await DetectProjectAsync(directory, stack, cancellationToken);
             if (project is not null)
@@ -188,8 +184,6 @@ internal sealed class InitWorkflow(
 
         attributes = ValidateAttributes(attributes, directory);
 
-        // Detected attributes are only reported for an existing config: func init has no way to ask for them to be added.
-        IReadOnlyDictionary<string, string> missingAttributes = ReadOnlyDictionary<string, string>.Empty;
         if (settings.HasProjectConfig)
         {
             if (settings.AttributesReadError is { } error)
@@ -197,7 +191,8 @@ internal sealed class InitWorkflow(
                 throw new ProjectStackConfigurationException(error);
             }
 
-            missingAttributes = attributes.Where(pair => !settings.Attributes.ContainsKey(pair.Key)).ToDictionary().AsReadOnly();
+            attributes = attributes.Where(pair => !settings.Attributes.ContainsKey(pair.Key)).ToDictionary().AsReadOnly();
+            complete |= attributes.Count > 0 || (adopter is not null && request.UnmatchedTokens.Count > 0);
         }
 
         if (settings.HasProjectConfig && !complete)
@@ -206,7 +201,6 @@ internal sealed class InitWorkflow(
                 "This directory already contains a Functions project " +
                 $"('{CliConfigurationPathsOptions.ProjectConfigDisplayPath}' is present). " +
                 "Pass --force to re-initialize.");
-            WriteMissingAttributesHint(missingAttributes);
             return null;
         }
 
@@ -214,13 +208,61 @@ internal sealed class InitWorkflow(
         cancellationToken.ThrowIfCancellationRequested();
 
         InitMode mode = complete ? InitMode.Complete : settings.IsAdoptable ? InitMode.Adopt : InitMode.Create;
+        InitContext context = new(directory, request.ProjectName, language, request.Force);
         if (mode == InitMode.Create)
         {
-            InitContext context = new(directory, request.ProjectName, language, request.Force);
             attributes = ValidateAttributes(await initializer.GetNewProjectAttributesAsync(context, cancellationToken), directory);
         }
+        else if (adopter is not null)
+        {
+            Command command = new("init");
+            foreach (Option option in adopter.AdoptionOptions)
+            {
+                command.Options.Add(option);
+            }
 
-        return new InitResolution(initializer, language, mode) { Attributes = attributes, MissingAttributes = missingAttributes };
+            ParseResult options = command.Parse(["init", .. request.UnmatchedTokens], TemplateCommand.TokenParserConfiguration);
+            if (options.UnmatchedTokens.Count > 0)
+            {
+                RejectUnmatchedTokens(options.UnmatchedTokens);
+                return null;
+            }
+
+            if ((TemplateCommand.GetInvalidBooleanValueError(options) ?? options.Errors.FirstOrDefault()?.Message) is { } optionError)
+            {
+                _interaction.WriteError(optionError);
+                return null;
+            }
+
+            IReadOnlyDictionary<string, string> supplied;
+            try
+            {
+                supplied = await adopter.AdoptAsync(context, options, cancellationToken);
+            }
+            catch (Exception ex) when (IsExpectedStackFailure(ex))
+            {
+                _interaction.WriteError($"Could not adopt the {stack.Descriptor.DisplayName} project: {ex.Message}");
+                return null;
+            }
+
+            Dictionary<string, string> merged = new(attributes, StringComparer.OrdinalIgnoreCase);
+            foreach ((string key, string value) in ValidateAttributes(supplied, directory))
+            {
+                if ((settings.Attributes.TryGetValue(key, out string? known) || merged.TryGetValue(key, out known)) && known != value)
+                {
+                    throw new ProjectStackConfigurationException($"Cannot adopt '{key}' = '{value}': this project records or declares '{known}'.");
+                }
+
+                if (!settings.Attributes.ContainsKey(key))
+                {
+                    merged[key] = value;
+                }
+            }
+
+            attributes = merged.AsReadOnly();
+        }
+
+        return new InitResolution(initializer, language, mode) { Attributes = attributes };
     }
 
     private static IReadOnlyDictionary<string, string> ValidateAttributes(
@@ -234,25 +276,6 @@ internal sealed class InitWorkflow(
         {
             throw new ProjectStackConfigurationException(ex.Message, ex);
         }
-    }
-
-    /// <summary>
-    /// Tells the user how to record detected attributes that an existing <c>.func/config.json</c> doesn't have.
-    /// </summary>
-    public void WriteMissingAttributesHint(IReadOnlyDictionary<string, string> missingAttributes)
-    {
-        ArgumentNullException.ThrowIfNull(missingAttributes);
-        if (missingAttributes.Count == 0)
-        {
-            return;
-        }
-
-        // Attribute names and values are restricted to characters that need no JSON escaping.
-        string entries = string.Join(", ", missingAttributes.Select(pair => $"\"{pair.Key}\": \"{pair.Value}\""));
-        _interaction.WriteHint(
-            $"{CliConfigurationPathsOptions.ProjectConfigDisplayPath} doesn't record attributes detected in this project, " +
-            "and func init doesn't add them to an existing project. To record them, add " +
-            $"{entries} to the \"attributes\" object inside \"stack\", creating that object if it's missing.");
     }
 
     /// <summary>

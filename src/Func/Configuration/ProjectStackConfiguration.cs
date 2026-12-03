@@ -85,32 +85,60 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
     }
 
-    public async Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
-        LanguageDescriptor language, CancellationToken cancellationToken)
+    public async Task AddMissingFactsAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor language,
+        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
         ArgumentNullException.ThrowIfNull(language);
         cancellationToken.ThrowIfCancellationRequested();
         LanguageDescriptor supported = GetDeclaredLanguage(stack, language);
-        if (stack.SupportedLanguages.Count < 2)
-        {
-            throw new ProjectStackConfigurationException($"Stack '{stack.Descriptor.Identifier}' does not require a persisted language.");
-        }
-
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
+        IReadOnlyDictionary<string, string> validated = ValidateAttributes(attributes, path);
         JsonObject? root = ReadRoot(projectDirectory);
         JsonObject? section = root is null ? null : GetStack(root);
         if (section is null
             || !string.Equals(GetString(section, CliConfigurationNames.StackRuntimeKey),
                 stack.Descriptor.Identifier, StringComparison.OrdinalIgnoreCase)
-            || GetString(section, CliConfigurationNames.StackLanguageKey) is not null)
+            || (GetString(section, CliConfigurationNames.StackLanguageKey) is { } savedLanguage
+                && !supported.IsMatch(savedLanguage)))
         {
             throw new ProjectStackConfigurationException(
-                $"Project config '{path}' changed before its language could be completed. Re-run 'func init'.");
+                $"Project config '{path}' changed before its facts could be completed. Re-run 'func init'.");
         }
 
-        SetProperty(section, CliConfigurationNames.StackLanguageKey, JsonValue.Create(supported.LanguageIdentifier));
-        await WriteUpdateAsync(path, root!, cancellationToken);
+        bool changed = stack.SupportedLanguages.Count > 1 && GetString(section, CliConfigurationNames.StackLanguageKey) is null;
+        if (changed)
+        {
+            SetProperty(section, CliConfigurationNames.StackLanguageKey, JsonValue.Create(supported.LanguageIdentifier));
+        }
+
+        ProjectStackSettings saved = WithSavedAttributes(new(), section, path);
+        if (saved.AttributesReadError is { } error)
+        {
+            throw new ProjectStackConfigurationException(error);
+        }
+
+        TryGetProperty(section, CliConfigurationNames.StackAttributesKey, out JsonNode? node);
+        var entries = node as JsonObject;
+        foreach ((string key, string value) in validated)
+        {
+            if (!saved.Attributes.ContainsKey(key))
+            {
+                if (entries is null)
+                {
+                    entries = [];
+                    SetProperty(section, CliConfigurationNames.StackAttributesKey, entries);
+                }
+
+                entries.Add(key, value);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            await WriteUpdateAsync(path, root!, cancellationToken);
+        }
     }
 
     private async Task WriteUpdateAsync(string path, JsonObject root, CancellationToken cancellationToken)

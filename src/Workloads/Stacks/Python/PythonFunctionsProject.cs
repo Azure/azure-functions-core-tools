@@ -65,17 +65,13 @@ internal class PythonFunctionsProject : FunctionsProject
     public override Task<IReadOnlyDictionary<string, string>> DetectAttributesAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(HasV2EntryPoint(cancellationToken)
-            ? PythonProjectStack.V2Attributes : ReadOnlyDictionary<string, string>.Empty);
+        return Task.FromResult(DetectModelAttributes(cancellationToken));
     }
 
-    internal virtual bool HasV2EntryPoint(CancellationToken cancellationToken)
+    internal virtual IReadOnlyDictionary<string, string> DetectModelAttributes(CancellationToken cancellationToken)
     {
-        if (!File.Exists(Path.Combine(_workingDirectory.Info.FullName, "function_app.py")))
-        {
-            return false;
-        }
-
+        bool v2 = File.Exists(Path.Combine(_workingDirectory.Info.FullName, "function_app.py"));
+        bool v1 = false;
         Stack<DirectoryInfo> directories = new();
         directories.Push(_workingDirectory.Info);
         while (directories.TryPop(out DirectoryInfo? directory))
@@ -83,21 +79,29 @@ internal class PythonFunctionsProject : FunctionsProject
             foreach (FileSystemInfo entry in directory.EnumerateFileSystemInfos())
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0
-                    || entry.Name.Equals("function.json", StringComparison.OrdinalIgnoreCase))
+                if ((entry.Attributes & FileAttributes.ReparsePoint) != 0)
                 {
-                    // Do not infer a model from mixed projects or follow links outside the project.
-                    return false;
+                    return ReadOnlyDictionary<string, string>.Empty;
                 }
 
-                if (entry is DirectoryInfo child)
+                if (entry is FileInfo && entry.Name.Equals("function.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (v2)
+                    {
+                        return ReadOnlyDictionary<string, string>.Empty;
+                    }
+
+                    v1 |= directory.Parent?.FullName == _workingDirectory.Info.FullName && File.Exists(Path.Combine(directory.FullName, "__init__.py"));
+                }
+
+                if (entry is DirectoryInfo child && (v2 || directory == _workingDirectory.Info))
                 {
                     directories.Push(child);
                 }
             }
         }
 
-        return true;
+        return v2 ? PythonProjectStack.V2Attributes : v1 ? PythonProjectStack.V1Attributes : ReadOnlyDictionary<string, string>.Empty;
     }
 
     public override async Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)

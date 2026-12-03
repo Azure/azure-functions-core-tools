@@ -152,13 +152,13 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task AddMissingLanguage_KeepsStoredAttributesAndOtherConfiguration()
+    public async Task AddMissingFacts_KeepsStoredAttributesAndOtherConfiguration()
     {
         string path = WriteAttributes("""{"programmingModel":"v4"}""");
         LanguageDescriptor first = new("first", "First");
         IProjectStack stack = new TestProjectStack("go", "Go", languages: [first, new("second", "Second")]);
 
-        await _config.AddMissingLanguageAsync(Directory, stack, first, TestContext.Current.CancellationToken);
+        await _config.AddMissingFactsAsync(Directory, stack, first, new Dictionary<string, string> { ["ProgrammingModel"] = "v3" }, TestContext.Current.CancellationToken);
 
         _config.Read(Directory).Language.Should().Be("first");
         _config.Read(Directory).Attributes.Should().BeEquivalentTo(new Dictionary<string, string> { ["programmingModel"] = "v4" });

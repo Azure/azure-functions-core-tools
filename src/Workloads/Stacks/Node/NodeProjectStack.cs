@@ -11,6 +11,9 @@ internal sealed class NodeProjectStack(StackDescriptor descriptor) : IProjectSta
     internal static LanguageDescriptor JavaScript { get; } = new("javascript", "JavaScript", "js");
     internal static LanguageDescriptor TypeScript { get; } = new("typescript", "TypeScript", "ts");
 
+    internal static IReadOnlyDictionary<string, string> V3Attributes { get; } =
+        new ReadOnlyDictionary<string, string>(new Dictionary<string, string> { ["programmingModel"] = "v3" });
+
     internal static IReadOnlyDictionary<string, string> V4Attributes { get; } =
         new ReadOnlyDictionary<string, string>(new Dictionary<string, string> { ["programmingModel"] = "v4" });
 

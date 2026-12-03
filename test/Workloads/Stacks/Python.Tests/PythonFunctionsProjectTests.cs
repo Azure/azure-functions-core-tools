@@ -69,6 +69,17 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Fact]
+    public async Task DetectAttributes_FunctionFolderWithPythonEntryPoint_ReturnsV1()
+    {
+        DirectoryInfo folder = _projectDir.CreateSubdirectory("Http");
+        File.WriteAllText(Path.Combine(folder.FullName, "__init__.py"), "def main(req): pass");
+        File.WriteAllText(Path.Combine(folder.FullName, "function.json"), """{"bindings":[]}""");
+        PythonFunctionsProject project = new(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack);
+
+        (await project.DetectAttributesAsync(TestContext.Current.CancellationToken)).Should().Contain("programmingModel", "v1");
+    }
+
+    [Fact]
     public async Task DetectAttributes_ReadFailure_PropagatesWithToken()
     {
         IOException failure = new("Cannot enumerate project");
@@ -97,7 +108,8 @@ public class PythonFunctionsProjectTests : IDisposable
     private sealed class AttributeProject(WorkingDirectory directory, Func<CancellationToken, bool> inspect)
         : PythonFunctionsProject(directory, PythonWorkloadTests.Stack)
     {
-        internal override bool HasV2EntryPoint(CancellationToken cancellationToken) => inspect(cancellationToken);
+        internal override IReadOnlyDictionary<string, string> DetectModelAttributes(CancellationToken cancellationToken)
+            => inspect(cancellationToken) ? PythonProjectStack.V2Attributes : PythonProjectStack.V1Attributes;
     }
 
     [Fact]

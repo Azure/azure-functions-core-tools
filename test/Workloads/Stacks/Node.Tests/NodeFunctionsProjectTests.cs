@@ -207,7 +207,6 @@ public class NodeFunctionsProjectTests : IDisposable
     [Theory]
     [InlineData(null)]
     [InlineData("{}")]
-    [InlineData("""{"dependencies":{"@azure/functions":"^3.5.0"}}""")]
     [InlineData("""{"dependencies":{"@azure/functions":"*"}}""")]
     [InlineData("""{"dependencies":{"@azure/functions":">=4"}}""")]
     [InlineData("""{"dependencies":{"@azure/functions":"^4.0.0 || ^5.0.0"}}""")]
@@ -225,6 +224,13 @@ public class NodeFunctionsProjectTests : IDisposable
         IReadOnlyDictionary<string, string> attributes = await project.DetectAttributesAsync(TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task DetectAttributes_LegacyDependency_ReturnsV3()
+    {
+        AttributeProject project = Detector(_ => Task.FromResult<string?>("""{"dependencies":{"@azure/functions":"^3.5.0"}}"""));
+        (await project.DetectAttributesAsync(TestContext.Current.CancellationToken)).Should().Contain("programmingModel", "v3");
     }
 
     [Fact]

@@ -2307,8 +2307,8 @@ public class InitCommandTests
                 _python,
                 Arg.Any<IReadOnlyDictionary<string, string>>(),
                 Arg.Any<CancellationToken>());
-            await configuration.Received(1 - creates).AddMissingLanguageAsync(
-                Arg.Any<DirectoryInfo>(), initializer.Stack, _python, Arg.Any<CancellationToken>());
+            await configuration.Received(1 - creates).AddMissingFactsAsync(
+                Arg.Any<DirectoryInfo>(), initializer.Stack, _python, Arg.Any<IReadOnlyDictionary<string, string>>(), Arg.Any<CancellationToken>());
             Directory.Exists(Path.Combine(project, ".func")).Should().BeFalse();
         }
         finally
@@ -3967,7 +3967,7 @@ public class InitCommandTests
     [InlineData(null)]
     [InlineData("v3")]
     [InlineData("V4")]
-    public async Task Init_ExistingConfig_ReportsMissingAttributesWithoutAddingThem(string? value)
+    public async Task Init_ExistingConfig_FillsOnlyMissingAttributes(string? value)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         Directory.CreateDirectory(Path.Combine(root.Path, ".func"));
@@ -3984,17 +3984,26 @@ public class InitCommandTests
 
         int result = await RunInitAsync(root.Path, [initializer]);
 
-        result.Should().Be(1, _interaction.AllOutput);
-        File.ReadAllText(configPath).Should().Be(original);
+        result.Should().Be(value is null ? 0 : 1, _interaction.AllOutput);
+        if (value is null)
+        {
+            using var config = JsonDocument.Parse(File.ReadAllText(configPath));
+            config.RootElement.GetProperty("stack").GetProperty("attributes").GetProperty("model").GetString().Should().Be("v4");
+            config.RootElement.GetProperty("keep").GetBoolean().Should().BeTrue();
+        }
+        else
+        {
+            File.ReadAllText(configPath).Should().Be(original);
+            AssertExistingProjectRefused(0);
+        }
+
         File.ReadAllText(userFile).Should().Be("user data");
         initializer.WasInvoked.Should().BeFalse();
         initializer.ConfigureCount.Should().Be(0);
-        AssertExistingProjectRefused(0);
-        _interaction.AllOutput.Contains("\"model\": \"v4\"").Should().Be(value is null, _interaction.AllOutput);
     }
 
     [Fact]
-    public async Task Init_CompletingLanguage_ReportsMissingAttributesWithoutAddingThem()
+    public async Task Init_CompletingLanguage_AlsoRecordsMissingAttributes()
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         Directory.CreateDirectory(Path.Combine(root.Path, ".func"));
@@ -4010,11 +4019,54 @@ public class InitCommandTests
         result.Should().Be(0, _interaction.AllOutput);
         ProjectStackConfiguration configuration = new(new PhysicalFileSystem(), new LocalSettingsProvider());
         configuration.Read(new DirectoryInfo(root.Path)).Language.Should().Be(_python.LanguageIdentifier);
-        configuration.Read(new DirectoryInfo(root.Path)).Attributes.Should().BeEmpty();
-        _interaction.Lines.Should().Contain(
-            $"HINT: {CliConfigurationPathsOptions.ProjectConfigDisplayPath} doesn't record attributes detected in this " +
-            "project, and func init doesn't add them to an existing project. To record them, add \"model\": \"v4\" " +
-            "to the \"attributes\" object inside \"stack\", creating that object if it's missing.");
+        configuration.Read(new DirectoryInfo(root.Path)).Attributes.Should().BeEquivalentTo(attributes);
+    }
+
+    [Theory]
+    [InlineData("node", "v4", false)]
+    [InlineData("node", "v3", false)]
+    [InlineData("python", "v2", false)]
+    [InlineData("dotnet", null, false)]
+    [InlineData("python", "v2", true)]
+    public async Task Init_AdoptionHook_RecordsFactsWithoutScaffolding(string stack, string? model, bool repair)
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string host = Path.Combine(root.Path, "host.json");
+        File.WriteAllText(host, """{"version":"2.0"}""");
+        string config = Path.Combine(root.Path, ".func", "config.json");
+        if (repair)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(config)!);
+            File.WriteAllText(config, $$$"""{"stack":{"runtime":"{{{stack}}}"},"profiles":{"keep":true}}""");
+        }
+
+        LanguageDescriptor language = stack switch { "node" => _javascript, "dotnet" => _csharp, _ => _python };
+        Dictionary<string, string> detected = [];
+        if (model is not null)
+        {
+            detected.Add("programmingModel", model);
+        }
+
+        AdoptingInitializer initializer = new(stack, language);
+        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject(stack, language, detected), "test"));
+        RootCommand command = [CreateCommand([initializer])];
+        int result = await command.Parse(["init", root.Path, "--stack", stack, "--manager", "test"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Should().Be(0, _interaction.AllOutput);
+        ProjectStackSettings saved = new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider()).Read(new(root.Path));
+        saved.StackIdentifier.Should().Be(stack);
+        detected.Add("packageManager", "test");
+        saved.Attributes.Should().BeEquivalentTo(detected);
+        initializer.WasInvoked.Should().BeFalse();
+        initializer.ConfigureCount.Should().Be(0);
+        File.ReadAllText(host).Should().Be("""{"version":"2.0"}""");
+        Directory.GetFiles(root.Path, "*", SearchOption.AllDirectories).Should().BeEquivalentTo([host, config]);
+        if (repair)
+        {
+            using var updated = JsonDocument.Parse(File.ReadAllText(config));
+            updated.RootElement.GetProperty("profiles").GetProperty("keep").GetBoolean().Should().BeTrue();
+        }
     }
 
     [Theory]
@@ -4310,7 +4362,19 @@ public class InitCommandTests
             => Task.FromResult(attributes ?? ReadOnlyDictionary<string, string>.Empty);
     }
 
-    private sealed class FakeProjectInitializer(
+    private sealed class AdoptingInitializer(string stack, LanguageDescriptor language)
+        : FakeProjectInitializer(stack, [language], registry => [registry.GetOrAdd(new Option<string>("--manager"))]), IProjectAdopter
+    {
+        public IReadOnlyList<Option> AdoptionOptions => ContributedOptions;
+
+        public Task<IReadOnlyDictionary<string, string>> AdoptAsync(InitContext context, ParseResult options, CancellationToken cancellationToken)
+        {
+            string manager = options.GetValue((Option<string>)AdoptionOptions.Single())!;
+            return Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string> { ["packageManager"] = manager });
+        }
+    }
+
+    private class FakeProjectInitializer(
         string stack,
         LanguageDescriptor[]? supportedLanguages = null,
         Func<IInitOptionRegistry, IReadOnlyList<Option>>? optionFactory = null,

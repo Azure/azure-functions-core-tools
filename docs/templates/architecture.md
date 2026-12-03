@@ -204,11 +204,10 @@ init context, including the chosen language; the default returns none.
 These are runtime declarations, not new workload-manifest fields. Init snapshots them and saves them in the same
 first configuration write, before either template or legacy creation. Adoption calls the resolved
 `FunctionsProject.DetectAttributesAsync` hook, empty by default, and persists only certain facts from existing files.
-Init never adds attributes to an existing `.func/config.json`, because it has no option to ask for that. When detection
-finds attributes that the saved configuration lacks, init names them and says how to add them by hand. It still refuses
-an initialized project, and completing a missing language writes only the language. Saved values are never changed,
-and detected values that differ from them are not reported. If creation or stack setup fails after the first write,
-the configuration stays and a plain rerun is refused like any initialized project; `--force` starts over.
+For an existing config, `func init` fills missing detected attributes and a required missing language without
+replacing saved values or unrelated configuration. An optional workload adoption hook can validate options and
+return additional metadata without scaffolding. If no repair or adoption option applies, an initialized project is
+still refused. `--force` starts over instead of adopting.
 Configuration updates use the existing temp-file-and-rename writer; there is no new metadata file or cross-process locking.
 
 Templates bind facts using native `host:` binding, for example:

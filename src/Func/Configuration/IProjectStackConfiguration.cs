@@ -21,8 +21,8 @@ internal interface IProjectStackConfiguration
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
         IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
 
-    public Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
-        LanguageDescriptor language, CancellationToken cancellationToken);
+    public Task AddMissingFactsAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor language,
+        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
 }
 
 internal sealed record ProjectStackSettings(bool HasProjectConfig = false, string? StackIdentifier = null, string? Language = null, string? WorkerRuntime = null, bool IsAdoptable = false)

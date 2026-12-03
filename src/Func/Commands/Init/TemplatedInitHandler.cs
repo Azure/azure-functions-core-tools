@@ -31,12 +31,11 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
     /// <summary>
     /// Adopts a project that predates <c>.func/config.json</c>, or completes a config missing its language, without
-    /// creating project content.
+    /// creating project content. Completion can also record missing attributes.
     /// </summary>
     /// <remarks>
     /// The stack and language are resolved by <see cref="InitWorkflow.ResolveAsync"/>, which never auto-selects the
-    /// stack of an existing project. Completion adds only the missing language and preserves every other key in the
-    /// config.
+    /// stack of an existing project. Completion preserves existing facts and unrelated configuration.
     /// </remarks>
     public async Task<int> ReconcileExistingAsync(InitRequest request,
         InitResolution resolution, CancellationToken cancellationToken)
@@ -47,9 +46,8 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         switch (resolution.Mode)
         {
             case InitMode.Complete:
-                await _workflow.Configuration.AddMissingLanguageAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+                await _workflow.Configuration.AddMissingFactsAsync(directory, resolution.Stack, resolution.Language, resolution.Attributes, cancellationToken);
                 _workflow.WriteSuccess("Existing project completed for ", resolution.Stack);
-                _workflow.WriteMissingAttributesHint(resolution.MissingAttributes);
                 return 0;
 
             case InitMode.Adopt:

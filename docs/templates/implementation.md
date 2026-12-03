@@ -52,10 +52,10 @@ are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of 
 a new project's attributes; its default is empty. `FunctionsProject.DetectAttributesAsync`
 is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
 immutable attribute snapshot. The first configuration write includes the new project's attributes before any project
-content. Adoption writes detected facts, not new-project attributes. Init never adds attributes to an existing
-configuration: when detection finds attributes the saved configuration lacks, it names them and says how to add them
-by hand, and still refuses an initialized project. Completing a missing language writes only the language. If creation
-or setup fails after the first write, the configuration stays and a plain rerun is refused; `--force` starts over.
+content. Adoption writes detected facts, not new-project defaults. Repair adds missing attributes and, when needed,
+the language; saved facts and unrelated configuration are preserved. `--force` is a separate re-scaffold path.
+An initializer can implement `IProjectAdopter` to validate an existing project and return additional attributes.
+Only options explicitly supported for adoption are parsed for that hook. Neither creation nor setup runs.
 
 `IProjectStackConfiguration` owns attribute I/O: `Read` returns saved attributes in `ProjectStackSettings`, with a
 read error instead of an exception when they're malformed, and the `CreateAsync` overload that takes attributes writes
@@ -71,15 +71,15 @@ option must canonicalize any-case input to lowercase facts before the snapshot a
 
 The Node initializer returns `programmingModel: "v4"` for new JavaScript and TypeScript projects from
 `GetNewProjectAttributesAsync`.
-Detection recognizes `@azure/functions` major 4 in `dependencies` or `devDependencies`: exact numeric versions,
-simple caret/tilde ranges, and `4`, `4.x`, or `4.*`. Other ranges, prereleases, conflicting declarations, and
+Detection recognizes `@azure/functions` major 3 or 4 in `dependencies` or `devDependencies`: exact numeric versions,
+simple caret/tilde ranges, and major-only or major-wildcard forms. Other ranges, prereleases, conflicting declarations, and
 missing dependencies stay unknown rather than guessing. Invalid JSON reports the package path and a correction.
 Both shipped Node Timer item templates require this attribute. Other Node items are unchanged in this slice;
 their v4 APIs should receive the same requirement when item filtering is integrated.
 
 The Python initializer returns `programmingModel: "v2"` for new projects from `GetNewProjectAttributesAsync`.
-Detection requires `function_app.py` and no `function.json` anywhere in the project; a linked entry keeps the result
-unknown instead of following it.
+Detection records v2 for `function_app.py` without `function.json`; without that entry point, a direct function
+folder containing `function.json` and `__init__.py` identifies v1. Mixed signals and encountered links stay unknown.
 I/O failures remain visible, and directory traversal honors cancellation.
 The existing shipped Python Timer item requires only `programmingModel: "v2"` in addition to the Python stack ID.
 It does not constrain the interpreter version.

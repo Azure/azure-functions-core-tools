@@ -63,7 +63,7 @@ internal class NodeFunctionsProject(
                 throw new JsonException("The package must be a JSON object.");
             }
 
-            bool found = false;
+            int? major = null;
             string[] sections = ["dependencies", "devDependencies"];
             foreach (string section in sections)
             {
@@ -82,15 +82,21 @@ internal class NodeFunctionsProject(
                     continue;
                 }
 
-                if (version.ValueKind != JsonValueKind.String || !IsV4Version(version.GetString()!))
+                if (version.ValueKind != JsonValueKind.String || GetProgrammingModelMajor(version.GetString()!) is not { } found
+                    || (major.HasValue && major != found))
                 {
                     return ReadOnlyDictionary<string, string>.Empty;
                 }
 
-                found = true;
+                major = found;
             }
 
-            return found ? NodeProjectStack.V4Attributes : ReadOnlyDictionary<string, string>.Empty;
+            return major switch
+            {
+                3 => NodeProjectStack.V3Attributes,
+                4 => NodeProjectStack.V4Attributes,
+                _ => ReadOnlyDictionary<string, string>.Empty,
+            };
         }
         catch (JsonException ex)
         {
@@ -112,17 +118,21 @@ internal class NodeFunctionsProject(
         }
     }
 
-    private static bool IsV4Version(string specification)
+    private static int? GetProgrammingModelMajor(string specification)
     {
         if (specification.StartsWith('^') || specification.StartsWith('~'))
         {
             specification = specification[1..];
         }
 
-        return specification is "4" or "4.x" or "4.*"
-            || (Version.TryParse(specification, out Version? version)
-                && version.Major == 4 && version.Revision == -1
-                && string.Equals(version.ToString(), specification, StringComparison.Ordinal));
+        return specification switch
+        {
+            "3" or "3.x" or "3.*" => 3,
+            "4" or "4.x" or "4.*" => 4,
+            _ when Version.TryParse(specification, out Version? version) && version.Major is 3 or 4 && version.Revision == -1
+                && string.Equals(version.ToString(), specification, StringComparison.Ordinal) => version.Major,
+            _ => null,
+        };
     }
 
     public override async Task PrepareForHostRunAsync(
