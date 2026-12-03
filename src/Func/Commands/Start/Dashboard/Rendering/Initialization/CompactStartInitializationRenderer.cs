@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Spectre.Console;
@@ -177,6 +178,11 @@ internal sealed class CompactStartInitializationRenderer(
 
         step.TotalLogLineCount++;
         step.LogLines.Enqueue(log.Line);
+        if (log.Severity != FunctionsReportSeverity.Info)
+        {
+            step.Diagnostics.Add(log.Line);
+        }
+
         while (step.LogLines.Count > StepState.LogTailCapacity)
         {
             step.LogLines.Dequeue();
@@ -285,7 +291,8 @@ internal sealed class CompactStartInitializationRenderer(
                     step.Message,
                     step.Result,
                     step.TotalLogLineCount,
-                    [.. step.LogLines]))
+                    [.. step.LogLines],
+                    [.. step.Diagnostics]))
             ];
         }
 
@@ -348,9 +355,15 @@ internal sealed class CompactStartInitializationRenderer(
         }
 
         // On success the step's title line already carries the curated result, so collapse the log area
-        // entirely (including the line-count footer) to keep the completed checklist to one line per step.
+        // (including the line-count footer) to keep the completed checklist short. Warnings and errors stay
+        // visible because a later step can fail before the dashboard replays them.
         if (step.Completed && !step.Failed)
         {
+            foreach (string line in step.Diagnostics)
+            {
+                yield return $"  [dim]{LogGutter} {Markup.Escape(TruncateToWidth(line))}[/]";
+            }
+
             yield break;
         }
 
@@ -501,6 +514,8 @@ internal sealed class CompactStartInitializationRenderer(
 
         public Queue<string> LogLines { get; } = [];
 
+        public List<string> Diagnostics { get; } = [];
+
         public int TotalLogLineCount { get; set; }
     }
 
@@ -513,5 +528,6 @@ internal sealed class CompactStartInitializationRenderer(
         string? Message,
         string? Result,
         int TotalLogLineCount,
-        IReadOnlyList<string> LogLines);
+        IReadOnlyList<string> LogLines,
+        IReadOnlyList<string> Diagnostics);
 }
