@@ -140,7 +140,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 && !(context.Force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
             || (!context.Force && HasExistingFileChanges(preflight)))
         {
-            _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, preflight));
+            _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, preflight, parameters));
             return 1;
         }
 
@@ -173,12 +173,11 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             // Files that appeared after the dry run block creation before any project file is written.
             if (IsConflict(result))
             {
-                _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, result));
+                _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, result, parameters));
                 return 1;
             }
 
-            string reason = result.ErrorMessage ?? result.Status.ToString();
-            return _workflow.ReportCreationFailed(request, DescribeTemplateFailure(stack, template, reason));
+            return _workflow.ReportCreationFailed(request, DescribeCreationFailure(stack, template, result, parameters));
         }
 
         PostActionExecutionStatus postActionStatus = await templater.ProcessPostActionsAsync(
@@ -215,7 +214,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
     }
 
     private static string DescribeCreationFailure(IProjectStack stack, FuncTemplateInfo template,
-        ITemplateCreationResult result)
+        ITemplateCreationResult result, IReadOnlyDictionary<string, string> parameters)
     {
         if (IsConflict(result))
         {
@@ -224,6 +223,35 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
                 + "Use --force to replace the directory contents.";
+        }
+
+        if (result.Status == CreationResultStatus.InvalidParamValues && !string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            List<string> errors = [];
+            foreach (string name in result.ErrorMessage.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!template.ParameterDefinitions.TryGetValue(name, out ITemplateParameter? definition))
+                {
+                    return DescribeTemplateFailure(stack, template, result.ErrorMessage);
+                }
+
+                string option = template.HostData.SymbolInfo.TryGetValue(name, out FuncTemplateSymbol? symbol)
+                    && !string.IsNullOrEmpty(symbol.LongName) ? $"--{symbol.LongName}" : name;
+                string error = parameters.TryGetValue(name, out string? value)
+                    ? $"Invalid value '{value}' for '{option}'."
+                    : $"Invalid value for '{option}'.";
+                if (definition.Choices is { Count: > 0 } choices)
+                {
+                    error += $" Valid values: {string.Join(", ", choices.Keys)}.";
+                }
+
+                errors.Add(error);
+            }
+
+            if (errors.Count > 0)
+            {
+                return DescribeTemplateFailure(stack, template, string.Join(" ", errors));
+            }
         }
 
         return DescribeTemplateFailure(stack, template, result.ErrorMessage ?? result.Status.ToString());

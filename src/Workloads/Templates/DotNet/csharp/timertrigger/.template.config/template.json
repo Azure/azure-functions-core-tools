@@ -3,6 +3,7 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Timer" ],
   "identity": "Azure.Functions.Cli.DotNet.TimerTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.TimerTrigger",
   "name": "Azure Functions timer trigger (C#)",
   "description": "A timer trigger that runs every five minutes.",
   "shortName": "timertrigger",

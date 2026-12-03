@@ -2,12 +2,13 @@
   "$schema": "http://json.schemastore.org/template",
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "HTTP" ],
-  "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
-  "name": "Azure Functions HTTP trigger (C#)",
+  "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.FSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.HttpTrigger",
+  "name": "Azure Functions HTTP trigger (F#)",
   "description": "An HTTP trigger using ASP.NET Core integration.",
   "shortName": "httptrigger",
   "tags": {
-    "language": "C#",
+    "language": "F#",
     "stack": "dotnet",
     "type": "item"
   },
@@ -17,8 +18,13 @@
       "type": "parameter",
       "datatype": "string",
       "defaultValue": "Company.Function",
-      "description": "The namespace for the function.",
-      "replaces": "FunctionNamespace"
+      "description": "The namespace for the function."
+    },
+    "FunctionNamespace": {
+      "type": "derived",
+      "valueSource": "namespace",
+      "valueTransform": "fsharpNamespace",
+      "replaces": "TemplateNamespace"
     },
     "AuthorizationLevel": {
       "type": "parameter",
@@ -36,8 +42,24 @@
       ]
     }
   },
+  "forms": {
+    "fsharpNamespace": {
+      "identifier": "chain",
+      "steps": [ "safe_namespace", "collapseNamespaceDots", "escapeNamespaceSegments" ]
+    },
+    "collapseNamespaceDots": {
+      "identifier": "replace",
+      "pattern": "\\.{2,}",
+      "replacement": "."
+    },
+    "escapeNamespaceSegments": {
+      "identifier": "replace",
+      "pattern": "[^.]+",
+      "replacement": "``$&``"
+    }
+  },
   "primaryOutputs": [
-    { "path": "HttpFunction.cs" }
+    { "path": "HttpFunction.fs" }
   ],
   "postActions": [
     {
@@ -48,10 +70,10 @@
         "referenceType": "package",
         "reference": "Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore",
         "version": "2.1.1",
-        "projectFileExtensions": ".csproj"
+        "projectFileExtensions": ".fsproj"
       },
       "manualInstructions": [
-        { "text": "Ensure the Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore package and Microsoft.AspNetCore.App framework is referenced by your project. Ensure Program.cs calls ConfigureFunctionsWebApplication()." }
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore version 2.1.1 to your .fsproj. Include the generated .fs file in a Compile item before Program.fs and ensure Program.fs calls ConfigureFunctionsWebApplication()." }
       ]
     }
   ]

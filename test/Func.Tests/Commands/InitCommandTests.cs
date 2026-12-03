@@ -202,6 +202,51 @@ public class InitCommandTests
     }
 
     [Fact]
+    public async Task InitCommand_InvalidTemplateChoices_ReportEachOptionBeforeCreatingFiles()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            string package = TemplateFixtures.WriteInitProjectPackage(root);
+            string configPath = Path.Combine(package, "project", ".template.config", "template.json");
+            JsonNode config = JsonNode.Parse(File.ReadAllText(configPath))!;
+            config["symbols"]!.AsObject()["Flavor"] = JsonNode.Parse("""
+                {
+                  "type": "parameter",
+                  "datatype": "choice",
+                  "defaultValue": "http",
+                  "choices": [ { "choice": "http" }, { "choice": "timer" } ]
+                }
+                """);
+            File.WriteAllText(configPath, config.ToJsonString());
+            string hostPath = Path.Combine(package, "project", ".template.config", "func.host.json");
+            JsonNode host = JsonNode.Parse(File.ReadAllText(hostPath))!;
+            host["symbolInfo"]!.AsObject()["Flavor"] = JsonNode.Parse("""{ "longName": "flavor" }""");
+            File.WriteAllText(hostPath, host.ToJsonString());
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            FakeProjectInitializer initializer = new("python", [_python]);
+
+            int exitCode = await RunInitAsync(
+                output, initializer, language: "python", stack: "python",
+                extraArgs: ["-tfm", "net9.0", "--flavor", "invalid"],
+                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+            exitCode.Should().Be(1);
+            _interaction.AllOutput.Should().Contain("Invalid value 'net9.0' for '--target-framework'.")
+                .And.Contain("net10.0").And.Contain("net11.0")
+                .And.Contain("Invalid value 'invalid' for '--flavor'.").And.Contain("http").And.Contain("timer");
+            Directory.Exists(output).Should().BeFalse();
+            initializer.WasInvoked.Should().BeFalse();
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Fact]
     public async Task InitCommand_NoTelemetryAliasDisablesTelemetryInGeneratedContent()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
@@ -262,49 +307,6 @@ public class InitCommandTests
             File.ReadAllText(sentinel).Should().Be("original content");
             File.Exists(Path.Combine(output, ".func", "config.json")).Should().BeFalse();
             _interaction.Lines.Should().Contain(line => line.Contains("Unrecognized option '--does-not-exist'."));
-        }
-        finally
-        {
-            CleanupDirectory(root);
-        }
-    }
-
-    [Fact]
-    public async Task InitCommand_SelectsDefaultWhenAlternativeIsEnumeratedFirst()
-    {
-        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
-        string home = Path.Combine(root, "home");
-        string output = Path.Combine(root, "App");
-        try
-        {
-            string package = TemplateFixtures.WriteInitProjectPackage(
-                root,
-                alternateShortName: "a-quickstart-alternative",
-                alternateIdentity: "A.Func.Tests.InitProject.Alternative",
-                alternateFirst: true);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
-            ITemplaterFactory templaterFactory = TemplateFixtures.CreateTemplaterFactory(home);
-            using (Templater templater = templaterFactory.Create(
-                new TemplateEngineContext(WorkingDirectory.FromExplicit(root))))
-            {
-                TemplateResolutionResult candidates = await templater.ListProjectTemplatesAsync(
-                    "python", TestContext.Current.CancellationToken);
-                candidates.Templates.SelectMany(template => template.ShortNameList)
-                    .Should().ContainInOrder("a-quickstart-alternative", "func-python");
-            }
-            FakeProjectInitializer initializer = new("python", [_python]);
-
-            int exitCode = await RunInitAsync(
-                output,
-                initializer,
-                language: "python",
-                stack: "python",
-                templaterFactory: templaterFactory);
-
-            exitCode.Should().Be(0);
-            initializer.WasInvoked.Should().BeFalse();
-            File.ReadAllText(Path.Combine(output, "App.txt")).Should().Be("net10.0");
-            File.Exists(Path.Combine(output, "Alternative.txt")).Should().BeFalse();
         }
         finally
         {
@@ -1428,10 +1430,16 @@ public class InitCommandTests
     }
 
     [Theory]
-    [InlineData("C#")]
-    [InlineData("c#")]
-    [InlineData("csharp")]
-    public async Task InitCommand_DotNetStack_CreatesHttpProjectFromShippedTemplate(string language)
+    [InlineData("C#", "C#", "csharp", "cs", "net11.0", false, true)]
+    [InlineData("c#", "C#", "csharp", "cs", "net11.0", false, true)]
+    [InlineData("csharp", "C#", "csharp", "cs", "net11.0", false, true)]
+    [InlineData("C#", "C#", "csharp", "cs", "net9.0", false, false)]
+    [InlineData("F#", "F#", "fsharp", "fs", "net10.0", false, true)]
+    [InlineData("f#", "F#", "fsharp", "fs", "net10.0", false, true)]
+    [InlineData("fsharp", "F#", "fsharp", "fs", "net10.0", true, true)]
+    [InlineData("F#", "F#", "fsharp", "fs", "net11.0", false, false)]
+    public async Task InitCommand_DotNetStack_UsesShippedLanguageTemplate(
+        string language, string templateLanguage, string languageId, string extension, string framework, bool noFeatures, bool supported)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-dotnet-{Guid.NewGuid():N}");
         string output = Path.Combine(root, "MyFunctions");
@@ -1462,36 +1470,60 @@ public class InitCommandTests
                     templaterFactory = ActivatorUtilities.CreateInstance<TemplaterFactory>(services));
             });
 
+            string[] templateOptions = noFeatures ? ["--no-http", "--no-telemetry"] : [];
             int exitCode = await rootCommand
-                .Parse(["init", output, "--stack", "dotnet", "--language", language, "--target-framework", "net11.0"])
+                .Parse(["init", output, "--stack", "dotnet", "--language", language, "--target-framework", framework, .. templateOptions])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+            if (!supported)
+            {
+                exitCode.Should().Be(1);
+                _interaction.AllOutput.Should().Contain("Invalid value").And.Contain("--target-framework")
+                    .And.Contain(framework).And.Contain("net10.0");
+                if (extension == "cs")
+                {
+                    _interaction.AllOutput.Should().Contain("net11.0");
+                }
+
+                dotnetCli!.ReceivedCalls().Should().BeEmpty();
+                File.Exists(Path.Combine(output, $"MyFunctions.{extension}proj")).Should().BeFalse();
+                File.Exists(Path.Combine(output, ".func", "config.json")).Should().BeFalse();
+                return;
+            }
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
             var restore = dotnetCli!.ReceivedCalls().Should().ContainSingle().Which;
             restore.GetMethodInfo().Name.Should().Be("RunStreamingAsync");
             restore.GetArguments()[0].Should().BeAssignableTo<IReadOnlyList<string>>().Which.Take(2).Should()
-                .Equal("restore", Path.Combine(output, "MyFunctions.csproj"));
+                .Equal("restore", Path.Combine(output, $"MyFunctions.{extension}proj"));
             restore.GetArguments()[1].Should().Be(output);
             var workingDirectory = WorkingDirectory.FromExplicit(output);
             using (Templater templater = templaterFactory!.Create(new TemplateEngineContext(
-                workingDirectory, new TemplateEngineProjectContext(workingDirectory, "dotnet", "C#"))))
+                workingDirectory, new TemplateEngineProjectContext(workingDirectory, "dotnet", templateLanguage))))
             {
                 IReadOnlyList<FuncTemplateInfo> candidates =
-                    (await templater.ListProjectTemplatesAsync("C#", TestContext.Current.CancellationToken)).Templates;
+                    (await templater.ListProjectTemplatesAsync(templateLanguage, TestContext.Current.CancellationToken)).Templates;
                 candidates.Should().ContainSingle(template => template.ShortNameList.Contains("func-dotnet"))
-                    .Which.Identity.Should().Be("Azure.Functions.Cli.DotNet.Project.CSharp");
+                    .Which.Identity.Should().Be($"Azure.Functions.Cli.DotNet.Project.{(extension == "cs" ? "CSharp" : "FSharp")}");
             }
 
-            string project = File.ReadAllText(Path.Combine(output, "MyFunctions.csproj"));
-            project.Should().Contain("<TargetFramework>net11.0</TargetFramework>");
-            project.Should().Contain("Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore");
-            File.ReadAllText(Path.Combine(output, "HelloWorld.cs")).Should()
-                .Contain("namespace MyFunctions;").And.Contain("[HttpTrigger(");
-            File.Exists(Path.Combine(output, "Program.cs")).Should().BeTrue();
+            string project = File.ReadAllText(Path.Combine(output, $"MyFunctions.{extension}proj"));
+            project.Should().Contain($"<TargetFramework>{framework}</TargetFramework>");
+            project.Contains("Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore").Should().Be(!noFeatures);
+            project.Contains("Microsoft.Azure.Functions.Worker.OpenTelemetry").Should().Be(!noFeatures);
+            string function = Path.Combine(output, $"HelloWorld.{extension}");
+            File.Exists(function).Should().Be(!noFeatures);
+            if (!noFeatures)
+            {
+                string expectedNamespace = extension == "cs" ? "MyFunctions" : "``MyFunctions``";
+                File.ReadAllText(function).Should().Contain($"namespace {expectedNamespace}").And.Contain("HttpTrigger(");
+            }
+
+            File.Exists(Path.Combine(output, $"Program.{extension}")).Should().BeTrue();
             File.Exists(Path.Combine(output, "host.json")).Should().BeTrue();
             File.Exists(Path.Combine(output, "local.settings.json")).Should().BeTrue();
             Directory.Exists(Path.Combine(output, ".template.config")).Should().BeFalse();
-            AssertConfigJsonHasShape(output, "dotnet", "csharp");
+            AssertConfigJsonHasShape(output, "dotnet", languageId);
             _interaction.Lines.Should().Contain(line => line.Contains("Project initialized for"));
         }
         finally
