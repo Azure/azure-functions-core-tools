@@ -38,7 +38,7 @@ Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Comma
 
 `func init` provides one template-driven project initialization route. Remaining work should stay separate from this narrow integration.
 
-The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages. F# items declare `.fsproj` extension-package references; the F# project template compiles every `.fs` file in the project folder before `Program.fs`, so generated item files need no `Compile` entry. Other Stacks, constraints, advanced post-actions, standalone package commands, and remote search are separate increments.
+The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages. F# items declare `.fsproj` extension-package references; projects created from the F# project template compile every `.fs` file in the project folder before `Program.fs`, so generated item files need no `Compile` entry; F# projects created before this pattern still need one. Other Stacks, constraints, advanced post-actions, standalone package commands, and remote search are separate increments.
 
 1. **Qualify the init path.** Exercise actual supported Stack templates and verify parameters, generated project resolution, force behavior, cancellation, and `.git` preservation, including Git worktree pointer files, on supported platforms. CLI tests run the real .NET Stack with the shipped C# and F# `func-dotnet` templates; the remaining routing tests use local fixture templates.
 

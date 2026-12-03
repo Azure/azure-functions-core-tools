@@ -40,9 +40,14 @@ fail. Processing stops at the first failure. Framework references are unsupporte
 
 The dispatcher runs during template-based `func init` but is not yet wired into
 `func new`. F# item templates emit `.fs` files and declare `.fsproj` package
-references. Projects from the F# project template compile every `.fs` file in the
-project folder before `Program.fs`; in other F# projects, include each generated
-file in a `Compile` item before `Program.fs`.
+references. Projects whose `.fsproj` uses
+`<Compile Include="*.fs" Exclude="Program.fs" />` followed by
+`<Compile Include="Program.fs" />`, as the F# project template does, compile
+every `.fs` file in the project folder before `Program.fs`. F# projects created
+before the template used this pattern, and other F# projects, need either that
+pattern or a `Compile` item for each generated file before `Program.fs`.
+`func new` shows this reminder only if a post-action fails, so check the
+`.fsproj` after adding a function.
 HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
 
 ## Target frameworks
