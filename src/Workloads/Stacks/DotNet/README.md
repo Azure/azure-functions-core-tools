@@ -42,8 +42,8 @@ Template-based `func init` and `func new` both run these post actions after the
 template's files are created.
 
 F# item templates emit `.fs` files and declare `.fsproj` package
-references. Include each generated file in a `Compile` item before `Program.fs`;
-the current post-action processors do not update F# source-file ordering.
+references. Add each generated file to a `Compile` item before `Program.fs`;
+the item template prints this instruction after creation.
 HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
 
 ## Target frameworks
