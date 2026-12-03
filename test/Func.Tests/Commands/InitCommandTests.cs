@@ -3860,22 +3860,37 @@ public class InitCommandTests
     }
 
     [Theory]
-    [InlineData(null, "uv")]
-    [InlineData("pip", "pip")]
-    public async Task Init_TemplateValues_UseComputedDefaultUnlessExplicitlyOverridden(string? requested, string expected)
+    [InlineData("uv", null, "uv", "3.13", true)]
+    [InlineData("uv", "pip", "pip", "3.13", false)]
+    [InlineData("poetry", null, "poetry", "3.13", false)]
+    [InlineData(null, null, "pip", "3.11", false)]
+    [InlineData(null, "uv", "uv", "3.11", true)]
+    [InlineData("pip", "uv", "uv", "3.13", true)]
+    public async Task Init_TemplateValues_GenerateWithDocumentedFallbacks(
+        string? suggested, string? requested, string expectedManager, string expectedVersion, bool expectUvFiles)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string home = Path.Combine(root.Path, "home");
         string project = Path.Combine(root.Path, "project");
         await TemplateFixtures.InstallAsync(TemplateFixtures.WriteComputedValuesProjectPackage(root.Path), Path.Combine(home, "templates"));
-        TemplateValuesInitializer initializer = new(new Dictionary<string, string> { ["DefaultPackageManager"] = "uv", ["Version"] = "3.13" });
+        Dictionary<string, string> values = suggested is null ? [] : new() { ["DefaultPackageManager"] = suggested, ["Version"] = "3.13" };
+        TemplateValuesInitializer initializer = new(() => values);
 
-        int result = await RunInitAsync(project, [initializer], stack: "test", extraArgs: requested is null ? [] : ["--package-manager", requested],
+        int result = await RunInitAsync(project, [initializer], stack: "test",
+            extraArgs: requested is null ? [] : ["--package-manager", requested],
             templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
 
         result.Should().Be(0, _interaction.AllOutput);
         initializer.Calls.Should().ContainSingle().Which.Language.Should().Be(initializer.Stack.SupportedLanguages.Single());
-        File.ReadAllText(Path.Combine(project, "result.txt")).Should().Be($"{expected}:3.13");
+        File.ReadAllText(Path.Combine(project, "result.txt")).Should().Be($"{expectedManager}:{expectedVersion}");
+        File.Exists(Path.Combine(project, "requirements.txt")).Should().Be(!expectUvFiles);
+        string pyproject = Path.Combine(project, "pyproject.toml");
+        File.Exists(pyproject).Should().Be(expectUvFiles);
+        if (expectUvFiles)
+        {
+            File.ReadAllText(pyproject).Should().Contain($"requires-python = \">={expectedVersion}\"");
+        }
+
         using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(project, ".func", "config.json")));
         using var expectedConfig = JsonDocument.Parse("""{ "stack": { "runtime": "test" } }""");
         JsonElement.DeepEquals(config.RootElement, expectedConfig.RootElement).Should().BeTrue(config.RootElement.GetRawText());
@@ -3896,11 +3911,13 @@ public class InitCommandTests
             File.WriteAllText(Path.Combine(project, "keep"), "original");
         }
 
-        TemplateValuesInitializer initializer = new(new Dictionary<string, string> { [key] = value });
-        int result = await RunInitAsync(project, [initializer], stack: "test", force: force, templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+        TemplateValuesInitializer initializer = new(() => new Dictionary<string, string> { [key] = value });
+        int result = await RunInitAsync(project, [initializer], stack: "test", force: force,
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
 
         result.Should().Be(1);
-        _interaction.AllOutput.Should().Contain("template values for stack 'test'").And.Contain(key);
+        _interaction.AllOutput.Should().Contain($"Template value '{key}' from stack 'test' has an invalid")
+            .And.Contain("Report this to the workload author.").And.NotContain("attribute").And.NotContain("Couldn't get");
         if (force)
         {
             Directory.GetFileSystemEntries(project).Should().Equal(Path.Combine(project, "keep"));
@@ -3913,10 +3930,27 @@ public class InitCommandTests
     }
 
     [Fact]
+    public async Task Init_TemplateValues_HookFailureIsNotReportedAsAnInvalidValue()
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.Path, "home");
+        string project = Path.Combine(root.Path, "project");
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteComputedValuesProjectPackage(root.Path), Path.Combine(home, "templates"));
+        TemplateValuesInitializer initializer = new(() => throw new IOException("Cannot read project metadata."));
+
+        int result = await RunInitAsync(project, [initializer], stack: "test",
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+        result.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("Couldn't get template values for stack 'test': Cannot read project metadata.");
+        Directory.Exists(project).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Init_LegacyCreation_DoesNotRequestTemplateValues()
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        TemplateValuesInitializer initializer = new(new Dictionary<string, string> { ["invalid-name"] = "invalid value" });
+        TemplateValuesInitializer initializer = new(() => throw new InvalidOperationException("Legacy init must not call the hook."));
 
         int result = await RunInitAsync(root.Path, [initializer], stack: "test");
 
@@ -4395,14 +4429,15 @@ public class InitCommandTests
         }
     }
 
-    private sealed class TemplateValuesInitializer(IReadOnlyDictionary<string, string> values) : FakeProjectInitializer("test"), IProjectInitializer
+    private sealed class TemplateValuesInitializer(Func<IReadOnlyDictionary<string, string>> getValues)
+        : FakeProjectInitializer("test"), IProjectInitializer
     {
         public List<InitContext> Calls { get; } = [];
 
         public Task<IReadOnlyDictionary<string, string>> GetTemplateValuesAsync(InitContext context, CancellationToken cancellationToken)
         {
             Calls.Add(context);
-            return Task.FromResult(values);
+            return Task.FromResult(getValues());
         }
     }
 
