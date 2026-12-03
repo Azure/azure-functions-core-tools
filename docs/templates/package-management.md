@@ -1,6 +1,6 @@
 # Template Package Management
 
-**Status:** Install and uninstall are implemented in CLI v5. Search is not yet
+**Status:** Install, uninstall, and list are implemented in CLI v5. Search is not yet
 available; it requires the CDN-backed template index and its client.
 Acceptance criteria describe behavior to validate, not a claim of release
 qualification on every platform.
@@ -16,6 +16,7 @@ workloads automatically.
 ```text
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
+func templates list [--format <plain|json>]
 ```
 
 The initial surface excludes folder and local archive installation, batch
@@ -161,6 +162,31 @@ Uninstalling a managed package may reveal a template previously shadowed by
 that package. This command does not introduce a new duplicate-template or
 precedence policy.
 
+## List
+
+`func templates list` shows user-installed managed NuGet template packages in
+the func hive, sorted by package ID, with **Package ID**, **Version**, and
+**Source** columns. Source is the feed recorded at installation, not the
+currently configured feed. Listing is local: it does not contact a feed,
+check for updates, scan template contents, or require an initialized project.
+Packages with no discoverable templates are still listed. Workload-provided
+and built-in template roots are excluded; manage their owning workloads with
+`func workload` instead.
+
+An empty hive prints installation guidance in the default `plain` format.
+`--format json` emits only an array of objects with `packageId`, `version`, and
+`source` fields, or `[]` when empty. `--format` accepts `plain` or `json`:
+
+```json
+[
+  {
+    "packageId": "Contoso.Functions.Templates",
+    "version": "1.0.0",
+    "source": "https://api.nuget.org/v3/index.json"
+  }
+]
+```
+
 ## Engine boundary and failure safety
 
 Use the same func hive and DI-registered engine components as installed-template
@@ -193,6 +219,8 @@ and leave unexpected runtime failures distinguishable from user errors.
 Focused coverage must establish:
 
 - Command registration, help, input validation, and operation without a project.
+- Local managed-package listing, stable ordering, recorded sources, table and
+  JSON output (including an empty array), and exclusion of workload templates.
 - Dedicated template feed precedence and unchanged workload configuration.
 - Explicit unavailable-search and cancellation behavior for the CDN stub.
   The search/index workstream must separately qualify CDN manifest retrieval,

@@ -103,6 +103,22 @@ internal sealed class Templater : IDisposable
     }
 
     /// <summary>
+    /// Lists user-installed NuGet template packages and their recorded feeds, excluding workload template roots.
+    /// </summary>
+    /// <exception cref="IOException">Access to local template storage failed.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to local template storage was denied.</exception>
+    public async Task<IReadOnlyList<TemplatePackageInfo>> ListPackagesAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        IReadOnlyList<IManagedTemplatePackage> packages = await GetManagedPackagesAsync(cancellationToken);
+        return [.. packages.OfType<TemplateNuGetPackage>()
+            .OrderBy(package => package.Identifier, StringComparer.OrdinalIgnoreCase)
+            .Select(package => new TemplatePackageInfo(package.Identifier, package.Version, package.Source))];
+    }
+
+    /// <summary>
     /// Installs a resolved NuGet template package, replacing any other installed version and recording its feed.
     /// </summary>
     /// <remarks>

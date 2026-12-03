@@ -4,6 +4,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -39,6 +40,24 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
         await AssertCliPackageAsync(home, "1.0.0", feed.Source, archive);
+
+        var listed = await RunCliAsync(home, ["templates", "list", "--format", "json"]);
+
+        listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
+        using var document = JsonDocument.Parse(listed.StandardOutput);
+        var package = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+        package.GetProperty("packageId").GetString().Should().Be("test.templates");
+        package.GetProperty("version").GetString().Should().Be("1.0.0");
+        package.GetProperty("source").GetString().Should().Be(feed.Source);
+    }
+
+    [Fact]
+    public async Task List_EmptyHiveOutsideProjectEmitsJsonWithoutSetupOutput()
+    {
+        var result = await RunCliAsync(Path.Combine(_root, "empty-home"), ["templates", "list", "--format", "json"]);
+
+        result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
+        result.StandardOutput.Trim().Should().Be("[]");
     }
 
     [Fact]

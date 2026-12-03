@@ -290,7 +290,7 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 
 ### Standalone template packages
 
-[`func templates install/uninstall`](package-management.md)
+[`func templates install/uninstall/list`](package-management.md)
 manages independently packaged templates rather than using the historical
 `func new` package-management commands.
 
@@ -299,6 +299,12 @@ resolves an exact version. `Templater.InstallPackageAsync` takes that resolved
 package, calls the managed provider, and returns an explicit
 installed/already-installed result; `Templater.UninstallPackageAsync` removes an
 installed package by ID.
+`Templater.ListPackagesAsync` projects managed NuGet registrations into package
+ID, version, and recorded source, sorted by package ID. `func templates list`
+renders this local inventory as a table or `--format json` array without scanning
+templates or contacting a feed. Workload and built-in template roots are not
+managed NuGet registrations and are excluded; packages with no discovered
+templates remain visible.
 `TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
 its `IInstaller` / `ISerializableInstaller` implementation downloads through
 `TemplateCatalog`, verifies signed archive integrity and package identity/type,
@@ -343,7 +349,7 @@ This document defines the proposed initial contract. Archived task lists are not
 | `func init` | Retain existing Stack selection, adoption/repair and configuration behavior. Occupied non-project targets preserve safe files. Public template selection, new noninteractive/dry-run options, template-first UX, a general action framework and removal of working initializers are deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Raw validation and fail-closed evaluation belong to the separate constraints increment. They do not block the initial constraint-free .NET/HTTP slice. Installer preflight and producer-specific rules are deferred with those workflows. |
-| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall` commands are shipped. |
+| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall/list` commands are shipped. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |
 
