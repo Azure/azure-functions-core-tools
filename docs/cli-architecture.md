@@ -327,7 +327,7 @@ Until any workload SDK lands, no `workloads.json` exists in `~/.azure-functions/
 
 - `func workload list` prints `No workloads installed.`
 - `func init` prints "No stacks installed." and a hint to install one (exit code 1).
-- `func new` continues to work the same way it does on `vnext`.
+- In an uninitialized directory, `func new` exits 1 with `Missing '.func\config.json'. Run 'func init' in the project directory first.`
 
 ## Error Handling
 
