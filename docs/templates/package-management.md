@@ -14,7 +14,7 @@ workloads automatically.
 ## Command surface
 
 ```text
-func templates search [query] [--format plain|json]
+func templates search [query] [--format table|json]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 ```
@@ -146,8 +146,8 @@ short names, package ID, and version with an install hint. No matches produce a
 warning and exit code 0. `--format json` writes an array of objects with
 `name`, `identity`, `shortNames`, `classifications`, and `packageId`, plus
 `author`, `description`, and `packageVersion` when the index provides them
-(null values are omitted); it is `[]` when nothing matches. An unrecognized
-`--format` value is a user error. Search does not check project compatibility
+(null values are omitted); it is `[]` when nothing matches. `--format table`
+is the default; any other value is rejected by the parser. Search does not check project compatibility
 or install packages.
 
 Missing or invalid configuration, HTTP failures, network failures, timeouts,

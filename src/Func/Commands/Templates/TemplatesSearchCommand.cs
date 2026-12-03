@@ -22,7 +22,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         Description = "Optional case-insensitive text to match in template names, short names, tags, or package IDs.",
     };
 
-    private Option<string?> FormatOption { get; } = new("--format") { Description = "Output mode: plain or json. Default: plain." };
+    private Option<TemplatesSearchFormat> FormatOption { get; } = new("--format") { Description = "Output mode: table or json. Default: table." };
 
     public TemplatesSearchCommand(TemplateSearch search, IInteractionService interaction)
         : base("search", "Search templates in the template search index.")
@@ -35,7 +35,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        bool json = IsJsonFormat(parseResult.GetValue(FormatOption));
+        bool json = parseResult.GetValue(FormatOption) == TemplatesSearchFormat.Json;
         string? query = parseResult.GetValue(QueryArgument);
         IReadOnlyList<TemplateSearchResult> results;
         try
@@ -80,18 +80,9 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         return 0;
     }
 
-    private static bool IsJsonFormat(string? raw)
+    internal enum TemplatesSearchFormat
     {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        return raw.Trim().ToLowerInvariant() switch
-        {
-            "plain" => false,
-            "json" => true,
-            _ => throw new GracefulException($"--format must be one of: plain, json. Got '{raw}'.", isUserError: true),
-        };
+        Table,
+        Json,
     }
 }

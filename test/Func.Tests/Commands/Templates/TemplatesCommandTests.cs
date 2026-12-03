@@ -166,7 +166,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
     [Theory]
     [InlineData("json")]
-    [InlineData(" JSON ")]
+    [InlineData("JSON")]
     public async Task Search_JsonFormatEmitsTemplateAndPackageFields(string format)
     {
         _search.SearchAsync(null, Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
@@ -180,14 +180,14 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Search_InvalidFormatIsUserErrorWithoutSearching()
+    public void Search_InvalidFormatIsRejectedByParser()
     {
-        Func<Task> act = () => InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "--format", "yaml");
+        var root = new RootCommand();
+        root.Subcommands.Add(new TemplatesSearchCommand(_search, _interaction));
 
-        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
-        error.IsUserError.Should().BeTrue();
-        error.Message.Should().Be("--format must be one of: plain, json. Got 'yaml'.");
-        await _search.DidNotReceive().SearchAsync(Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        ParseResult result = root.Parse(["search", "--format", "yaml"]);
+
+        result.Errors.Should().ContainSingle().Which.Message.Should().Contain("yaml");
     }
 
     [Fact]
