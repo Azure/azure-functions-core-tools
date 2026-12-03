@@ -46,9 +46,9 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         Description = "Include prerelease versions in the results. Default: stable when running a stable CLI build, prerelease when running a prerelease CLI build.",
     };
 
-    public Option<bool> JsonOption { get; } = new("--json")
+    public Option<string?> FormatOption { get; } = new("--format")
     {
-        Description = "Emit machine-readable JSON instead of cards.",
+        Description = "Output mode: cards or json. Default: cards.",
     };
 
     public Option<bool> StackOption { get; } = new("--stack")
@@ -66,7 +66,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         Arguments.Add(QueryArgument);
         Options.Add(SourceOption);
         Options.Add(IncludePrereleaseOption);
-        Options.Add(JsonOption);
+        Options.Add(FormatOption);
         Options.Add(StackOption);
     }
 
@@ -75,7 +75,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         string? query = parseResult.GetValue(QueryArgument);
         string? source = parseResult.GetValue(SourceOption);
         bool? includePrerelease = parseResult.GetValue(IncludePrereleaseOption);
-        bool json = parseResult.GetValue(JsonOption);
+        bool json = IsJsonFormat(parseResult.GetValue(FormatOption));
         bool stackOnly = parseResult.GetValue(StackOption);
 
         bool effectivePrerelease = includePrerelease ?? _catalogOptions.IncludePrerelease;
@@ -180,6 +180,21 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         }
 
         return StableChannel;
+    }
+
+    private static bool IsJsonFormat(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "cards" => false,
+            "json" => true,
+            _ => throw new GracefulException($"--format must be one of: cards, json. Got '{raw}'.", isUserError: true),
+        };
     }
 
     /// <summary>

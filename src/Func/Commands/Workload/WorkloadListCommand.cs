@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -10,7 +11,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload list [--all-versions|-a] [--json] [--verbose]</c>.
+/// <c>func workload list [--all-versions|-a] [--format table|json] [--verbose]</c>.
 /// Default view is a compact 3-column table (Alias, Display Name, Version)
 /// showing only the loaded version per workload. <c>--verbose</c> switches
 /// to the same definition-list "card" layout as <c>func workload search</c>
@@ -32,9 +33,9 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         Description = "List every installed version of every workload. Default: loaded version only.",
     };
 
-    public Option<bool> JsonOption { get; } = new("--json")
+    public Option<string?> FormatOption { get; } = new("--format")
     {
-        Description = "Emit machine-readable JSON instead of a table.",
+        Description = "Output mode: table or json. Default: table.",
     };
 
     public WorkloadListCommand(IInteractionService interaction, IWorkloadProvider workloads, IWorkloadStore store)
@@ -45,13 +46,13 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         _store = store ?? throw new ArgumentNullException(nameof(store));
 
         Options.Add(AllVersionsOption);
-        Options.Add(JsonOption);
+        Options.Add(FormatOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         bool allVersions = parseResult.GetValue(AllVersionsOption);
-        bool json = parseResult.GetValue(JsonOption);
+        bool json = IsJsonFormat(parseResult.GetValue(FormatOption));
         bool verbose = IsVerbose(parseResult);
 
         IReadOnlyList<ListRow> rows = allVersions
@@ -244,6 +245,21 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             })
             .OrderBy(e => e.PackageId, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(e => ParseVersion(e.PackageVersion))];
+    }
+
+    private static bool IsJsonFormat(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "table" => false,
+            "json" => true,
+            _ => throw new GracefulException($"--format must be one of: table, json. Got '{raw}'.", isUserError: true),
+        };
     }
 
     private static ListRow CreateRow(WorkloadEntry entry, bool? loaded, WorkloadInfo? loadedInfo)

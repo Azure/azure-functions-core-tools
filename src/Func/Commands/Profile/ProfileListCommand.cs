@@ -20,9 +20,9 @@ internal sealed class ProfileListCommand : FuncCliCommand
         Description = "Comma-separated profile sources to include: project, user, built-in."
     };
 
-    public Option<bool> JsonOption { get; } = new("--json")
+    public Option<string?> FormatOption { get; } = new("--format")
     {
-        Description = "Emit machine-readable JSON."
+        Description = "Output mode: table or json. Default: table."
     };
 
     private readonly IInteractionService _interaction;
@@ -39,14 +39,14 @@ internal sealed class ProfileListCommand : FuncCliCommand
 
         AddPathArgument();
         Options.Add(SourceOption);
-        Options.Add(JsonOption);
+        Options.Add(FormatOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
         string? sourceValue = parseResult.GetValue(SourceOption);
-        bool json = parseResult.GetValue(JsonOption);
+        bool json = IsJsonFormat(parseResult.GetValue(FormatOption));
 
         ProfileListResult result;
         try
@@ -139,6 +139,21 @@ internal sealed class ProfileListCommand : FuncCliCommand
         };
 
         _interaction.WriteJson(value);
+    }
+
+    private static bool IsJsonFormat(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "table" => false,
+            "json" => true,
+            _ => throw new GracefulException($"--format must be one of: table, json. Got '{raw}'.", isUserError: true),
+        };
     }
 
     private static IReadOnlySet<ProfileSourceKind>? ParseSourceFilter(string? value)

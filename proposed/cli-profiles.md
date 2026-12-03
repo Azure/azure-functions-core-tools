@@ -518,7 +518,7 @@ func profile list --source built-in              # Filter to built-in profiles o
 func profile list --source user                  # Filter to user-level profiles only
 func profile list --source project               # Filter to project-level profiles only
 func profile list --source built-in,project      # Combine sources (comma-separated)
-func profile list --json                         # Machine-readable output
+func profile list --format json                  # Machine-readable output
 func profile show flex                           # Detailed view of a specific profile (resolved)
 func profile show staging --raw                  # Show without inheritance resolution
 ```

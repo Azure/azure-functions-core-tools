@@ -97,7 +97,7 @@ internal interface IInteractionService
 
     /// <summary>
     /// Serializes <paramref name="value"/> to indented JSON and writes it to
-    /// stdout as a single block. Intended for the <c>--json</c> flag on
+    /// stdout as a single block. Intended for <c>--format json</c> on
     /// commands that surface machine-readable output. Bypasses theming
     /// because JSON is data, not styled text.
     /// </summary>

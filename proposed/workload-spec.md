@@ -60,7 +60,7 @@
 #### `func workload list`
 
 ```
-func workload list [--all-versions|-a] [--json]
+func workload list [--all-versions|-a] [--format table|json]
 ```
 
 Lists installed workloads with id, version, kind (`workload`,
@@ -72,14 +72,14 @@ Lists installed workloads with id, version, kind (`workload`,
   - Lists every installed version of every workload. Default: only the
     loaded version per workload is shown (the highest installed semver,
     see §6.2).
-- `--json`
-  - Emits machine-readable JSON output instead of the default
-    human-readable table. Required for scripting.
+- `--format table|json`
+  - Selects the output mode. `table` (default) is the human-readable
+    view; `json` emits machine-readable JSON. Use `json` for scripting.
 
 #### `func workload search`
 
 ```
-func workload search [<query>] [--source <path>] [--include-prereleases] [--json]
+func workload search [<query>] [--source <path>] [--include-prereleases] [--format cards|json]
 ```
 
 Searches the configured workload catalog (NuGet feed by default) and
@@ -98,8 +98,9 @@ returns id, latest version, and description for matching packages.
     configured default catalog.
 - `--include-prereleases`
   - Includes pre-release versions in the results. Default: stable only.
-- `--json`
-  - Emits machine-readable JSON output.
+- `--format cards|json`
+  - Selects the output mode. `cards` (default) is the human-readable
+    view; `json` emits machine-readable JSON.
 
 #### `func workload install`
 
@@ -113,7 +114,7 @@ If any version of `<package>` is already installed, the CLI prompts:
 `<package> is already installed at <existing>. Run 'func workload
 update <package>' instead?` Pass `--force` to skip the prompt and add
 the new version side-by-side anyway. In non-interactive contexts (no
-TTY, `--json` upstream), the prompt is treated as decline and the CLI
+TTY, `--format json` upstream), the prompt is treated as decline and the CLI
 exits non-zero with the same hint.
 
 ##### Arguments

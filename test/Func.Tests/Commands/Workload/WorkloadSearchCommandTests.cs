@@ -264,7 +264,7 @@ public class WorkloadSearchCommandTests
                 Source: _stubSource));
 
         var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
-        int exit = await InvokeAsync(cmd, "--json");
+        int exit = await InvokeAsync(cmd, "--format", "json");
 
         exit.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.StartsWith("JSON:"));
@@ -274,6 +274,17 @@ public class WorkloadSearchCommandTests
         jsonLine.Should().Contain("\"packageId\":\"func.workload.python\"");
         jsonLine.Should().Contain("\"latestVersion\":\"1.2.3\"");
         jsonLine.Should().Contain("\"aliases\":[\"python\"]");
+    }
+
+    [Fact]
+    public async Task Search_InvalidFormat_ThrowsUserError()
+    {
+        var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
+
+        var error = await FluentActions.Awaiting(() => InvokeAsync(cmd, "--format", "table")).Should().ThrowAsync<GracefulException>();
+
+        error.Which.IsUserError.Should().BeTrue();
+        error.Which.Message.Should().Be("--format must be one of: cards, json. Got 'table'.");
     }
 
     [Fact]

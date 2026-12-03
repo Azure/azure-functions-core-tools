@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands.Workload;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
@@ -206,7 +207,7 @@ public class WorkloadListCommandTests
         };
 
         var cmd = new WorkloadListCommand(_interaction, Provider(workloads), Substitute.For<IWorkloadStore>());
-        int exit = await InvokeAsync(cmd, "--json");
+        int exit = await InvokeAsync(cmd, "--format", "json");
 
         exit.Should().Be(0);
         _interaction.Lines.Should().NotContain(l => l.StartsWith("TABLE:"));
@@ -282,7 +283,7 @@ public class WorkloadListCommandTests
         store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(entries);
 
         var cmd = new WorkloadListCommand(_interaction, Provider(loaded), store);
-        await InvokeAsync(cmd, "--all-versions", "--json");
+        await InvokeAsync(cmd, "--all-versions", "--format", "json");
 
         string jsonLine = _interaction.Lines.Single(l => l.StartsWith("JSON:"));
         jsonLine.Should().Contain("\"loaded\":true");
@@ -318,7 +319,7 @@ public class WorkloadListCommandTests
         store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([entry]);
 
         var cmd = new WorkloadListCommand(_interaction, Provider(loaded), store);
-        await InvokeAsync(cmd, "--json");
+        await InvokeAsync(cmd, "--format", "json");
 
         string jsonLine = _interaction.Lines.Single(line => line.StartsWith("JSON:", StringComparison.Ordinal));
         jsonLine.Should().Contain("\"packageId\":\"Pkg.Pointer\"");
@@ -329,12 +330,36 @@ public class WorkloadListCommandTests
     }
 
     [Fact]
-    public async Task List_HasJsonAndAllVersionsOptions()
+    public async Task List_HasFormatAndAllVersionsOptions()
     {
         var cmd = new WorkloadListCommand(_interaction, Provider(), Substitute.For<IWorkloadStore>());
-        cmd.Options.Should().Contain(o => o.Name == "--json");
+        cmd.Options.Should().Contain(o => o.Name == "--format");
+        cmd.Options.Should().NotContain(o => o.Name == "--json");
         cmd.Options.Should().Contain(o => o.Name == "--all-versions");
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task List_FormatTable_RendersTable()
+    {
+        var cmd = new WorkloadListCommand(_interaction, Provider(NewInfo("Python", "Pkg.Python", "1.0.0", ["python"])), Substitute.For<IWorkloadStore>());
+
+        int exit = await InvokeAsync(cmd, "--format", "TABLE");
+
+        exit.Should().Be(0);
+        _interaction.Lines.Should().Contain(l => l.StartsWith("TABLE:"));
+        _interaction.Lines.Should().NotContain(l => l.StartsWith("JSON:"));
+    }
+
+    [Fact]
+    public async Task List_InvalidFormat_ThrowsUserError()
+    {
+        var cmd = new WorkloadListCommand(_interaction, Provider(), Substitute.For<IWorkloadStore>());
+
+        var error = await FluentActions.Awaiting(() => InvokeAsync(cmd, "--format", "yaml")).Should().ThrowAsync<GracefulException>();
+
+        error.Which.IsUserError.Should().BeTrue();
+        error.Which.Message.Should().Be("--format must be one of: table, json. Got 'yaml'.");
     }
 
     private static IWorkloadProvider Provider(params WorkloadInfo[] workloads)
@@ -373,7 +398,8 @@ public class WorkloadListCommandTests
         }
 
         root.Subcommands.Add(cmd);
-        return root.Parse(new[] { cmd.Name }.Concat(args).ToArray()).InvokeAsync();
+        var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
+        return root.Parse(new[] { cmd.Name }.Concat(args).ToArray()).InvokeAsync(config);
     }
 
 }

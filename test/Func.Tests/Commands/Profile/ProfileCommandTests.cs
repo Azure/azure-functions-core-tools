@@ -85,7 +85,7 @@ public sealed class ProfileCommandTests : IDisposable
             ProjectOptions(["flex"], defaultProfile: "flex"),
             Source(ProfileSourceKind.BuiltIn, Profile("flex", hostRange: "[4.0.0, 5.0.0)")));
 
-        int exit = await InvokeAsync(command, "--json", _tempDir);
+        int exit = await InvokeAsync(command, "--format", "json", _tempDir);
 
         exit.Should().Be(0);
         _interaction.Lines.Should().NotContain(l => l.StartsWith("TABLE:"));
@@ -95,13 +95,24 @@ public sealed class ProfileCommandTests : IDisposable
         json.Should().Contain("\"source\":\"built-in\"");
     }
 
+    [Fact]
+    public async Task List_InvalidFormat_ThrowsUserError()
+    {
+        ProfileListCommand command = CreateListCommand(ProjectOptions(), Source(ProfileSourceKind.BuiltIn, Profile("flex")));
+
+        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(command, "--format", "yaml", _tempDir)).Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.IsUserError.Should().BeTrue();
+        ex.Message.Should().Be("--format must be one of: table, json. Got 'yaml'.");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task List_BundledRegistry_IncludesAllHostingProfiles(bool json)
     {
         ProfileListCommand command = CreateListCommand(ProjectOptions(), new BuiltInProfileSource(new ProfileDocumentParser()));
-        string[] args = json ? ["--source", "built-in", "--json", _tempDir] : ["--source", "built-in", _tempDir];
+        string[] args = ["--source", "built-in", "--format", json ? "json" : "table", _tempDir];
         string[] expectedNames =
         [
             "flex", "linux-consumption", "linux-dedicated",
