@@ -1,10 +1,12 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Microsoft.Win32.SafeHandles;
+
 namespace Azure.Functions.Cli.Workloads.Host.Interop;
 
 /// <summary>
-/// Thin seam over the Win32 handle-flag APIs so that handle-inheritance logic can be unit
+/// Thin seam over the Win32 handle APIs so that child-process handle setup can be unit
 /// tested without touching real operating system handles.
 /// </summary>
 internal interface INativeHandleApi
@@ -24,4 +26,19 @@ internal interface INativeHandleApi
     /// <see langword="true"/> if the flag was cleared; otherwise <see langword="false"/>.
     /// </returns>
     public bool TryDisableInheritance(nint handle);
+
+    /// <summary>
+    /// Reads the process's standard-input handle.
+    /// </summary>
+    public nint GetStandardInputHandle();
+
+    /// <summary>
+    /// Opens a readable NUL handle owned by the caller.
+    /// </summary>
+    public SafeFileHandle OpenNullInput();
+
+    /// <summary>
+    /// Replaces the process's standard-input handle without closing the previous handle.
+    /// </summary>
+    public void SetStandardInputHandle(nint handle);
 }

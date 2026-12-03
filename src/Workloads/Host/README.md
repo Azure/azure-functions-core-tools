@@ -29,6 +29,10 @@ directory, overlaying prepared environment variables, and building host argument
 The working directory and `AzureWebJobsScriptRoot` environment variable both point to the prepared function app startup
 directory.
 
+Closing the CLI-to-host stdin pipe requests host shutdown. On Windows, the host
+keeps that pipe for its shutdown monitor and gives language workers NUL stdin,
+so worker startup cannot block on the monitor's pending read.
+
 | Argument | Owner | Description |
 | --- | --- | --- |
 | `--enable-auth` | Host workload shell | Enables the host's full authentication pipeline. When omitted, the shell starts the host with local auth bypassed, matching local Core Tools behavior. This argument is consumed by the shell and is not forwarded to the host. |
