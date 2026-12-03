@@ -62,6 +62,10 @@ separate work.
   whether to start Azurite. v4 also checked that the storage setting and each
   binding's connection setting existed before starting the host; v5 leaves
   those errors to the host.
+- **`--language-worker`:** not available. Set
+  `languageWorkers__<runtime>__arguments` in `Values` or the environment
+  instead, for example `"languageWorkers__node__arguments": "--inspect=9229"`
+  to attach a Node.js debugger.
 
 ## Removed v4 settings commands
 
