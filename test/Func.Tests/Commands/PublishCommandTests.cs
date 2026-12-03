@@ -18,7 +18,7 @@ public class PublishCommandTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_PrintsAzCliSampleAndV4Redirect_AndReturnsNonZero()
+    public async Task ExecuteAsync_PrintsPublishLinkAndV4Redirect_AndReturnsNonZero()
     {
         var command = new PublishCommand(_interaction);
         var parseResult = command.Parse([]);
@@ -27,7 +27,7 @@ public class PublishCommandTests
 
         exitCode.Should().NotBe(0);
         _interaction.AllOutput.Should().Contain("not supported in v5");
-        _interaction.AllOutput.Should().Contain("az functionapp deployment");
+        _interaction.AllOutput.Should().Contain("https://aka.ms/cli-func-publish");
         _interaction.AllOutput.Should().Contain("functions-run-local");
     }
 
@@ -45,19 +45,6 @@ public class PublishCommandTests
 
         exitCode.Should().NotBe(0);
         _interaction.AllOutput.Should().Contain("functions-how-to-use-azure-function-app-settings");
-    }
-
-    [Theory]
-    [InlineData("--publish-settings-only")]
-    [InlineData("-o")]
-    public async Task ExecuteAsync_WithSettingsOnlyFlag_OmitsDeploymentGuidance(string flag)
-    {
-        var command = new PublishCommand(_interaction);
-        var parseResult = command.Parse(["myapp", flag]);
-
-        await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
-
-        _interaction.AllOutput.Should().NotContain("az functionapp deployment");
     }
 
     [Theory]
