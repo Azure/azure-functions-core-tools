@@ -981,6 +981,68 @@ public class InitCommandTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InitCommand_TemplateCreation_DeclinedScriptDoesNotMaskPostActionFailures(bool otherActionFails)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: PostActionDispatcher.RunScriptActionId);
+            string templatePath = Path.Combine(package, "project", ".template.config", "template.json");
+            JsonNode template = JsonNode.Parse(File.ReadAllText(templatePath))!;
+            JsonArray actions = template["postActions"]!.AsArray();
+            actions[0]!["args"] = new JsonObject { ["executable"] = "setup", ["args"] = "--restore" };
+            if (otherActionFails)
+            {
+                actions.Add(new JsonObject
+                {
+                    ["actionId"] = Guid.NewGuid().ToString(),
+                    ["description"] = "Unsupported action",
+                    ["continueOnError"] = true,
+                });
+            }
+
+            File.WriteAllText(templatePath, template.ToJsonString());
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            FakeProjectInitializer initializer = new("python", [_python]);
+            ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
+            processor.Id.Returns(PostActionDispatcher.RunScriptActionId);
+            ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+            component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
+            component.Instance.Returns(processor);
+
+            int exitCode = await RunInitAsync(
+                output, initializer, language: "python", stack: "python",
+                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction));
+
+            exitCode.Should().Be(otherActionFails ? 1 : 0, _interaction.AllOutput);
+            initializer.ConfigureCount.Should().Be(1);
+            await processor.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
+            _interaction.AllOutput.Should().Contain(
+                "Execution of 'Run script' post action was declined because confirmation is unavailable.");
+            _interaction.AllOutput.Should().Contain("Restore dependencies manually.");
+            _interaction.AllOutput.Should().Contain("Actual command: setup --restore");
+            if (otherActionFails)
+            {
+                _interaction.AllOutput.Should().Contain("post-creation actions did not complete successfully");
+                _interaction.AllOutput.Should().NotContain("Project initialized for");
+            }
+            else
+            {
+                _interaction.AllOutput.Should().NotContain("post-creation actions did not complete successfully");
+                _interaction.AllOutput.Should().Contain("Project initialized for");
+            }
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task InitCommand_TemplateCreation_FailedOrUnsupportedPostActionRunsSetupWithoutSuccess(bool supported)
@@ -1368,16 +1430,118 @@ public class InitCommandTests
     }
 
     [Theory]
-    [InlineData("C#", "C#", "csharp", "cs", "net11.0", false, true)]
-    [InlineData("c#", "C#", "csharp", "cs", "net11.0", false, true)]
-    [InlineData("csharp", "C#", "csharp", "cs", "net11.0", false, true)]
-    [InlineData("C#", "C#", "csharp", "cs", "net9.0", false, false)]
-    [InlineData("F#", "F#", "fsharp", "fs", "net10.0", false, true)]
-    [InlineData("f#", "F#", "fsharp", "fs", "net10.0", false, true)]
-    [InlineData("fsharp", "F#", "fsharp", "fs", "net10.0", true, true)]
-    [InlineData("F#", "F#", "fsharp", "fs", "net11.0", false, false)]
+    [InlineData("csharp", false, false)]
+    [InlineData("csharp", false, true)]
+    [InlineData("fsharp", true, false)]
+    [InlineData("fsharp", true, true)]
+    public async Task InitCommand_DotNetStack_NoMatchingTemplateDoesNotModifyDestination(
+        string language, bool includeCSharpTemplates, bool force)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-dotnet-{Guid.NewGuid():N}");
+        string output = Path.Combine(root, "MyFunctions");
+        string sentinel = Path.Combine(output, "keep.txt");
+        RuntimeWorkloadInfo dotnet = TestWorkloads.CreateInfo("Azure.Functions.Cli.Workloads.DotNet") with
+        {
+            Instance = new DotNetWorkload(new StackDescriptor("dotnet", "dotnet-isolated", ".NET")),
+            TemplateRoot = includeCSharpTemplates ? Path.Combine(AppContext.BaseDirectory, "content", "templates", "csharp") : null,
+        };
+        IWorkloadProvider workloads = Substitute.For<IWorkloadProvider>();
+        workloads.GetRuntimeWorkloads().Returns([dotnet]);
+        object? dotnetCli = null;
+        try
+        {
+            if (force)
+            {
+                Directory.CreateDirectory(output);
+                File.WriteAllText(sentinel, "original content");
+            }
+
+            FuncRootCommand rootCommand = TestParser.CreateRootWithWorkload(_interaction, dotnet, builder =>
+            {
+                dotnet.Instance.Configure(builder);
+                Type dotnetCliType = builder.Services
+                    .Single(service => service.ServiceType.Name == "IDotnetCliRunner").ServiceType;
+                dotnetCli = Substitute.For([dotnetCliType], []);
+                builder.Services.AddSingleton(dotnetCliType, dotnetCli);
+                builder.Services.AddSingleton(workloads);
+                builder.Services.AddSingleton(_projectResolver);
+                builder.Services.AddSingleton(new CliConfigurationPathsOptions(Path.Combine(root, "home")));
+                builder.Services.AddTemplating();
+            });
+            List<string> args = ["init", output, "--stack", "dotnet", "--language", language];
+            if (force)
+            {
+                args.Add("--force");
+            }
+
+            int exitCode = await rootCommand.Parse(args.ToArray())
+                .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+            exitCode.Should().Be(1);
+            _interaction.Lines.Should().Contain(
+                $"ERROR: No project template available for stack 'dotnet' and language '{language}'. " +
+                "Install a compatible project template or choose another language.");
+            dotnetCli!.ReceivedCalls().Should().BeEmpty();
+            if (force)
+            {
+                Directory.GetFileSystemEntries(output).Should().Equal(sentinel);
+                File.ReadAllText(sentinel).Should().Be("original content");
+            }
+            else
+            {
+                Directory.Exists(output).Should().BeFalse();
+            }
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Fact]
+    public async Task InitCommand_DotNetStack_UsesInstalledFSharpTemplate()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-dotnet-{Guid.NewGuid():N}");
+        string home = Path.Combine(root, "home");
+        string output = Path.Combine(root, "MyFunctions");
+        try
+        {
+            string package = TemplateFixtures.WriteInitProjectPackage(root, shortName: "func-dotnet", language: "F#");
+            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            ServiceCollection services = new();
+            FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
+            builder.Services.Returns(services);
+            new DotNetWorkload(new StackDescriptor("dotnet", "dotnet-isolated", ".NET")).Configure(builder);
+            using ServiceProvider provider = services.BuildServiceProvider();
+            IProjectInitializer initializer = provider.GetRequiredService<IProjectInitializer>();
+
+            int exitCode = await RunInitAsync(
+                output, initializer, language: "fsharp", stack: "dotnet",
+                extraArgs: ["--target-framework", "net11.0"],
+                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+            exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
+            File.ReadAllText(Path.Combine(output, "MyFunctions.txt")).Should().Be("net11.0");
+            AssertConfigJsonHasShape(output, "dotnet", "fsharp");
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
+    [Theory]
+    [InlineData("C#", "C#", "csharp", "cs", "net11.0", "--target-framework", false, true)]
+    [InlineData("c#", "C#", "csharp", "cs", "net11.0", "-tfm", false, true)]
+    [InlineData("csharp", "C#", "csharp", "cs", "net10.0", null, false, true)]
+    [InlineData("C#", "C#", "csharp", "cs", "net9.0", "--target-framework", false, false)]
+    [InlineData("F#", "F#", "fsharp", "fs", "net10.0", "--target-framework", false, true)]
+    [InlineData("f#", "F#", "fsharp", "fs", "net10.0", "-tfm", false, true)]
+    [InlineData("fsharp", "F#", "fsharp", "fs", "net10.0", null, true, true)]
+    [InlineData("F#", "F#", "fsharp", "fs", "net11.0", "--target-framework", false, false)]
     public async Task InitCommand_DotNetStack_UsesShippedLanguageTemplate(
-        string language, string templateLanguage, string languageId, string extension, string framework, bool noFeatures, bool supported)
+        string language, string templateLanguage, string languageId, string extension,
+        string framework, string? frameworkOption, bool noFeatures, bool supported)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-dotnet-{Guid.NewGuid():N}");
         string output = Path.Combine(root, "MyFunctions");
@@ -1408,9 +1572,19 @@ public class InitCommandTests
                     templaterFactory = ActivatorUtilities.CreateInstance<TemplaterFactory>(services));
             });
 
-            string[] templateOptions = noFeatures ? ["--no-http", "--no-telemetry"] : [];
+            List<string> args = ["init", output, "--stack", "dotnet", "--language", language];
+            if (frameworkOption is not null)
+            {
+                args.AddRange([frameworkOption, framework]);
+            }
+
+            if (noFeatures)
+            {
+                args.AddRange(["--no-http", "--no-telemetry"]);
+            }
+
             int exitCode = await rootCommand
-                .Parse(["init", output, "--stack", "dotnet", "--language", language, "--target-framework", framework, .. templateOptions])
+                .Parse(args.ToArray())
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             if (!supported)

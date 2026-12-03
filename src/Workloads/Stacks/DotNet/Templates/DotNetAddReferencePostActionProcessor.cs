@@ -5,7 +5,7 @@ using System.Text;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.PostActions;
 
-namespace Azure.Functions.Cli.Workloads.DotNet;
+namespace Azure.Functions.Cli.Workloads.DotNet.Templates;
 
 /// <summary>
 /// Adds package and project references to .NET projects after template creation.

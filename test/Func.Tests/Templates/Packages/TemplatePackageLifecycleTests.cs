@@ -466,6 +466,36 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Update_WorkloadTemplatesAreNotManagedUpdateTargets()
+    {
+        string workloadRoot = Directory.CreateDirectory(Path.Combine(_root, "workload-templates")).FullName;
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(workloadRoot, "workload.templates", "1.0.0", DateTime.UtcNow)]);
+        using Templater templater = _services.GetRequiredService<ITemplaterFactory>()
+            .Create(new(WorkingDirectory.FromExplicit(_root)));
+
+        List<TemplatePackageUpdateResult> results = [];
+        await foreach (var result in templater.UpdatePackagesAsync(null, TestContext.Current.CancellationToken))
+        {
+            results.Add(result);
+        }
+
+        async Task UpdateWorkloadAsync()
+        {
+            await foreach (var result in templater.UpdatePackagesAsync("workload.templates", TestContext.Current.CancellationToken))
+            {
+                results.Add(result);
+            }
+        }
+
+        results.Should().BeEmpty();
+        await ((Func<Task>)UpdateWorkloadAsync).Should().ThrowAsync<TemplatePackageException>().WithMessage("*not installed*");
+        _catalog.Resolutions.Should().BeEmpty();
+        _catalog.Downloads.Should().BeEmpty();
+        Directory.Exists(workloadRoot).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Installer_UpdateChecksAndUpdatesUseSerializedFeedNotCurrentDefault()
     {
         await InstallAsync();
