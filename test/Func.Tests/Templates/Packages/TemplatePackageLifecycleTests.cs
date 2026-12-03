@@ -474,11 +474,22 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         using Templater templater = _services.GetRequiredService<ITemplaterFactory>()
             .Create(new(WorkingDirectory.FromExplicit(_root)));
 
-        var results = await templater.UpdatePackagesAsync(null, TestContext.Current.CancellationToken);
-        Func<Task> updateWorkload = () => templater.UpdatePackagesAsync("workload.templates", TestContext.Current.CancellationToken);
+        List<TemplatePackageUpdateResult> results = [];
+        await foreach (var result in templater.UpdatePackagesAsync(null, TestContext.Current.CancellationToken))
+        {
+            results.Add(result);
+        }
+
+        async Task UpdateWorkloadAsync()
+        {
+            await foreach (var result in templater.UpdatePackagesAsync("workload.templates", TestContext.Current.CancellationToken))
+            {
+                results.Add(result);
+            }
+        }
 
         results.Should().BeEmpty();
-        await updateWorkload.Should().ThrowAsync<TemplatePackageException>().WithMessage("*not installed*");
+        await ((Func<Task>)UpdateWorkloadAsync).Should().ThrowAsync<TemplatePackageException>().WithMessage("*not installed*");
         _catalog.Resolutions.Should().BeEmpty();
         _catalog.Downloads.Should().BeEmpty();
         Directory.Exists(workloadRoot).Should().BeTrue();

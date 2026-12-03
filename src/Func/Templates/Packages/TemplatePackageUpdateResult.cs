@@ -6,4 +6,5 @@ namespace Azure.Functions.Cli.Templates.Packages;
 /// <summary>
 /// Reports an update, a no-op (no updated version), or a failure (an error message).
 /// </summary>
-internal sealed record TemplatePackageUpdateResult(string PackageId, string PreviousVersion, string? UpdatedVersion, string? ErrorMessage);
+internal sealed record TemplatePackageUpdateResult(
+    string PackageId, string PreviousVersion, string? UpdatedVersion, string? ErrorMessage, bool Repaired = false);

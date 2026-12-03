@@ -178,9 +178,11 @@ version. There is no `--prerelease` override, `--source`, or check-only mode.
 Use `install --prerelease` to opt a stable package into previews, or
 `install --version` for an exact version.
 
-The command reports updated, up-to-date, or failed for each package. A failed
-check or update does not stop the remaining packages; any failure produces exit
-code 1. Cancellation stops processing rather than being reported as success.
+The command reports updated, repaired, up-to-date, or failed as each package
+finishes. If an installed archive is missing, it first attempts to restore the
+recorded version from its recorded feed, then checks for updates. A failed repair,
+check, or update does not stop the remaining packages; any failure produces exit
+code 1. Cancellation stops processing, preserving results already reported.
 Updates use the engine's managed-provider update path. As with install
 replacement, a failed update can leave the prior version removed; no rollback
 is attempted. The failure message includes an install command pinned to the

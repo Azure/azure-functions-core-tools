@@ -299,10 +299,12 @@ resolves an exact version. `Templater.InstallPackageAsync` takes that resolved
 package, calls the managed provider, and returns an explicit
 installed/already-installed result; `Templater.UninstallPackageAsync` removes an
 installed package by ID. `Templater.UpdatePackagesAsync` selects one or all
-managed NuGet packages, checks each package through its managed provider, and
-uses the provider's update path only when a newer version is available. The
-command renders per-package results and returns a nonzero exit code if any fail;
-other packages are still processed. Workload template roots are not updated.
+managed NuGet packages, repairs missing archives using the recorded version and
+source, and checks each package through its managed provider. It uses the
+provider's update path only when a newer version is available. The command
+renders each result as it arrives, preserving earlier output on cancellation,
+and returns a nonzero exit code if any fail; other packages are still processed.
+Workload template roots are not updated.
 `TemplateNuGetInstallerFactory` replaces the built-in `NuGetInstallerFactory`;
 its `IInstaller` / `ISerializableInstaller` implementation downloads through
 `TemplateCatalog`, verifies signed archive integrity and package identity/type,

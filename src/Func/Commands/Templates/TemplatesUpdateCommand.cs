@@ -34,11 +34,33 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        IReadOnlyList<TemplatePackageUpdateResult> results;
+        bool anyResults = false;
+        bool anyFailed = false;
         try
         {
             using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
-            results = await templater.UpdatePackagesAsync(parseResult.GetValue(PackageArgument), cancellationToken);
+            await foreach (TemplatePackageUpdateResult result in templater.UpdatePackagesAsync(parseResult.GetValue(PackageArgument), cancellationToken))
+            {
+                anyResults = true;
+                if (result.ErrorMessage is not null)
+                {
+                    anyFailed = true;
+                    _interaction.WriteError($"Update failed for template package '{result.PackageId}': {result.ErrorMessage}");
+                }
+                else if (result.UpdatedVersion is null && result.Repaired)
+                {
+                    _interaction.WriteSuccess($"Repaired template package '{result.PackageId}' {result.PreviousVersion}; it is up to date.");
+                }
+                else if (result.UpdatedVersion is null)
+                {
+                    _interaction.WriteHint($"Template package '{result.PackageId}' {result.PreviousVersion} is up to date.");
+                }
+                else
+                {
+                    _interaction.WriteSuccess(
+                        $"Updated template package '{result.PackageId}' from {result.PreviousVersion} to {result.UpdatedVersion}.");
+                }
+            }
         }
         catch (TemplatePackageException ex)
         {
@@ -53,28 +75,9 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
             throw new GracefulException($"Access to local template storage was denied. Check permissions and retry. {ex.Message}", ex, isUserError: true);
         }
 
-        if (results.Count == 0)
+        if (!anyResults)
         {
             _interaction.WriteHint("No managed template packages installed. Run 'func templates install <package-id>' to install one.");
-        }
-
-        bool anyFailed = false;
-        foreach (TemplatePackageUpdateResult result in results)
-        {
-            if (result.ErrorMessage is not null)
-            {
-                anyFailed = true;
-                _interaction.WriteError($"Update failed for template package '{result.PackageId}': {result.ErrorMessage}");
-            }
-            else if (result.UpdatedVersion is null)
-            {
-                _interaction.WriteHint($"Template package '{result.PackageId}' {result.PreviousVersion} is up to date.");
-            }
-            else
-            {
-                _interaction.WriteSuccess(
-                    $"Updated template package '{result.PackageId}' from {result.PreviousVersion} to {result.UpdatedVersion}.");
-            }
         }
 
         return anyFailed ? 1 : 0;
