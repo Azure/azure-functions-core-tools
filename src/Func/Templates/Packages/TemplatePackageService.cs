@@ -91,7 +91,7 @@ internal class TemplatePackageService(ITemplaterFactory templaterFactory)
         }
 
         return new(package.Identifier, package.Version, null,
-            $"{failure} The previous version may have been removed; run 'func templates install {package.Identifier}' " +
-            "with the original --source to recover.");
+            $"{failure} The previous version may have been removed; run 'func templates install {package.Identifier} " +
+            $"--version {package.Version} --source \"{package.Source}\"' to recover.");
     }
 }

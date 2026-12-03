@@ -68,9 +68,17 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
 
         failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
         (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed")
-            .And.Contain("func templates install test.templates");
+            .And.Contain("func templates install test.templates")
+            .And.Contain("--version 2.0.0")
+            .And.Contain(feed.Source);
         using Templater templater = CreateFactory(home).Create(Context());
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+
+        var recovered = await RunCliAsync(home,
+            ["templates", "install", "test.templates", "--version", "2.0.0", "--source", feed.Source], environment);
+
+        recovered.ExitCode.Should().Be(0, recovered.StandardOutput + recovered.StandardError);
+        await AssertCliPackageAsync(home, "2.0.0", feed.Source, replacement);
     }
 
     [Fact]

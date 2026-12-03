@@ -183,7 +183,9 @@ check or update does not stop the remaining packages; any failure produces exit
 code 1. Cancellation stops processing rather than being reported as success.
 Updates use the engine's managed-provider update path. As with install
 replacement, a failed update can leave the prior version removed; no rollback
-is attempted. Reinstall the package with its original `--source` to recover.
+is attempted. The failure message includes an install command pinned to the
+previously installed version and recorded `--source` so recovery does not
+resolve the same invalid replacement again.
 
 ## Engine boundary and failure safety
 
