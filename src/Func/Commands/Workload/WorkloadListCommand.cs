@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -33,7 +32,7 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         Description = "List every installed version of every workload. Default: loaded version only.",
     };
 
-    public Option<string?> FormatOption { get; } = new("--format")
+    public Option<WorkloadListFormat> FormatOption { get; } = new("--format")
     {
         Description = "Output mode: table or json. Default: table.",
     };
@@ -52,7 +51,7 @@ internal sealed class WorkloadListCommand : FuncCliCommand
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         bool allVersions = parseResult.GetValue(AllVersionsOption);
-        bool json = IsJsonFormat(parseResult.GetValue(FormatOption));
+        bool json = parseResult.GetValue(FormatOption) == WorkloadListFormat.Json;
         bool verbose = IsVerbose(parseResult);
 
         IReadOnlyList<ListRow> rows = allVersions
@@ -247,21 +246,6 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             .ThenByDescending(e => ParseVersion(e.PackageVersion))];
     }
 
-    private static bool IsJsonFormat(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        return raw.Trim().ToLowerInvariant() switch
-        {
-            "table" => false,
-            "json" => true,
-            _ => throw new GracefulException($"--format must be one of: table, json. Got '{raw}'.", isUserError: true),
-        };
-    }
-
     private static ListRow CreateRow(WorkloadEntry entry, bool? loaded, WorkloadInfo? loadedInfo)
     {
         LogicalPackage? logical = entry.LogicalPackage;
@@ -375,5 +359,11 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             HashCode.Combine(
                 StringComparer.OrdinalIgnoreCase.GetHashCode(obj.PackageId),
                 StringComparer.Ordinal.GetHashCode(obj.Version));
+    }
+
+    internal enum WorkloadListFormat
+    {
+        Table,
+        Json,
     }
 }

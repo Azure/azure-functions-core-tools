@@ -46,7 +46,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         Description = "Include prerelease versions in the results. Default: stable when running a stable CLI build, prerelease when running a prerelease CLI build.",
     };
 
-    public Option<string?> FormatOption { get; } = new("--format")
+    public Option<WorkloadSearchFormat> FormatOption { get; } = new("--format")
     {
         Description = "Output mode: cards or json. Default: cards.",
     };
@@ -75,7 +75,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         string? query = parseResult.GetValue(QueryArgument);
         string? source = parseResult.GetValue(SourceOption);
         bool? includePrerelease = parseResult.GetValue(IncludePrereleaseOption);
-        bool json = IsJsonFormat(parseResult.GetValue(FormatOption));
+        bool json = parseResult.GetValue(FormatOption) == WorkloadSearchFormat.Json;
         bool stackOnly = parseResult.GetValue(StackOption);
 
         bool effectivePrerelease = includePrerelease ?? _catalogOptions.IncludePrerelease;
@@ -182,21 +182,6 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         return StableChannel;
     }
 
-    private static bool IsJsonFormat(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        return raw.Trim().ToLowerInvariant() switch
-        {
-            "cards" => false,
-            "json" => true,
-            _ => throw new GracefulException($"--format must be one of: cards, json. Got '{raw}'.", isUserError: true),
-        };
-    }
-
     /// <summary>
     /// Picks each channel's newest actual row, so a preview title or stack declaration
     /// never leaks onto a stable version of the same package.
@@ -234,5 +219,11 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         _interaction.WriteHint($"Showing {count} {(count == 1 ? "result" : "results")}.");
         _interaction.WriteHint("Run 'func workload install <package-id> --exact' to install a package by ID.");
         _interaction.WriteHint("When several versions or channels exist, pass --version (-v) to install a specific one.");
+    }
+
+    internal enum WorkloadSearchFormat
+    {
+        Cards,
+        Json,
     }
 }

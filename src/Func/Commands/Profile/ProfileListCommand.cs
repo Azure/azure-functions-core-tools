@@ -20,7 +20,7 @@ internal sealed class ProfileListCommand : FuncCliCommand
         Description = "Comma-separated profile sources to include: project, user, built-in."
     };
 
-    public Option<string?> FormatOption { get; } = new("--format")
+    public Option<ProfileListFormat> FormatOption { get; } = new("--format")
     {
         Description = "Output mode: table or json. Default: table."
     };
@@ -46,7 +46,7 @@ internal sealed class ProfileListCommand : FuncCliCommand
     {
         WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
         string? sourceValue = parseResult.GetValue(SourceOption);
-        bool json = IsJsonFormat(parseResult.GetValue(FormatOption));
+        bool json = parseResult.GetValue(FormatOption) == ProfileListFormat.Json;
 
         ProfileListResult result;
         try
@@ -141,21 +141,6 @@ internal sealed class ProfileListCommand : FuncCliCommand
         _interaction.WriteJson(value);
     }
 
-    private static bool IsJsonFormat(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return false;
-        }
-
-        return raw.Trim().ToLowerInvariant() switch
-        {
-            "table" => false,
-            "json" => true,
-            _ => throw new GracefulException($"--format must be one of: table, json. Got '{raw}'.", isUserError: true),
-        };
-    }
-
     private static IReadOnlySet<ProfileSourceKind>? ParseSourceFilter(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -203,4 +188,10 @@ internal sealed class ProfileListCommand : FuncCliCommand
     private sealed record ProfileListProject(IReadOnlyList<string> Profiles, string? DefaultProfile);
 
     private sealed record ProfileListRow(string Name, string Source, string HostVersion, string ExtensionBundleVersion, string Status);
+
+    internal enum ProfileListFormat
+    {
+        Table,
+        Json,
+    }
 }

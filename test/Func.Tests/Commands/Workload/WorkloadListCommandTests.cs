@@ -352,14 +352,16 @@ public class WorkloadListCommandTests
     }
 
     [Fact]
-    public async Task List_InvalidFormat_ThrowsUserError()
+    public void List_InvalidFormat_IsRejectedByParser()
     {
         var cmd = new WorkloadListCommand(_interaction, Provider(), Substitute.For<IWorkloadStore>());
+        var root = new RootCommand();
+        root.Subcommands.Add(cmd);
 
-        var error = await FluentActions.Awaiting(() => InvokeAsync(cmd, "--format", "yaml")).Should().ThrowAsync<GracefulException>();
+        ParseResult result = root.Parse(["list", "--format", "yaml"]);
 
-        error.Which.IsUserError.Should().BeTrue();
-        error.Which.Message.Should().Be("--format must be one of: table, json. Got 'yaml'.");
+        result.Errors.Should().ContainSingle();
+        result.Errors[0].Message.Should().Contain("yaml");
     }
 
     private static IWorkloadProvider Provider(params WorkloadInfo[] workloads)

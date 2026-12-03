@@ -277,14 +277,16 @@ public class WorkloadSearchCommandTests
     }
 
     [Fact]
-    public async Task Search_InvalidFormat_ThrowsUserError()
+    public void Search_InvalidFormat_IsRejectedByParser()
     {
         var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
+        var root = new RootCommand();
+        root.Subcommands.Add(cmd);
 
-        var error = await FluentActions.Awaiting(() => InvokeAsync(cmd, "--format", "table")).Should().ThrowAsync<GracefulException>();
+        ParseResult result = root.Parse(["search", "--format", "table"]);
 
-        error.Which.IsUserError.Should().BeTrue();
-        error.Which.Message.Should().Be("--format must be one of: cards, json. Got 'table'.");
+        result.Errors.Should().ContainSingle();
+        result.Errors[0].Message.Should().Contain("table");
     }
 
     [Fact]

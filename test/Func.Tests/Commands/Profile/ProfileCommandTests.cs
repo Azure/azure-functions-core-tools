@@ -96,14 +96,16 @@ public sealed class ProfileCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task List_InvalidFormat_ThrowsUserError()
+    public void List_InvalidFormat_IsRejectedByParser()
     {
         ProfileListCommand command = CreateListCommand(ProjectOptions(), Source(ProfileSourceKind.BuiltIn, Profile("flex")));
+        var root = new RootCommand();
+        root.Subcommands.Add(command);
 
-        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(command, "--format", "yaml", _tempDir)).Should().ThrowAsync<GracefulException>()).Which;
+        ParseResult result = root.Parse(["list", "--format", "yaml", _tempDir]);
 
-        ex.IsUserError.Should().BeTrue();
-        ex.Message.Should().Be("--format must be one of: table, json. Got 'yaml'.");
+        result.Errors.Should().ContainSingle();
+        result.Errors[0].Message.Should().Contain("yaml");
     }
 
     [Theory]
