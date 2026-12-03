@@ -46,7 +46,7 @@ HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
 
 ## Target frameworks
 
-`func init` supports C# and F# projects targeting `net10.0` (the default):
+The bundled C# and F# project templates target `net10.0` by default:
 
 ```shell
 func init MyApp --stack dotnet --language fsharp
@@ -58,17 +58,15 @@ For C# projects, select .NET 11 explicitly:
 func init MyApp --stack dotnet --language csharp --target-framework net11.0
 ```
 
-As in v4, .NET 11 isolated project initialization is not yet supported for F#.
-Use C# or target .NET 10 instead.
+The bundled F# project template supports .NET 10 only. .NET project creation
+requires a matching installed template and does not fall back to `dotnet new`.
 
-Creating .NET 11 projects requires a .NET 11 SDK. If no bundled project template
-is available for the selected language, the legacy initializer installs
-`Microsoft.Azure.Functions.Worker.ProjectTemplates` into its private `dotnet new`
-hive. Existing projects are built with the installed `dotnet` SDK when running
-`func start` or `func run`; `--no-build` uses the existing build output. It runs
-MSBuild's `GetTargetPath` target to locate that output without compiling.
-Successful lookups are silent; failed lookups include the captured diagnostics.
-The CLI and workload binaries target .NET 11.
+Creating .NET 11 projects requires a .NET 11 SDK. Existing projects are built
+with the installed `dotnet` SDK when running `func start` or `func run`;
+`--no-build` uses the existing build output. It runs MSBuild's `GetTargetPath`
+target to locate that output without compiling. Successful lookups are silent;
+failed lookups include the captured diagnostics. The CLI and workload binaries
+target .NET 11.
 
 ## 1.0.0-preview.1
 

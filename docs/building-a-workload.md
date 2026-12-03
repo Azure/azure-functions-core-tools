@@ -242,7 +242,9 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 
 ## Step 3: Implement IProjectInitializer
 
-`IProjectInitializer` extends `func init`. Each registered initializer owns a stack, contributes any extra options it needs, and scaffolds the project.
+`IProjectInitializer` extends `func init`. Each registered initializer owns a stack and contributes any extra options it needs. Project templates own template-based scaffolding; an initializer can also provide legacy scaffolding.
+
+Set `RequiresProjectTemplate` to `true` and throw `NotSupportedException` from `InitializeAsync` when a stack no longer supports legacy scaffolding. If no compatible project template is installed, `func init` fails before modifying the destination. Template parameters are bound from template metadata, although an initializer may register their aliases for help.
 
 ```csharp
 // NodeProjectInitializer.cs

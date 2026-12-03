@@ -268,7 +268,7 @@ The abstractions library exposes the surface workload authors program against:
 |------|------|
 | `Workload` | The entry point. Its `Configure(FunctionsCliBuilder)` method registers capabilities. Stack entry points opt in to their installed package's `StackDescriptor` through a constructor parameter; other entry points use a parameterless constructor. |
 | `FunctionsCliBuilder` | Supplies `Services` and methods to register commands and project factories. |
-| `IProjectInitializer` | Contributes initialization for its `Stack`. Registers init options via `IInitOptionRegistry` and runs `InitializeAsync(InitContext, ParseResult, CancellationToken)`. |
+| `IProjectInitializer` | Contributes stack metadata and init options, optionally supports legacy `InitializeAsync` scaffolding, and can configure a template-created project. |
 | `IInitOptionRegistry` / `CommonInitOptions` | The registry de-dupes options that multiple workloads contribute (e.g. `--no-bundles`) so each option appears once in `--help` and every workload reads the same parsed value. `CommonInitOptions` is a small factory of the shared options themselves (`NoBundle`, `BundlesChannel`). |
 | `InitContext` | Carries the working directory, project name, resolved language descriptor, and force flag to an initializer. |
 | `FuncCommand` | Parser-independent base for workload-contributed top-level commands. Describes `Name`, `Description`, `Options`, `Arguments`, `Subcommands`, and an `ExecuteAsync(FuncCommandInvocationContext, CancellationToken)`. |
@@ -308,7 +308,7 @@ Build commands (Parser.CreateCommand):
 
 Invoke (when the user runs a command):
   └── func init resolves the right IProjectInitializer (by --stack / single-installed / prompt)
-      and calls InitializeAsync.
+      and uses an installed project template, or calls InitializeAsync if legacy scaffolding is supported.
 ```
 
 ### Empty State (Today)
@@ -356,11 +356,11 @@ The telemetry instrumentation key is injected at build time via `eng/build/Telem
 
 ## CLI Home Directory
 
-The CLI persists configuration, profiles, caches, the version-check stamp, workloads, and the dotnet template hive under a single "func home" root. By default this is `~/.azure-functions/`.
+The CLI persists configuration, profiles, caches, the version-check stamp, workloads, and the template engine hive under a single "func home" root. By default this is `~/.azure-functions/`.
 
 - **Override**: set `FUNC_CLI_HOME` to an absolute path to relocate the entire home (handy for sandboxed CI, devcontainers, or per-user installs that can't write the user profile).
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
-- Subsystems that need their own override on top of the home still honor it: `FUNC_CLI_WORKLOADS_HOME` (workloads root) and `FUNC_CLI_DOTNET_TEMPLATE_HIVE` (dotnet template hive) take precedence over `FUNC_CLI_HOME` when set.
+- `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
 
 ## Version Upgrade Check
 

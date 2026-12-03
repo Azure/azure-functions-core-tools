@@ -3,7 +3,7 @@
 
 using Azure.Functions.Cli.Templates.PostActions;
 
-namespace Azure.Functions.Cli.Workloads.DotNet;
+namespace Azure.Functions.Cli.Workloads.DotNet.Templates;
 
 /// <summary>
 /// Restores generated .NET files after template creation.
