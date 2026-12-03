@@ -46,8 +46,8 @@ references. Projects whose `.fsproj` uses
 every `.fs` file in the project folder before `Program.fs`. F# projects created
 before the template used this pattern, and other F# projects, need either that
 pattern or a `Compile` item for each generated file before `Program.fs`.
-`func new` shows this reminder only if a post-action fails, so check the
-`.fsproj` after adding a function.
+Once `func new` runs these post actions, it shows this reminder only if a
+post-action fails, so check the `.fsproj` after adding a function.
 HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
 
 ## Target frameworks
