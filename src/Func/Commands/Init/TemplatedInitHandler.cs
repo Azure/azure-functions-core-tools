@@ -119,7 +119,8 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 template,
                 request.UnmatchedTokens,
                 request.ReservedOptions,
-                out IReadOnlyList<string> unrecognizedTokens);
+                out IReadOnlyList<string> unrecognizedTokens,
+                rejectEmptyChoices: true);
             if (unrecognizedTokens.Count > 0)
             {
                 return _workflow.RejectUnmatchedTokens(unrecognizedTokens);
