@@ -827,10 +827,8 @@ public class InitCommandTests
         }
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("  ")]
-    public async Task InitCommand_InvalidChoiceValueIsReportedBeforeCreation(string value)
+    [Fact]
+    public async Task InitCommand_EmptyChoiceValueIsPassedToTemplateEngine()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -846,15 +844,14 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                extraArgs: ["--target-framework", value],
+                extraArgs: ["--target-framework", ""],
                 templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
 
-            exitCode.Should().Be(1);
-            _interaction.Lines.Should().Equal(
-                $"ERROR: Invalid value '{value}' for option '--target-framework'. Valid values: net10.0, net11.0.");
-            Directory.Exists(output).Should().BeFalse();
+            exitCode.Should().Be(0, _interaction.AllOutput);
+            File.ReadAllText(Path.Combine(output, "App.txt")).Should().BeEmpty();
+            AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
             initializer.WasInvoked.Should().BeFalse();
-            initializer.ConfigureCount.Should().Be(0);
+            initializer.ConfigureCount.Should().Be(1);
         }
         finally
         {
@@ -1570,6 +1567,7 @@ public class InitCommandTests
     [InlineData("C#", "C#", "csharp", "cs", "net11.0", "--target-framework", false, true)]
     [InlineData("c#", "C#", "csharp", "cs", "net11.0", "-tfm", false, true)]
     [InlineData("csharp", "C#", "csharp", "cs", "net10.0", null, false, true)]
+    [InlineData("C#", "C#", "csharp", "cs", "", "--target-framework", false, true)]
     [InlineData("C#", "C#", "csharp", "cs", "net9.0", "--target-framework", false, false)]
     [InlineData("F#", "F#", "fsharp", "fs", "net10.0", "--target-framework", false, true)]
     [InlineData("f#", "F#", "fsharp", "fs", "net10.0", "-tfm", false, true)]

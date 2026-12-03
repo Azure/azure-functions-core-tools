@@ -23,8 +23,9 @@ The current CLI includes:
 - `TemplateCommand` and `TemplateArgumentBinder`: template commands disable treating unmatched tokens as errors; the
   binder receives the leftover tokens, binds recognized template options, and rejects the rest. Diagnostics come from
   System.CommandLine parse results, including invalid Boolean values such as `--no-http=garbage`. Preflight reports
-  invalid template values with their option names and available choices. The binder also rejects an empty or whitespace
-  choice value before the template runs (the Template Engine accepts `""` for any choice). `PathArgument` never consumes
+  invalid template values with their option names and available choices. For `func new`, the binder also rejects an
+  empty or whitespace choice value before the template runs. `func init` passes an explicitly empty choice value to
+  the Template Engine, which accepts it as clearing the choice. `PathArgument` never consumes
   a `-`-prefixed token, so other commands still report such tokens as unrecognized. The positional `[path]` is
   transitional: `func init <path> [template options]`. The path must precede template and Stack options, and a path that
   follows any of them is rejected.
@@ -53,8 +54,10 @@ The Python HTTP trigger template declares `--auth-level` and `-a` host aliases f
 `func new` binds them like any other template-owned option, but Python item creation is not yet qualified.
 
 Microsoft.TemplateEngine accepts an explicitly empty choice value even when it is not a declared choice. For the .NET
-HTTP trigger template this produces an incomplete `AuthorizationLevel` member, so `TemplateArgumentBinder` rejects an
-empty or whitespace choice value before the template runs, in both `func new` and `func init`.
+HTTP trigger template this produces an incomplete `AuthorizationLevel` member, so `func new` opts into
+`TemplateArgumentBinder`'s empty or whitespace choice rejection. `func init` leaves empty values to the engine;
+required and non-empty value validation belongs to the engine or the template. Non-empty values not offered by the
+template still fail dry-run preflight before `func init` writes any files.
 
 ### Existing initialization limitations
 
