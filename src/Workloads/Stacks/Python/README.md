@@ -34,8 +34,8 @@ func init --stack python --package-manager uv     # explicitly choose uv
 func init --stack python --package-manager pip    # explicitly choose pip
 ```
 
-Init uses uv when it is available; otherwise it creates a pip
-project. Use `--package-manager` to override that default.
+Init looks for uv at the path specified by `UV`, then on `PATH`. If neither
+finds uv, it creates a pip project. Use `--package-manager` to override that default.
 A uv project gets `pyproject.toml` (depends on `azure-functions`,
 `requires-python = ">=3.10"`, and an empty `[tool.uv]` table) and
 `.python-version` instead of `requirements.txt`. `--force` reinitializes the
