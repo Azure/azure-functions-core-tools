@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.DotNet;
@@ -187,7 +188,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [InlineData(true, false, false)]
     [InlineData(false, false, false)]
     [InlineData(true, true, true)]
-    public async Task Program_New_JsonPostActions_EmitsOneResultAndKeepsFiles(bool registered, bool succeeds, bool throws)
+    [InlineData(false, false, false, true)]
+    public async Task Program_New_JsonPostActions_EmitsOneResultAndKeepsFiles(bool registered, bool succeeds, bool throws, bool runScript = false)
     {
         DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-post-actions-");
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -216,7 +218,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
             Directory.CreateDirectory(payload);
             File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
-            Guid actionId = new("B5E7292B-D023-4BD0-B02F-4F271FBD8A74");
+            Guid actionId = runScript ? PostActionDispatcher.RunScriptActionId : new("B5E7292B-D023-4BD0-B02F-4F271FBD8A74");
             string templates = Path.Combine(payload, entry.TemplateRoot);
             TemplateFixtures.WriteFunctionTemplate(templates, "Test.Http", "C#", postActionId: actionId);
             string configPath = Path.Combine(templates, "Test.Http", ".template.config", "template.json");
@@ -260,11 +262,16 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             JsonElement json = document.RootElement;
             json.GetProperty("success").GetBoolean().Should().Be(expectedExit == 0);
             json.GetProperty("exit_code").GetInt32().Should().Be(expectedExit);
-            json.GetProperty("post_action_status").GetString().Should().Be(expectedExit == 0 ? "success" : "failure");
+            string expectedStatus = runScript ? "cancelled" : expectedExit == 0 ? "success" : "failure";
+            json.GetProperty("post_action_status").GetString().Should().Be(expectedStatus);
             json.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
             File.ReadAllText(Path.Combine(project.FullName, "Orders.cs")).Should().Be("class Orders { Function }");
             result.StandardError.Should().Contain("Processing post-creation actions...");
-            if (throws)
+            if (runScript)
+            {
+                result.StandardError.Should().Contain("Execution of 'Run script' post action is not allowed.");
+            }
+            else if (throws)
             {
                 const string thrown =
                     "Function 'Orders' was created, but its post-creation actions failed: Fixture processor failed.";
