@@ -24,9 +24,29 @@ internal sealed class NodeRestorePostActionProcessor(INpmCliRunner npmCli, NodeP
     }
 
     /// <inheritdoc />
+    protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+    {
+        targets = [.. context.PrimaryOutputs.Where(IsPackageJson)];
+        if (targets.Count > 0)
+        {
+            return true;
+        }
+
+        context.Reporter.WriteLog("No package.json was found in the primary outputs.", FunctionsReportSeverity.Error);
+        return false;
+    }
+
+    /// <inheritdoc />
     protected override async Task<bool> RestoreAsync(
         PostActionContext context, string targetPath, CancellationToken cancellationToken)
     {
+        if (!IsPackageJson(targetPath))
+        {
+            context.Reporter.WriteLog(
+                $"Cannot run 'npm install': '{targetPath}' is not a package.json.", FunctionsReportSeverity.Error);
+            return false;
+        }
+
         int exitCode;
         try
         {
@@ -51,4 +71,7 @@ internal sealed class NodeRestorePostActionProcessor(INpmCliRunner npmCli, NodeP
 
         return true;
     }
+
+    private static bool IsPackageJson(string path)
+        => string.Equals(Path.GetFileName(path), "package.json", StringComparison.Ordinal);
 }

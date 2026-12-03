@@ -20,8 +20,9 @@ for `dotnet` templates tagged with C# or F# (including `csharp`/`fsharp`
 aliases, case-insensitively). The optional `files` argument accepts source-file
 glob patterns as a semicolon-delimited string or JSON array, following
 `dotnet new`. Unique matched targets restore in pattern and file-change order;
-otherwise primary outputs are used. Targets resolving outside the output directory
-are rejected before any restore. No targets is a success.
+configured patterns with no matches fail. When `files` is absent or blank, primary
+outputs are used, and no primary outputs is a success. Targets resolving outside
+the output directory are rejected before any restore.
 Every target is attempted even after a restore failure; cancellation propagates.
 Restore output and detailed errors are streamed through the shared post-action
 reporter. The dispatcher also displays the template's manual instructions on

@@ -418,9 +418,12 @@ argument is absent or blank. It returns true with an empty list when no files
 match or source matching is unavailable.
 
 For the standard restore action, derive from `RestorePostAction`. It supplies
-the action ID, selects `files` or falls back to primary outputs, and attempts
-each target. Implement `CanProcess` for the supported template tags and
-`RestoreAsync` for one target; return false for expected restore failures.
+the action ID, selects configured `files`, and attempts each unique target.
+Configured patterns that match no files fail without falling back. When `files`
+is absent or blank, `TryFindTargets` defaults to primary outputs; override it to
+choose different targets or report a discovery failure. Implement `CanProcess`
+for the supported template tags and `RestoreAsync` for one target; return false
+for expected restore failures.
 
 For the standard add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`),
 derive from `AddReferencePostAction<TReference>`, where `TReference` is the
@@ -474,14 +477,16 @@ The .NET stack workload registers the standard NuGet restore action
 (`210D431B-A78B-4D2F-B762-4ED3E3EA9025`) for `dotnet` templates tagged with
 `C#`, `csharp`, `F#`, or `fsharp` (case-insensitive). Its optional `files`
 argument accepts the same source-relative patterns as `dotnet new`, either as a
-semicolon-delimited string or a JSON array. If no files match, it restores the
-primary outputs instead; no matching files and no primary outputs is a success.
+semicolon-delimited string or a JSON array. When `files` is absent or blank, it
+restores primary outputs; no primary outputs is a success. Configured patterns
+that match no files fail.
 
 The Node workload registers the same action for `node` templates tagged with
 `JavaScript` or `TypeScript` (case-insensitive). It runs `npm install` in the
-directory containing each matched `package.json`; process-start and non-zero
-exit failures are reported as restore failures so the template's manual
-instructions can be displayed.
+directory containing each matched `package.json`. When `files` is absent
+or blank, it selects `package.json` primary outputs; no such output is a failure.
+Targets not named `package.json`, process-start failures, and non-zero exits are
+reported as restore failures so the template's manual instructions can be displayed.
 
 The .NET workload also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
 for the same templates, running `dotnet add <target> package <id> [--version <v>]`
