@@ -3,10 +3,12 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Templating;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Commands.Init;
@@ -45,14 +47,13 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         switch (resolution.Mode)
         {
             case InitMode.Complete:
-                await _workflow.Configuration.CompleteLanguageAsync(
-                    directory, resolution.Stack, resolution.Language, cancellationToken);
+                await _workflow.Configuration.AddMissingLanguageAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
                 _workflow.WriteSuccess("Existing project completed for ", resolution.Stack);
+                _workflow.WriteMissingAttributesHint(resolution.MissingAttributes);
                 return 0;
 
             case InitMode.Adopt:
-                await _workflow.Configuration.CreateAsync(
-                    directory, resolution.Stack, resolution.Language, cancellationToken);
+                await _workflow.CreateConfigurationAsync(directory, resolution, cancellationToken);
                 _workflow.WriteConfigWritten();
                 _workflow.WriteSuccess("Existing project adopted for ", resolution.Stack);
                 return 0;
@@ -80,7 +81,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         string language = TemplateLanguage.ToTemplateTag(resolution.Language);
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             request.WorkingDirectory,
-            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language)));
+            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, resolution.Attributes)));
         IReadOnlyList<FuncTemplateInfo> candidates;
         try
         {
@@ -120,6 +121,28 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         }
 
         FuncTemplateInfo template = defaults[0];
+        IReadOnlyList<TemplateConstraintResult> results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
+        TemplateConstraintResult[] failures = [.. results
+            .Where(result => result.EvaluationStatus != TemplateConstraintResult.Status.Allowed)];
+        if (failures.Length > 0)
+        {
+            foreach (TemplateConstraintResult failure in failures)
+            {
+                string? guidance = failure.CallToAction;
+                if (string.IsNullOrWhiteSpace(guidance)
+                    && failure.EvaluationStatus == TemplateConstraintResult.Status.NotEvaluated)
+                {
+                    guidance = "Report this to the template author.";
+                }
+
+                _workflow.Interaction.WriteError(
+                    $"Template '{template.Identity}': {failure.ConstraintType} ({failure.EvaluationStatus}): " +
+                    failure.LocalizedErrorMessage + (string.IsNullOrWhiteSpace(guidance) ? string.Empty : $" {guidance}"));
+            }
+
+            return 1;
+        }
+
         IReadOnlyDictionary<string, string> parameters;
         try
         {
@@ -144,6 +167,16 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         string outputPath = request.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
             context.ProjectName, outputPath, parameters, context.Force, dryRun: true, cancellationToken);
+
+        // The CLI owns .func/ and template output must stay in the project folder, even with --force. The engine passes
+        // "." and ".." segments through unresolved, so each planned path is resolved against the folder first.
+        if (DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
+        {
+            _workflow.Interaction.WriteError(
+                $"Template '{template.Identity}' would write {disallowedOutput}. Report this to the template author.");
+            return 1;
+        }
+
         if ((preflight.Status != CreationResultStatus.Success
                 && !(context.Force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
             || (!context.Force && HasExistingFileChanges(preflight)))
@@ -273,4 +306,26 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
     private static bool HasExistingFileChanges(ITemplateCreationResult result)
         => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
+
+    private static string? DescribeDisallowedOutput(ITemplateCreationResult result, string projectPath)
+    {
+        foreach (string path in result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? [])
+        {
+            string relativePath = Path.GetRelativePath(projectPath, Path.GetFullPath(path.Replace('\\', '/'), projectPath));
+            if (Path.IsPathRooted(relativePath)
+                || relativePath == ".."
+                || relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            {
+                return $"'{path}' outside the project folder";
+            }
+
+            string folder = relativePath.Split(Path.DirectorySeparatorChar)[0];
+            if (string.Equals(folder, CliConfigurationNames.ProjectConfigFolderName, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"'{path}' under .func/, which the CLI owns";
+            }
+        }
+
+        return null;
+    }
 }

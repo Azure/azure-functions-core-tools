@@ -42,6 +42,22 @@ public class TemplateEngineContextTests
         act.Should().Throw<ArgumentNullException>().WithParameterName("rootDirectory");
     }
 
+    [Fact]
+    public void ProjectContext_Attributes_AreSnapshottedAndComparedByValue()
+    {
+        Dictionary<string, string> input = new() { ["model"] = "v4", ["other"] = "x" };
+        TemplateEngineProjectContext first = new(_directory, "node", attributes: input);
+        TemplateEngineProjectContext same = new(_directory, "node",
+            attributes: new Dictionary<string, string> { ["OTHER"] = "x", ["Model"] = "v4" });
+        input["model"] = "v3";
+        TemplateEngineProjectContext different = new(_directory, "node", attributes: input);
+
+        first.Attributes["MODEL"].Should().Be("v4");
+        first.Should().Be(same);
+        first.GetHashCode().Should().Be(same.GetHashCode());
+        first.Should().NotBe(different);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("  ")]

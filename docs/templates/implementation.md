@@ -20,7 +20,57 @@ The current CLI includes:
 - Test-only local template installation in isolated hives.
 - Real-engine discovery tests cover persistent cache reuse, source addition/removal, missing roots, active-version replacement, same-version timestamp refresh, native duplicate precedence, and aggregation with a managed provider. The cache persists across commands; the workload source list is cached for each engine instance.
 
-The discovery foundation and post-action dispatcher are integrated with `func init` only. `func new`, Functions-specific constraints, selected-content integrity checks, and private rendering remain out of scope. The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
+The discovery foundation, post-action dispatcher, and native `func-stack` constraints are integrated with `func init` only.
+`func new` filtering, selected-content integrity checks, and private rendering remain out of scope.
+The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
+No separate constraint catalog, resolver, or evaluator is introduced.
+
+### Constraints and project facts
+
+`AddTemplating` registers `FuncStackConstraintFactory` through `AddTemplateComponent`. Its constraint compares the
+case-insensitive stack ID and attribute names, with exact attribute values, using the existing engine host.
+`Templater.EvaluateConstraintsAsync` calls `TemplateConstraintManager`; the CLI does not read template JSON itself.
+Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
+`TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
+After the dry run, it checks each planned output path as written against the project folder (`.` and `..`, either
+separator) and rejects any path under `.func/` (any case) or outside the folder, with or without `--force`, before
+destination preparation, so before any cleanup or configuration write. The check does not follow links or junctions
+or resolve Windows short names such as `FUNC~1`. Limiting where templates can write, for `func init` and `func new`
+together, is a follow-up.
+A `NotEvaluated` result without its own guidance, such as an unknown constraint type, and `func-stack` argument
+errors carry author guidance; unavailable facts carry init guidance. A valid `Restricted` result without guidance,
+such as an OS mismatch, shows only its restriction reason. Native loading drops a constraint without `type`,
+so it is never evaluated. There is no legacy
+fallback after a project template has been selected, and `--force` does not bypass constraints.
+
+The declaration, configuration example, exact rules, and user-facing result descriptions are in
+[Stack constraints and attributes](architecture.md#stack-constraints-and-attributes).
+In particular, `programmingModel`/`model2` are valid names and names differing only in case cannot coexist.
+`2model`, `programming model`, `programming-model`, and `a:b` are invalid. String values `v4`, `3.11`, and `node-20`
+are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of `v4` restricts `V4`, showing both.
+
+`IProjectInitializer.GetNewProjectAttributesAsync` takes the init context, including the chosen language, and returns
+a new project's attributes; its default is empty. `FunctionsProject.DetectAttributesAsync`
+is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
+immutable attribute snapshot. The first configuration write includes the new project's attributes before any project
+content. Adoption writes detected facts, not new-project attributes. Init never adds attributes to an existing
+configuration: when detection finds attributes the saved configuration lacks, it names them and says how to add them
+by hand, and still refuses an initialized project. Completing a missing language writes only the language. If creation
+or setup fails after the first write, the configuration stays and a plain rerun is refused; `--force` starts over.
+
+`IProjectStackConfiguration` owns attribute I/O: `Read` returns saved attributes in `ProjectStackSettings`, with a
+read error instead of an exception when they're malformed, and the `CreateAsync` overload that takes attributes writes
+them; the overload without attributes writes none.
+`ProjectConfigurationJsonProvider` drops only attributes from general startup configuration, so the standard
+JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
+Exact and case-different duplicate `stack.attributes` sections are deferred attribute errors too. Init reports them
+without changing the project; start reports a warning and continues because it does not use template attributes.
+`TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` adds `func:stack:attribute:<name>` to its
+host defaults, whose `func:` names match ignoring case, and templates read them through native `host:` binding.
+
+Workload additions, including Java, Go, and PowerShell, require only defaults, conservative detection, and template
+declarations; the CLI never interprets stack IDs or attribute meanings. `--model` is not added. A future workload
+option must canonicalize any-case input to lowercase facts before the snapshot and constraint evaluation.
 
 The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter; these require command integration before they can be used in `func new`.
 
@@ -30,9 +80,9 @@ Microsoft.TemplateEngine accepts an explicitly empty choice value even when it i
 
 ### Existing initialization limitations
 
-The existing Stack initializer path retains its safety limitations: after the shared stack and language validation, it can create the destination before Stack-specific checks and perform force cleanup before them. The template path validates with Template Engine dry-run before force confirmation, cleanup, generation, or configuration writes, and refuses planned overwrites unless `--force` is used. Both paths share the `--force` cleanup, which preserves a `.git` directory but deletes a `.git` pointer file, so `--force` is not yet safe for Git worktrees.
+The existing Stack initializer path retains its safety limitations: after the shared stack and language validation, it can create the destination before Stack-specific checks and perform force cleanup before them. The template path validates with Template Engine dry-run before force confirmation, cleanup, generation, or configuration writes, and refuses planned overwrites unless `--force` is used.
 
-These behaviors belong to the existing implementation. The proposed template-based path must correct them before replacing an initializer.
+Both paths share the `--force` cleanup, which preserves `.git` files and directories, including Git worktree and submodule pointer files, without reading or following that entry. The remaining pre-validation mutations belong to the existing Stack scaffolding path.
 
 Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Commands/Init/`, `src/Func/Commands/Templating/`, `src/Func/Commands/NewCommand.cs`, `src/Abstractions/Projects/`, and `src/Workloads/Stacks/`. Recheck the exact implementation branch before treating any type as available: the legacy cleanup and ongoing feature work may have changed the baseline.
 
@@ -40,9 +90,9 @@ Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Comma
 
 `func init` provides one template-driven project initialization route. Remaining work should stay separate from this narrow integration.
 
-The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages. F# items declare `.fsproj` extension-package references; their source files must be included in the project before `Program.fs` because source-order updates are not yet handled by post-actions. Other Stacks, constraints, advanced post-actions, standalone package commands, and remote search are separate increments.
+The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages. F# items declare `.fsproj` extension-package references; their source files must be included in the project before `Program.fs` because source-order updates are not yet handled by post-actions. Item constraint filtering waits for `func new` integration. `func templates install` and `func templates uninstall` are now available. Additional Stack content, advanced post-actions and remote search remain separate increments.
 
-1. **Qualify the init path.** Exercise actual supported Stack templates and verify parameters, generated project resolution, force behavior, cancellation, and `.git` preservation, including Git worktree pointer files, on supported platforms. CLI tests run the real .NET Stack with the shipped C# and F# `func-dotnet` templates; the remaining routing tests use local fixture templates.
+1. **Qualify the init path.** Exercise actual supported Stack templates and verify parameters, generated project resolution, force behavior, and cancellation on supported platforms. Directory cleanup and CLI tests verify that `--force` preserves `.git` file contents or directory contents while removing other entries; actual Git worktree and submodule flows still need cross-platform qualification. CLI tests run the real .NET Stack with the shipped C# and F# `func-dotnet` templates; the remaining routing tests use local fixture templates.
 
 2. **Connect production content.** The .NET, Go, Node.js, and Python workloads already package their templates and emit `templateRoot`; other Stack workloads follow the same pattern. These core templates are versioned and serviced with the workload, so changing one requires a new workload version. The existing store, loader, and provider expose them to the engine without a separate managed-package installation. Verify the actual packaged install/update/uninstall path and advance timestamps on same-version reinstalls. Keep the missing-root diagnostic as explicit follow-up. Discovery must not install packages or force a cache rebuild on every command.
 
@@ -103,7 +153,10 @@ A `host.json` file, successful listing, or basic text-file fixture alone does no
 
 ### Focused correctness cases
 
-- **Discovery and selection:** missing content, native duplicate-identity precedence, and ambiguous aliases between distinct identities. Constraint eligibility and richer variant selection are separate follow-ups; exact selection must not silently substitute another template.
+- **Discovery and selection:** missing content, native duplicate-identity precedence, and ambiguous aliases.
+  Project constraints, unknown constraint types, malformed `func-stack` arguments, unavailable facts, and force
+  rejection are covered now; item filtering
+  and richer variant selection remain follow-ups. Never substitute another template after an exact selection.
 - **Parameters:** candidate-specific options before final selection; conditional required/disabled/default values; explicit empty and repeated values; interactive and noninteractive errors.
 - **Content integrity:** unsupported engine features fail before destination effects; missing or unreadable selected content fails without substituting another template.
 - **`func init`:** all existing Stack options, adoption/repair, safe occupied non-project directories, write-if-missing behavior, complete-project refusal, force confirmation, `.git` protection, and required configuration failures.

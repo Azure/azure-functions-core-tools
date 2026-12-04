@@ -80,7 +80,13 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
     {
         var builder = new ConfigurationBuilder();
         builder.Add(new LocalSettingsConfigurationSource(projectDirectory, _localSettingsProvider));
-        builder.AddJsonFile(CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory), optional: true, reloadOnChange: false);
+        builder.Add<ProjectConfigurationJsonSource>(source =>
+        {
+            source.Path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
+            source.Optional = true;
+            source.ReloadOnChange = false;
+            source.ResolveFileProvider();
+        });
 
         return builder.Build();
     }

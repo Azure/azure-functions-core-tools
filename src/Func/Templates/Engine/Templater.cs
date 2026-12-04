@@ -4,6 +4,7 @@
 using System.Runtime.CompilerServices;
 using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Abstractions.TemplateFiltering;
@@ -83,6 +84,18 @@ internal sealed class Templater : IDisposable
             cancellationToken);
         return new TemplateResolutionResult(
             [.. matches.Select(match => (FuncTemplateInfo.Create(match.Info, _settings), match))]);
+    }
+
+    /// <summary>
+    /// Evaluates the template's constraints with the Template Engine's constraint manager.
+    /// </summary>
+    public async Task<IReadOnlyList<TemplateConstraintResult>> EvaluateConstraintsAsync(
+        FuncTemplateInfo template, CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(template);
+        using TemplateConstraintManager manager = new(_settings);
+        return (await manager.EvaluateConstraintsAsync([template.Template], cancellationToken)).Single().Result;
     }
 
     public void Dispose()
