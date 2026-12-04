@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Runtime.CompilerServices;
+using Azure.Functions.Cli.Commands.Start.Host;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting.Dashboard;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Hosting.Events;
@@ -28,6 +30,32 @@ public class DashboardPipelineTests
         exitCode.Should().Be(0);
         renderer.Summary.Should().NotBeNull();
         renderer.Summary.ExitReason.Should().Be("sigint");
+        renderer.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RunAsync_WhenHostReportedAFailure_EmitsHostFailedSummaryAndRethrows()
+    {
+        var state = new DashboardState();
+        var inner = new InMemoryHostEventStream();
+        inner.Write(new HostLogEntry(
+            DateTimeOffset.UtcNow,
+            "Host.Process",
+            LogLevel.Error,
+            default,
+            "The host failed.",
+            Exception: null,
+            new Dictionary<string, object?> { [HostLogAttributeKeys.CliEventKind] = CliEventKinds.HostFailed }));
+        inner.Complete();
+        var source = new HostFailureDetectingHostEventStream(inner, entry => entry.Message);
+        var renderer = new ShutdownRequestingRenderer();
+        var pipeline = new DashboardPipeline(state, source, renderer);
+
+        await FluentActions.Awaiting(() => pipeline.RunAsync(CancellationToken.None))
+            .Should().ThrowAsync<GracefulException>();
+
+        renderer.Summary.Should().NotBeNull();
+        renderer.Summary.ExitReason.Should().Be("host_failed");
         renderer.Disposed.Should().BeTrue();
     }
 
