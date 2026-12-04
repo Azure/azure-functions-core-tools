@@ -79,6 +79,12 @@ The main tool users install and run. Assembly name is `func`.
 
 A packable NuGet library (`Azure.Functions.Cli.Abstractions`) hosting the public types workload authors program against. Workload authors reference this package — they never reference `Func` cli directly.
 
+#### Public API tracking
+
+Until GA, record the API (including nullable annotations) in `PublicAPI.Unshipped.txt`; `PublicAPI.Shipped.txt` contains only `#nullable enable`. To add an API, use the IDE code fix for RS0016 or run `dotnet format analyzers src/Abstractions/Abstractions.csproj --diagnostics RS0016`, then review the diff. If an API is removed before GA, delete its entry from Unshipped. After GA, mark removals from Shipped with the `*REMOVED*` prefix in Unshipped.
+
+At GA and each subsequent release, manually apply `*REMOVED*` entries to Shipped, move the remaining Unshipped entries to Shipped, and reset Unshipped to `#nullable enable`. The analyzer does not provide a promotion command. See the [Public API Analyzer guide](https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/PublicApiAnalyzers/PublicApiAnalyzers.Help.md) for details.
+
 | File / Type | Role |
 |-------------|------|
 | `Common/GracefulException` | User-friendly exception with optional verbose detail; drives non-zero exit codes |
