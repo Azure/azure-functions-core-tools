@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -33,24 +32,17 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
 
         JsonObject? stack = GetStack(root);
-        ProjectStackSettings settings = new(HasProjectConfig: true,
+        return new(HasProjectConfig: true,
             StackIdentifier: GetString(stack, CliConfigurationNames.StackRuntimeKey),
             Language: GetString(stack, CliConfigurationNames.StackLanguageKey));
-        return WithSavedAttributes(settings, stack, CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory));
     }
 
-    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        CancellationToken cancellationToken)
-        => CreateAsync(projectDirectory, stack, language, ReadOnlyDictionary<string, string>.Empty, cancellationToken);
-
     public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
-        ArgumentNullException.ThrowIfNull(attributes);
         cancellationToken.ThrowIfCancellationRequested();
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
-        IReadOnlyDictionary<string, string> validated = ValidateAttributes(attributes, path);
         JsonObject section = new() { [CliConfigurationNames.StackRuntimeKey] = stack.Descriptor.Identifier };
         if (language is not null)
         {
@@ -59,11 +51,6 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
             {
                 section[CliConfigurationNames.StackLanguageKey] = supported.LanguageIdentifier;
             }
-        }
-
-        if (validated.Count > 0)
-        {
-            section[CliConfigurationNames.StackAttributesKey] = JsonSerializer.SerializeToNode(validated);
         }
 
         JsonObject root = new() { [CliConfigurationNames.StackSectionName] = section };
@@ -109,9 +96,9 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
                 $"Project config '{path}' changed before its language could be completed. Re-run 'func init'.");
         }
 
-        SetProperty(section, CliConfigurationNames.StackLanguageKey, JsonValue.Create(supported.LanguageIdentifier));
-        SetProperty(root!, CliConfigurationNames.StackSectionName, section);
-        await WriteUpdateAsync(path, root!, cancellationToken);
+        section = WithProperty(section, CliConfigurationNames.StackLanguageKey, JsonValue.Create(supported.LanguageIdentifier));
+        root = WithProperty(root!, CliConfigurationNames.StackSectionName, section);
+        await WriteUpdateAsync(path, root, cancellationToken);
     }
 
     private async Task WriteUpdateAsync(string path, JsonObject root, CancellationToken cancellationToken)
@@ -123,41 +110,6 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new ProjectStackConfigurationException($"Could not update '{path}': {ex.Message}", ex);
-        }
-    }
-
-    private static ProjectStackSettings WithSavedAttributes(ProjectStackSettings settings, JsonObject? section, string path)
-    {
-        try
-        {
-            if (section is null || !TryGetProperty(section, CliConfigurationNames.StackAttributesKey, out JsonNode? node))
-            {
-                return settings;
-            }
-
-            using var document = JsonDocument.Parse(node?.ToJsonString() ?? "null");
-            return settings with { Attributes = StackAttributeRules.Read(document.RootElement, path) };
-        }
-        catch (ArgumentException ex)
-        {
-            // Commands that don't use attributes must still run with a bad attributes section.
-            return settings with { AttributesReadError = ex.Message };
-        }
-        catch (ProjectStackConfigurationException ex)
-        {
-            return settings with { AttributesReadError = $"Invalid 'stack.attributes' in '{path}': {ex.Message}" };
-        }
-    }
-
-    private static IReadOnlyDictionary<string, string> ValidateAttributes(IReadOnlyDictionary<string, string> attributes, string path)
-    {
-        try
-        {
-            return StackAttributeRules.Validate(attributes, path);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new ProjectStackConfigurationException(ex.Message, ex);
         }
     }
 
@@ -228,11 +180,38 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         return found;
     }
 
-    private static void SetProperty(JsonObject section, string name, JsonNode? value)
+    private static JsonObject WithProperty(JsonObject section, string name, JsonNode value)
     {
-        string key = section.Select(property => property.Key)
-            .FirstOrDefault(key => key.Equals(name, StringComparison.OrdinalIgnoreCase)) ?? name;
-        section[key] = value;
+        // Preserve obsolete attribute sections, including duplicate keys, without materializing a JsonObject dictionary.
+        using var document = JsonDocument.Parse(section.ToJsonString());
+        using MemoryStream stream = new();
+        using (Utf8JsonWriter writer = new(stream))
+        {
+            writer.WriteStartObject();
+            bool replaced = false;
+            foreach (JsonProperty property in document.RootElement.EnumerateObject())
+            {
+                if (property.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+                {
+                    writer.WritePropertyName(property.Name);
+                    value.WriteTo(writer);
+                    replaced = true;
+                }
+                else
+                {
+                    property.WriteTo(writer);
+                }
+            }
+
+            if (!replaced)
+            {
+                writer.WritePropertyName(name);
+                value.WriteTo(writer);
+            }
+            writer.WriteEndObject();
+        }
+
+        return JsonNode.Parse(stream.ToArray(), _nodeOptions)!.AsObject();
     }
 
     private static LanguageDescriptor GetDeclaredLanguage(IProjectStack stack, LanguageDescriptor language) =>

@@ -38,7 +38,8 @@ destination preparation, so before any cleanup or configuration write. The check
 or resolve Windows short names such as `FUNC~1`. Limiting where templates can write, for `func init` and `func new`
 together, is a follow-up.
 A `NotEvaluated` result without its own guidance, such as an unknown constraint type, and `func-stack` argument
-errors carry author guidance; unavailable facts carry init guidance. A valid `Restricted` result without guidance,
+errors carry author guidance; an unavailable stack carries init guidance, while an undetected attribute names its
+required value and points to project files and workload detection support. A valid `Restricted` result without guidance,
 such as an OS mismatch, shows only its restriction reason. Native loading drops a constraint without `type`,
 so it is never evaluated. There is no legacy
 fallback after a project template has been selected, and `--force` does not bypass constraints.
@@ -52,21 +53,21 @@ are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of 
 `IProjectInitializer.GetNewProjectAttributesAsync` takes the init context, including the chosen language, and returns
 a new project's attributes; its default is empty. `FunctionsProject.DetectAttributesAsync`
 is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
-immutable attribute snapshot. The first configuration write includes the new project's attributes before any project
-content. Adoption writes detected facts, not new-project attributes. Init never adds attributes to an existing
-configuration: when detection finds attributes the saved configuration lacks, it names them and says how to add them
-by hand, and still refuses an initialized project. Completing a missing language writes only the language. If creation
-or setup fails after the first write, the configuration stays and a plain rerun is refused; `--force` starts over.
+immutable attribute snapshot without saving it. Before project files exist, init uses the initializer's prospective
+facts for template evaluation. Existing-project init invokes detection each time, so files are the source of truth
+rather than a stale configuration copy. Init still refuses an initialized project. Completing a missing language
+writes only the language. If creation or setup fails after the first write, the configuration stays and a plain rerun
+is refused; `--force` starts over.
 
-`IProjectStackConfiguration` owns attribute I/O: `Read` returns saved attributes in `ProjectStackSettings`, with a
-read error instead of an exception when they're malformed, and the `CreateAsync` overload that takes attributes writes
-them; the overload without attributes writes none.
-`ProjectConfigurationJsonProvider` drops only attributes from general startup configuration, so the standard
-JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
-Exact and case-different duplicate `stack.attributes` sections are deferred attribute errors too. Init reports them
-without changing the project; start reports a warning and continues because it does not use template attributes.
+`IProjectStackConfiguration` reads and writes only stack and language choices. It neither returns nor validates
+`stack.attributes` from older builds. `ProjectConfigurationJsonProvider` keeps dropping that obsolete subtree from
+startup configuration, including malformed values and duplicate keys or sections. Init and start ignore it without
+attribute diagnostics. Completing language preserves unrelated old data, but never uses it as facts.
 `TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` adds `func:stack:attribute:<name>` to its
 host defaults, whose `func:` names match ignoring case, and templates read them through native `host:` binding.
+
+This #6031 base has no implemented `func new` template context: its command is still the migration stub. The later
+item-template integration must obtain its attributes from the resolved project's detection method on each invocation.
 
 Workload additions, including Java, Go, and PowerShell, require only defaults, conservative detection, and template
 declarations; the CLI never interprets stack IDs or attribute meanings. `--model` is not added. A future workload

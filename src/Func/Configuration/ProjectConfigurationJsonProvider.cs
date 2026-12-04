@@ -11,7 +11,7 @@ namespace Azure.Functions.Cli.Configuration;
 /// Reads the project config with BOM detection and drops <c>stack.attributes</c> before the JSON provider loads it.
 /// </summary>
 /// <remarks>
-/// Only the commands that use attributes read and validate them, so a bad attributes section can't stop unrelated commands.
+/// Attributes left by older builds are ignored, including malformed values and duplicate keys.
 /// </remarks>
 internal sealed class ProjectConfigurationJsonProvider(JsonConfigurationSource source) : JsonConfigurationProvider(source)
 {

@@ -69,8 +69,8 @@ public interface IProjectInitializer
         => Task.CompletedTask;
 
     /// <summary>
-    /// Returns the attributes <c>func init</c> writes to <c>.func/config.json</c> for a new project, before any project
-    /// file is created. The default implementation returns none.
+    /// Returns prospective attributes for template evaluation before a new project's files exist.
+    /// These facts are not persisted. The default implementation returns none.
     /// </summary>
     public Task<IReadOnlyDictionary<string, string>> GetNewProjectAttributesAsync(
         InitContext context, CancellationToken cancellationToken = default)

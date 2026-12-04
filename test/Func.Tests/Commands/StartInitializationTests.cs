@@ -51,7 +51,7 @@ public class StartInitializationTests : IDisposable
     [Theory]
     [InlineData("attributes")]
     [InlineData("Attributes")]
-    public async Task ResolveProject_DuplicateAttributeSections_ReportsAndContinues(string duplicate)
+    public async Task ResolveProject_ObsoleteDuplicateAttributeSections_AreIgnored(string duplicate)
     {
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(new DirectoryInfo(_tempDir));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -81,8 +81,7 @@ public class StartInitializationTests : IDisposable
         await step.ExecuteAsync(context, TestContext.Current.CancellationToken);
 
         state.Project.Should().BeSameAs(project);
-        renderer.Events.OfType<StartInitializationLogEvent>().Should().ContainSingle()
-            .Which.Line.Should().Contain(path).And.Contain("attributes").And.Contain("declared more than once");
+        renderer.Events.OfType<StartInitializationLogEvent>().Should().BeEmpty();
         File.ReadAllText(path).Should().Be(original);
     }
 
@@ -1323,8 +1322,7 @@ public class StartInitializationTests : IDisposable
             hostProcessRunner,
             new ProcessEnvironment(),
             CreateDisabledAzuriteOrchestrator(),
-            NullLoggerFactory.Instance,
-            new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider()));
+            NullLoggerFactory.Instance);
     }
 
     private static IManagedAzuriteOrchestrator CreateDisabledAzuriteOrchestrator()

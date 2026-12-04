@@ -49,7 +49,6 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             case InitMode.Complete:
                 await _workflow.Configuration.AddMissingLanguageAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
                 _workflow.WriteSuccess("Existing project completed for ", resolution.Stack);
-                _workflow.WriteMissingAttributesHint(resolution.MissingAttributes);
                 return 0;
 
             case InitMode.Adopt:
