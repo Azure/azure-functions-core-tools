@@ -3,6 +3,8 @@
 
 using System.CommandLine;
 using System.CommandLine.Parsing;
+using Azure.Functions.Cli.Templates.Engine;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 
 namespace Azure.Functions.Cli.Commands.Templating;
 
@@ -30,6 +32,18 @@ internal abstract class TemplateCommand : FuncCliCommand
         EnablePosixBundling = false,
         ResponseFileTokenReplacer = null,
     };
+
+    internal static string DescribeConstraintFailure(FuncTemplateInfo template, TemplateConstraintResult failure)
+    {
+        string? guidance = failure.CallToAction;
+        if (string.IsNullOrWhiteSpace(guidance) && failure.EvaluationStatus == TemplateConstraintResult.Status.NotEvaluated)
+        {
+            guidance = "Report this to the template author.";
+        }
+
+        return $"Template '{template.Identity}': {failure.ConstraintType} ({failure.EvaluationStatus}): " +
+            failure.LocalizedErrorMessage + (string.IsNullOrWhiteSpace(guidance) ? string.Empty : $" {guidance}");
+    }
 
     /// <summary>
     /// Returns, in command-line order, the tokens after this command that were not consumed by its options, its

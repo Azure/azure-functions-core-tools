@@ -80,6 +80,19 @@ internal sealed class Templater : IDisposable
         => ListTemplatesAsync("item", language, cancellationToken);
 
     /// <summary>
+    /// Lists item templates using the engine's initialized constraint filters, as in dotnet new list.
+    /// Unknown constraints can remain visible; evaluate all constraints again before creating a selected template.
+    /// </summary>
+    public async Task<TemplateResolutionResult> ListAvailableItemTemplatesAsync(string language, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+        using TemplateConstraintManager manager = new(_settings);
+        IReadOnlyList<ITemplateConstraint> constraints = await manager.GetConstraintsAsync(cancellationToken: cancellationToken);
+        return await ListTemplatesAsync("item", language, cancellationToken, [.. WellKnownSearchFilters.ConstraintFilters(constraints)]);
+    }
+
+    /// <summary>
     /// Matches an exact item identity first, falling back to exact short names in the same language.
     /// </summary>
     public async Task<TemplateResolutionResult> MatchItemTemplatesAsync(

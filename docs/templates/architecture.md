@@ -17,6 +17,11 @@ Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter a
 
 `func init` uses this discovery API for template-driven project initialization. It filters project candidates by language, selects the unique `func-{stack}` short name, evaluates native constraints, binds host aliases to native parameter definitions, dry-runs validation, and instantiates the result. With no candidates, it falls back to the Stack initializer only when that initializer supports legacy scaffolding; template-only stacks fail before changing the destination. When candidates exist without a unique default, or a constraint is not `Allowed`, it fails rather than silently falling back. `func new` uses the item-template discovery API. A workload can declare a `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, and a workload template package provider exposes active runtime workloads' roots without installing them in the CLI hive. The current foundation does not verify selected-content integrity, render privately, or perform all the checks described below before writing generated files.
 
+`func new` captures the project's saved attributes and evaluates all declared constraints before creating an item.
+Its picker and available-template suggestions use the engine's initialized constraint filters, as `dotnet new list`
+does. Unknown constraints can remain visible but fail the selected-template check. Stack and model eligibility
+come from authored constraints, not additional CLI matching rules.
+
 <a id="end-to-end-proof"></a>
 
 The first working journey defines the representative project, item and Functions Host proof.
@@ -121,7 +126,8 @@ The historical source analysis above used Microsoft.TemplateEngine **10.0.301**:
 
 Template-driven project initialization selects a unique `func-{stack}` default and binds `func.host.json` aliases
 against the selected template's native parameter definitions. The current `func new` flow filters item templates by
-effective project language before matching an explicit identity or short name, or presenting an interactive choice.
+effective project language before matching an explicit identity or short name; its interactive choice and suggestions
+also apply the engine's constraint filters.
 Broader selection and parameter-evaluation requirements remain proposed; selection must preserve the user's choice:
 
 - A full template ID identifies one specific candidate. If that candidate is unavailable for the effective project
@@ -140,8 +146,9 @@ establish a family. Preserve established supported IDs and known aliases; change
 require agreement. A concrete catalog selection stays pinned to its issued candidate; family selection is explicit.
 
 `func init` evaluates the selected project template against one captured context before preflight or any destination
-change. Failed, restricted, unknown, and unevaluated required constraints block creation, including with `--force`.
-The native duplicate-identity precedence is unchanged. Item filtering in `func new` remains a separate increment.
+change. `func new` evaluates the selected item template against the project's saved stack facts before prompting for
+a name or writing files. Failed, restricted, unknown, and unevaluated required constraints block creation in both
+commands, including with `--force`. The native duplicate-identity precedence is unchanged.
 
 ### Stack constraints and attributes
 
@@ -167,7 +174,7 @@ The entry key (`stack` above) is arbitrary. `name` is the CLI stack ID, matched 
 The Template Engine loads and evaluates the declarations; the CLI adds no separate shape check. A constraint whose
 `type` names no registered constraint is `NotEvaluated`. Within a `func-stack` entry, missing or non-object `args`,
 unknown arguments such as `version`, non-object `attributes`, non-string attribute values, and invalid or
-case-duplicate attribute names are `NotEvaluated`. Init blocks both with **"Report this to the template author."**
+case-duplicate attribute names are `NotEvaluated`. Init and new block both with **"Report this to the template author."**
 Native loading drops an entry that has no `type`, so it is never evaluated; this includes entries in the files listed
 in `additionalConfigFiles`, which native loading merges into `template.json`. Validating declarations when a template
 package is installed is a follow-up.
@@ -202,7 +209,7 @@ nor a new-project context. A new `func init` has that context: before its first 
 project templates with the selected stack, language, and the attributes the stack's initializer returns, so a matching
 constraint is `Allowed` with no `.func/config.json` yet. A missing attribute produces `NotEvaluated` with the guidance
 **`If the project uses it, add "<name>": "<value>" to the "attributes" object inside "stack" in .func/config.json.`**
-Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
+Init and new print the template identity, constraint type, native status, reason, and available guidance, then exit 1. New joins several failures into one error, which is the single `error` field in `--format json`.
 **`--force` never bypasses a constraint.**
 
 `IProjectStackConfiguration` owns attribute reads, validation, and writes. `Read` returns the saved attributes with the
@@ -508,7 +515,7 @@ This document defines the proposed initial contract. Archived task lists are not
 | `func new` | Retain item-only scope, candidate-specific validation and noninteractive failure; the template is selected only positionally, and `--template`/`-t` are removed so templates can define them. `--path`, `--output`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
 | `func init` | Retain existing Stack selection, adoption/repair and configuration behavior. Occupied non-project targets preserve safe files. Public template selection, new noninteractive/dry-run options, template-first UX, a general action framework and removal of working initializers are deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
-| Constraints | Native `func-stack` evaluation and shape validation protect init; item filtering is separate. |
+| Constraints | Native `func-stack` evaluation and shape validation protect `func init` and `func new`; the `func new` picker uses the engine's constraint filters. |
 | Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall/update` commands are shipped. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |

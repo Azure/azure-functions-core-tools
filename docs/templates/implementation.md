@@ -31,7 +31,8 @@ The current CLI includes:
 - `NewCommand` requires `.func/config.json`, resolves a Functions project, filters item templates by effective language,
   takes the template only as a positional argument (`func new httptrigger`; it has no `--template`/`-t` option),
   uses Template Engine filters for exact identity then exact short name (or prompts if neither was supplied, and
-  otherwise lists the available templates), binds template-owned options from the selected template's `func.host.json`
+  otherwise lists the available templates), evaluates the selected template's native constraints against the project's
+  recorded stack facts before prompting for a name or writing project files, and binds template-owned options from its `func.host.json`
   (an unrecognized option exits 1 and lists that template's options; a template option that redefines a `func new`
   option fails), requires a nonblank name, runs native dry-run
   preflight, creates the item, and dispatches merged post actions in plain and JSON modes. It validates `--format`
@@ -44,9 +45,8 @@ The current CLI includes:
 - Test-only local template installation in isolated hives.
 - Real-engine discovery tests cover persistent cache reuse, source addition/removal, missing roots, active-version replacement, same-version timestamp refresh, native duplicate precedence, and aggregation with a managed provider. The cache persists across commands; the workload source list is cached for each engine instance.
 
-The project-template discovery path, post-action dispatcher, and native `func-stack` constraints are integrated with
-`func init`; item-template creation and post-action dispatch are integrated with `func new`. Item constraint filtering,
-selected-content integrity checks, and private rendering remain out of scope.
+Project- and item-template creation, native constraints, and post-action dispatch are integrated with `func init`
+and `func new`. Selected-content integrity checks and private rendering remain out of scope.
 The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
 No separate constraint catalog, resolver, or evaluator is introduced.
 
@@ -56,7 +56,15 @@ No separate constraint catalog, resolver, or evaluator is introduced.
 case-insensitive stack ID and attribute names, with exact attribute values, using the existing engine host.
 `Templater.EvaluateConstraintsAsync` calls `TemplateConstraintManager`; the CLI does not read template JSON itself.
 Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
-`TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
+`TemplatedInitHandler` and `NewCommand` permit only `Allowed`, before preflight or project writes, including with `--force`.
+Init also checks before configuration writes or force cleanup. New passes the persisted `stack.attributes` snapshot
+from `.func/config.json`; it does not detect or repair missing facts and reports malformed saved attributes.
+The item picker and available-template suggestions use `WellKnownSearchFilters.ConstraintFilters` over
+`TemplateConstraintManager.GetConstraintsAsync`, like `dotnet new list`. Initialized constraints that return
+`Restricted` or `NotEvaluated` hide the template. An unknown or uninitialized constraint has no filter, so its
+template can remain visible; selecting it still fails the invocation check. An explicit identity or short name
+is resolved before this listing filter so a refused template reports its constraint reason, not "not found".
+The CLI adds no stack-tag fallback, programming-model comparison, or template value rules.
 After the dry run, it checks each planned output path as written against the project folder (`.` and `..`, either
 separator) and rejects any path under `.func/` (any case) or outside the folder, with or without `--force`, before
 destination preparation, so before any cleanup or configuration write. The check does not follow links or junctions
@@ -102,8 +110,8 @@ The Node initializer returns `programmingModel: "v4"` for new JavaScript and Typ
 Detection recognizes `@azure/functions` major 4 in `dependencies` or `devDependencies`: exact numeric versions,
 simple caret/tilde ranges, and `4`, `4.x`, or `4.*`. Other ranges, prereleases, conflicting declarations, and
 missing dependencies stay unknown rather than guessing. Invalid JSON reports the package path and a correction.
-Both shipped Node Timer item templates require this attribute. Other Node items are unchanged in this slice;
-their v4 APIs should receive the same requirement when item filtering is integrated.
+Both shipped Node Timer item templates require this attribute. Other Node items' declarations are unchanged;
+adding model requirements to those templates is separate content work.
 
 The Python initializer returns `programmingModel: "v2"` for new projects from `GetNewProjectAttributesAsync`.
 Detection requires `function_app.py` and no `function.json` anywhere in the project; a linked entry keeps the result
@@ -133,7 +141,7 @@ Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Comma
 `func init` creates projects and `func new` adds items. The next steps qualify those flows rather than adding another
 creation path.
 
-The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages. F# items declare `.fsproj` extension-package references; their source files must be included in the project before `Program.fs` because source-order updates are not yet handled by post-actions. Item constraint filtering waits for `func new` integration. `func templates install` and `func templates uninstall` are now available. Additional Stack content, advanced post-actions and remote search remain separate increments.
+The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages. F# items declare `.fsproj` extension-package references; their source files must be included in the project before `Program.fs` because source-order updates are not yet handled by post-actions. Item constraint filtering and invocation checks use the engine's native support. `func templates install` and `func templates uninstall` are now available. Additional Stack content, advanced post-actions and remote search remain separate increments.
 
 1. **Qualify the init path.** Exercise actual supported Stack templates and verify parameters, generated project resolution, force behavior, and cancellation on supported platforms. Directory cleanup and CLI tests verify that `--force` preserves `.git` file contents or directory contents while removing other entries; actual Git worktree and submodule flows still need cross-platform qualification. CLI tests run the real .NET Stack with the shipped C# and F# `func-dotnet` templates; the remaining routing tests use local fixture templates.
 
@@ -209,9 +217,8 @@ A `host.json` file, successful listing, or basic text-file fixture alone does no
 ### Focused correctness cases
 
 - **Discovery and selection:** missing content, native duplicate-identity precedence, and ambiguous aliases.
-  Project constraints, unknown constraint types, malformed `func-stack` arguments, unavailable facts, and force
-  rejection are covered now; item filtering
-  and richer variant selection remain follow-ups. Never substitute another template after an exact selection.
+  Project and item constraints, unknown constraint types, malformed `func-stack` arguments, unavailable facts, and force
+  rejection are covered now; richer variant selection remains a follow-up. Never substitute another template after an exact selection.
 - **Parameters:** candidate-specific options before final selection; conditional required/disabled/default values; explicit empty and repeated values; interactive and noninteractive errors.
 - **Content integrity:** unsupported engine features fail before destination effects; missing or unreadable selected content fails without substituting another template.
 - **`func init`:** all existing Stack options, adoption/repair, safe occupied non-project directories, write-if-missing behavior, complete-project refusal, force confirmation, `.git` protection, and required configuration failures.
