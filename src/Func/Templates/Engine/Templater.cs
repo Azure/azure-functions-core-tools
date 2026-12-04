@@ -210,13 +210,13 @@ internal sealed class Templater : IDisposable
     }
 
     /// <summary>
-    /// Updates one installed package, or all managed NuGet packages when no ID is supplied, using their recorded feeds.
+    /// Updates or checks one installed package, or all managed NuGet packages when no ID is supplied, using their recorded feeds.
     /// </summary>
     /// <exception cref="TemplatePackageException">The package ID is invalid or not installed.</exception>
     /// <exception cref="IOException">Access to local template storage failed.</exception>
     /// <exception cref="UnauthorizedAccessException">Access to local template storage was denied.</exception>
     public async IAsyncEnumerable<TemplatePackageUpdateResult> UpdatePackagesAsync(
-        string? packageId, [EnumeratorCancellation] CancellationToken cancellationToken)
+        string? packageId, [EnumeratorCancellation] CancellationToken cancellationToken, bool checkOnly = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
@@ -238,14 +238,16 @@ internal sealed class Templater : IDisposable
         foreach (TemplateNuGetPackage package in packages)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            yield return await UpdatePackageAsync(package, cancellationToken);
+            yield return await UpdatePackageAsync(package, checkOnly, cancellationToken);
         }
     }
 
-    private async Task<TemplatePackageUpdateResult> UpdatePackageAsync(TemplateNuGetPackage package, CancellationToken cancellationToken)
+    private async Task<TemplatePackageUpdateResult> UpdatePackageAsync(
+        TemplateNuGetPackage package, bool checkOnly, CancellationToken cancellationToken)
     {
+        bool missingArchive = !package.Exists;
         bool repaired = false;
-        if (!package.Exists)
+        if (!checkOnly && missingArchive)
         {
             try
             {
@@ -256,7 +258,7 @@ internal sealed class Templater : IDisposable
             {
                 return new(package.Identifier, package.Version, null,
                     $"Could not repair the missing package archive. {ex.Message} Run 'func templates install {package.Identifier} " +
-                    $"--version {package.Version} --source \"{package.Source}\"' to recover.");
+                    $"--version {package.Version} --source \"{package.Source}\"' to recover.", MissingArchive: true);
             }
 
             package = await FindPackageAsync(package.Identifier, cancellationToken)
@@ -271,21 +273,30 @@ internal sealed class Templater : IDisposable
         }
         catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
         {
-            return new(package.Identifier, package.Version, null, $"Could not check for updates. {ex.Message}");
+            return new(package.Identifier, package.Version, null, $"Could not check for updates. {ex.Message}",
+                MissingArchive: checkOnly && missingArchive);
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (!check.Success)
         {
-            return new(package.Identifier, package.Version, null, $"Could not check for updates. {check.ErrorMessage}");
+            return new(package.Identifier, package.Version, null, $"Could not check for updates. {check.ErrorMessage}",
+                MissingArchive: checkOnly && missingArchive);
         }
 
         if (check.IsLatestVersion)
         {
-            return new(package.Identifier, package.Version, null, null, repaired);
+            return new(package.Identifier, package.Version, null, null, repaired, checkOnly && missingArchive);
         }
 
         string latestVersion = check.LatestVersion
             ?? throw new InvalidOperationException("The template installer returned an update without a version.");
+        if (checkOnly)
+        {
+            return new(package.Identifier, package.Version, latestVersion, null, MissingArchive: missingArchive);
+        }
+
         string? failure;
         try
         {

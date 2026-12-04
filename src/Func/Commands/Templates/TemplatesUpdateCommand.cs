@@ -23,29 +23,41 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
         Description = "Installed template package ID to update. Omit to update all managed template packages.",
     };
 
+    private Option<bool> CheckOnlyOption { get; } = new("--check-only", "--dry-run")
+    {
+        Description = "Check for updates without changing installed packages.",
+    };
+
     public TemplatesUpdateCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("update", "Update one or all managed template packages from their recorded feeds.")
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         Arguments.Add(PackageArgument);
+        Options.Add(CheckOnlyOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        bool checkOnly = parseResult.GetValue(CheckOnlyOption);
         bool anyResults = false;
         bool anyFailed = false;
         try
         {
             using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
-            await foreach (TemplatePackageUpdateResult result in templater.UpdatePackagesAsync(parseResult.GetValue(PackageArgument), cancellationToken))
+            await foreach (TemplatePackageUpdateResult result in templater.UpdatePackagesAsync(
+                parseResult.GetValue(PackageArgument), cancellationToken, checkOnly))
             {
                 anyResults = true;
+                string archiveNote = checkOnly && result.MissingArchive
+                    ? " The local package archive is missing; run 'func templates update' to repair it."
+                    : string.Empty;
                 if (result.ErrorMessage is not null)
                 {
                     anyFailed = true;
-                    _interaction.WriteError($"Update failed for template package '{result.PackageId}': {result.ErrorMessage}");
+                    string operation = checkOnly ? "Update check" : "Update";
+                    _interaction.WriteError($"{operation} failed for template package '{result.PackageId}': {result.ErrorMessage}{archiveNote}");
                 }
                 else if (result.UpdatedVersion is null && result.Repaired)
                 {
@@ -53,7 +65,13 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
                 }
                 else if (result.UpdatedVersion is null)
                 {
-                    _interaction.WriteHint($"Template package '{result.PackageId}' {result.PreviousVersion} is up to date.");
+                    _interaction.WriteHint(
+                        $"Template package '{result.PackageId}' {result.PreviousVersion} is up to date.{archiveNote}");
+                }
+                else if (checkOnly)
+                {
+                    _interaction.WriteHint(
+                        $"Update available for template package '{result.PackageId}': {result.PreviousVersion} to {result.UpdatedVersion}.{archiveNote}");
                 }
                 else
                 {
