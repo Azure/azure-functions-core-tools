@@ -50,7 +50,7 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
                 parseResult.GetValue(PackageArgument), cancellationToken, checkOnly))
             {
                 anyResults = true;
-                string archiveNote = result.MissingArchive
+                string archiveNote = checkOnly && result.MissingArchive
                     ? " The local package archive is missing; run 'func templates update' to repair it."
                     : string.Empty;
                 if (result.ErrorMessage is not null)
