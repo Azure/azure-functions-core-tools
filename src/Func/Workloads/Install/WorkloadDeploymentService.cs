@@ -14,6 +14,8 @@ namespace Azure.Functions.Cli.Workloads.Install;
 internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadStore store, IWorkloadMetadataReader metadataReader)
     : IWorkloadDeploymentService
 {
+    private const string ReplacedDirectoryMarker = ".replaced-";
+
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IWorkloadStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly IWorkloadMetadataReader _metadataReader =
@@ -126,9 +128,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 ? incoming
                 : MergeForReinstall(existing, incoming, ownership);
 
-            DeleteInstallDirectory(installPath);
-
-            MoveDirectory(stagingPath, installPath);
+            ReplaceInstallDirectory(stagingPath, installPath);
             movedToFinal = true;
             progress?.Report(new WorkloadInstallProgress(
                 WorkloadInstallPhase.Registering,
@@ -190,9 +190,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             EnsureHostExecutableBit(stagingPath, package.Identity.PackageId, metadata.RuntimeIdentifier);
             WorkloadEntry incoming = CreateEntry(package, source, ownership, logicalPackage);
 
-            DeleteInstallDirectory(finalPath);
-
-            MoveDirectory(stagingPath, finalPath);
+            ReplaceInstallDirectory(stagingPath, finalPath);
             WorkloadOwnershipMoveResult moved = ownership == WorkloadOwnershipKind.Logical
                 ? await _store.MoveLogicalOwnershipAsync(currentEntry.PackageId, currentEntry.PackageVersion, incoming, cancellationToken)
                 : await _store.MoveExplicitOwnershipAsync(currentEntry.PackageId, currentEntry.PackageVersion, incoming, cancellationToken);
@@ -255,7 +253,9 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         {
             WorkloadEntry removedEntry = result.Entry
                 ?? throw new InvalidOperationException("The workload store did not return the removed entry.");
-            TryDeleteDirectory(GetPackageRoot(removedEntry));
+            string packageRoot = GetPackageRoot(removedEntry);
+            TryDeleteDirectory(packageRoot);
+            TryDeleteReplacedDirectories(packageRoot);
         }
 
         return true;
@@ -657,19 +657,68 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
     }
 
-    private static void DeleteInstallDirectory(string path)
+    /// <summary>
+    /// Moves <paramref name="stagingPath"/> to <paramref name="installPath"/>, restoring any previous install if the move fails.
+    /// </summary>
+    /// <remarks>
+    /// The previous install is renamed aside rather than deleted because this process may have loaded its
+    /// assemblies, and Windows refuses to delete a loaded assembly while still allowing its directory to be renamed.
+    /// A renamed-aside directory that can't be deleted yet is removed by a later install, update, or uninstall.
+    /// </remarks>
+    private static void ReplaceInstallDirectory(string stagingPath, string installPath)
     {
-        if (!Directory.Exists(path))
+        TryDeleteReplacedDirectories(installPath);
+        if (!Directory.Exists(installPath))
+        {
+            MoveDirectory(stagingPath, installPath);
+            return;
+        }
+
+        string replacedPath = installPath + ReplacedDirectoryMarker + Guid.NewGuid().ToString("N");
+        Directory.Move(installPath, replacedPath);
+        try
+        {
+            MoveDirectory(stagingPath, installPath);
+        }
+        catch (Exception moveFailure)
+        {
+            RestoreReplacedDirectory(replacedPath, installPath, moveFailure);
+            throw;
+        }
+
+        TryDeleteDirectory(replacedPath);
+    }
+
+    private static void RestoreReplacedDirectory(string replacedPath, string installPath, Exception moveFailure)
+    {
+        try
+        {
+            if (Directory.Exists(installPath))
+            {
+                Directory.Delete(installPath, recursive: true);
+            }
+
+            Directory.Move(replacedPath, installPath);
+        }
+        catch (Exception restoreFailure) when (restoreFailure is IOException or UnauthorizedAccessException)
+        {
+            throw new IOException(
+                $"Failed to replace the install directory '{installPath}', and the previous install could not be restored from '{replacedPath}'.",
+                new AggregateException(moveFailure, restoreFailure));
+        }
+    }
+
+    private static void TryDeleteReplacedDirectories(string installPath)
+    {
+        string? parent = Path.GetDirectoryName(installPath);
+        if (parent is null || !Directory.Exists(parent))
         {
             return;
         }
 
-        Directory.Delete(path, recursive: true);
-
-        // Windows can report a successful delete while the directory lingers until the last handle closes.
-        if (Directory.Exists(path))
+        foreach (string replaced in Directory.EnumerateDirectories(parent, "*" + ReplacedDirectoryMarker + "*"))
         {
-            throw new IOException($"Failed to remove the existing install directory '{path}'.");
+            TryDeleteDirectory(replaced);
         }
     }
 
