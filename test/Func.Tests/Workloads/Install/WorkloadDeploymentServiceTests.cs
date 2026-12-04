@@ -591,6 +591,49 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         File.Exists(Path.Combine(lookalikeVersion, "workload.json")).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deployment_SupersededPayloadWithLoadedAssembly_LeavesNoPartialVersionDirectory(bool uninstall)
+    {
+        string home = Directory.CreateTempSubdirectory("workload-loaded-").FullName;
+        WorkloadPathsOptions paths = new(Path.Combine(home, ".azure-functions"));
+        WorkloadStore store = new(paths);
+        WorkloadDeploymentService deployment = new(paths, store, new WorkloadMetadataReader());
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string oldPath = installed.Entry.PackageRoot;
+        string loadedAssemblyPath = Path.Combine(oldPath, "Loaded.dll");
+        File.Copy(typeof(NuGetVersion).Assembly.Location, loadedAssemblyPath);
+        AssemblyLoadContext? loadContext = LoadAssembly(loadedAssemblyPath);
+
+        try
+        {
+            if (uninstall)
+            {
+                await deployment.UninstallAsync(
+                    installed.Entry.PackageId, installed.Entry.PackageVersion, WorkloadOwnershipKind.Explicit, TestContext.Current.CancellationToken);
+            }
+            else
+            {
+                await deployment.UpdateAsync(
+                    installed.Entry, Package("2.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null,
+                    cancellationToken: TestContext.Current.CancellationToken);
+                Directory.Exists(paths.GetInstallDirectory(installed.Entry.PackageId, "2.0.0")).Should().BeTrue();
+            }
+
+            Directory.Exists(oldPath).Should().BeFalse("a loaded superseded payload must not be left behind under its version name");
+        }
+        finally
+        {
+            WeakReference unloaded = new(loadContext);
+            loadContext.Unload();
+            loadContext = null;
+            ReleaseAndDelete(unloaded, home);
+        }
+    }
+
     [Fact]
     public async Task UninstallAsync_FinalOwnershipRemoved_DeletesPayload()
     {

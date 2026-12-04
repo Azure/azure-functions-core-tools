@@ -141,7 +141,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                     await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, entry, cancellationToken);
                 if (moved.PreviousEntryRemoved)
                 {
-                    TryDeleteDirectory(GetPackageRoot(currentLogicalOwner));
+                    DiscardDirectory(GetPackageRoot(currentLogicalOwner));
                 }
 
                 return new WorkloadInstallResult(moved.Entry, false);
@@ -201,7 +201,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 string oldPath = GetPackageRoot(currentEntry);
                 if (!string.Equals(oldPath, finalPath, StringComparison.Ordinal))
                 {
-                    TryDeleteDirectory(oldPath);
+                    DiscardDirectory(oldPath);
                 }
             }
 
@@ -255,7 +255,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             WorkloadEntry removedEntry = result.Entry
                 ?? throw new InvalidOperationException("The workload store did not return the removed entry.");
             string packageRoot = GetPackageRoot(removedEntry);
-            TryDeleteDirectory(packageRoot);
+            DiscardDirectory(packageRoot);
             TryDeleteReplacedDirectories(packageRoot);
         }
 
@@ -291,7 +291,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, incoming, cancellationToken);
             if (moved.PreviousEntryRemoved)
             {
-                TryDeleteDirectory(GetPackageRoot(currentLogicalOwner));
+                DiscardDirectory(GetPackageRoot(currentLogicalOwner));
             }
 
             return new WorkloadInstallResult(moved.Entry, false);
@@ -707,6 +707,38 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 $"Failed to replace the install directory '{installPath}', and the previous install could not be restored from '{replacedPath}'.",
                 new AggregateException(moveFailure, restoreFailure));
         }
+    }
+
+    /// <summary>
+    /// Removes a superseded payload directory, renaming it aside first when possible.
+    /// </summary>
+    /// <remarks>
+    /// Deleting in place leaves a partial directory under its version name when this process has loaded one of
+    /// its assemblies on Windows. A renamed copy that can't be deleted yet is removed by a later sweep instead.
+    /// </remarks>
+    private static void DiscardDirectory(string path)
+    {
+        string? parent = Path.GetDirectoryName(path);
+        if (parent is null || !Directory.Exists(path))
+        {
+            TryDeleteDirectory(path);
+            return;
+        }
+
+        string discardedPath = Path.Combine(parent, ReplacedDirectoryPrefix + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.Move(path, discardedPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The rename can fail, for example when another process holds a file without delete sharing;
+            // fall back to the previous best-effort delete in place.
+            TryDeleteDirectory(path);
+            return;
+        }
+
+        TryDeleteDirectory(discardedPath);
     }
 
     private static void TryDeleteReplacedDirectories(string installPath)
