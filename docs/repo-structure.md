@@ -90,9 +90,9 @@ pwsh ./eng/scripts/mark-api-shipped.ps1 -WhatIf
 pwsh ./eng/scripts/mark-api-shipped.ps1
 ```
 
-The script defaults to `src/Abstractions` regardless of the current directory. It merges and deduplicates entries in ordinal order, applies `*REMOVED*` entries, and preserves `#nullable enable` as the first line in both files. Unshipped is reset to just that header. Both input files must already have the header. Review the resulting diff before committing it. Use `-ProjectDirectory <directory>` to target another baseline pair.
+The script defaults to `src/Abstractions` regardless of the current directory. It merges and deduplicates entries in ordinal order, applies `*REMOVED*` entries, and preserves `#nullable enable` as the first line in both files. Unshipped is reset to just that header. Both input files must already have the header. It prints the number of API additions and removals, including under `-WhatIf`. Review the resulting diff before committing it. Use `-ProjectDirectory <directory>` to target another baseline pair.
 
-Run the focused tests with `pwsh ./test/Engineering/PublicApiPromotion.Tests.ps1`; they use temporary baselines and never promote the repository's API files. See the [Public API Analyzer guide](https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/PublicApiAnalyzers/PublicApiAnalyzers.Help.md) for details.
+See the [Public API Analyzer guide](https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/PublicApiAnalyzers/PublicApiAnalyzers.Help.md) for details.
 
 | File / Type | Role |
 |-------------|------|

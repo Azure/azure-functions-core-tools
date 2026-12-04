@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-#Requires -Version 7.0
+#Requires -Version 7.2
 <#
 .SYNOPSIS
     Promotes the public API baseline for a release.
@@ -7,7 +7,8 @@
 .DESCRIPTION
     Merges Unshipped into Shipped in ordinal order, removes duplicates, and
     applies *REMOVED* entries. Both files retain their #nullable enable header;
-    Unshipped is reset to that header. Run at GA and each subsequent release,
+    Unshipped is reset to that header. Prints the number of API additions and
+    removals, including under -WhatIf. Run at GA and each subsequent release,
     not during preview development.
 
 .PARAMETER ProjectDirectory
@@ -64,6 +65,16 @@ foreach ($entry in $unshipped) {
 }
 
 $entries.ExceptWith($removed)
+
+$shippedSet = [System.Collections.Generic.HashSet[string]]::new([string[]] $shipped, [StringComparer]::Ordinal)
+$additions = @($entries | Where-Object { -not $shippedSet.Contains($_) }).Count
+$removals = @($shippedSet | Where-Object { -not $entries.Contains($_) }).Count
+$removalText = "$removals removal(s)"
+if ($removals -gt 0) {
+    $removalText = "$($PSStyle.Bold)$($PSStyle.Foreground.Red)$removalText$($PSStyle.Reset)"
+}
+
+Write-Host "Public API promotion for '$projectPath': $additions addition(s), $removalText."
 
 if ($PSCmdlet.ShouldProcess($projectPath, 'Promote public API entries to Shipped and reset Unshipped')) {
     $encoding = [System.Text.UTF8Encoding]::new($false)
