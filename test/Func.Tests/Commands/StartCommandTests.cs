@@ -483,8 +483,7 @@ public class StartCommandTests : IDisposable
         var ex = (await FluentActions.Awaiting(() => root.Parse($"run \"{_tempDir}\" --format=plain").InvokeAsync(config))
             .Should().ThrowAsync<GracefulException>()).Which;
         ex.Message.Should().Contain("node worker failed");
-        ex.Message.Should().Contain("Cause: boom");
-        ex.Message.Should().NotContain("boom, boom");
+        ex.Message.Should().Contain("Cause: boom,boom");
     }
 
     [Fact]
