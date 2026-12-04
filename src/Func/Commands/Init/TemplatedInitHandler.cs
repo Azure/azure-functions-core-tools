@@ -219,7 +219,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         }
 
         PostActionExecutionStatus postActionStatus = await templater.ProcessPostActionsAsync(
-            template, result, isDryRun: false, cancellationToken);
+            template, result, isDryRun: false, request.AllowScripts, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if ((postActionStatus & PostActionExecutionStatus.Failure) != 0)
         {
