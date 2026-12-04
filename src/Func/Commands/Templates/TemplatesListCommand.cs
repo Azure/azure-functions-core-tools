@@ -26,7 +26,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
 
     private Option<ListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output mode: default or json. Default: default (table).",
+        Description = "Output mode: default (table) or json.",
     };
 
     public TemplatesListCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
@@ -65,7 +65,9 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         }
         catch (JsonException ex)
         {
-            throw new GracefulException($"Cannot read template metadata. Fix the template's host configuration and retry. {ex.Message}", ex, isUserError: true);
+            throw new GracefulException(
+                $"Template metadata is invalid. Update or reinstall the workload or template package that provides it, or contact its publisher. {ex.Message}",
+                ex, isUserError: true);
         }
         catch (IOException ex)
         {
@@ -93,7 +95,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         else if (items.Length == 0)
         {
             _interaction.WriteHint(string.IsNullOrEmpty(filter)
-                ? "No templates found. Install a workload or run 'func templates install <package-id>'."
+                ? "No templates found. Run 'func workload install <id>' or 'func templates install <package-id>'."
                 : $"No templates match '{filter}'. Run 'func templates list' to see all installed templates.");
         }
         else

@@ -453,7 +453,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         else
         {
             _interaction.Lines.Single().Should().Contain("No templates found")
-                .And.Contain("workload").And.Contain("func templates install <package-id>");
+                .And.Contain("func workload install <id>").And.Contain("func templates install <package-id>");
         }
     }
 
@@ -609,7 +609,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
-        error.Message.Should().Contain(TemplateFixtures.ItemTemplateIdentity).And.Contain("host configuration");
+        error.Message.Should().Contain("Update or reinstall").And.Contain("contact its publisher")
+            .And.Contain(TemplateFixtures.ItemTemplateIdentity).And.Contain(templateRoot).And.Contain("func.host.json");
         error.InnerException.Should().BeOfType<JsonException>();
     }
 

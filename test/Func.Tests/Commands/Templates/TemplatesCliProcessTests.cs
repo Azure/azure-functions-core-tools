@@ -92,7 +92,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         var result = await RunCliAsync(Path.Combine(_root, "help-home"), ["templates", "list", "--help"]);
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
-        result.StandardOutput.Should().Contain("default or json").And.Contain("Default: default (table)").And.NotContain("plain");
+        result.StandardOutput.Should().Contain("default (table) or json").And.NotContain("plain");
     }
 
     [Theory]
