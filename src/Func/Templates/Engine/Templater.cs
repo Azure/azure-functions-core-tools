@@ -127,6 +127,27 @@ internal sealed class Templater : IDisposable
         return (await manager.EvaluateConstraintsAsync([template.Template], cancellationToken)).Single().Result;
     }
 
+    /// <summary>
+    /// Lists project templates with an exact, case-insensitive short name before the language is known.
+    /// </summary>
+    public async Task<TemplateResolutionResult> ListProjectTemplatesByNameAsync(string name,
+        CancellationToken cancellationToken = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        IReadOnlyList<ITemplateMatchInfo> matches = await _packageManager.GetTemplatesAsync(
+            WellKnownSearchFilters.MatchesAllCriteria,
+            [WellKnownSearchFilters.TypeFilter("project")],
+            cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new TemplateResolutionResult(
+            [.. matches
+                .Where(match => match.Info.ShortNameList.Contains(name, StringComparer.OrdinalIgnoreCase))
+                .Select(match => (FuncTemplateInfo.Create(match.Info, _settings), match))]);
+    }
+
     public void Dispose()
     {
         if (_disposed)

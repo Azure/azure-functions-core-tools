@@ -112,7 +112,7 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
             int? result = null;
             var exception = await Record.ExceptionAsync(async () =>
             {
-                result = await command.Parse([directory, "--stack", "python", "--language", "python", "--force"])
+                result = await command.Parse(["--output", directory, "--stack", "python", "--language", "python", "--force"])
                     .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellationToken);
             });
             bool shouldClear = !stdoutInput || response == Response.Yes;

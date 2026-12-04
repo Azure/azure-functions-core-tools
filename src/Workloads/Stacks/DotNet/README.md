@@ -49,13 +49,13 @@ HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
 The bundled C# and F# project templates target `net10.0` by default:
 
 ```shell
-func init MyApp --stack dotnet --language fsharp
+func init --output MyApp --stack dotnet --language fsharp
 ```
 
 For C# projects, select .NET 11 explicitly:
 
 ```shell
-func init MyApp --stack dotnet --language csharp --target-framework net11.0
+func init --output MyApp --stack dotnet --language csharp --target-framework net11.0
 ```
 
 The bundled F# project template supports .NET 10 only. .NET project creation
