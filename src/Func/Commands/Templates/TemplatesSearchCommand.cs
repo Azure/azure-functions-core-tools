@@ -36,6 +36,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
                 result.AddError("A template name or short name is required.");
             }
         });
+        TemplatesCommand.RequireNamedValues(FormatOption);
         Arguments.Add(NameArgument);
         Options.Add(FormatOption);
     }

@@ -68,7 +68,8 @@ internal class TemplateSearch(IHttpClientFactory httpClientFactory, IOptions<Tem
         HttpClient client = _httpClientFactory.CreateClient(HttpClientName);
         try
         {
-            using HttpResponseMessage response = await client.GetAsync(indexUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+            // Buffer the body so HttpClient.Timeout also covers a server that stalls after sending headers.
+            using HttpResponseMessage response = await client.GetAsync(indexUri, HttpCompletionOption.ResponseContentRead, cancellationToken);
             if (!response.IsSuccessStatusCode)
             {
                 throw new TemplateSearchException(

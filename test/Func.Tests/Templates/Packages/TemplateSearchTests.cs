@@ -209,6 +209,9 @@ public sealed class TemplateSearchTests
     [InlineData(
         """{ "Version": "2.0", "TemplatePackages": [ { "Name": "A", "Templates": [ { "Identity": "T", "identity": "U", "Name": "T", "ShortNameList": "t" } ] } ] }""",
         "duplicate property")]
+    [InlineData("""{ "Version": "2.0", "TemplatePackages": [], "Metadata": { "x": 1, "X": 2 } }""", "duplicate property")]
+    [InlineData("""{ "Version": "2.0", "TemplatePackages": [ { "Name": "A", "Templates": [], "Extra": [ { "y": 1, "Y": 2 } ] } ] }""", "duplicate property")]
+    [InlineData("""{ "Version": "2.0", "TemplatePackages": [ { "Templates": [ { "z": 1, "Z": 2 } ] } ] }""", "duplicate property")]
     public async Task ReadAsync_RejectsUnsupportedOrMalformedIndex(string json, string message)
     {
         Func<Task> act = () => ReadIndexAsync(json);
@@ -326,6 +329,17 @@ public sealed class TemplateSearchTests
     }
 
     [Fact]
+    public async Task SearchAsync_StalledBodyAfterHeadersTimesOut()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StalledStream()) });
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler, TimeSpan.FromMilliseconds(200))
+            .SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowAsync<TemplateSearchException>()).Which.Message.Should().Contain("Timed out");
+    }
+
+    [Fact]
     public async Task SearchAsync_DuplicatePropertyIndexIsWrapped()
     {
         var handler = new StubHttpMessageHandler((_, _) => Json("""{ "Version": "2.0", "VERSION": "2.0", "TemplatePackages": [] }"""));
@@ -372,10 +386,53 @@ public sealed class TemplateSearchTests
 
     private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
-    private static TemplateSearch CreateSearch(string? indexUrl, HttpMessageHandler handler)
+    private static TemplateSearch CreateSearch(string? indexUrl, HttpMessageHandler handler, TimeSpan? timeout = null)
     {
         var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(TemplateSearch.HttpClientName).Returns(_ => new HttpClient(handler, disposeHandler: false));
+        factory.CreateClient(TemplateSearch.HttpClientName).Returns(_ =>
+        {
+            var client = new HttpClient(handler, disposeHandler: false);
+            if (timeout is { } value)
+            {
+                client.Timeout = value;
+            }
+
+            return client;
+        });
         return new TemplateSearch(factory, Options.Create(new TemplateSearchOptions { IndexUrl = indexUrl }), NullLogger<TemplateSearch>.Instance);
+    }
+
+    private sealed class StalledStream : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

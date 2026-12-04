@@ -34,6 +34,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         Arguments.Add(FilterArgument);
+        TemplatesCommand.RequireNamedValues(FormatOption);
         Options.Add(FormatOption);
     }
 

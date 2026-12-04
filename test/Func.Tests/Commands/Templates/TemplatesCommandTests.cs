@@ -853,6 +853,20 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         result.Errors.Should().ContainSingle().Which.Message.Should().Contain("yaml");
     }
 
+    [Theory]
+    [InlineData("search", "timer", "--format", "1")]
+    [InlineData("search", "timer", "--format=0")]
+    [InlineData("list", "--format", "1")]
+    [InlineData("list", "--format=-1")]
+    public void Format_NumericValuesAreRejectedByParser(params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = root.Parse(["templates", .. args]);
+
+        result.Errors.Should().ContainSingle().Which.Message.Should().Contain("Use one of:").And.Contain("json");
+    }
+
     [Fact]
     public async Task Search_NoMatchesWarnsAndSucceeds()
     {

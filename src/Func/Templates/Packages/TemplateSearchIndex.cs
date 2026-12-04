@@ -49,11 +49,11 @@ internal sealed class TemplateSearchIndex
 
         try
         {
+            EnsureUniquePropertyNames(root);
             return Parse(root);
         }
         catch (ArgumentException ex)
         {
-            // JsonObject materializes its properties lazily on first access and rejects duplicate (case-insensitive) names then.
             throw new InvalidDataException("The index contains a duplicate property name.", ex);
         }
     }
@@ -72,6 +72,39 @@ internal sealed class TemplateSearchIndex
             .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t.PackageId, StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t.Identity, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>
+    /// Materializes every object, including ones the parser ignores, so duplicate property names are always rejected.
+    /// </summary>
+    /// <remarks>
+    /// JsonObject reads its properties lazily and throws <see cref="ArgumentException"/> for duplicates only when first accessed.
+    /// </remarks>
+    private static void EnsureUniquePropertyNames(JsonNode? root)
+    {
+        Stack<JsonNode> pending = [];
+        if (root is not null)
+        {
+            pending.Push(root);
+        }
+
+        while (pending.TryPop(out JsonNode? node))
+        {
+            IEnumerable<JsonNode?> children = node switch
+            {
+                JsonObject obj => obj.Select(p => p.Value),
+                JsonArray array => array,
+                _ => [],
+            };
+
+            foreach (JsonNode? child in children)
+            {
+                if (child is not null)
+                {
+                    pending.Push(child);
+                }
+            }
+        }
     }
 
     private static TemplateSearchIndex Parse(JsonNode? root)
