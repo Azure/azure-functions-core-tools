@@ -10,7 +10,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload list [--all-versions|-a] [--format table|json] [--verbose]</c>.
+/// <c>func workload list [--all-versions|-a] [--format default|json] [--verbose]</c>.
 /// Default view is a compact 3-column table (Alias, Display Name, Version)
 /// showing only the loaded version per workload. <c>--verbose</c> switches
 /// to the same definition-list "card" layout as <c>func workload search</c>
@@ -34,7 +34,7 @@ internal sealed class WorkloadListCommand : FuncCliCommand
 
     public Option<WorkloadListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output mode: table or json. Default: table.",
+        Description = "Output mode: default or json. Default: default (table).",
     };
 
     public WorkloadListCommand(IInteractionService interaction, IWorkloadProvider workloads, IWorkloadStore store)
@@ -363,7 +363,7 @@ internal sealed class WorkloadListCommand : FuncCliCommand
 
     internal enum WorkloadListFormat
     {
-        Table,
+        Default,
         Json,
     }
 }

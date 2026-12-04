@@ -22,7 +22,7 @@ internal sealed class ProfileListCommand : FuncCliCommand
 
     public Option<ProfileListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output mode: table or json. Default: table."
+        Description = "Output mode: default or json. Default: default (table)."
     };
 
     private readonly IInteractionService _interaction;
@@ -191,7 +191,7 @@ internal sealed class ProfileListCommand : FuncCliCommand
 
     internal enum ProfileListFormat
     {
-        Table,
+        Default,
         Json,
     }
 }

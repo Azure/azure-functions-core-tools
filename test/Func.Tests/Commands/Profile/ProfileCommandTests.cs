@@ -114,7 +114,7 @@ public sealed class ProfileCommandTests : IDisposable
     public async Task List_BundledRegistry_IncludesAllHostingProfiles(bool json)
     {
         ProfileListCommand command = CreateListCommand(ProjectOptions(), new BuiltInProfileSource(new ProfileDocumentParser()));
-        string[] args = ["--source", "built-in", "--format", json ? "json" : "table", _tempDir];
+        string[] args = ["--source", "built-in", "--format", json ? "json" : "default", _tempDir];
         string[] expectedNames =
         [
             "flex", "linux-consumption", "linux-dedicated",

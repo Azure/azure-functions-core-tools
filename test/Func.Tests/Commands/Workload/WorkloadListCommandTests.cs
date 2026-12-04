@@ -340,11 +340,11 @@ public class WorkloadListCommandTests
     }
 
     [Fact]
-    public async Task List_FormatTable_RendersTable()
+    public async Task List_FormatDefault_IsCaseInsensitiveAndRendersTable()
     {
         var cmd = new WorkloadListCommand(_interaction, Provider(NewInfo("Python", "Pkg.Python", "1.0.0", ["python"])), Substitute.For<IWorkloadStore>());
 
-        int exit = await InvokeAsync(cmd, "--format", "TABLE");
+        int exit = await InvokeAsync(cmd, "--format", "DEFAULT");
 
         exit.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.StartsWith("TABLE:"));

@@ -48,7 +48,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
 
     public Option<WorkloadSearchFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output mode: cards or json. Default: cards.",
+        Description = "Output mode: default or json. Default: default (cards).",
     };
 
     public Option<bool> StackOption { get; } = new("--stack")
@@ -223,7 +223,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
 
     internal enum WorkloadSearchFormat
     {
-        Cards,
+        Default,
         Json,
     }
 }

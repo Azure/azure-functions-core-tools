@@ -60,7 +60,7 @@
 #### `func workload list`
 
 ```
-func workload list [--all-versions|-a] [--format table|json]
+func workload list [--all-versions|-a] [--format default|json]
 ```
 
 Lists installed workloads with id, version, kind (`workload`,
@@ -72,14 +72,15 @@ Lists installed workloads with id, version, kind (`workload`,
   - Lists every installed version of every workload. Default: only the
     loaded version per workload is shown (the highest installed semver,
     see §6.2).
-- `--format table|json`
-  - Selects the output mode. `table` (default) is the human-readable
-    view; `json` emits machine-readable JSON. Use `json` for scripting.
+- `--format default|json`
+  - Selects the output mode. `default` (the default) is the command's
+    human-readable table; `json` emits machine-readable JSON. Use `json`
+    for scripting.
 
 #### `func workload search`
 
 ```
-func workload search [<query>] [--source <path>] [--include-prereleases] [--format cards|json]
+func workload search [<query>] [--source <path>] [--include-prereleases] [--format default|json]
 ```
 
 Searches the configured workload catalog (NuGet feed by default) and
@@ -98,9 +99,9 @@ returns id, latest version, and description for matching packages.
     configured default catalog.
 - `--include-prereleases`
   - Includes pre-release versions in the results. Default: stable only.
-- `--format cards|json`
-  - Selects the output mode. `cards` (default) is the human-readable
-    view; `json` emits machine-readable JSON.
+- `--format default|json`
+  - Selects the output mode. `default` (the default) is the command's
+    human-readable cards; `json` emits machine-readable JSON.
 
 #### `func workload install`
 
