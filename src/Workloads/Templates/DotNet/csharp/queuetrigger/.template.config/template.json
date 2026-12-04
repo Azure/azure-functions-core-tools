@@ -1,17 +1,18 @@
 {
   "$schema": "http://json.schemastore.org/template",
   "author": "Microsoft",
-  "classifications": [ "Azure Functions", "Blob" ],
-  "identity": "Azure.Functions.Cli.DotNet.EventGridBlobTrigger.CSharp",
-  "name": "Azure Functions Blob trigger using Event Grid (C#)",
-  "description": "A Blob Storage trigger that uses Event Grid notifications to run when a blob is added or updated.",
-  "shortName": "eventgridblobtrigger",
+  "classifications": [ "Azure Functions", "Queue" ],
+  "identity": "Azure.Functions.Cli.DotNet.QueueTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.QueueTrigger",
+  "name": "Azure Functions Queue trigger (C#)",
+  "description": "A Queue Storage trigger that runs when a message is added to a queue.",
+  "shortName": "queuetrigger",
   "tags": {
     "language": "C#",
     "stack": "dotnet",
     "type": "item"
   },
-  "sourceName": "EventGridBlobFunction",
+  "sourceName": "QueueFunction",
   "symbols": {
     "namespace": {
       "type": "parameter",
@@ -27,30 +28,30 @@
       "description": "The app setting that contains the storage connection.",
       "replaces": "ConnectionValue"
     },
-    "Path": {
+    "QueueName": {
       "type": "parameter",
       "datatype": "string",
-      "defaultValue": "samples-workitems",
-      "description": "The blob container to monitor.",
-      "replaces": "PathValue"
+      "defaultValue": "myqueue-items",
+      "description": "The queue to monitor.",
+      "replaces": "QueueNameValue"
     }
   },
   "primaryOutputs": [
-    { "path": "EventGridBlobFunction.cs" }
+    { "path": "QueueFunction.cs" }
   ],
   "postActions": [
     {
-      "description": "Add the Blob Storage extension package.",
+      "description": "Add the Queue Storage extension package.",
       "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
       "continueOnError": false,
       "args": {
         "referenceType": "package",
-        "reference": "Microsoft.Azure.Functions.Worker.Extensions.Storage.Blobs",
-        "version": "6.8.2",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues",
+        "version": "5.5.5",
         "projectFileExtensions": ".csproj"
       },
       "manualInstructions": [
-        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Storage.Blobs version 6.8.2 to your .csproj." }
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues version 5.5.5 to your .csproj." }
       ]
     }
   ]

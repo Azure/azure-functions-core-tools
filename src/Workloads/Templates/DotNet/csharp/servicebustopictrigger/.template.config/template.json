@@ -3,6 +3,7 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Service Bus" ],
   "identity": "Azure.Functions.Cli.DotNet.ServiceBusTopicTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.ServiceBusTopicTrigger",
   "name": "Azure Functions Service Bus topic trigger (C#)",
   "description": "A Service Bus trigger that runs when a message is published to a topic subscription.",
   "shortName": "servicebustopictrigger",

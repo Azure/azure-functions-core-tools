@@ -3,6 +3,7 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Service Bus" ],
   "identity": "Azure.Functions.Cli.DotNet.ServiceBusQueueTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.ServiceBusQueueTrigger",
   "name": "Azure Functions Service Bus queue trigger (C#)",
   "description": "A Service Bus trigger that runs when a message is added to a queue.",
   "shortName": "servicebusqueuetrigger",

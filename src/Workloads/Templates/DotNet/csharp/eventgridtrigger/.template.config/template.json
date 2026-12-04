@@ -3,6 +3,7 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Event Grid" ],
   "identity": "Azure.Functions.Cli.DotNet.EventGridTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.EventGridTrigger",
   "name": "Azure Functions Event Grid trigger (C#)",
   "description": "An Event Grid trigger that runs when an event is delivered.",
   "shortName": "eventgridtrigger",

@@ -3,6 +3,7 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Cosmos DB" ],
   "identity": "Azure.Functions.Cli.DotNet.CosmosDBTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.CosmosDBTrigger",
   "name": "Azure Functions Cosmos DB trigger (C#)",
   "description": "An Azure Cosmos DB trigger that runs when documents change in a container.",
   "shortName": "cosmosdbtrigger",

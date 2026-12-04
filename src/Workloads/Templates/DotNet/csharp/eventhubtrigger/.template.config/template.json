@@ -3,6 +3,7 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Event Hubs" ],
   "identity": "Azure.Functions.Cli.DotNet.EventHubTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.EventHubTrigger",
   "name": "Azure Functions Event Hubs trigger (C#)",
   "description": "An Event Hubs trigger that runs when events are received.",
   "shortName": "eventhubtrigger",
