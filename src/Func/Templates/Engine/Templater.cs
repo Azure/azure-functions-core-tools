@@ -30,24 +30,18 @@ internal sealed class Templater : IDisposable
     /// <param name="context">The current command context.</param>
     /// <param name="settingsLocation">The engine settings directory.</param>
     /// <param name="components">The components to register with the engine.</param>
-    /// <param name="forUpdateCheck">Whether to avoid creating template storage for an update check.</param>
     public Templater(
-        TemplateEngineContext context, string settingsLocation, IReadOnlyList<ICoreTemplateComponent> components, bool forUpdateCheck = false)
+        TemplateEngineContext context, string settingsLocation, IReadOnlyList<ICoreTemplateComponent> components)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsLocation);
         ArgumentNullException.ThrowIfNull(components);
 
         Context = context;
-        FuncTemplateEngineHost host = new(context, components);
-        if (forUpdateCheck)
-        {
-            // The managed provider creates these directories even when only reading its inventory.
-            host.VirtualizeDirectory(host.FileSystem.DirectoryExists(settingsLocation)
-                ? Path.Combine(settingsLocation, "packages") : settingsLocation);
-        }
-
-        _settings = new(host, settingsLocation: settingsLocation, environment: new TemplateEngineEnvironment());
+        _settings = new(
+            new FuncTemplateEngineHost(context, components),
+            settingsLocation: settingsLocation,
+            environment: new TemplateEngineEnvironment());
         _packageManager = new(_settings);
     }
 
@@ -332,10 +326,7 @@ internal sealed class Templater : IDisposable
         CheckUpdateResult check;
         try
         {
-            // The provider persists package metadata during a check, even when no update is applied.
-            check = checkOnly
-                ? (await package.Installer.GetLatestVersionAsync([package], package.ManagedProvider, cancellationToken)).Single()
-                : (await package.ManagedProvider.GetLatestVersionsAsync([package], cancellationToken)).Single();
+            check = (await package.ManagedProvider.GetLatestVersionsAsync([package], cancellationToken)).Single();
         }
         catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
         {

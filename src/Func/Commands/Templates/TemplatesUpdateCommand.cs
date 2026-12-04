@@ -45,7 +45,7 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
         bool anyFailed = false;
         try
         {
-            using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()), forUpdateCheck: checkOnly);
+            using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
             await foreach (TemplatePackageUpdateResult result in templater.UpdatePackagesAsync(
                 parseResult.GetValue(PackageArgument), cancellationToken, checkOnly))
             {

@@ -25,10 +25,10 @@ internal sealed class TemplaterFactory(
     private readonly IFuncTemplateComponentProvider _componentProvider = componentProvider
         ?? throw new ArgumentNullException(nameof(componentProvider));
 
-    public Templater Create(TemplateEngineContext context, bool forUpdateCheck = false)
+    public Templater Create(TemplateEngineContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
         string settingsLocation = Path.Combine(_configurationPaths.Home, SettingsDirectoryName);
-        return new Templater(context, settingsLocation, _componentProvider.Get(), forUpdateCheck);
+        return new Templater(context, settingsLocation, _componentProvider.Get());
     }
 }
