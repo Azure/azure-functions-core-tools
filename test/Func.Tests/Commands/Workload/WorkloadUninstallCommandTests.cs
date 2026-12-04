@@ -8,6 +8,7 @@ using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 
 namespace Azure.Functions.Cli.Tests.Commands.Workload;
 
@@ -44,6 +45,20 @@ public class WorkloadUninstallCommandTests
         exit.Should().Be(0);
         await _installer.Received(1).UninstallAsync("Test.Workload", "1.0.0", Arg.Any<CancellationToken>());
         _interaction.Lines.Should().Contain(l => l.StartsWith("SUCCESS:") && l.Contains("1.0.0"));
+    }
+
+    [Fact]
+    public async Task Uninstall_PackageBusy_ReportsUserError()
+    {
+        StubInstalled(("Test.Workload", "1.0.0"));
+        _installer.UninstallAsync("Test.Workload", "1.0.0", Arg.Any<CancellationToken>())
+            .ThrowsAsync(new WorkloadBusyException("Another Azure Functions CLI process is changing workload 'test.workload'.", new IOException()));
+
+        var cmd = NewCommand();
+        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(cmd, "Test.Workload")).Should().ThrowExactlyAsync<GracefulException>()).Which;
+
+        ex.IsUserError.Should().BeTrue();
+        ex.Message.Should().Contain("Another Azure Functions CLI process");
     }
 
     [Fact]

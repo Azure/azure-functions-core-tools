@@ -2,6 +2,9 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.IO.Compression;
+using System.Runtime.Loader;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text.Json;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
@@ -20,13 +23,14 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     private readonly IWorkloadStore _store = Substitute.For<IWorkloadStore>();
     private readonly IWorkloadMetadataReader _metadataReader = Substitute.For<IWorkloadMetadataReader>();
     private readonly IWorkloadPaths _paths;
+    private readonly FileWorkloadPackageLock _packageLock = new();
     private readonly WorkloadDeploymentService _deploymentService;
 
     public WorkloadDeploymentServiceTests()
     {
         _paths = new WorkloadPathsOptions(Path.Combine(_root, ".azure-functions"));
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        _deploymentService = new WorkloadDeploymentService(_paths, _store, _metadataReader);
+        _deploymentService = new WorkloadDeploymentService(_paths, _store, _metadataReader, _packageLock);
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
@@ -203,7 +207,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_ReplacementExtractsAllPayloadExceptNuGetBookkeeping(bool update)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
         WorkloadInstallResult installed = await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata(null)),
             _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -270,7 +274,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_PersistsTemplateRootOnInstallAndReplacement(bool reinstall, string? initialRoot, string? newRoot)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
         WorkloadMetadata initialMetadata = TemplateMetadata(initialRoot);
         InspectedWorkloadPackage initial = Package("1.0.0", initialMetadata, includeTemplates: true);
         WorkloadInstallResult installed = await deployment.InstallAsync(
@@ -328,7 +332,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_PackageEntryEscapesStaging_LeavesExistingInstallIntact(bool update, string entryPath)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
         WorkloadInstallResult installed = await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true),
             _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -363,7 +367,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_InvalidTemplateRoot_DoesNotMutateRegistry(bool update)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
         InspectedWorkloadPackage initial = Package("1.0.0", TemplateMetadata("templates"));
         WorkloadInstallResult installed = await deployment.InstallAsync(
             initial, _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -389,7 +393,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_ChangedTemplateRootSinceInspection_DoesNotMutateRegistry(bool update)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
         WorkloadInstallResult installed = await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata("templates/original")),
             _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -417,7 +421,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task InstallAsync_DifferentRegistryTemplateRoot_ReusesInstalledPayload(string? registeredRoot)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
         InspectedWorkloadPackage package = Package("1.0.0", TemplateMetadata("templates/current"));
         await deployment.InstallAsync(
             package, _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -471,6 +475,280 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
                 cancellationToken: TestContext.Current.CancellationToken);
 
         result.Should().BeSameAs(newer);
+    }
+
+    [Fact]
+    public async Task InstallAsync_ForcedReinstallWhileInstalledAssemblyIsLoaded_ReplacesPayload()
+    {
+        string home = Directory.CreateTempSubdirectory("workload-loaded-").FullName;
+        WorkloadPathsOptions paths = new(Path.Combine(home, ".azure-functions"));
+        WorkloadStore store = new(paths);
+        WorkloadDeploymentService deployment = new(paths, store, new WorkloadMetadataReader(), _packageLock);
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates/initial"), includeTemplates: true),
+            _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string installPath = installed.Entry.PackageRoot;
+        string loadedAssemblyPath = Path.Combine(installPath, "Loaded.dll");
+        File.Copy(typeof(NuGetVersion).Assembly.Location, loadedAssemblyPath);
+        AssemblyLoadContext? loadContext = LoadAssembly(loadedAssemblyPath);
+        if (OperatingSystem.IsWindows())
+        {
+            FluentActions.Invoking(() => File.Delete(loadedAssemblyPath))
+                .Should().Throw<UnauthorizedAccessException>("the reinstall must run while Windows holds the assembly lock");
+        }
+
+        try
+        {
+            WorkloadInstallResult result = await deployment.InstallAsync(
+                Package("1.0.0", TemplateMetadata("templates/reinstalled"), includeTemplates: true),
+                _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            result.AlreadyInstalled.Should().BeFalse();
+            File.ReadAllText(Path.Combine(installPath, "templates", "reinstalled", "template.txt")).Should().Be("1.0.0");
+            Directory.Exists(Path.Combine(installPath, "templates", "initial")).Should().BeFalse();
+            File.Exists(loadedAssemblyPath).Should().BeFalse();
+            Directory.EnumerateDirectories(Path.GetDirectoryName(installPath)!, ".replacing-*")
+                .Should().BeEmpty("the previous install is discarded once its replacement commits");
+            (await store.GetWorkloadsAsync(TestContext.Current.CancellationToken))
+                .Should().ContainSingle().Which.TemplateRoot.Should().Be("templates/reinstalled");
+        }
+        finally
+        {
+            WeakReference unloaded = new(loadContext);
+            loadContext.Unload();
+            loadContext = null;
+            ReleaseAndDelete(unloaded, home);
+        }
+    }
+
+    [Fact]
+    public async Task InstallAsync_ForcedReinstallCannotMoveReplacement_RestoresPreviousInstall()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows blocks moving a directory that contains an open file.");
+        WorkloadStore store = new(_paths);
+        WorkloadMetadataReader metadataReader = new();
+        WorkloadInstallResult installed = await new WorkloadDeploymentService(_paths, store, metadataReader, _packageLock).InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates/initial"), includeTemplates: true),
+            _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string installPath = installed.Entry.PackageRoot;
+        byte[] registryBefore = await File.ReadAllBytesAsync(_paths.WorkloadRegistryPath, TestContext.Current.CancellationToken);
+        FileStream? stagedFileLock = null;
+        IWorkloadMetadataReader lockingReader = Substitute.For<IWorkloadMetadataReader>();
+        lockingReader.Read(Arg.Any<string>()).Returns(call =>
+        {
+            string stagingPath = call.Arg<string>();
+            WorkloadMetadata metadata = metadataReader.Read(stagingPath);
+            stagedFileLock = new FileStream(Path.Combine(stagingPath, "workload.json"), FileMode.Open, FileAccess.Read, FileShare.Read);
+            return metadata;
+        });
+        WorkloadDeploymentService deployment = new(_paths, store, lockingReader, _packageLock);
+
+        try
+        {
+            Func<Task> act = () => deployment.InstallAsync(
+                Package("1.0.0", TemplateMetadata("templates/reinstalled"), includeTemplates: true),
+                _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            await act.Should().ThrowAsync<IOException>();
+        }
+        finally
+        {
+            stagedFileLock?.Dispose();
+        }
+
+        stagedFileLock.Should().NotBeNull("the failure must come from moving the staged replacement");
+        File.ReadAllText(Path.Combine(installPath, "templates", "initial", "template.txt")).Should().Be("1.0.0");
+        Directory.Exists(Path.Combine(installPath, "templates", "reinstalled")).Should().BeFalse();
+        Directory.EnumerateDirectories(Path.GetDirectoryName(installPath)!, ".replac*").Should().BeEmpty();
+        (await File.ReadAllBytesAsync(_paths.WorkloadRegistryPath, TestContext.Current.CancellationToken))
+            .Should().Equal(registryBefore);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deployment_LeftoverReplacedDirectories_AreRemovedWithoutTouchingVersionDirectories(bool uninstall)
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
+        string packageDirectory = Path.GetDirectoryName(_paths.GetInstallDirectory("example.workload", "1.0.0"))!;
+        string leftover = Path.Combine(packageDirectory, ".replaced-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(leftover);
+        File.WriteAllText(Path.Combine(leftover, "Old.dll"), "old");
+        string lookalikeVersion = _paths.GetInstallDirectory("example.workload", "0.9.0-preview.replaced-1");
+        Directory.CreateDirectory(lookalikeVersion);
+        File.WriteAllText(Path.Combine(lookalikeVersion, "workload.json"), "{}");
+
+        await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        if (uninstall)
+        {
+            Directory.CreateDirectory(leftover);
+            await deployment.UninstallAsync("example.workload", "1.0.0", WorkloadOwnershipKind.Explicit, TestContext.Current.CancellationToken);
+        }
+
+        Directory.Exists(leftover).Should().BeFalse();
+        File.Exists(Path.Combine(lookalikeVersion, "workload.json")).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deployment_InterruptedReplacement_IsRestoredBeforeTheNextPackageChange(bool replacementPartiallyMoved)
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates/initial"), includeTemplates: true),
+            _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string installPath = installed.Entry.PackageRoot;
+        string packageDirectory = Path.GetDirectoryName(installPath)!;
+        Directory.Move(installPath, Path.Combine(packageDirectory, ".replacing-" + Guid.NewGuid().ToString("N") + "-1.0.0"));
+        if (replacementPartiallyMoved)
+        {
+            Directory.CreateDirectory(installPath);
+            File.WriteAllText(Path.Combine(installPath, "partial.txt"), "interrupted");
+        }
+
+        await deployment.InstallAsync(
+            Package("2.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        File.ReadAllText(Path.Combine(installPath, "templates", "initial", "template.txt")).Should().Be("1.0.0");
+        File.Exists(Path.Combine(installPath, "partial.txt")).Should().BeFalse();
+        Directory.EnumerateDirectories(packageDirectory, ".replac*").Should().BeEmpty();
+        string[] expectedVersions = ["1.0.0", "2.0.0"];
+        (await store.GetWorkloadsAsync(TestContext.Current.CancellationToken))
+            .Select(entry => entry.PackageVersion).Should().BeEquivalentTo(expectedVersions);
+    }
+
+    [Fact]
+    public async Task InstallAsync_AnotherProcessIsReplacingThePackage_WaitsForItsLockBeforeChangingThePackage()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService firstProcess = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
+        WorkloadInstallResult installed = await firstProcess.InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates/initial"), includeTemplates: true),
+            _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string installPath = installed.Entry.PackageRoot;
+        string packageDirectory = Path.GetDirectoryName(installPath)!;
+        TaskCompletionSource lockRequested = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        IWorkloadPackageLock observedLock = Substitute.For<IWorkloadPackageLock>();
+        observedLock.AcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            lockRequested.TrySetResult();
+            return _packageLock.AcquireAsync(call.Arg<string>(), call.Arg<CancellationToken>());
+        });
+        WorkloadDeploymentService secondProcess = new(_paths, store, new WorkloadMetadataReader(), observedLock);
+        string previousPath = Path.Combine(packageDirectory, ".replacing-" + Guid.NewGuid().ToString("N") + "-1.0.0");
+        Task<WorkloadInstallResult> secondInstall;
+
+        // The first process holds the package lock between renaming its previous install aside and restoring it.
+        using (await _packageLock.AcquireAsync(packageDirectory, TestContext.Current.CancellationToken))
+        {
+            Directory.Move(installPath, previousPath);
+            secondInstall = secondProcess.InstallAsync(
+                Package("2.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+                cancellationToken: TestContext.Current.CancellationToken);
+            await lockRequested.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+            secondInstall.IsCompleted.Should().BeFalse("the second process must wait for the package lock");
+            File.ReadAllText(Path.Combine(previousPath, "templates", "initial", "template.txt")).Should().Be("1.0.0");
+            Directory.Move(previousPath, installPath);
+        }
+
+        await secondInstall.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        File.ReadAllText(Path.Combine(installPath, "templates", "initial", "template.txt")).Should().Be("1.0.0");
+        Directory.Exists(_paths.GetInstallDirectory("example.workload", "2.0.0")).Should().BeTrue();
+        Directory.EnumerateDirectories(packageDirectory, ".replac*").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task UninstallAsync_CannotListPackageDirectoryForSweep_StillSucceeds()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Denying directory listing uses Windows ACLs.");
+            return;
+        }
+
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), _packageLock);
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        DirectoryInfo packageDirectory = new(Path.GetDirectoryName(installed.Entry.PackageRoot)!);
+        FileSystemAccessRule denyListing = new(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+        DirectorySecurity security = packageDirectory.GetAccessControl();
+        security.AddAccessRule(denyListing);
+        packageDirectory.SetAccessControl(security);
+
+        try
+        {
+            FluentActions.Invoking(() => Directory.EnumerateDirectories(packageDirectory.FullName).ToList())
+                .Should().Throw<UnauthorizedAccessException>("the sweep must hit a listing failure");
+
+            bool removed = await deployment.UninstallAsync(
+                installed.Entry.PackageId, installed.Entry.PackageVersion, WorkloadOwnershipKind.Explicit, TestContext.Current.CancellationToken);
+
+            removed.Should().BeTrue();
+            (await store.GetWorkloadsAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        }
+        finally
+        {
+            security.RemoveAccessRule(denyListing);
+            packageDirectory.SetAccessControl(security);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Deployment_SupersededPayloadWithLoadedAssembly_LeavesNoPartialVersionDirectory(bool uninstall)
+    {
+        string home = Directory.CreateTempSubdirectory("workload-loaded-").FullName;
+        WorkloadPathsOptions paths = new(Path.Combine(home, ".azure-functions"));
+        WorkloadStore store = new(paths);
+        WorkloadDeploymentService deployment = new(paths, store, new WorkloadMetadataReader(), _packageLock);
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string oldPath = installed.Entry.PackageRoot;
+        string loadedAssemblyPath = Path.Combine(oldPath, "Loaded.dll");
+        File.Copy(typeof(NuGetVersion).Assembly.Location, loadedAssemblyPath);
+        AssemblyLoadContext? loadContext = LoadAssembly(loadedAssemblyPath);
+
+        try
+        {
+            if (uninstall)
+            {
+                await deployment.UninstallAsync(
+                    installed.Entry.PackageId, installed.Entry.PackageVersion, WorkloadOwnershipKind.Explicit, TestContext.Current.CancellationToken);
+            }
+            else
+            {
+                await deployment.UpdateAsync(
+                    installed.Entry, Package("2.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null,
+                    cancellationToken: TestContext.Current.CancellationToken);
+                Directory.Exists(paths.GetInstallDirectory(installed.Entry.PackageId, "2.0.0")).Should().BeTrue();
+            }
+
+            Directory.Exists(oldPath).Should().BeFalse("a loaded superseded payload must not be left behind under its version name");
+        }
+        finally
+        {
+            WeakReference unloaded = new(loadContext);
+            loadContext.Unload();
+            loadContext = null;
+            ReleaseAndDelete(unloaded, home);
+        }
     }
 
     [Fact]
@@ -605,4 +883,30 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             Kind = WorkloadKind.Workload,
             RuntimeIdentifier = runtimeIdentifier,
         };
+
+    private static AssemblyLoadContext LoadAssembly(string assemblyPath)
+    {
+        AssemblyLoadContext context = new("loaded-workload", isCollectible: true);
+        context.LoadFromAssemblyPath(assemblyPath);
+        return context;
+    }
+
+    private static void ReleaseAndDelete(WeakReference unloadedContext, string directory)
+    {
+        for (int attempt = 0; unloadedContext.IsAlive && attempt < 10; attempt++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        try
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Unloading doesn't guarantee Windows has released the assembly image yet; leaving this test's own
+            // temp directory behind is preferable to failing an assertion-passing test during cleanup.
+        }
+    }
 }
