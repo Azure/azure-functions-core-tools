@@ -367,8 +367,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             cause = cause.InnerException;
         }
 
-        // The host repeats the worker's error once per restart attempt, joined with commas.
-        string? causeText = cause is null ? null : string.Join(", ", cause.Message.Split(',', StringSplitOptions.TrimEntries).Distinct());
+        string? causeText = cause?.Message;
         return causeText switch
         {
             null or "" => message,
