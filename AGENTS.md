@@ -223,7 +223,7 @@ we don't read app-style settings files.
 - Cover both success and failure paths; include argument-validation tests for
   public/`internal` APIs.
 - Prefer an in-memory filesystem for tests that read or write files; reuse existing
-  filesystem abstractions and test helpers. Use real disk when testing OS-specific
+  filesystem abstractions and test helpers. Allow real disk when testing OS-specific
   filesystem behavior or running external processes that require actual files.
 
 ### Error handling
