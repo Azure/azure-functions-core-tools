@@ -72,7 +72,7 @@ jobs:
               '`func version`'
           }
           else {
-              '`dotnet pack`, `func workload install`, `func workload list --json`, `func init`, `func run`, HTTP response and listener shutdown'
+              '`dotnet pack`, `func workload install`, `func workload list --format json`, `func init`, `func run`, HTTP response and listener shutdown'
           }
           $summary += "| $scenario | $checks | $outcome |"
       }

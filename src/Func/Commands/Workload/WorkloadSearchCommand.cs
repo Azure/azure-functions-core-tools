@@ -46,9 +46,9 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         Description = "Include prerelease versions in the results. Default: stable when running a stable CLI build, prerelease when running a prerelease CLI build.",
     };
 
-    public Option<bool> JsonOption { get; } = new("--json")
+    public Option<WorkloadSearchFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Emit machine-readable JSON instead of cards.",
+        Description = "Output mode: default or json. Default: default (cards).",
     };
 
     public Option<bool> StackOption { get; } = new("--stack")
@@ -66,7 +66,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         Arguments.Add(QueryArgument);
         Options.Add(SourceOption);
         Options.Add(IncludePrereleaseOption);
-        Options.Add(JsonOption);
+        Options.Add(FormatOption);
         Options.Add(StackOption);
     }
 
@@ -75,7 +75,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         string? query = parseResult.GetValue(QueryArgument);
         string? source = parseResult.GetValue(SourceOption);
         bool? includePrerelease = parseResult.GetValue(IncludePrereleaseOption);
-        bool json = parseResult.GetValue(JsonOption);
+        bool json = parseResult.GetValue(FormatOption) == WorkloadSearchFormat.Json;
         bool stackOnly = parseResult.GetValue(StackOption);
 
         bool effectivePrerelease = includePrerelease ?? _catalogOptions.IncludePrerelease;
@@ -219,5 +219,11 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         _interaction.WriteHint($"Showing {count} {(count == 1 ? "result" : "results")}.");
         _interaction.WriteHint("Run 'func workload install <package-id> --exact' to install a package by ID.");
         _interaction.WriteHint("When several versions or channels exist, pass --version (-v) to install a specific one.");
+    }
+
+    internal enum WorkloadSearchFormat
+    {
+        Default,
+        Json,
     }
 }

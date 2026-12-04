@@ -252,6 +252,19 @@ public class WorkloadSearchCommandTests
     }
 
     [Fact]
+    public async Task Search_FormatDefault_RendersCards()
+    {
+        StubSearch(Row("func.workload.python", "1.2.3"));
+
+        var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
+        int exit = await InvokeAsync(cmd, "--format", "default");
+
+        exit.Should().Be(0);
+        _interaction.Lines.Should().Contain(l => l.StartsWith("Version:") && l.EndsWith("1.2.3"));
+        _interaction.Lines.Should().NotContain(l => l.StartsWith("JSON:"));
+    }
+
+    [Fact]
     public async Task Search_JsonOption_EmitsJsonAndSkipsCards()
     {
         StubSearch(
@@ -264,7 +277,7 @@ public class WorkloadSearchCommandTests
                 Source: _stubSource));
 
         var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
-        int exit = await InvokeAsync(cmd, "--json");
+        int exit = await InvokeAsync(cmd, "--format", "json");
 
         exit.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.StartsWith("JSON:"));
@@ -274,6 +287,19 @@ public class WorkloadSearchCommandTests
         jsonLine.Should().Contain("\"packageId\":\"func.workload.python\"");
         jsonLine.Should().Contain("\"latestVersion\":\"1.2.3\"");
         jsonLine.Should().Contain("\"aliases\":[\"python\"]");
+    }
+
+    [Fact]
+    public void Search_InvalidFormat_IsRejectedByParser()
+    {
+        var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
+        var root = new RootCommand();
+        root.Subcommands.Add(cmd);
+
+        ParseResult result = root.Parse(["search", "--format", "cards"]);
+
+        result.Errors.Should().ContainSingle();
+        result.Errors[0].Message.Should().Contain("cards");
     }
 
     [Fact]

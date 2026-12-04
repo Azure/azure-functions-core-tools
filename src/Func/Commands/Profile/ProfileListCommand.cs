@@ -20,9 +20,9 @@ internal sealed class ProfileListCommand : FuncCliCommand
         Description = "Comma-separated profile sources to include: project, user, built-in."
     };
 
-    public Option<bool> JsonOption { get; } = new("--json")
+    public Option<ProfileListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Emit machine-readable JSON."
+        Description = "Output mode: default or json. Default: default (table)."
     };
 
     private readonly IInteractionService _interaction;
@@ -39,14 +39,14 @@ internal sealed class ProfileListCommand : FuncCliCommand
 
         AddPathArgument();
         Options.Add(SourceOption);
-        Options.Add(JsonOption);
+        Options.Add(FormatOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
         string? sourceValue = parseResult.GetValue(SourceOption);
-        bool json = parseResult.GetValue(JsonOption);
+        bool json = parseResult.GetValue(FormatOption) == ProfileListFormat.Json;
 
         ProfileListResult result;
         try
@@ -188,4 +188,10 @@ internal sealed class ProfileListCommand : FuncCliCommand
     private sealed record ProfileListProject(IReadOnlyList<string> Profiles, string? DefaultProfile);
 
     private sealed record ProfileListRow(string Name, string Source, string HostVersion, string ExtensionBundleVersion, string Status);
+
+    internal enum ProfileListFormat
+    {
+        Default,
+        Json,
+    }
 }
