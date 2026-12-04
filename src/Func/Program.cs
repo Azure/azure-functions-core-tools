@@ -84,7 +84,8 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
         allowAdvisories = !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
             && !SetupCommand.ShouldSuppressAdvisories(commandParseResult)
-            && !TemplatesListCommand.ShouldSuppressAdvisories(commandParseResult);
+            && !TemplatesListCommand.ShouldSuppressAdvisories(commandParseResult)
+            && !TemplatesSearchCommand.ShouldSuppressAdvisories(commandParseResult);
         if (allowAdvisories)
         {
             versionCheckTask = VersionChecker.CheckForUpdateAsync(cts.Token);

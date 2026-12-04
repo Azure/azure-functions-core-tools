@@ -1,33 +1,438 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Net;
+using System.Text;
 using Azure.Functions.Cli.Templates.Packages;
+using Azure.Functions.Cli.Tests.Update;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.Packages;
 
 public sealed class TemplateSearchTests
 {
-    [Theory]
-    [InlineData(null)]
-    [InlineData("http")]
-    public async Task SearchAsync_StubReportsUnavailableInsteadOfReturningEmptyResults(string? query)
+    private const string IndexUrl = "https://cdn.test/templates/searchCacheV2.json";
+
+    // The Functions index shape: the dotnet new search cache v2.0 format plus a template Stacks list. Optional properties may be omitted.
+    private const string Index = """
+        {
+          "TemplatePackages": [
+            {
+              "Name": "Azure.Functions.Templates.Core",
+              "Version": "2.0.1",
+              "Templates": [
+                {
+                  "Identity": "Azure.Functions.Template.Timer",
+                  "Name": "Timer trigger",
+                  "ShortNameList": ["timer"],
+                  "Author": "Microsoft",
+                  "Description": "A function that runs on a schedule."
+                }
+              ]
+            },
+            {
+              "Name": "Contoso.Templates.Web",
+              "Version": "1.2.0",
+              "Description": "Web templates for Contoso",
+              "Templates": [
+                {
+                  "Identity": "Azure.Functions.Template.Http",
+                  "Name": "HTTP trigger",
+                  "ShortNameList": ["http", "http-trigger"],
+                  "GroupIdentity": "Azure.Functions.Template.Http.Group",
+                  "Precedence": 100,
+                  "Author": "Microsoft",
+                  "Description": "A function that runs when it receives an HTTP request.",
+                  "Classifications": ["Azure Functions", "HTTP"],
+                  "TagsCollection": { "language": "C#", "type": "item" },
+                  "Parameters": [
+                    {
+                      "Name": "authLevel",
+                      "DataType": "choice",
+                      "Description": "The authorization level.",
+                      "Choices": {
+                        "anonymous": { "Description": "No key required", "DisplayName": "Anonymous" },
+                        "function": { "Description": "Function key required", "DisplayName": "Function" }
+                      }
+                    }
+                  ],
+                  "Stacks": ["dotnet"]
+                }
+              ]
+            }
+          ],
+          "Version": "2.0"
+        }
+        """;
+
+    [Fact]
+    public async Task ReadAsync_MapsIndexedTemplatesToOwningPackages()
     {
-        var search = new TemplateSearch();
+        TemplateSearchIndex index = await ReadIndexAsync(Index);
 
-        Func<Task> act = () => search.SearchAsync(query, TestContext.Current.CancellationToken);
-
-        await act.Should().ThrowAsync<NotSupportedException>().WithMessage("*CDN-backed template search is not yet available*");
+        index.SkippedEntryCount.Should().Be(0);
+        index.Search("trigger").Should().BeEquivalentTo(
+            [
+                new TemplateSearchResult(
+                    "Contoso.Templates.Web", "1.2.0", "Azure.Functions.Template.Http", "HTTP trigger", ["http", "http-trigger"], "Microsoft",
+                    "A function that runs when it receives an HTTP request.", ["Azure Functions", "HTTP"])
+                {
+                    PackageDescription = "Web templates for Contoso",
+                    GroupIdentity = "Azure.Functions.Template.Http.Group",
+                    Precedence = 100,
+                    Tags = new Dictionary<string, string> { ["language"] = "C#", ["type"] = "item" },
+                    Parameters =
+                    [
+                        new TemplateSearchParameter(
+                            "authLevel", "choice", "The authorization level.",
+                            [new("anonymous", "Anonymous", "No key required"), new("function", "Function", "Function key required")]),
+                    ],
+                    Stacks = ["dotnet"],
+                },
+                new TemplateSearchResult(
+                    "Azure.Functions.Templates.Core", "2.0.1", "Azure.Functions.Template.Timer", "Timer trigger", ["timer"], "Microsoft",
+                    "A function that runs on a schedule.", []),
+            ],
+            o => o.WithStrictOrdering());
     }
 
     [Fact]
-    public async Task SearchAsync_CancelledTokenHonorsCancellation()
+    public async Task ReadAsync_IgnoresMalformedOptionalTemplateMetadata()
     {
-        var search = new TemplateSearch();
-        using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
+        const string json = """
+            {
+              "Version": "2.0",
+              "TemplatePackages": [
+                {
+                  "Name": "Odd.Templates",
+                  "Description": 5,
+                  "Templates": [
+                    {
+                      "Identity": "Odd", "Name": "Odd", "ShortNameList": [ "odd" ],
+                      "Precedence": "high", "TagsCollection": { "language": 1, "type": "item" }, "Stacks": "dotnet",
+                      "Parameters": [ { "DataType": "string" }, { "Name": "p", "Choices": { "a": null } }, 3 ]
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
 
-        Func<Task> act = () => search.SearchAsync(null, cancellation.Token);
+        TemplateSearchResult template = (await ReadIndexAsync(json)).Templates.Should().ContainSingle().Subject;
+
+        template.PackageDescription.Should().BeNull();
+        template.Precedence.Should().Be(0);
+        template.Tags.Should().Equal(new Dictionary<string, string> { ["type"] = "item" });
+        template.Language.Should().BeNull();
+        template.Stacks.Should().BeEmpty();
+        template.Parameters.Should().ContainSingle().Which.Should().BeEquivalentTo(new TemplateSearchParameter("p", null, null, [new("a", null, null)]));
+    }
+
+    [Fact]
+    public async Task ReadAsync_AcceptsWhatTheDotnetReaderAcceptsAndSkipsWhatItRejects()
+    {
+        const string json = """
+            {
+              "version": "2.0",
+              "templatePackages": [
+                {
+                  "name": "Lenient.Templates",
+                  "templates": [
+                    { "identity": "Lenient.Bare", "name": "Bare short name", "shortNameList": "bare", "classifications": "ignored" },
+                    { "Identity": "Lenient.Empty", "Name": "Empty short names", "ShortNameList": [] },
+                    { "Identity": "Lenient.NoName", "ShortNameList": [ "noname" ] },
+                    { "Name": "No identity", "ShortNameList": [ "noidentity" ] },
+                    "not-an-object"
+                  ]
+                },
+                { "Version": "1.0.0", "Templates": [] },
+                { "Name": "No.Templates" },
+                42
+              ]
+            }
+            """;
+
+        TemplateSearchIndex index = await ReadIndexAsync(json);
+
+        index.SkippedEntryCount.Should().Be(7);
+        index.Templates.Should().ContainSingle().Which.Should().BeEquivalentTo(
+            new TemplateSearchResult("Lenient.Templates", null, "Lenient.Bare", "Bare short name", ["bare"], null, null, []));
+    }
+
+    [Theory]
+    [InlineData("TIMER", "Timer trigger")]
+    [InlineData("http-trig", "HTTP trigger")]
+    [InlineData(" HTTP ", "HTTP trigger")]
+    [InlineData("azure functions")]
+    [InlineData("contoso")]
+    [InlineData("c#")]
+    [InlineData("DOTNET")]
+    [InlineData("Microsoft")]
+    [InlineData("Azure.Functions.Template.Http")]
+    [InlineData("request")]
+    [InlineData("trigger", "HTTP trigger", "Timer trigger")]
+    [InlineData("item")]
+    [InlineData("missing")]
+    public async Task Search_MatchesOnlyNameOrShortNameIgnoringCase(string name, params string[] expected)
+    {
+        TemplateSearchIndex index = await ReadIndexAsync(Index);
+
+        index.Search(name).Select(t => t.Name).Should().Equal(expected);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Search_MissingOrBlankNameIsRejected(string? name)
+    {
+        TemplateSearchIndex index = await ReadIndexAsync(Index);
+
+        Action act = () => index.Search(name!);
+
+        act.Should().Throw<ArgumentException>().WithParameterName("name");
+    }
+
+    [Theory]
+    [InlineData("""{ "TemplatePackages": [] }""", "no 'Version'")]
+    [InlineData("""{ "Version": "1.0.0.3", "TemplatePackages": [] }""", "'1.0.0.3' is not supported")]
+    [InlineData("""{ "Version": 2, "TemplatePackages": [] }""", "no 'Version'")]
+    [InlineData("""{ "Version": "2.0" }""", "no 'TemplatePackages' array")]
+    [InlineData("""{ "Version": "2.0", "TemplatePackages": {} }""", "no 'TemplatePackages' array")]
+    [InlineData("""[]""", "must be a JSON object")]
+    [InlineData("""{ "Version": """, "not valid JSON")]
+    [InlineData("""{ "Version": "2.0", "version": "2.0", "TemplatePackages": [] }""", "duplicate property")]
+    [InlineData("""{ "Version": "2.0", "Version": "2.0", "TemplatePackages": [] }""", "duplicate property")]
+    [InlineData("""{ "Version": "2.0", "TemplatePackages": [ { "Name": "A", "name": "B", "Templates": [] } ] }""", "duplicate property")]
+    [InlineData(
+        """{ "Version": "2.0", "TemplatePackages": [ { "Name": "A", "Templates": [ { "Identity": "T", "identity": "U", "Name": "T", "ShortNameList": "t" } ] } ] }""",
+        "duplicate property")]
+    [InlineData("""{ "Version": "2.0", "TemplatePackages": [], "Metadata": { "x": 1, "X": 2 } }""", "duplicate property")]
+    [InlineData("""{ "Version": "2.0", "TemplatePackages": [ { "Name": "A", "Templates": [], "Extra": [ { "y": 1, "Y": 2 } ] } ] }""", "duplicate property")]
+    [InlineData("""{ "Version": "2.0", "TemplatePackages": [ { "Templates": [ { "z": 1, "Z": 2 } ] } ] }""", "duplicate property")]
+    public async Task ReadAsync_RejectsUnsupportedOrMalformedIndex(string json, string message)
+    {
+        Func<Task> act = () => ReadIndexAsync(json);
+
+        await act.Should().ThrowAsync<InvalidDataException>().WithMessage($"*{message}*");
+    }
+
+    [Fact]
+    public async Task SearchAsync_DownloadsConfiguredIndexAndFiltersTemplates()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => Json(Index));
+
+        IReadOnlyList<TemplateSearchResult> results = await CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.PackageId.Should().Be("Azure.Functions.Templates.Core");
+        handler.LastRequest!.RequestUri.Should().Be(new Uri(IndexUrl));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task SearchAsync_MissingOrBlankNameIsRejectedWithoutRequest(string? name)
+    {
+        var handler = new StubHttpMessageHandler((_, _) => throw new InvalidOperationException("No request expected."));
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync(name!, TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
+        handler.LastRequest.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public async Task SearchAsync_UnconfiguredIndexGivesGuidanceWithoutRequest(string? indexUrl)
+    {
+        var handler = new StubHttpMessageHandler((_, _) => throw new InvalidOperationException("No request expected."));
+
+        Func<Task> act = () => CreateSearch(indexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<TemplateSearchException>()
+            .WithMessage($"*not configured*{TemplateSearchOptionsSetup.IndexUrlEnvironmentVariable}*");
+        handler.LastRequest.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("cdn.test/index.json")]
+    [InlineData("file:///C:/secret/index.json")]
+    [InlineData("https://user:secret@cdn.test/index.json")]
+    [InlineData("https://cdn.test/index.json#secret")]
+    public async Task SearchAsync_InvalidIndexUrlIsRejectedWithoutEchoingIt(string indexUrl)
+    {
+        var handler = new StubHttpMessageHandler((_, _) => throw new InvalidOperationException("No request expected."));
+
+        Func<Task> act = () => CreateSearch(indexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
+        error.Message.Should().Contain("absolute HTTP(S) URL").And.NotContain("secret");
+        handler.LastRequest.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SearchAsync_HttpFailureReportsStatusAndRedactsQuery()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.NotFound) { ReasonPhrase = $"Not Found at {IndexUrl}?sig=secret" });
+
+        Func<Task> act = () => CreateSearch(IndexUrl + "?sig=secret", handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
+        error.Message.Should().Contain($"'{IndexUrl}'").And.Contain($"HTTP 404 (Not Found at {IndexUrl})");
+        error.ToString().Should().NotContain("secret");
+        handler.LastRequest!.RequestUri!.Query.Should().Be("?sig=secret");
+    }
+
+    [Fact]
+    public async Task SearchAsync_NetworkFailureIsWrapped()
+    {
+        var failure = new HttpRequestException("Connection refused.");
+        var handler = new StubHttpMessageHandler((_, _) => throw failure);
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
+        error.Message.Should().Contain("Could not download").And.Contain(IndexUrl);
+        error.InnerException.Should().BeSameAs(failure);
+    }
+
+    [Fact]
+    public async Task SearchAsync_NestedNetworkFailureDiagnosticsAreRedacted()
+    {
+        var failure = new HttpRequestException(
+            "Redirect failed.", new IOException($"Could not connect to https://user:pass@mirror.test/index.json?sig=secret and {IndexUrl}?sig=secret."));
+        var handler = new StubHttpMessageHandler((_, _) => throw failure);
+
+        Func<Task> act = () => CreateSearch(IndexUrl + "?sig=secret", handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        string details = (await act.Should().ThrowAsync<TemplateSearchException>()).Which.ToString();
+        details.Should().Contain("https://mirror.test/index.json").And.Contain("Redirect failed.")
+            .And.NotContain("secret").And.NotContain("pass@");
+    }
+
+    [Fact]
+    public async Task SearchAsync_TimeoutIsWrapped()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            throw new TaskCanceledException("Timed out.", new TimeoutException($"No response from {IndexUrl}?sig=secret.")));
+
+        Func<Task> act = () => CreateSearch(IndexUrl + "?sig=secret", handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
+        error.Message.Should().Contain("Timed out");
+        error.ToString().Should().Contain(IndexUrl).And.NotContain("secret");
+    }
+
+    [Fact]
+    public async Task SearchAsync_StalledBodyAfterHeadersTimesOut()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(new StalledStream()) });
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler, TimeSpan.FromMilliseconds(200))
+            .SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowAsync<TemplateSearchException>()).Which.Message.Should().Contain("Timed out");
+    }
+
+    [Fact]
+    public async Task SearchAsync_DuplicatePropertyIndexIsWrapped()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => Json("""{ "Version": "2.0", "VERSION": "2.0", "TemplatePackages": [] }"""));
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
+        error.Message.Should().Contain("is not supported").And.Contain("duplicate property");
+        error.InnerException.Should().BeOfType<InvalidDataException>();
+    }
+
+    [Fact]
+    public async Task SearchAsync_UnsupportedIndexIsWrapped()
+    {
+        var handler = new StubHttpMessageHandler((_, _) => Json("""{ "Version": "1.0.0.0", "TemplatePackages": [] }"""));
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
+        error.Message.Should().Contain("is not supported").And.Contain("Expected version '2.0'");
+        error.InnerException.Should().BeOfType<InvalidDataException>();
+    }
+
+    [Fact]
+    public async Task SearchAsync_CancellationPropagates()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var handler = new StubHttpMessageHandler((_, _) =>
+        {
+            cancellation.Cancel();
+            throw new TaskCanceledException();
+        });
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", cancellation.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private static async Task<TemplateSearchIndex> ReadIndexAsync(string json)
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+        return await TemplateSearchIndex.ReadAsync(stream, TestContext.Current.CancellationToken);
+    }
+
+    private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+
+    private static TemplateSearch CreateSearch(string? indexUrl, HttpMessageHandler handler, TimeSpan? timeout = null)
+    {
+        var factory = Substitute.For<IHttpClientFactory>();
+        factory.CreateClient(TemplateSearch.HttpClientName).Returns(_ =>
+        {
+            var client = new HttpClient(handler, disposeHandler: false);
+            if (timeout is { } value)
+            {
+                client.Timeout = value;
+            }
+
+            return client;
+        });
+        return new TemplateSearch(factory, Options.Create(new TemplateSearchOptions { IndexUrl = indexUrl }), NullLogger<TemplateSearch>.Instance);
+    }
+
+    private sealed class StalledStream : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 0;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }
