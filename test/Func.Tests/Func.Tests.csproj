@@ -13,6 +13,7 @@
     <!-- Real stacks and their shipped templates (under content/templates) for func init integration tests. -->
     <ProjectReference Include="$(SrcRoot)Workloads/Stacks/DotNet/Workloads.DotNet.csproj" />
     <ProjectReference Include="$(SrcRoot)Workloads/Stacks/PowerShell/Workloads.PowerShell.csproj" />
+    <ProjectReference Include="$(SrcRoot)Workloads/Stacks/Python/Workloads.Python.csproj" />
   </ItemGroup>
 
   <Target Name="RecordCliProductOutput" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveProjectReferences">

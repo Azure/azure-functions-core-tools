@@ -1,0 +1,66 @@
+// Copyright (c) .NET Foundation. All rights reserved.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates.PostActions;
+
+namespace Azure.Functions.Cli.Workloads.Python;
+
+/// <summary>
+/// Restores uv-managed Python project templates.
+/// </summary>
+internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonProjectStack stack) : RestorePostAction
+{
+    private readonly IUvSyncRunner _uv = uv ?? throw new ArgumentNullException(nameof(uv));
+    private readonly PythonProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
+
+    public override bool CanProcess(PostActionSelectionContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.IsCompatibleWith(_stack);
+    }
+
+    protected override async Task<bool> RestoreAsync(
+        PostActionContext context, string targetPath, CancellationToken cancellationToken)
+    {
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        string directory = Path.GetDirectoryName(targetPath)!;
+        bool isUvManifest;
+        try
+        {
+            isUvManifest = string.Equals(Path.GetFileName(targetPath), PythonPackageManagerDetector.PyProjectFileName, comparison)
+                && new PythonPackageManagerDetector().IsUvProjectManifest(directory);
+        }
+        catch (PythonManifestReadException ex)
+        {
+            context.Reporter.WriteLog(ex.Message, FunctionsReportSeverity.Error);
+            return false;
+        }
+
+        if (!isUvManifest)
+        {
+            context.Reporter.WriteLog(
+                $"Cannot restore '{targetPath}': expected a uv-managed pyproject.toml.", FunctionsReportSeverity.Error);
+            return false;
+        }
+
+        (int exitCode, bool launched) = await _uv.RunAsync(
+            directory,
+            line => context.Reporter.WriteLog(line),
+            line => context.Reporter.WriteLog(line),
+            cancellationToken);
+        if (!launched)
+        {
+            context.Reporter.WriteLog("Could not start uv. Install uv and run 'uv sync'.", FunctionsReportSeverity.Error);
+            return false;
+        }
+
+        if (exitCode != 0)
+        {
+            context.Reporter.WriteLog($"'uv sync' failed (exit {exitCode}).", FunctionsReportSeverity.Error);
+            return false;
+        }
+
+        return true;
+    }
+}
