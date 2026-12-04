@@ -49,17 +49,17 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("function_app.py");
-        File.ReadAllText(Path.Combine(output, "function_app.py")).Should().Contain("app.register_functions(module.bp)");
-        File.ReadAllText(Path.Combine(output, "requirements.txt")).Should().Contain("azure-functions");
-        string[] ignoredFiles = File.ReadAllLines(Path.Combine(output, ".funcignore"));
+        _host.FileSystem.ReadAllText(Path.Combine(output, "function_app.py")).Should().Contain("app.register_functions(module.bp)");
+        _host.FileSystem.ReadAllText(Path.Combine(output, "requirements.txt")).Should().Contain("azure-functions");
+        string[] ignoredFiles = _host.FileSystem.ReadAllText(Path.Combine(output, ".funcignore")).Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
         ignoredFiles.Should().Contain([".git*", "local.settings.json", ".venv/", "venv/"]);
-        File.Exists(Path.Combine(output, "funcignore.txt")).Should().BeFalse();
-        File.Exists(Path.Combine(output, ".gitignore")).Should().BeFalse();
-        File.Exists(Path.Combine(output, "functions", "__init__.py")).Should().BeTrue();
-        using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "host.json")));
+        _host.FileSystem.FileExists(Path.Combine(output, "funcignore.txt")).Should().BeFalse();
+        _host.FileSystem.FileExists(Path.Combine(output, ".gitignore")).Should().BeFalse();
+        _host.FileSystem.FileExists(Path.Combine(output, "functions", "__init__.py")).Should().BeTrue();
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "host.json")));
         host.RootElement.GetProperty("version").GetString().Should().Be("2.0");
         host.RootElement.GetProperty("extensionBundle").GetProperty("id").GetString().Should().Be("Microsoft.Azure.Functions.ExtensionBundle");
-        using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
+        using var settings = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
         values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
@@ -69,15 +69,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     [Fact]
     public async Task Project_DefaultExclusions_OmitBuildAndUserFiles()
     {
-        string source = Path.Combine(AppContext.BaseDirectory, "content", "templates", "project");
-        string packageRoot = Path.Combine(_host.Root, "templates");
-        string projectRoot = Path.Combine(packageRoot, "project");
-        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            string destination = Path.Combine(projectRoot, Path.GetRelativePath(source, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(file, destination);
-        }
+        string projectRoot = Path.Combine(_host.TemplatesDirectory, "project");
 
         string[] excludedFiles =
         [
@@ -89,23 +81,22 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         foreach (string relativePath in excludedFiles)
         {
             string path = Path.Combine(projectRoot, relativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, "excluded");
+            _host.FileSystem.CreateDirectory(Path.GetDirectoryName(path)!);
+            _host.FileSystem.WriteAllText(path, "excluded");
         }
 
-        await using var host = new TemplateTestHost(packageRoot);
-        ITemplateInfo template = await host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateInfo template = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
 
-        ITemplateCreationResult result = await host.InstantiateAsync(
+        ITemplateCreationResult result = await _host.InstantiateAsync(
             template, "SampleProject", cancellationToken: TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         foreach (string relativePath in excludedFiles)
         {
-            File.Exists(Path.Combine(result.OutputBaseDirectory!, relativePath)).Should().BeFalse();
+            _host.FileSystem.FileExists(Path.Combine(result.OutputBaseDirectory!, relativePath)).Should().BeFalse();
         }
 
-        Directory.Exists(Path.Combine(result.OutputBaseDirectory!, ".template.config")).Should().BeFalse();
+        _host.FileSystem.DirectoryExists(Path.Combine(result.OutputBaseDirectory!, ".template.config")).Should().BeFalse();
     }
 
     [Theory]
@@ -123,7 +114,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/')).Should().Equal("functions/function_Order_API.py");
-        string source = File.ReadAllText(Path.Combine(output, "functions", "function_Order_API.py"));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(output, "functions", "function_Order_API.py"));
         source.Should().ContainAll("name=\"function_Order_API\"", "route=\"function_Order_API\"", $"func.AuthLevel.{expected}");
         AssertCleanOutput(output);
     }
@@ -146,8 +137,8 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         ITemplateInfo template = await _host.GetTemplateAsync("httptrigger", cancellationToken: TestContext.Current.CancellationToken);
 
         template.HostConfigPlace.Should().EndWith("func.host.json");
-        string hostPath = Path.Combine(AppContext.BaseDirectory, "content", "templates", "httptrigger", ".template.config", "func.host.json");
-        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+        string hostPath = Path.Combine(_host.TemplatesDirectory, "httptrigger", ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(hostPath));
         JsonElement symbol = host.RootElement.GetProperty("symbolInfo").GetProperty("AuthorizationLevel");
         symbol.GetProperty("longName").GetString().Should().Be("auth-level");
         symbol.GetProperty("shortName").GetString().Should().Be("a");
@@ -178,7 +169,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/')).Should().Equal("functions/function_Order_Events.py");
-        string source = File.ReadAllText(Path.Combine(output, "functions", "function_Order_Events.py")).ReplaceLineEndings("\n");
+        string source = _host.FileSystem.ReadAllText(Path.Combine(output, "functions", "function_Order_Events.py")).ReplaceLineEndings("\n");
         source.Should().ContainAll("bp = func.Blueprint()", "name=\"function_Order_Events\"", trigger);
         source.Should().NotContainAny("ConnectionValue", "PathValue", "NameValue");
         AssertCleanOutput(output);
@@ -210,10 +201,10 @@ public sealed class PythonTemplateTests : IAsyncLifetime
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "functions", "function_Example.py")).Should().Contain(expected);
+        _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "functions", "function_Example.py")).Should().Contain(expected);
         template.HostConfigPlace.Should().EndWith("func.host.json");
-        string hostPath = Path.Combine(AppContext.BaseDirectory, "content", "templates", shortName, ".template.config", "func.host.json");
-        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+        string hostPath = Path.Combine(_host.TemplatesDirectory, shortName, ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(hostPath));
         host.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(longName);
     }
 
@@ -227,7 +218,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
             project, "SampleProject", cancellationToken: TestContext.Current.CancellationToken);
         projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
         string output = projectResult.OutputBaseDirectory!;
-        string app = File.ReadAllText(Path.Combine(output, "function_app.py"));
+        string app = _host.FileSystem.ReadAllText(Path.Combine(output, "function_app.py"));
 
         ITemplateCreationResult httpResult = await _host.InstantiateAsync(
             http, "GetOrders", outputDirectory: output, cancellationToken: TestContext.Current.CancellationToken);
@@ -237,10 +228,10 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         httpResult.Status.Should().Be(CreationResultStatus.Success, httpResult.ErrorMessage);
         timerResult.Status.Should().Be(CreationResultStatus.Success, timerResult.ErrorMessage);
         timerResult.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/')).Should().Equal("functions/function_Cleanup.py");
-        File.ReadAllText(Path.Combine(output, "function_app.py")).Should().Be(app);
-        File.ReadAllText(Path.Combine(output, "functions", "function_GetOrders.py"))
+        _host.FileSystem.ReadAllText(Path.Combine(output, "function_app.py")).Should().Be(app);
+        _host.FileSystem.ReadAllText(Path.Combine(output, "functions", "function_GetOrders.py"))
             .Should().ContainAll("name=\"function_GetOrders\"", "func.AuthLevel.FUNCTION");
-        File.ReadAllText(Path.Combine(output, "functions", "function_Cleanup.py"))
+        _host.FileSystem.ReadAllText(Path.Combine(output, "functions", "function_Cleanup.py"))
             .Should().ContainAll("name=\"function_Cleanup\"", "schedule=\"0 */5 * * * *\"", "func.Blueprint()");
         AssertCleanOutput(output);
     }
@@ -258,7 +249,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
             project, "SampleProject", cancellationToken: TestContext.Current.CancellationToken);
         projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
         string output = projectResult.OutputBaseDirectory!;
-        string app = File.ReadAllText(Path.Combine(output, "function_app.py"));
+        string app = _host.FileSystem.ReadAllText(Path.Combine(output, "function_app.py"));
 
         foreach (string shortName in shortNames)
         {
@@ -268,22 +259,22 @@ public sealed class PythonTemplateTests : IAsyncLifetime
             result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         }
 
-        File.ReadAllText(Path.Combine(output, "function_app.py")).Should().Be(app);
+        _host.FileSystem.ReadAllText(Path.Combine(output, "function_app.py")).Should().Be(app);
         foreach (string shortName in shortNames)
         {
-            File.ReadAllText(Path.Combine(output, "functions", $"function_{shortName}.py"))
+            _host.FileSystem.ReadAllText(Path.Combine(output, "functions", $"function_{shortName}.py"))
                 .Should().ContainAll($"name=\"function_{shortName}\"", "func.Blueprint()");
         }
 
         AssertCleanOutput(output);
     }
 
-    private static void AssertCleanOutput(string output)
+    private void AssertCleanOutput(string output)
     {
-        Directory.GetDirectories(output, ".template.config", SearchOption.AllDirectories).Should().BeEmpty();
-        foreach (string file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
+        _host.FileSystem.EnumerateDirectories(output, ".template.config", SearchOption.AllDirectories).Should().BeEmpty();
+        foreach (string file in _host.FileSystem.EnumerateFiles(output, "*", SearchOption.AllDirectories))
         {
-            File.ReadAllText(file).Should().NotContain("FunctionName");
+            _host.FileSystem.ReadAllText(file).Should().NotContain("FunctionName");
         }
     }
 }

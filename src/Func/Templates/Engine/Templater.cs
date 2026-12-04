@@ -45,6 +45,21 @@ internal sealed class Templater : IDisposable
         _packageManager = new(_settings);
     }
 
+    /// <summary>
+    /// Initializes a templater with a supplied engine environment.
+    /// </summary>
+    /// <param name="context">The current command context.</param>
+    /// <param name="settings">The engine environment owned and disposed by this templater.</param>
+    internal Templater(TemplateEngineContext context, EngineEnvironmentSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(settings);
+
+        Context = context;
+        _settings = settings;
+        _packageManager = new(_settings);
+    }
+
     public TemplateEngineContext Context { get; }
 
     internal IEngineEnvironmentSettings Settings

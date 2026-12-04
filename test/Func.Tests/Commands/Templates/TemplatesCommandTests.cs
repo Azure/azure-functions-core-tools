@@ -28,6 +28,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     private const string Feed = "https://feed.test/v3/index.json";
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-templates-command-" + Guid.NewGuid().ToString("N"));
     private readonly TestInteractionService _interaction = new();
+    private readonly TemplateFixtures _templates = new();
+    private readonly IFileSystem _fileSystem;
     private readonly TemplateCatalog _catalog = Substitute.For<TemplateCatalog>(
         Options.Create(new TemplateCatalogOptions()), (Func<PackageSource, NuGetProtocolSourceClient>)(_ => null!));
     private readonly ServiceProvider _services;
@@ -36,7 +38,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
     public TemplatesCommandTests()
     {
-        Directory.CreateDirectory(_root);
+        _fileSystem = _templates.CreateInstallerFileSystem(Path.Combine(_root, "templates"));
         byte[] archive = TemplatePackageArchives.MakeArchive();
         _catalog.GetSource(Arg.Any<string?>()).Returns(new PackageSource(Feed));
         _catalog.ResolveVersionAsync("test.templates", "1.0.0", Feed, false, Arg.Any<CancellationToken>()).Returns(NuGetVersion.Parse("1.0.0"));
@@ -44,13 +46,17 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Returns(_ => new MemoryStream(archive));
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
         _services = new ServiceCollection()
-            .AddSingleton<IFileSystem>(new PhysicalFileSystem())
+            .AddSingleton(_fileSystem)
             .AddSingleton(_workloads)
             .AddSingleton(new CliConfigurationPathsOptions(_root))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddTemplateCatalog()
             .AddSingleton(_catalog)
             .AddTemplating()
+            .AddSingleton<ITemplaterFactory>(provider =>
+                _templates.CreateFactory(
+                    provider.GetRequiredService<CliConfigurationPathsOptions>(),
+                    provider.GetRequiredService<IFuncTemplateComponentProvider>()))
             .BuildServiceProvider();
         _factory = _services.GetRequiredService<ITemplaterFactory>();
     }
@@ -58,7 +64,6 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _services.DisposeAsync();
-        Directory.Delete(_root, recursive: true);
     }
 
     [Fact]
@@ -162,7 +167,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         const string emptyPackageId = "empty.templates";
         var version = NuGetVersion.Parse("1.0.0");
-        string templateRoot = TemplateFixtures.WriteBasicPackage(_root, itemHostJson: """{"isHidden":true}""");
+        string templateRoot = _templates.WriteBasicPackage(_root, itemHostJson: """{"isHidden":true}""");
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
         _catalog.OpenPackageAsync("test.templates", version, Feed, Arg.Any<CancellationToken>())
@@ -222,7 +227,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData("  TrIgGeR  ", "Timer trigger")]
     public async Task List_FilterMatchesNamesAndEveryShortNameIgnoringCase(string filter, string expectedName)
     {
-        string templateRoot = TemplateFixtures.WriteBasicPackage(_root);
+        string templateRoot = _templates.WriteBasicPackage(_root);
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
         var version = NuGetVersion.Parse("1.0.0");
@@ -244,8 +249,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Fact]
     public async Task List_DoesNotCollapseTemplatesWithTheSameNameAndShortName()
     {
-        string first = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "first"), "Test.First", "Shared");
-        string second = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "second"), "Test.Second", "Shared");
+        string first = _templates.WriteItemPackage(Path.Combine(_root, "first"), "Test.First", "Shared");
+        string second = _templates.WriteItemPackage(Path.Combine(_root, "second"), "Test.Second", "Shared");
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns(
         [
             new WorkloadTemplateRoot(first, "First.Workload", "1.0.0", DateTime.UtcNow),
@@ -313,7 +318,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         using (Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root))))
         {
             var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single();
-            File.Delete(package.MountPointUri);
+            _fileSystem.DeleteFile(package.MountPointUri);
         }
 
         ConfigureArchive("test.templates", latestVersion);
@@ -338,7 +343,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         using Templater reopened = _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
         var restored = (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
         restored.Version.Should().Be(latestVersion);
-        File.Exists(restored.MountPointUri).Should().BeTrue();
+        _fileSystem.FileExists(restored.MountPointUri).Should().BeTrue();
         restored.GetDetails().Should().Contain("NuGetSource", Feed);
         (await reopened.ListAsync(TestContext.Current.CancellationToken)).Templates.Should().ContainSingle()
             .Which.Identity.Should().Be($"Test.{latestVersion}");
@@ -353,7 +358,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         {
             var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
                 .Single(p => p.Identifier == "a.templates");
-            File.Delete(package.MountPointUri);
+            _fileSystem.DeleteFile(package.MountPointUri);
         }
 
         _catalog.OpenPackageAsync("a.templates", NuGetVersion.Parse("1.0.0"), Feed, Arg.Any<CancellationToken>())
@@ -464,7 +469,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(true)]
     public async Task List_UnmatchedFilterReportsNoMatches(bool json)
     {
-        string templateRoot = TemplateFixtures.WriteBasicPackage(_root);
+        string templateRoot = _templates.WriteBasicPackage(_root);
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
 
@@ -602,7 +607,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Fact]
     public async Task List_InvalidHostMetadataIsAnActionableUserError()
     {
-        string templateRoot = TemplateFixtures.WriteBasicPackage(_root, itemHostJson: "{");
+        string templateRoot = _templates.WriteBasicPackage(_root, itemHostJson: "{");
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
 

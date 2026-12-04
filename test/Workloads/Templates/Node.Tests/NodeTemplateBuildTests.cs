@@ -46,7 +46,7 @@ public sealed class NodeTemplateBuildTests : IDisposable
     public async Task TypeScript_Rebuild_RemovesDeletedFunctions()
     {
         string project = await CreateProjectAsync("typescript");
-        await using TemplateTestHost host = new(Path.Combine(AppContext.BaseDirectory, "content", "templates"));
+        await using TemplateTestHost host = new(Path.Combine(AppContext.BaseDirectory, "content", "templates"), usePhysicalFileSystem: true);
         string[] coreTriggers =
         [
             "blobtrigger", "eventgridblobtrigger", "queuetrigger", "eventgridtrigger",

@@ -10,17 +10,11 @@ using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Commands.Templating;
 
-public sealed class TemplateArgumentBinderTests : IDisposable
+public sealed class TemplateArgumentBinderTests
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), $"func-template-binder-{Guid.NewGuid():N}");
+    private readonly TemplateFixtures _templates = new();
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-    }
+    private readonly string _root = Path.Combine(Path.GetTempPath(), $"func-template-binder-{Guid.NewGuid():N}");
 
     [Fact]
     public async Task Bind_MapsTemplateAuthoredAliasesToNativeParameters()
@@ -70,8 +64,8 @@ public sealed class TemplateArgumentBinderTests : IDisposable
     private async Task<FuncTemplateInfo> GetTemplateAsync()
     {
         string hive = Path.Combine(_root, "hive");
-        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(_root), hive);
-        using Templater templater = new(
+        await _templates.InstallAsync(_templates.WriteInitProjectPackage(_root), hive);
+        using Templater templater = _templates.CreateTemplater(
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             hive,
             new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());

@@ -10,40 +10,31 @@ using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.Engine;
 
-public sealed class TemplaterFactoryTests : IDisposable
+public sealed class TemplaterFactoryTests
 {
+    private readonly TemplateFixtures _templates = new();
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-templater-factory-tests", Guid.NewGuid().ToString("N"));
 
     private string Home => Path.Combine(_root, "home");
 
-    public void Dispose()
-    {
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch
-        {
-            // best-effort cleanup of the temp func home
-        }
-    }
-
     [Fact]
-    public void Create_BindsTheSuppliedContext()
+    public void VirtualizedFactory_BindsTheSuppliedContext()
     {
-        TemplaterFactory factory = new(new CliConfigurationPathsOptions(Home), Components());
+        ITemplaterFactory factory = _templates.CreateFactory(new CliConfigurationPathsOptions(Home), Components());
         TemplateEngineContext context = Context("command");
 
         using Templater templater = factory.Create(context);
 
         templater.Context.Should().BeSameAs(context);
+        templater.Settings.Paths.GlobalSettingsDir.Should().Be(Path.Combine(Home, "templates"));
     }
 
     [Fact]
-    public async Task Create_ReadsTemplatesFromTemplatesDirectoryUnderFuncHome()
+    public async Task VirtualizedFactory_ReadsTemplatesFromTemplatesDirectoryUnderFuncHome()
     {
         await InstallFixturesUnderHomeAsync();
-        TemplaterFactory factory = new(new CliConfigurationPathsOptions(Home), Components());
+        ITemplaterFactory factory = _templates.CreateFactory(new CliConfigurationPathsOptions(Home), Components());
 
         using Templater templater = factory.Create(Context("command"));
         TemplateResolutionResult result = await templater.ListAsync(CancellationToken.None);
@@ -52,10 +43,10 @@ public sealed class TemplaterFactoryTests : IDisposable
     }
 
     [Fact]
-    public async Task Create_EachCallReturnsAnIndependentTemplater()
+    public async Task VirtualizedFactory_EachCallReturnsAnIndependentTemplater()
     {
         await InstallFixturesUnderHomeAsync();
-        TemplaterFactory factory = new(new CliConfigurationPathsOptions(Home), Components());
+        ITemplaterFactory factory = _templates.CreateFactory(new CliConfigurationPathsOptions(Home), Components());
         Templater first = factory.Create(Context("first"));
         using Templater second = factory.Create(Context("second"));
 
@@ -63,6 +54,21 @@ public sealed class TemplaterFactoryTests : IDisposable
         TemplateResolutionResult result = await second.ListAsync(CancellationToken.None);
 
         result.Templates.Should().Contain(template => template.Identity == TemplateFixtures.ItemTemplateIdentity);
+    }
+
+    [Fact]
+    public async Task VirtualizedFactory_SeparateFixturesWithSameHomeDoNotShareInstalledPackages()
+    {
+        await InstallFixturesUnderHomeAsync();
+        ITemplaterFactory factory = new TemplateFixtures().CreateFactory(new CliConfigurationPathsOptions(Home), Components());
+
+        using Templater isolated = factory.Create(Context("isolated"));
+        TemplateResolutionResult result = await isolated.ListAsync(TestContext.Current.CancellationToken);
+
+        result.Templates.Should().BeEmpty();
+        using Templater original = _templates.CreateTemplaterFactory(Home).Create(Context("original"));
+        (await original.ListAsync(TestContext.Current.CancellationToken)).Templates.Should()
+            .Contain(template => template.Identity == TemplateFixtures.ItemTemplateIdentity);
     }
 
     [Fact]
@@ -92,7 +98,7 @@ public sealed class TemplaterFactoryTests : IDisposable
     }
 
     [Fact]
-    public void Create_RegistersComponentsFromInjectedProvider()
+    public void VirtualizedFactory_RegistersComponentsFromInjectedProvider()
     {
         var component = Substitute.For<IGenerator>();
         component.Id.Returns(Guid.NewGuid());
@@ -101,7 +107,7 @@ public sealed class TemplaterFactoryTests : IDisposable
         coreComponent.InterfaceType.Returns(typeof(IGenerator));
         coreComponent.Instance.Returns(component);
         provider.Get().Returns([coreComponent]);
-        TemplaterFactory factory = new(new CliConfigurationPathsOptions(Home), provider);
+        ITemplaterFactory factory = _templates.CreateFactory(new CliConfigurationPathsOptions(Home), provider);
 
         using Templater templater = factory.Create(Context("command"));
 
@@ -113,8 +119,8 @@ public sealed class TemplaterFactoryTests : IDisposable
 
     private async Task InstallFixturesUnderHomeAsync()
     {
-        string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
-        await TemplateFixtures.InstallAsync(packageDirectory, Path.Combine(Home, "templates"));
+        string packageDirectory = _templates.WriteBasicPackage(_root);
+        await _templates.InstallAsync(packageDirectory, Path.Combine(Home, "templates"));
     }
 
     private TemplateEngineContext Context(string directory)

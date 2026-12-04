@@ -17,6 +17,7 @@ public sealed class PostActionDispatcherTests : IDisposable
     private static readonly Guid _knownActionId = Guid.NewGuid();
 
     private readonly string _root;
+    private readonly TemplateFixtures _templates = new();
     private readonly IInteractionService _interaction = Substitute.For<IInteractionService>();
     private readonly ICorePostActionProcessor _processor = Substitute.For<ICorePostActionProcessor>();
     private readonly ITemplateInfo _template = Substitute.For<ITemplateInfo>();
@@ -26,31 +27,19 @@ public sealed class PostActionDispatcherTests : IDisposable
     public PostActionDispatcherTests()
     {
         _root = Path.Combine(Path.GetTempPath(), "func-post-action-tests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_root);
         _processor.Id.Returns(_knownActionId);
         _processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(true);
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
         component.Instance.Returns(_processor);
-        _templater = new(
+        _templater = _templates.CreateTemplater(
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             Path.Combine(_root, "hive"),
             [component]);
         _dispatcher = new(_interaction);
     }
 
-    public void Dispose()
-    {
-        _templater.Dispose();
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // Best-effort cleanup; a leftover temp directory doesn't affect test results.
-        }
-    }
+    public void Dispose() => _templater.Dispose();
 
     [Fact]
     public void Constructor_NullInteraction_Throws()
@@ -246,7 +235,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         services.AddSingleton(_processor);
         services.AddTemplateComponent<ICorePostActionProcessor, ICorePostActionProcessor>();
         await using ServiceProvider provider = services.BuildServiceProvider();
-        using Templater templater = new(
+        using Templater templater = _templates.CreateTemplater(
             _templater.Context, Path.Combine(_root, "extension-hive"), provider.GetRequiredService<IFuncTemplateComponentProvider>().Get());
         _processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(processorSucceeds);
         IPostAction action = CreateAction(_knownActionId, description: "Restore packages");

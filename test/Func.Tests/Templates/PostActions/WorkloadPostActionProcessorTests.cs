@@ -667,6 +667,10 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
         services.AddSingleton(new CliConfigurationPathsOptions(_root));
         services.AddTemplating();
+        services.AddSingleton<ITemplaterFactory>(provider =>
+            new TemplateFixtures().CreateFactory(
+                provider.GetRequiredService<CliConfigurationPathsOptions>(),
+                provider.GetRequiredService<IFuncTemplateComponentProvider>()));
         return services;
     }
 

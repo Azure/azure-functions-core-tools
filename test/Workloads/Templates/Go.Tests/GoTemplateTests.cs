@@ -43,9 +43,9 @@ public sealed class GoTemplateTests : IAsyncLifetime
     [InlineData("timertrigger", "sdk.WithSchedule(\"0 */5 * * * *\")")]
     public void TriggerSource_ContainsValidDefault(string template, string expectedDefault)
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "content", "templates", template, "TemplateFunctionFile_function.go");
+        string path = Path.Combine(_host.TemplatesDirectory, template, "TemplateFunctionFile_function.go");
 
-        File.ReadAllText(path).Should().Contain(expectedDefault);
+        _host.FileSystem.ReadAllText(path).Should().Contain(expectedDefault);
     }
 
     [Theory]
@@ -54,8 +54,8 @@ public sealed class GoTemplateTests : IAsyncLifetime
     [InlineData("httptrigger", "AuthLevel", "auth-level", "a")]
     public void TemplateHostMetadata_ExposesOptionAliases(string template, string symbol, string alias, string? shortAlias)
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "content", "templates", template, ".template.config", "func.host.json");
-        using var metadata = JsonDocument.Parse(File.ReadAllText(path));
+        string path = Path.Combine(_host.TemplatesDirectory, template, ".template.config", "func.host.json");
+        using var metadata = JsonDocument.Parse(_host.FileSystem.ReadAllText(path));
 
         JsonElement symbolInfo = metadata.RootElement.GetProperty("symbolInfo").GetProperty(symbol);
         symbolInfo.GetProperty("longName").GetString().Should().Be(alias);
@@ -86,29 +86,32 @@ public sealed class GoTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
-        File.ReadAllText(Path.Combine(output, "go.mod")).Should().ContainAll(
+        _host.FileSystem.FileExists(Path.Combine(_host.TemplatesDirectory, "project", ".template.config", "template.json"))
+            .Should().BeTrue();
+        Directory.Exists(_host.Root).Should().BeFalse();
+        _host.FileSystem.ReadAllText(Path.Combine(output, "go.mod")).Should().ContainAll(
             $"module {expectedModule}", "go 1.25.0", "github.com/azure/azure-functions-golang-worker v1.0.3");
-        File.ReadAllText(Path.Combine(output, "go.sum")).Should().Contain("github.com/azure/azure-functions-golang-worker v1.0.3 h1:");
-        File.ReadAllText(Path.Combine(output, "main.go")).Should().ContainAll("var app = sdk.FunctionApp()", "worker.Start(app)");
-        File.ReadAllText(Path.Combine(output, "README.md")).Should().Contain("Sample.App");
-        File.Exists(Path.Combine(output, "HelloWorld_function.go")).Should().Be(!noHttp);
-        File.Exists(Path.Combine(output, ".funcignore")).Should().BeTrue();
-        File.Exists(Path.Combine(output, ".gitignore")).Should().BeFalse();
-        File.Exists(Path.Combine(output, "funcignore.txt")).Should().BeFalse();
+        _host.FileSystem.ReadAllText(Path.Combine(output, "go.sum")).Should().Contain("github.com/azure/azure-functions-golang-worker v1.0.3 h1:");
+        _host.FileSystem.ReadAllText(Path.Combine(output, "main.go")).Should().ContainAll("var app = sdk.FunctionApp()", "worker.Start(app)");
+        _host.FileSystem.ReadAllText(Path.Combine(output, "README.md")).Should().Contain("Sample.App");
+        _host.FileSystem.FileExists(Path.Combine(output, "HelloWorld_function.go")).Should().Be(!noHttp);
+        _host.FileSystem.FileExists(Path.Combine(output, ".funcignore")).Should().BeTrue();
+        _host.FileSystem.FileExists(Path.Combine(output, ".gitignore")).Should().BeFalse();
+        _host.FileSystem.FileExists(Path.Combine(output, "funcignore.txt")).Should().BeFalse();
         string[] expectedFiles = [".funcignore", "go.mod", "go.sum", "host.json", "local.settings.json", "main.go", "README.md"];
         if (!noHttp)
         {
             expectedFiles = [.. expectedFiles, "HelloWorld_function.go"];
         }
 
-        Directory.GetFiles(output).Select(Path.GetFileName).Should().BeEquivalentTo(expectedFiles);
-        Directory.GetDirectories(output).Should().BeEmpty();
+        _host.FileSystem.EnumerateFiles(output, "*", SearchOption.TopDirectoryOnly).Select(Path.GetFileName).Should().BeEquivalentTo(expectedFiles);
+        _host.FileSystem.EnumerateDirectories(output, "*", SearchOption.TopDirectoryOnly).Should().BeEmpty();
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("go.mod");
 
-        using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "host.json")));
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "host.json")));
         host.RootElement.GetProperty("version").GetString().Should().Be("2.0");
         host.RootElement.GetProperty("extensionBundle").GetProperty("version").GetString().Should().Be("[4.*, 5.0.0)");
-        using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
+        using var settings = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
         values.TryGetProperty("FUNCTIONS_CLI_NATIVE_LANGUAGE", out _).Should().BeFalse();
@@ -135,7 +138,7 @@ public sealed class GoTemplateTests : IAsyncLifetime
         result.Status.Should().Be(expectedStatus, result.ErrorMessage);
         if (expectedStatus == CreationResultStatus.Success)
         {
-            string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "Get_Orders_function.go"));
+            string source = _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "Get_Orders_function.go"));
             source.Should().ContainAll(
                 "github.com/azure/azure-functions-golang-worker/sdk",
                 "app.HTTP(\"Get_Orders\", handleGet_Orders",
@@ -155,7 +158,7 @@ public sealed class GoTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, "function", parameters);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "function_function.go"));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "function_function.go"));
         source.Should().ContainAll("app.HTTP(\"function\", handlefunction", "sdk.WithAuth(\"anonymous\")");
     }
 
@@ -168,7 +171,7 @@ public sealed class GoTemplateTests : IAsyncLifetime
 
         template.ParameterDefinitions.ContainsKey("Schedule").Should().BeFalse();
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "Function1_Cleanup_function.go"));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "Function1_Cleanup_function.go"));
         source.Should().ContainAll(
             "app.Timer(\"Function1_Cleanup\", handleFunction1_Cleanup", "sdk.WithSchedule(\"0 */5 * * * *\")", "bindings.TimerInfo");
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("Function1_Cleanup_function.go");
@@ -200,7 +203,7 @@ public sealed class GoTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
-        string source = File.ReadAllText(Path.Combine(output, "Function1_Process_function.go"));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(output, "Function1_Process_function.go"));
         source.Should().ContainAll(
             $"app.{method}(\"Function1_Process\", handleFunction1_Process",
             "func handleFunction1_Process(ctx context.Context, ",
@@ -226,7 +229,8 @@ public sealed class GoTemplateTests : IAsyncLifetime
             source.Should().NotContainAny(blobImports);
         }
 
-        Directory.GetFiles(output).Select(Path.GetFileName).Should().Equal("Function1_Process_function.go");
+        _host.FileSystem.EnumerateFiles(output, "*", SearchOption.TopDirectoryOnly).Select(Path.GetFileName)
+            .Should().Equal("Function1_Process_function.go");
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("Function1_Process_function.go");
         result.CreationResult.PostActions.Should().BeEmpty();
         AssertNoTemplateArtifacts(output);
@@ -258,11 +262,11 @@ public sealed class GoTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, "ConnectionValue", new Dictionary<string, string?> { [symbol] = "MySetting" });
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "ConnectionValue_function.go"));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "ConnectionValue_function.go"));
         source.Should().ContainAll(expected, "\"ConnectionValue\", handleConnectionValue", "func handleConnectionValue(");
         template.HostConfigPlace.Should().EndWith("func.host.json");
-        string path = Path.Combine(AppContext.BaseDirectory, "content", "templates", shortName, ".template.config", "func.host.json");
-        using var metadata = JsonDocument.Parse(File.ReadAllText(path));
+        string path = Path.Combine(_host.TemplatesDirectory, shortName, ".template.config", "func.host.json");
+        using var metadata = JsonDocument.Parse(_host.FileSystem.ReadAllText(path));
         metadata.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(longName);
     }
 
@@ -275,10 +279,10 @@ public sealed class GoTemplateTests : IAsyncLifetime
         ITemplateCreationResult projectResult = await GenerateAsync(project, "App");
         projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
         string output = projectResult.OutputBaseDirectory!;
-        string main = File.ReadAllText(Path.Combine(output, "main.go"));
-        string hello = File.ReadAllText(Path.Combine(output, "HelloWorld_function.go"));
-        string goMod = File.ReadAllText(Path.Combine(output, "go.mod"));
-        string goSum = File.ReadAllText(Path.Combine(output, "go.sum"));
+        string main = _host.FileSystem.ReadAllText(Path.Combine(output, "main.go"));
+        string hello = _host.FileSystem.ReadAllText(Path.Combine(output, "HelloWorld_function.go"));
+        string goMod = _host.FileSystem.ReadAllText(Path.Combine(output, "go.mod"));
+        string goSum = _host.FileSystem.ReadAllText(Path.Combine(output, "go.sum"));
 
         ITemplateCreationResult first = await GenerateAsync(http, "Orders", outputDirectory: output);
         ITemplateCreationResult second = await GenerateAsync(timer, "Cleanup", outputDirectory: output);
@@ -298,16 +302,16 @@ public sealed class GoTemplateTests : IAsyncLifetime
             ITemplateCreationResult result = await GenerateAsync(template, shortName, outputDirectory: output);
 
             result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-            File.ReadAllText(Path.Combine(output, $"{shortName}_function.go")).Should().Contain($"handle{shortName}");
+            _host.FileSystem.ReadAllText(Path.Combine(output, $"{shortName}_function.go")).Should().Contain($"handle{shortName}");
         }
 
-        File.ReadAllText(Path.Combine(output, "Orders_function.go")).Should().Contain("app.HTTP(\"Orders\"");
-        File.ReadAllText(Path.Combine(output, "Cleanup_function.go")).Should().Contain("app.Timer(\"Cleanup\"");
-        File.ReadAllText(Path.Combine(output, "Health_function.go")).Should().Contain("app.HTTP(\"Health\"");
-        File.ReadAllText(Path.Combine(output, "main.go")).Should().Be(main);
-        File.ReadAllText(Path.Combine(output, "HelloWorld_function.go")).Should().Be(hello);
-        File.ReadAllText(Path.Combine(output, "go.mod")).Should().Be(goMod);
-        File.ReadAllText(Path.Combine(output, "go.sum")).Should().Be(goSum);
+        _host.FileSystem.ReadAllText(Path.Combine(output, "Orders_function.go")).Should().Contain("app.HTTP(\"Orders\"");
+        _host.FileSystem.ReadAllText(Path.Combine(output, "Cleanup_function.go")).Should().Contain("app.Timer(\"Cleanup\"");
+        _host.FileSystem.ReadAllText(Path.Combine(output, "Health_function.go")).Should().Contain("app.HTTP(\"Health\"");
+        _host.FileSystem.ReadAllText(Path.Combine(output, "main.go")).Should().Be(main);
+        _host.FileSystem.ReadAllText(Path.Combine(output, "HelloWorld_function.go")).Should().Be(hello);
+        _host.FileSystem.ReadAllText(Path.Combine(output, "go.mod")).Should().Be(goMod);
+        _host.FileSystem.ReadAllText(Path.Combine(output, "go.sum")).Should().Be(goSum);
         AssertNoTemplateArtifacts(output);
     }
 
@@ -318,12 +322,12 @@ public sealed class GoTemplateTests : IAsyncLifetime
         ITemplateInfo template, string name, IReadOnlyDictionary<string, string?>? parameters = null, string? outputDirectory = null)
         => _host.InstantiateAsync(template, name, parameters, outputDirectory, cancellationToken: TestContext.Current.CancellationToken);
 
-    private static void AssertNoTemplateArtifacts(string output)
+    private void AssertNoTemplateArtifacts(string output)
     {
-        Directory.Exists(Path.Combine(output, ".template.config")).Should().BeFalse();
-        foreach (string file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
+        _host.FileSystem.DirectoryExists(Path.Combine(output, ".template.config")).Should().BeFalse();
+        foreach (string file in _host.FileSystem.EnumerateFiles(output, "*", SearchOption.AllDirectories))
         {
-            File.ReadAllText(file).Should().NotContainAny(
+            _host.FileSystem.ReadAllText(file).Should().NotContainAny(
                 "FunctionsProject", "FunctionsModule", "TemplateFunctionName", "TemplateFunctionFile",
                 "ConnectionValue", "PathValue", "QueueNameValue", "EventHubNameValue", "ConsumerGroupValue",
                 "TopicNameValue", "SubscriptionNameValue", "DatabaseNameValue", "ContainerNameValue");

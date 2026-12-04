@@ -126,7 +126,7 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         bool isTypeScript = language == TypeScript;
         string extension = ExtensionFor(language);
 
-        using var package = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "package.json")));
+        using var package = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "package.json")));
         JsonElement root = package.RootElement;
         root.GetProperty("name").GetString().Should().Be("my-sample.app");
         root.GetProperty("main").GetString().Should().Be(isTypeScript ? "dist/src/functions/*.js" : "src/functions/*.js");
@@ -143,16 +143,16 @@ public sealed class NodeTemplateTests : IAsyncLifetime
             scripts.TryGetProperty("prestart", out _).Should().BeFalse();
         }
 
-        File.Exists(Path.Combine(output, "tsconfig.json")).Should().Be(isTypeScript);
+        _host.FileSystem.FileExists(Path.Combine(output, "tsconfig.json")).Should().Be(isTypeScript);
         if (isTypeScript)
         {
-            File.ReadAllText(Path.Combine(output, "src", "NoFunctions.ts")).Should().Contain("export {};");
+            _host.FileSystem.ReadAllText(Path.Combine(output, "src", "NoFunctions.ts")).Should().Contain("export {};");
         }
 
-        File.Exists(Path.Combine(output, ".funcignore")).Should().BeTrue();
-        File.Exists(Path.Combine(output, "src", "functions", $"HelloWorld.{extension}")).Should().Be(!noHttp);
+        _host.FileSystem.FileExists(Path.Combine(output, ".funcignore")).Should().BeTrue();
+        _host.FileSystem.FileExists(Path.Combine(output, "src", "functions", $"HelloWorld.{extension}")).Should().Be(!noHttp);
 
-        using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "host.json")));
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "host.json")));
         host.RootElement.GetProperty("version").GetString().Should().Be("2.0");
         host.RootElement.TryGetProperty("extensionBundle", out JsonElement bundle).Should().Be(!noBundle);
         if (!noBundle)
@@ -161,11 +161,11 @@ public sealed class NodeTemplateTests : IAsyncLifetime
             bundle.GetProperty("version").GetString().Should().Be("[4.*, 5.0.0)");
         }
 
-        using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
+        using var settings = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
         values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
-        File.Exists(Path.Combine(output, ".gitignore")).Should().BeFalse();
+        _host.FileSystem.FileExists(Path.Combine(output, ".gitignore")).Should().BeFalse();
 
         IPostAction action = result.CreationResult!.PostActions.Should().ContainSingle().Subject;
         action.ActionId.Should().Be(new Guid("210D431B-A78B-4D2F-B762-4ED3E3EA9025"));
@@ -193,7 +193,7 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         result.Status.Should().Be(expectedStatus, result.ErrorMessage);
         if (expectedStatus == CreationResultStatus.Success)
         {
-            using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "host.json")));
+            using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "host.json")));
             host.RootElement.GetProperty("extensionBundle").GetProperty("id").GetString().Should().Be(expectedId);
         }
     }
@@ -213,10 +213,10 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         string output = result.OutputBaseDirectory!;
         string relativePath = $"src/functions/MyFunction.{ExtensionFor(language)}";
         result.CreationResult!.PrimaryOutputs.Should().ContainSingle().Which.Path.Replace('\\', '/').Should().Be(relativePath);
-        Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Should().ContainSingle()
+        _host.FileSystem.EnumerateFiles(output, "*", SearchOption.AllDirectories).Should().ContainSingle()
             .Which.Should().Be(Path.GetFullPath(Path.Combine(output, relativePath)));
 
-        string source = File.ReadAllText(Path.Combine(output, relativePath));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(output, relativePath));
         source.Should().Contain(language == TypeScript ? "from '@azure/functions'" : "require('@azure/functions')");
         if (shortName == "httptrigger")
         {
@@ -244,9 +244,9 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         string output = result.OutputBaseDirectory!;
         string relativePath = $"src/functions/MyFunction.{ExtensionFor(language)}";
         result.CreationResult!.PrimaryOutputs.Should().ContainSingle().Which.Path.Replace('\\', '/').Should().Be(relativePath);
-        Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Should().ContainSingle()
+        _host.FileSystem.EnumerateFiles(output, "*", SearchOption.AllDirectories).Should().ContainSingle()
             .Which.Should().Be(Path.GetFullPath(Path.Combine(output, relativePath)));
-        string source = File.ReadAllText(Path.Combine(output, relativePath));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(output, relativePath));
         source.Should().Contain(language == TypeScript ? "from '@azure/functions'" : "require('@azure/functions')");
         source.Should().Contain($"app.{registration}('MyFunction'");
         foreach (string expected in defaults)
@@ -275,12 +275,12 @@ public sealed class NodeTemplateTests : IAsyncLifetime
             template, "MyFunction", parameters, cancellationToken: TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "src", "functions", $"MyFunction.{ExtensionFor(language)}"));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "src", "functions", $"MyFunction.{ExtensionFor(language)}"));
         string suffix = symbol == "Path" ? "/{name}" : string.Empty;
         source.Should().Contain($"{option}: 'custom-value{suffix}'");
         string path = Path.Combine(
-            AppContext.BaseDirectory, "content", "templates", language.ToLowerInvariant(), shortName, ".template.config", "func.host.json");
-        using var metadata = JsonDocument.Parse(File.ReadAllText(path));
+            _host.TemplatesDirectory, language.ToLowerInvariant(), shortName, ".template.config", "func.host.json");
+        using var metadata = JsonDocument.Parse(_host.FileSystem.ReadAllText(path));
         metadata.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(alias);
         AssertNoTemplateArtifacts(result.OutputBaseDirectory!);
     }
@@ -310,7 +310,7 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         result.Status.Should().Be(expectedStatus, result.ErrorMessage);
         if (expectedStatus == CreationResultStatus.Success)
         {
-            string source = File.ReadAllText(Path.Combine(
+            string source = _host.FileSystem.ReadAllText(Path.Combine(
                 result.OutputBaseDirectory!, "src", "functions", $"MyFunction.{ExtensionFor(language)}"));
             source.Should().Contain($"authLevel: '{expectedAuthLevel}'");
             AssertNoTemplateArtifacts(result.OutputBaseDirectory!);
@@ -324,8 +324,8 @@ public sealed class NodeTemplateTests : IAsyncLifetime
     {
         string templateLanguage = language == JavaScript ? "javascript" : "typescript";
         string path = Path.Combine(
-            AppContext.BaseDirectory, "content", "templates", templateLanguage, "httptrigger", ".template.config", "func.host.json");
-        using var metadata = JsonDocument.Parse(File.ReadAllText(path));
+            _host.TemplatesDirectory, templateLanguage, "httptrigger", ".template.config", "func.host.json");
+        using var metadata = JsonDocument.Parse(_host.FileSystem.ReadAllText(path));
 
         JsonElement symbol = metadata.RootElement.GetProperty("symbolInfo").GetProperty("AuthLevel");
         symbol.GetProperty("longName").GetString().Should().Be("auth-level");
@@ -345,7 +345,7 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         ITemplateInfo timer = await GetTemplateAsync("timertrigger", language, "item");
         ITemplateCreationResult created = await _host.InstantiateAsync(projectTemplate, "app", outputDirectory: project, cancellationToken: TestContext.Current.CancellationToken);
         created.Status.Should().Be(CreationResultStatus.Success, created.ErrorMessage);
-        string helloWorld = File.ReadAllText(Path.Combine(functions, $"HelloWorld.{extension}"));
+        string helloWorld = _host.FileSystem.ReadAllText(Path.Combine(functions, $"HelloWorld.{extension}"));
 
         ITemplateCreationResult httpResult = await _host.InstantiateAsync(http, "Greeting", outputDirectory: project, cancellationToken: TestContext.Current.CancellationToken);
         ITemplateCreationResult timerResult = await _host.InstantiateAsync(timer, "Cleanup", outputDirectory: project, cancellationToken: TestContext.Current.CancellationToken);
@@ -366,25 +366,25 @@ public sealed class NodeTemplateTests : IAsyncLifetime
                 template, shortName, outputDirectory: project, cancellationToken: TestContext.Current.CancellationToken);
             result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
             result.CreationEffects!.FileChanges.Should().ContainSingle().Which.ChangeKind.Should().Be(ChangeKind.Create);
-            File.Exists(Path.Combine(functions, $"{shortName}.{extension}")).Should().BeTrue();
+            _host.FileSystem.FileExists(Path.Combine(functions, $"{shortName}.{extension}")).Should().BeTrue();
         }
 
-        File.ReadAllText(Path.Combine(functions, $"HelloWorld.{extension}")).Should().Be(helloWorld);
-        Directory.EnumerateFiles(functions).Select(Path.GetFileName).Should().BeEquivalentTo(
+        _host.FileSystem.ReadAllText(Path.Combine(functions, $"HelloWorld.{extension}")).Should().Be(helloWorld);
+        _host.FileSystem.EnumerateFiles(functions, "*", SearchOption.TopDirectoryOnly).Select(Path.GetFileName).Should().BeEquivalentTo(
             new[] { $"HelloWorld.{extension}", $"Greeting.{extension}", $"Cleanup.{extension}" }
                 .Concat(coreTriggers.Select(shortName => $"{shortName}.{extension}")));
-        File.ReadAllText(Path.Combine(functions, $"Greeting.{extension}")).Should().Contain("app.http('Greeting'");
-        File.ReadAllText(Path.Combine(functions, $"Cleanup.{extension}")).Should().Contain("app.timer('Cleanup'");
+        _host.FileSystem.ReadAllText(Path.Combine(functions, $"Greeting.{extension}")).Should().Contain("app.http('Greeting'");
+        _host.FileSystem.ReadAllText(Path.Combine(functions, $"Cleanup.{extension}")).Should().Contain("app.timer('Cleanup'");
     }
 
     private static string ExtensionFor(string language) => language == TypeScript ? "ts" : "js";
 
-    private static void AssertNoTemplateArtifacts(string output)
+    private void AssertNoTemplateArtifacts(string output)
     {
-        Directory.EnumerateDirectories(output, ".template.config", SearchOption.AllDirectories).Should().BeEmpty();
-        foreach (string file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
+        _host.FileSystem.EnumerateDirectories(output, ".template.config", SearchOption.AllDirectories).Should().BeEmpty();
+        foreach (string file in _host.FileSystem.EnumerateFiles(output, "*", SearchOption.AllDirectories))
         {
-            File.ReadAllText(file).Should().NotContainAny(
+            _host.FileSystem.ReadAllText(file).Should().NotContainAny(
                 "#if", "#endif", "functions-project", "HttpFunction", "TimerFunction", "NoHttp", "NoBundle", "BundlesChannel",
                 "BlobFunction", "EventGridFunction", "EventHubFunction", "QueueFunction", "CosmosDBFunction",
                 "ConnectionValue", "PathValue", "QueueNameValue", "EventHubNameValue", "ConsumerGroupValue",

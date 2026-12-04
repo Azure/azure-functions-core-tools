@@ -65,7 +65,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
             .Should().Contain(change => change.SourceRelativePath.EndsWith("FunctionsProject.csproj", StringComparison.Ordinal)
                 && change.TargetRelativePath.EndsWith("Sample.App.csproj", StringComparison.Ordinal));
         string output = result.OutputBaseDirectory!;
-        var project = XDocument.Load(Path.Combine(output, "Sample.App.csproj"));
+        var project = XDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "Sample.App.csproj")));
         project.Root!.Element("PropertyGroup")!.Element("TargetFramework")!.Value.Should().Be("net10.0");
         string[] references = [.. project.Descendants("PackageReference").Select(item => item.Attribute("Include")!.Value)];
         references.Should().Contain("Microsoft.Azure.Functions.Worker");
@@ -74,19 +74,19 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         references.Contains("Microsoft.Azure.Functions.Worker.OpenTelemetry").Should().Be(!noTelemetry);
         references.Contains("Azure.Monitor.OpenTelemetry.Exporter").Should().Be(!noTelemetry);
         project.Descendants("FrameworkReference").Should().BeEmpty();
-        File.Exists(Path.Combine(output, "HelloWorld.cs")).Should().Be(!noHttp);
+        _host.FileSystem.FileExists(Path.Combine(output, "HelloWorld.cs")).Should().Be(!noHttp);
 
-        string program = File.ReadAllText(Path.Combine(output, "Program.cs"));
+        string program = _host.FileSystem.ReadAllText(Path.Combine(output, "Program.cs"));
         program.Contains("ConfigureFunctionsWebApplication").Should().Be(!noHttp);
         program.Contains("UseFunctionsWorkerDefaults").Should().Be(!noTelemetry);
         program.Contains("UseAzureMonitorExporter").Should().Be(!noTelemetry);
         program.Contains("APPLICATIONINSIGHTS_CONNECTION_STRING").Should().Be(!noTelemetry);
         if (!noHttp)
         {
-            File.ReadAllText(Path.Combine(output, "HelloWorld.cs")).Should().ContainAll("namespace Sample.App;", "Hello, world!");
+            _host.FileSystem.ReadAllText(Path.Combine(output, "HelloWorld.cs")).Should().ContainAll("namespace Sample.App;", "Hello, world!");
         }
 
-        using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "host.json")));
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "host.json")));
         host.RootElement.GetProperty("version").GetString().Should().Be("2.0");
         host.RootElement.TryGetProperty("telemetryMode", out JsonElement mode).Should().Be(!noTelemetry);
         if (!noTelemetry)
@@ -94,16 +94,16 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
             mode.GetString().Should().Be("OpenTelemetry");
         }
 
-        using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
+        using var settings = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
         values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
-        File.Exists(Path.Combine(output, ".gitignore")).Should().BeFalse();
-        Directory.Exists(Path.Combine(output, "local-settings")).Should().BeFalse();
-        Directory.Exists(Path.Combine(output, ".template.config")).Should().BeFalse();
-        foreach (string file in Directory.EnumerateFiles(output))
+        _host.FileSystem.FileExists(Path.Combine(output, ".gitignore")).Should().BeFalse();
+        _host.FileSystem.DirectoryExists(Path.Combine(output, "local-settings")).Should().BeFalse();
+        _host.FileSystem.DirectoryExists(Path.Combine(output, ".template.config")).Should().BeFalse();
+        foreach (string file in _host.FileSystem.EnumerateFiles(output, "*", SearchOption.TopDirectoryOnly))
         {
-            File.ReadAllText(file).Should().NotContainAny("#if", "#endif", "FunctionsProject", "NoHttp", "NoTelemetry");
+            _host.FileSystem.ReadAllText(file).Should().NotContainAny("#if", "#endif", "FunctionsProject", "NoHttp", "NoTelemetry");
         }
     }
 
@@ -112,15 +112,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData("fsharp", "HelloWorld.fs", FSharp)]
     public async Task Project_DefaultExclusions_OmitBuildAndUserFiles(string languageDirectory, string functionFile, string language)
     {
-        string source = Path.Combine(AppContext.BaseDirectory, "content", "templates", languageDirectory, "project");
-        string packageRoot = Path.Combine(_host.Root, "templates");
-        string projectRoot = Path.Combine(packageRoot, "project");
-        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            string destination = Path.Combine(projectRoot, Path.GetRelativePath(source, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
-            File.Copy(file, destination);
-        }
+        string projectRoot = Path.Combine(_host.TemplatesDirectory, languageDirectory, "project");
 
         string[] excludedFiles =
         [
@@ -132,25 +124,24 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         foreach (string relativePath in excludedFiles)
         {
             string path = Path.Combine(projectRoot, relativePath);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, "excluded");
+            _host.FileSystem.CreateDirectory(Path.GetDirectoryName(path)!);
+            _host.FileSystem.WriteAllText(path, "excluded");
         }
 
-        await using var host = new TemplateTestHost(packageRoot);
-        ITemplateInfo template = await host.GetTemplateAsync("func-dotnet", language, TestContext.Current.CancellationToken);
+        ITemplateInfo template = await _host.GetTemplateAsync("func-dotnet", language, TestContext.Current.CancellationToken);
 
-        ITemplateCreationResult result = await host.InstantiateAsync(
+        ITemplateCreationResult result = await _host.InstantiateAsync(
             template, "Sample.App", new Dictionary<string, string?> { ["NoHttp"] = "true" },
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         foreach (string relativePath in excludedFiles)
         {
-            File.Exists(Path.Combine(result.OutputBaseDirectory!, relativePath)).Should().BeFalse();
+            _host.FileSystem.FileExists(Path.Combine(result.OutputBaseDirectory!, relativePath)).Should().BeFalse();
         }
 
-        Directory.Exists(Path.Combine(result.OutputBaseDirectory!, ".template.config")).Should().BeFalse();
-        File.Exists(Path.Combine(result.OutputBaseDirectory!, functionFile)).Should().BeFalse();
+        _host.FileSystem.DirectoryExists(Path.Combine(result.OutputBaseDirectory!, ".template.config")).Should().BeFalse();
+        _host.FileSystem.FileExists(Path.Combine(result.OutputBaseDirectory!, functionFile)).Should().BeFalse();
     }
 
     [Theory]
@@ -165,7 +156,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         result.Status.Should().Be(expectedStatus, result.ErrorMessage);
         if (expectedStatus == CreationResultStatus.Success)
         {
-            var project = XDocument.Load(Path.Combine(result.OutputBaseDirectory!, "FrameworkApp.csproj"));
+            var project = XDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "FrameworkApp.csproj")));
             project.Descendants("TargetFramework").Single().Value.Should().Be(framework);
         }
     }
@@ -201,7 +192,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         restoreFiles.RootElement.EnumerateArray().Select(file => file.GetString()).Should().Equal("*.fsproj");
 
         string output = result.OutputBaseDirectory!;
-        var project = XDocument.Load(Path.Combine(output, "Sample.App.fsproj"));
+        var project = XDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "Sample.App.fsproj")));
         project.Root!.Attribute("Sdk")!.Value.Should().Be("Microsoft.NET.Sdk");
         project.Descendants("TargetFramework").Single().Value.Should().Be("net10.0");
         project.Descendants("OutputType").Single().Value.Should().Be("Exe");
@@ -214,21 +205,21 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         references.Contains("Microsoft.Azure.Functions.Worker.OpenTelemetry").Should().Be(!noTelemetry);
         references.Contains("Azure.Monitor.OpenTelemetry.Exporter").Should().Be(!noTelemetry);
         project.Descendants("FrameworkReference").Should().BeEmpty();
-        File.Exists(Path.Combine(output, "HelloWorld.fs")).Should().Be(!noHttp);
+        _host.FileSystem.FileExists(Path.Combine(output, "HelloWorld.fs")).Should().Be(!noHttp);
         if (!noHttp)
         {
-            File.ReadAllText(Path.Combine(output, "HelloWorld.fs")).Should()
+            _host.FileSystem.ReadAllText(Path.Combine(output, "HelloWorld.fs")).Should()
                 .ContainAll("namespace ``Sample``.``App``", "[<Function(\"HelloWorld\")>]", "HttpTrigger(", "Hello, world!");
         }
 
-        string program = File.ReadAllText(Path.Combine(output, "Program.fs"));
+        string program = _host.FileSystem.ReadAllText(Path.Combine(output, "Program.fs"));
         program.Should().Contain("module ``Sample``.``App``.Program");
         program.Contains("ConfigureFunctionsWebApplication").Should().Be(!noHttp);
         program.Contains("UseFunctionsWorkerDefaults").Should().Be(!noTelemetry);
         program.Contains("UseAzureMonitorExporter").Should().Be(!noTelemetry);
         program.Contains("APPLICATIONINSIGHTS_CONNECTION_STRING").Should().Be(!noTelemetry);
 
-        using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "host.json")));
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "host.json")));
         host.RootElement.GetProperty("version").GetString().Should().Be("2.0");
         host.RootElement.TryGetProperty("telemetryMode", out JsonElement mode).Should().Be(!noTelemetry);
         if (!noTelemetry)
@@ -236,14 +227,14 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
             mode.GetString().Should().Be("OpenTelemetry");
         }
 
-        using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
+        using var settings = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
         values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
-        Directory.Exists(Path.Combine(output, ".template.config")).Should().BeFalse();
-        foreach (string file in Directory.EnumerateFiles(output))
+        _host.FileSystem.DirectoryExists(Path.Combine(output, ".template.config")).Should().BeFalse();
+        foreach (string file in _host.FileSystem.EnumerateFiles(output, "*", SearchOption.TopDirectoryOnly))
         {
-            File.ReadAllText(file).Should().NotContainAny("#if", "#endif", "FunctionsProject", "TemplateNamespace", "NoHttp", "NoTelemetry");
+            _host.FileSystem.ReadAllText(file).Should().NotContainAny("#if", "#endif", "FunctionsProject", "TemplateNamespace", "NoHttp", "NoTelemetry");
         }
     }
 
@@ -260,9 +251,9 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
-        File.ReadAllText(Path.Combine(output, "HelloWorld.fs")).Should().Contain($"namespace {expectedNamespace}");
-        File.ReadAllText(Path.Combine(output, "Program.fs")).Should().Contain($"module {expectedNamespace}.Program");
-        File.Exists(Path.Combine(output, $"{name}.fsproj")).Should().BeTrue();
+        _host.FileSystem.ReadAllText(Path.Combine(output, "HelloWorld.fs")).Should().Contain($"namespace {expectedNamespace}");
+        _host.FileSystem.ReadAllText(Path.Combine(output, "Program.fs")).Should().Contain($"module {expectedNamespace}.Program");
+        _host.FileSystem.FileExists(Path.Combine(output, $"{name}.fsproj")).Should().BeTrue();
     }
 
     [Theory]
@@ -279,7 +270,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         result.Status.Should().Be(expectedStatus, result.ErrorMessage);
         if (expectedStatus == CreationResultStatus.Success)
         {
-            var project = XDocument.Load(Path.Combine(result.OutputBaseDirectory!, "FrameworkApp.fsproj"));
+            var project = XDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "FrameworkApp.fsproj")));
             project.Descendants("TargetFramework").Single().Value.Should().Be("net10.0");
         }
     }
@@ -290,8 +281,9 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData("net11.0")]
     public async Task CSharpProject_Publish_WithHttp_IncludesAspNetCoreFramework(string framework)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project", CSharp);
-        ITemplateCreationResult result = await GenerateAsync(template, "Sample.App", new() { ["Framework"] = framework });
+        await using TemplateTestHost host = new(Path.Combine(AppContext.BaseDirectory, "content", "templates"), usePhysicalFileSystem: true);
+        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project", CSharp, host);
+        ITemplateCreationResult result = await GenerateAsync(template, "Sample.App", new() { ["Framework"] = framework }, host);
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
 
         string output = result.OutputBaseDirectory!;
@@ -314,8 +306,9 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     public async Task FSharpProject_Publish_GeneratesFunctionMetadata(
         string name, string expectedNamespace, bool noHttp, bool noTelemetry)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project", FSharp);
-        ITemplateCreationResult result = await _host.InstantiateAsync(
+        await using TemplateTestHost host = new(Path.Combine(AppContext.BaseDirectory, "content", "templates"), usePhysicalFileSystem: true);
+        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project", FSharp, host);
+        ITemplateCreationResult result = await host.InstantiateAsync(
             template, name,
             new Dictionary<string, string?>
             {
@@ -329,12 +322,12 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         await PublishAsync(output, $"{name}.fsproj");
 
         string buildOutput = Path.Combine(output, "bin", "Release", "net10.0");
-        File.Exists(Path.Combine(buildOutput, "host.json")).Should().BeTrue();
-        File.Exists(Path.Combine(buildOutput, "local.settings.json")).Should().BeTrue();
+        host.FileSystem.FileExists(Path.Combine(buildOutput, "host.json")).Should().BeTrue();
+        host.FileSystem.FileExists(Path.Combine(buildOutput, "local.settings.json")).Should().BeTrue();
         string publishOutput = Path.Combine(buildOutput, "publish");
-        File.Exists(Path.Combine(publishOutput, "host.json")).Should().BeTrue();
-        File.Exists(Path.Combine(publishOutput, "local.settings.json")).Should().BeFalse();
-        using var metadata = JsonDocument.Parse(File.ReadAllText(Path.Combine(publishOutput, "functions.metadata")));
+        host.FileSystem.FileExists(Path.Combine(publishOutput, "host.json")).Should().BeTrue();
+        host.FileSystem.FileExists(Path.Combine(publishOutput, "local.settings.json")).Should().BeFalse();
+        using var metadata = JsonDocument.Parse(host.FileSystem.ReadAllText(Path.Combine(publishOutput, "functions.metadata")));
         JsonElement[] functions = [.. metadata.RootElement.EnumerateArray()];
         if (noHttp)
         {
@@ -376,7 +369,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         result.CreationResult!.PrimaryOutputs.Select(output => output.Path).Should().Equal("MyFunction.fs");
-        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.fs"));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.fs"));
         source.Should().ContainAll("namespace ``Example``.``Functions``", "type ``MyFunction``", "[<Function(\"MyFunction\")>]");
         source.Should().NotContainAny("TemplateNamespace", "HttpFunction", "TimerFunction");
         if (shortName == "httptrigger")
@@ -419,7 +412,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, "type", parameters);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "type.fs"));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "type.fs"));
         source.Should().ContainAll($"namespace {expectedNamespace}", "type ``type``", "[<Function(\"type\")>]");
     }
 
@@ -445,12 +438,12 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         if (expected is null)
         {
             result.Status.Should().Be(CreationResultStatus.InvalidParamValues);
-            File.Exists(Path.Combine(_host.OutputDirectory, "MyFunction.fs")).Should().BeFalse();
+            _host.FileSystem.FileExists(Path.Combine(_host.OutputDirectory, "MyFunction.fs")).Should().BeFalse();
         }
         else
         {
             result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-            File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.fs"))
+            _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.fs"))
                 .Should().Contain($"[<HttpTrigger(AuthorizationLevel.{expected}, \"get\", \"post\")>]");
         }
     }
@@ -461,8 +454,9 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData("123.my-app", "_123.my_app")]
     public async Task FSharpItems_Publish_GeneratesTriggerMetadata(string namespaceValue, string expectedNamespace)
     {
-        ITemplateInfo projectTemplate = await GetTemplateAsync("func-dotnet", "project", FSharp);
-        ITemplateCreationResult projectResult = await GenerateAsync(projectTemplate, "Sample.App", new() { ["NoTelemetry"] = "true" });
+        await using TemplateTestHost host = new(Path.Combine(AppContext.BaseDirectory, "content", "templates"), usePhysicalFileSystem: true);
+        ITemplateInfo projectTemplate = await GetTemplateAsync("func-dotnet", "project", FSharp, host);
+        ITemplateCreationResult projectResult = await GenerateAsync(projectTemplate, "Sample.App", new() { ["NoTelemetry"] = "true" }, host);
         projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
         string output = projectResult.OutputBaseDirectory!;
         string projectPath = Path.Combine(output, "Sample.App.fsproj");
@@ -470,14 +464,14 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         XElement program = project.Descendants("Compile").Single(item => item.Attribute("Include")!.Value == "Program.fs");
         foreach ((string shortName, string name) in new[] { ("httptrigger", "type"), ("timertrigger", "MyTimer") })
         {
-            ITemplateInfo itemTemplate = await GetTemplateAsync(shortName, "item", FSharp);
+            ITemplateInfo itemTemplate = await GetTemplateAsync(shortName, "item", FSharp, host);
             Dictionary<string, string?> parameters = new() { ["namespace"] = namespaceValue };
             if (shortName == "httptrigger")
             {
                 parameters["AuthorizationLevel"] = "Anonymous";
             }
 
-            ITemplateCreationResult itemResult = await GenerateAsync(itemTemplate, name, parameters);
+            ITemplateCreationResult itemResult = await GenerateAsync(itemTemplate, name, parameters, host);
             itemResult.Status.Should().Be(CreationResultStatus.Success, itemResult.ErrorMessage);
             program.AddBeforeSelf(new XElement("Compile", new XAttribute("Include", $"{name}.fs")));
             IPostAction action = itemResult.CreationResult!.PostActions.Single();
@@ -493,7 +487,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         await PublishAsync(output, "Sample.App.fsproj");
 
         string publishOutput = Path.Combine(output, "bin", "Release", "net10.0", "publish");
-        using var metadata = JsonDocument.Parse(File.ReadAllText(Path.Combine(publishOutput, "functions.metadata")));
+        using var metadata = JsonDocument.Parse(host.FileSystem.ReadAllText(Path.Combine(publishOutput, "functions.metadata")));
         JsonElement[] functions = [.. metadata.RootElement.EnumerateArray()];
         JsonElement http = functions.Single(function => function.GetProperty("name").GetString() == "type");
         http.GetProperty("entryPoint").GetString().Should().Be($"{expectedNamespace}.type.Run");
@@ -534,7 +528,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, "MyFunction", new() { ["namespace"] = "Example.Functions" });
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.cs")).ReplaceLineEndings("\n");
+        string source = _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.cs")).ReplaceLineEndings("\n");
         source.Should().ContainAll("namespace Example.Functions;", "public sealed class MyFunction", "[Function(nameof(MyFunction))]", trigger);
         source.Should().NotContainAny("FunctionNamespace", "ConnectionValue", "PathValue", "NameValue");
 
@@ -566,7 +560,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, "MyFunction", parameters);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.cs"));
+        string source = _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.cs"));
         source.Should().ContainAll(
             "using Microsoft.Azure.Functions.Worker;",
             "namespace Example.Functions;",
@@ -587,7 +581,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, "MyFunction", new() { ["AuthorizationLevel"] = authLevel });
 
         result.Status.Should().Be(CreationResultStatus.InvalidParamValues);
-        File.Exists(Path.Combine(_host.OutputDirectory, "MyFunction.cs")).Should().BeFalse();
+        _host.FileSystem.FileExists(Path.Combine(_host.OutputDirectory, "MyFunction.cs")).Should().BeFalse();
     }
 
     [Theory]
@@ -599,8 +593,8 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
         template.HostConfigPlace.Should().EndWith("func.host.json");
         string hostPath = Path.Combine(
-            AppContext.BaseDirectory, "content", "templates", languageDirectory, "httptrigger", ".template.config", "func.host.json");
-        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+            _host.TemplatesDirectory, languageDirectory, "httptrigger", ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(hostPath));
         JsonElement symbol = host.RootElement.GetProperty("symbolInfo").GetProperty("AuthorizationLevel");
         symbol.GetProperty("longName").GetString().Should().Be("auth-level");
         symbol.GetProperty("shortName").GetString().Should().Be("a");
@@ -630,10 +624,10 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, "MyFunction", new() { [symbol] = "MySetting" });
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.cs")).Should().Contain(expected);
+        _host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.cs")).Should().Contain(expected);
         template.HostConfigPlace.Should().EndWith("func.host.json");
-        string hostPath = Path.Combine(AppContext.BaseDirectory, "content", "templates", "csharp", shortName, ".template.config", "func.host.json");
-        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+        string hostPath = Path.Combine(_host.TemplatesDirectory, "csharp", shortName, ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(hostPath));
         host.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(longName);
     }
 
@@ -677,15 +671,16 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
             .Should().Contain(framework => framework.GetProperty("name").GetString() == "Microsoft.AspNetCore.App");
     }
 
-    private async Task<ITemplateInfo> GetTemplateAsync(string shortName, string type, string language = CSharp)
+    private async Task<ITemplateInfo> GetTemplateAsync(string shortName, string type, string language = CSharp, TemplateTestHost? host = null)
     {
-        ITemplateInfo template = await _host.GetTemplateAsync(shortName, language);
+        ITemplateInfo template = await (host ?? _host).GetTemplateAsync(shortName, language);
         template.TagsCollection["type"].Should().Be(type);
         template.TagsCollection["language"].Should().Be(language);
         template.TagsCollection["stack"].Should().Be("dotnet");
         return template;
     }
 
-    private Task<ITemplateCreationResult> GenerateAsync(ITemplateInfo template, string name, Dictionary<string, string?> parameters)
-        => _host.InstantiateAsync(template, name, parameters);
+    private Task<ITemplateCreationResult> GenerateAsync(
+        ITemplateInfo template, string name, Dictionary<string, string?> parameters, TemplateTestHost? host = null)
+        => (host ?? _host).InstantiateAsync(template, name, parameters);
 }

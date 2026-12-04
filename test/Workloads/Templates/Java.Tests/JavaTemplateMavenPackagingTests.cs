@@ -17,7 +17,7 @@ public sealed class JavaTemplateMavenPackagingTests : IAsyncLifetime
 {
     private const string PackageName = "com.example.functions";
 
-    private readonly TemplateTestHost _host = new(Path.Combine(AppContext.BaseDirectory, "content", "templates"));
+    private readonly TemplateTestHost _host = new(Path.Combine(AppContext.BaseDirectory, "content", "templates"), usePhysicalFileSystem: true);
 
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 

@@ -16,6 +16,8 @@ namespace Azure.Functions.Cli.Tests.Console;
 
 public class ForceConfirmationCancellationTests
 {
+    private readonly TemplateFixtures _templates = new();
+
     [Fact]
     public async Task Init_TemplateForceCancellationBeforeClearingPreservesDirectory()
     {
@@ -41,8 +43,8 @@ public class ForceConfirmationCancellationTests
         await File.WriteAllTextAsync(sentinel, "original content", TestContext.Current.CancellationToken);
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             var bundles = Substitute.For<IInstalledBundleWorkloads>();
             bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
             var localSettings = Substitute.For<ILocalSettingsProvider>();
@@ -55,7 +57,7 @@ public class ForceConfirmationCancellationTests
                 Substitute.For<IHostJsonBundleSectionReader>(),
                 new InstalledBundleScanner(bundles),
                 new InstalledProjectStackCatalog([initializer.Stack]),
-                TemplateFixtures.CreateTemplaterFactory(home),
+                _templates.CreateTemplaterFactory(home),
                 [initializer]);
             ParseResult parsed = command.Parse([directory, "--stack", "python", "--language", "python", "--force"]);
 
@@ -119,7 +121,7 @@ public class ForceConfirmationCancellationTests
         var command = new InitCommand(interaction, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
             Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
             new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([initializer.Stack]),
-            TemplateFixtures.CreateEmptyTemplaterFactory(), [initializer]);
+            _templates.CreateEmptyTemplaterFactory(), [initializer]);
         commandConstructed = true;
 
         string directory = Path.Combine(Path.GetTempPath(), $"func-force-cancel-{Guid.NewGuid():N}");
