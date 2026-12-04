@@ -13,7 +13,6 @@ func init() {
 		sdk.WithDatabase("DatabaseNameValue"),
 		sdk.WithContainer("ContainerNameValue"),
 		sdk.WithConnection("ConnectionValue"),
-		sdk.WithLeaseContainer("leases"),
 	)
 }
 

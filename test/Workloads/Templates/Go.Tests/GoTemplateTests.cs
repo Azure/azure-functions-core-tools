@@ -190,8 +190,7 @@ public sealed class GoTemplateTests : IAsyncLifetime
     [InlineData("servicebustopictrigger", "ServiceBusTopic", "bindings.ServiceBusMessage",
         "sdk.WithTopicName(\"mytopic\")", "sdk.WithSubscriptionName(\"mysubscription\")", "sdk.WithConnection(\"ServiceBusConnection\")")]
     [InlineData("cosmosdbtrigger", "CosmosDB", "[]bindings.CosmosDocument",
-        "sdk.WithDatabase(\"databaseName\")", "sdk.WithContainer(\"containerName\")", "sdk.WithConnection(\"CosmosDBConnection\")",
-        "sdk.WithLeaseContainer(\"leases\")")]
+        "sdk.WithDatabase(\"databaseName\")", "sdk.WithContainer(\"containerName\")", "sdk.WithConnection(\"CosmosDBConnection\")")]
     public async Task CoreTrigger_Defaults_GenerateNamedFunction(
         string shortName, string method, string argumentType, params string[] defaults)
     {
