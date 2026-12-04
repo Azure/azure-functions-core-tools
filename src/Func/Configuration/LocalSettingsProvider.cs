@@ -28,18 +28,17 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
     private static LocalSettingsSnapshot ReadCore(DirectoryInfo projectDirectory)
     {
         string path = Path.Combine(projectDirectory.FullName, CliConfigurationNames.LocalSettingsFileName);
-        if (!File.Exists(path))
-        {
-            return LocalSettingsSnapshot.Empty;
-        }
-
         try
         {
             using FileStream stream = File.OpenRead(path);
             using var document = JsonDocument.Parse(stream, _documentOptions);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return new() { WorkerRuntimeReadError = "local.settings.json must contain a JSON object." };
+                return new()
+                {
+                    WorkerRuntimeReadError = "local.settings.json must contain a JSON object.",
+                    LoadError = "The file must contain a JSON object.",
+                };
             }
 
             bool isEncrypted = ReadNullableBoolean(document.RootElement, "IsEncrypted") == true;
@@ -51,14 +50,30 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
                 IsEncrypted = isEncrypted,
                 Values = values,
                 WorkerRuntimeReadError = runtimeError,
+                SkippedValueNames = isEncrypted ? [] : ReadSkippedValueNames(document.RootElement, values),
+                HasNonObjectValues = !isEncrypted && ReadHasNonObjectValues(document.RootElement),
                 Host = ReadHost(document.RootElement),
             };
         }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return LocalSettingsSnapshot.Empty;
+        }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            return new() { WorkerRuntimeReadError = $"Could not read {ProjectStackSettings.WorkerRuntimeSource}: {ex.Message}" };
+            string reason = DescribeReadFailure(ex);
+            return new()
+            {
+                WorkerRuntimeReadError = $"Could not read {ProjectStackSettings.WorkerRuntimeSource}: {reason}",
+                LoadError = reason,
+            };
         }
     }
+
+    // Exception messages can echo file content or paths, so report only the location of a parse error.
+    private static string DescribeReadFailure(Exception ex) => ex is JsonException { LineNumber: { } line, BytePositionInLine: { } position }
+        ? string.Create(CultureInfo.InvariantCulture, $"The file is not valid JSON (line {line + 1}, position {position + 1}).")
+        : "The file could not be read.";
 
     private static IReadOnlyDictionary<string, string> ReadValues(JsonElement root, out string? runtimeError)
     {
@@ -77,7 +92,8 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
         Dictionary<string, string> result = [with(StringComparer.OrdinalIgnoreCase)];
         foreach (JsonProperty property in values.EnumerateObject())
         {
-            if (string.Equals(property.Name, CliConfigurationNames.WorkerRuntimeSettingName, StringComparison.OrdinalIgnoreCase))
+            bool isWorkerRuntime = string.Equals(property.Name, CliConfigurationNames.WorkerRuntimeSettingName, StringComparison.OrdinalIgnoreCase);
+            if (isWorkerRuntime)
             {
                 if (property.Value.ValueKind != JsonValueKind.String)
                 {
@@ -89,14 +105,42 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
                 }
             }
 
-            if (property.Value.ValueKind == JsonValueKind.String)
+            string? value = property.Value.ValueKind switch
             {
-                result[property.Name] = property.Value.GetString() ?? string.Empty;
+                JsonValueKind.String => property.Value.GetString() ?? string.Empty,
+                JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False when !isWorkerRuntime => property.Value.GetRawText(),
+                _ => null,
+            };
+
+            if (value is not null)
+            {
+                result[property.Name] = value;
             }
         }
 
         return result;
     }
+
+    private static IReadOnlyList<string> ReadSkippedValueNames(JsonElement root, IReadOnlyDictionary<string, string> loadedValues)
+    {
+        if (!root.TryGetProperty(CliConfigurationNames.LocalSettingsValuesSectionName, out JsonElement values)
+            || values.ValueKind != JsonValueKind.Object)
+        {
+            return [];
+        }
+
+        return
+        [
+            .. values.EnumerateObject()
+                .Where(p => !loadedValues.ContainsKey(p.Name))
+                .Select(p => p.Name)
+                .Distinct(StringComparer.OrdinalIgnoreCase),
+        ];
+    }
+
+    private static bool ReadHasNonObjectValues(JsonElement root)
+        => root.TryGetProperty(CliConfigurationNames.LocalSettingsValuesSectionName, out JsonElement values)
+            && values.ValueKind != JsonValueKind.Object;
 
     private static LocalSettingsHostSnapshot? ReadHost(JsonElement root)
     {

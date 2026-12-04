@@ -18,7 +18,7 @@ public class PublishCommandTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_PrintsAzCliSampleAndV4Redirect_AndReturnsNonZero()
+    public async Task ExecuteAsync_PrintsPublishLinkAndV4Redirect_AndReturnsNonZero()
     {
         var command = new PublishCommand(_interaction);
         var parseResult = command.Parse([]);
@@ -27,8 +27,38 @@ public class PublishCommandTests
 
         exitCode.Should().NotBe(0);
         _interaction.AllOutput.Should().Contain("not supported in v5");
-        _interaction.AllOutput.Should().Contain("az functionapp deployment");
+        _interaction.AllOutput.Should().Contain("https://aka.ms/cli-func-publish");
         _interaction.AllOutput.Should().Contain("functions-run-local");
+    }
+
+    [Theory]
+    [InlineData("--publish-local-settings")]
+    [InlineData("-i")]
+    [InlineData("--publish-settings-only")]
+    [InlineData("-o")]
+    public async Task ExecuteAsync_WithSettingsFlag_PointsToAppSettingsDocs(string flag)
+    {
+        var command = new PublishCommand(_interaction);
+        var parseResult = command.Parse(["myapp", flag]);
+
+        var exitCode = await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().NotBe(0);
+        _interaction.AllOutput.Should().Contain("functions-how-to-use-azure-function-app-settings");
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("--overwrite-settings")]
+    [InlineData("-y")]
+    public async Task ExecuteAsync_WithoutSettingsFlag_OmitsAppSettingsGuidance(params string[] flags)
+    {
+        var command = new PublishCommand(_interaction);
+        var parseResult = command.Parse(["myapp", .. flags]);
+
+        await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        _interaction.AllOutput.Should().NotContain("To publish app settings");
     }
 
     [Fact]
