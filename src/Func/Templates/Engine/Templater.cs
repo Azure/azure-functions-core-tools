@@ -38,7 +38,10 @@ internal sealed class Templater : IDisposable
         ArgumentNullException.ThrowIfNull(components);
 
         Context = context;
-        _settings = new(new FuncTemplateEngineHost(context, components), settingsLocation: settingsLocation);
+        _settings = new(
+            new FuncTemplateEngineHost(context, components),
+            settingsLocation: settingsLocation,
+            environment: new TemplateEngineEnvironment());
         _packageManager = new(_settings);
     }
 
@@ -56,6 +59,9 @@ internal sealed class Templater : IDisposable
     /// <summary>
     /// Lists the templates installed in the func template engine.
     /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">A template's host configuration is invalid.</exception>
+    /// <exception cref="IOException">A template source or host configuration could not be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to a template source or host configuration was denied.</exception>
     public async Task<TemplateResolutionResult> ListAsync(CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -63,6 +69,29 @@ internal sealed class Templater : IDisposable
         IReadOnlyList<ITemplateInfo> templates = await _packageManager.GetTemplatesAsync(cancellationToken);
         return new TemplateResolutionResult(
             [.. templates.Select(template => FuncTemplateInfo.Create(template, _settings))]);
+    }
+
+    /// <summary>
+    /// Lists visible templates, optionally matching a name or short name.
+    /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">A template's host configuration is invalid.</exception>
+    /// <exception cref="IOException">A template source or host configuration could not be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to a template source or host configuration was denied.</exception>
+    internal async Task<IReadOnlyList<FuncTemplateInfo>> ListVisibleTemplatesAsync(string? filter, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<FuncTemplateInfo> templates = (await ListAsync(cancellationToken)).Templates;
+        cancellationToken.ThrowIfCancellationRequested();
+        string? query = string.IsNullOrWhiteSpace(filter) ? null : filter.Trim();
+
+        return [.. templates
+            .Where(template => !template.HostData.IsHidden
+                && (query is null
+                    || template.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || template.ShortNameList.Any(name => name.Contains(query, StringComparison.OrdinalIgnoreCase))))
+            .OrderBy(template => template.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(template => template.Name, StringComparer.Ordinal)
+            .ThenBy(template => template.Identity, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(template => template.Identity, StringComparer.Ordinal)];
     }
 
     /// <summary>

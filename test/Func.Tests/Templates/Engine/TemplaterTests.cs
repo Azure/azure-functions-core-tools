@@ -58,6 +58,15 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
+    public void Settings_DisablesGlobalSettingsFileWatcher()
+    {
+        using Templater templater = CreateTemplater();
+
+        templater.Settings.Environment.GetEnvironmentVariable(TemplateEngineEnvironment.DisableFileWatcherVariable).Should().Be("1");
+        templater.Settings.Environment.GetEnvironmentVariables()[TemplateEngineEnvironment.DisableFileWatcherVariable].Should().Be("1");
+    }
+
+    [Fact]
     public async Task ListProjectTemplatesAsync_UsesEngineTypeAndLanguageFilters()
     {
         string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
@@ -312,6 +321,18 @@ public sealed class TemplaterTests : IDisposable
         await cancellation.CancelAsync();
 
         Func<Task> act = () => templater.ListAsync(cancellation.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task ListVisibleTemplatesAsync_CanceledToken_ThrowsOperationCanceledException()
+    {
+        using Templater templater = CreateTemplater();
+        using CancellationTokenSource cancellation = new();
+        await cancellation.CancelAsync();
+
+        Func<Task> act = () => templater.ListVisibleTemplatesAsync(null, cancellation.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }

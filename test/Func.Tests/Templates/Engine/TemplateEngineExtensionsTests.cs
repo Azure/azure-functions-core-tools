@@ -98,13 +98,14 @@ public sealed class TemplateEngineExtensionsTests
     {
         var template = CachedTemplate(json);
         template.Identity.Returns("Func.Tests.Invalid");
+        template.MountPointUri.Returns("test-mount");
         template.HostConfigPlace.Returns(".template.config/func.host.json");
         var settings = Substitute.For<IEngineEnvironmentSettings>();
 
         Action act = () => settings.ReadHostData(template);
 
         act.Should().Throw<JsonException>()
-            .WithMessage("*Func.Tests.Invalid*.template.config/func.host.json*")
+            .WithMessage("*Func.Tests.Invalid*test-mount*.template.config/func.host.json*")
             .WithInnerException<JsonException>();
         settings.ReceivedCalls().Should().BeEmpty();
     }
@@ -150,7 +151,7 @@ public sealed class TemplateEngineExtensionsTests
 
         Action act = () => settings.ReadHostData(template);
 
-        act.Should().Throw<JsonException>().WithMessage("*Func.Tests.Mounted*.template.config/func.host.json*");
+        act.Should().Throw<JsonException>().WithMessage("*Func.Tests.Mounted*test-mount*.template.config/func.host.json*");
         mount.Received(1).Dispose();
         stream.CanRead.Should().BeFalse();
     }
@@ -178,7 +179,7 @@ public sealed class TemplateEngineExtensionsTests
         Action act = () => settings.ReadHostData(template);
 
         act.Should().Throw<UnauthorizedAccessException>()
-            .WithMessage("*Func.Tests.Mounted*.template.config/func.host.json*")
+            .WithMessage("*Func.Tests.Mounted*test-mount*.template.config/func.host.json*")
             .WithInnerException<UnauthorizedAccessException>();
         mount.Received(1).Dispose();
     }
@@ -192,7 +193,7 @@ public sealed class TemplateEngineExtensionsTests
 
         Action act = () => settings.ReadHostData(template);
 
-        act.Should().Throw<IOException>().WithMessage("*Func.Tests.Mounted*.template.config/func.host.json*");
+        act.Should().Throw<IOException>().WithMessage("*Func.Tests.Mounted*test-mount*.template.config/func.host.json*");
     }
 
     private static ITemplateInfo CachedTemplate(string? json)

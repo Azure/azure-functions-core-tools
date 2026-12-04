@@ -1,0 +1,8 @@
+{
+  "symbolInfo": {
+    "PackageName": { "longName": "package-name" },
+    "Connection": { "longName": "connection" },
+    "TopicName": { "longName": "topic-name" },
+    "SubscriptionName": { "longName": "subscription-name" }
+  }
+}

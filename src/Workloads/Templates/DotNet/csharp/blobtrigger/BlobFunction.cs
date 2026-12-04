@@ -1,0 +1,17 @@
+using Microsoft.Azure.Functions.Worker;
+using Microsoft.Extensions.Logging;
+
+namespace FunctionNamespace;
+
+public sealed class BlobFunction(ILogger<BlobFunction> logger)
+{
+    private readonly ILogger<BlobFunction> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+
+    [Function(nameof(BlobFunction))]
+    public async Task Run([BlobTrigger("PathValue/{name}", Connection = "ConnectionValue")] Stream stream, string name, CancellationToken cancellationToken)
+    {
+        using var reader = new StreamReader(stream);
+        string content = await reader.ReadToEndAsync(cancellationToken);
+        _logger.LogInformation("Processed blob {Name} ({Length} characters).", name, content.Length);
+    }
+}

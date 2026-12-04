@@ -1,21 +1,22 @@
 # Template Package Management
 
-**Status:** Install, uninstall, and update are implemented in CLI v5. Search is not yet
+**Status:** Install, uninstall, list, and update are implemented in CLI v5. Search is not yet
 available; it requires the CDN-backed template index and its client.
 Acceptance criteria describe behavior to validate, not a claim of release
 qualification on every platform.
 
-`func templates` manages template NuGet packages independently of function
-generation. `func new` remains the command for adding a function, and `func init`
-remains the command for initializing a project. Package management does not
-require an initialized project, resolve project compatibility, or acquire
-workloads automatically.
+`func templates` lists installed templates and manages template NuGet packages
+independently of function generation. `func new` remains the command for adding
+a function, and `func init` remains the command for initializing a project.
+These commands do not require an initialized project, resolve project
+compatibility, or acquire workloads automatically.
 
 ## Command surface
 
 ```text
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
+func templates list [filter] [--format <table|default|json>]
 func templates update [<package-id>]
 ```
 
@@ -162,6 +163,43 @@ Uninstalling a managed package may reveal a template previously shadowed by
 that package. This command does not introduce a new duplicate-template or
 precedence policy.
 
+## List
+
+`func templates list` shows individual, non-hidden templates from managed
+packages and active workload roots, including both project and item templates.
+It sorts by template name and identity. The optional `filter` matches a
+case-insensitive substring of the template name or any short name; it does not
+match package IDs. Templates are listed without checking compatibility with a
+particular project. A package with no discovered templates contributes no rows.
+
+Discovery uses the local template engine and its cache; it may scan installed
+template contents but does not contact a template package feed or check for
+updates. The normal CLI version advisory is separate: for table output it may
+contact GitHub when the cached check is absent or expired. `--format json`
+suppresses that advisory to keep standard output valid JSON.
+
+The default format shows a table of template name, short names, language, stack,
+and type, using the same table presentation as `func workload list`. Pass
+`--format table` or `--format default` to select this output explicitly;
+`default` is an alias for `table`. An empty list or unmatched filter prints
+guidance. `--format json`
+emits an array with `name`, `identity`, and `shortNames`; `language`, `stack`,
+and `type` appear when present in the template metadata. An empty result is
+`[]`. `--format` accepts `table`, `default`, or `json`:
+
+```json
+[
+  {
+    "name": "Azure Functions HTTP trigger (C#)",
+    "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
+    "shortNames": ["httptrigger"],
+    "language": "C#",
+    "stack": "dotnet",
+    "type": "item"
+  }
+]
+```
+
 ## Update
 
 `func templates update [<package-id>]` updates one installed managed NuGet
@@ -221,6 +259,9 @@ and leave unexpected runtime failures distinguishable from user errors.
 Focused coverage must establish:
 
 - Command registration, help, input validation, and operation without a project.
+- Local template listing from managed packages and workloads, visibility,
+  name/short-name filtering, stable ordering, and table and JSON output
+  (including an empty array).
 - Dedicated template feed precedence and unchanged workload configuration.
 - Explicit unavailable-search and cancellation behavior for the CDN stub.
   The search/index workstream must separately qualify CDN manifest retrieval,
