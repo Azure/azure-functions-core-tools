@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Collections.ObjectModel;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -33,24 +32,17 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
 
         JsonObject? stack = GetStack(root);
-        ProjectStackSettings settings = new(HasProjectConfig: true,
+        return new(HasProjectConfig: true,
             StackIdentifier: GetString(stack, CliConfigurationNames.StackRuntimeKey),
             Language: GetString(stack, CliConfigurationNames.StackLanguageKey));
-        return WithSavedAttributes(settings, stack, CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory));
     }
 
-    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        CancellationToken cancellationToken)
-        => CreateAsync(projectDirectory, stack, language, ReadOnlyDictionary<string, string>.Empty, cancellationToken);
-
     public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
-        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
-        ArgumentNullException.ThrowIfNull(attributes);
         cancellationToken.ThrowIfCancellationRequested();
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
-        IReadOnlyDictionary<string, string> validated = ValidateAttributes(attributes, path);
         JsonObject section = new() { [CliConfigurationNames.StackRuntimeKey] = stack.Descriptor.Identifier };
         if (language is not null)
         {
@@ -59,11 +51,6 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
             {
                 section[CliConfigurationNames.StackLanguageKey] = supported.LanguageIdentifier;
             }
-        }
-
-        if (validated.Count > 0)
-        {
-            section[CliConfigurationNames.StackAttributesKey] = JsonSerializer.SerializeToNode(validated);
         }
 
         JsonObject root = new() { [CliConfigurationNames.StackSectionName] = section };
@@ -123,41 +110,6 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new ProjectStackConfigurationException($"Could not update '{path}': {ex.Message}", ex);
-        }
-    }
-
-    private static ProjectStackSettings WithSavedAttributes(ProjectStackSettings settings, JsonObject? section, string path)
-    {
-        try
-        {
-            if (section is null || !TryGetProperty(section, CliConfigurationNames.StackAttributesKey, out JsonNode? node))
-            {
-                return settings;
-            }
-
-            using var document = JsonDocument.Parse(node?.ToJsonString() ?? "null");
-            return settings with { Attributes = StackAttributeRules.Read(document.RootElement, path) };
-        }
-        catch (ArgumentException ex)
-        {
-            // Commands that don't use attributes must still run with a bad attributes section.
-            return settings with { AttributesReadError = ex.Message };
-        }
-        catch (ProjectStackConfigurationException ex)
-        {
-            return settings with { AttributesReadError = $"Invalid 'stack.attributes' in '{path}': {ex.Message}" };
-        }
-    }
-
-    private static IReadOnlyDictionary<string, string> ValidateAttributes(IReadOnlyDictionary<string, string> attributes, string path)
-    {
-        try
-        {
-            return StackAttributeRules.Validate(attributes, path);
-        }
-        catch (ArgumentException ex)
-        {
-            throw new ProjectStackConfigurationException(ex.Message, ex);
         }
     }
 

@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Collections.ObjectModel;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
@@ -35,19 +34,7 @@ internal enum InitMode
 /// <summary>
 /// The stack, language and mode <c>func init</c> resolved before any route writes.
 /// </summary>
-internal sealed record InitResolution(IProjectStack Stack, LanguageDescriptor Language, InitMode Mode)
-{
-    /// <summary>
-    /// The attributes to record for a new or adopted project.
-    /// </summary>
-    public IReadOnlyDictionary<string, string> Attributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
-
-    /// <summary>
-    /// Attributes detected in the project that an existing config doesn't record. <c>func init</c> reports them but
-    /// never adds them.
-    /// </summary>
-    public IReadOnlyDictionary<string, string> MissingAttributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
-}
+internal sealed record InitResolution(IProjectStack Stack, LanguageDescriptor Language, InitMode Mode);
 
 /// <summary>
 /// Steps shared by the <c>func init</c> routes: stack and language validation against the installed stack
@@ -135,22 +122,9 @@ internal sealed class InitWorkflow(
         }
 
         bool complete = settings.HasProjectConfig && settings.Language is null && stack.SupportedLanguages.Count > 1;
-        IReadOnlyDictionary<string, string> attributes = ReadOnlyDictionary<string, string>.Empty;
-        if (settings.IsAdoptable || settings.HasProjectConfig)
+        if (settings.IsAdoptable || complete)
         {
-            (LanguageDescriptor? detected, FunctionsProject? project) = await DetectProjectAsync(directory, stack, cancellationToken);
-            if (project is not null)
-            {
-                try
-                {
-                    attributes = await project.DetectAttributesAsync(cancellationToken);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    throw new ProjectStackResolutionException(
-                        $"Could not detect project attributes in '{directory.Info.FullName}': {ex.Message}", ex);
-                }
-            }
+            LanguageDescriptor? detected = await DetectLanguageAsync(directory, stack, cancellationToken);
             if (language is not null && detected is not null && detected != language)
             {
                 string source = explicitLanguage is null ? ProjectStackSettings.LanguageSource : "--language";
@@ -162,28 +136,12 @@ internal sealed class InitWorkflow(
             language ??= detected;
         }
 
-        attributes = ValidateAttributes(attributes, directory);
-
-        // Detected attributes are only reported for an existing config: func init has no way to ask for them to be added.
-        IReadOnlyDictionary<string, string> missingAttributes = ReadOnlyDictionary<string, string>.Empty;
-        if (settings.HasProjectConfig)
-        {
-            if (settings.AttributesReadError is { } error)
-            {
-                throw new ProjectStackConfigurationException(error);
-            }
-
-            missingAttributes = attributes.Where(pair => !settings.Attributes.ContainsKey(pair.Key)).ToDictionary().AsReadOnly();
-            attributes = settings.Attributes;
-        }
-
         if (settings.HasProjectConfig && !complete)
         {
             _interaction.WriteError(
                 "This directory already contains a Functions project " +
                 $"('{CliConfigurationPathsOptions.ProjectConfigDisplayPath}' is present). " +
                 "Pass --force to re-initialize.");
-            WriteMissingAttributesHint(missingAttributes);
             return null;
         }
 
@@ -191,46 +149,7 @@ internal sealed class InitWorkflow(
         cancellationToken.ThrowIfCancellationRequested();
 
         InitMode mode = complete ? InitMode.Complete : settings.IsAdoptable ? InitMode.Adopt : InitMode.Create;
-        if (mode == InitMode.Create && stack is IProjectInitAttributeProvider provider)
-        {
-            ProjectInitContext context = new(ProjectInitOperation.Create, language, directory, request.ProjectName);
-            attributes = ValidateAttributes(
-                await provider.GetNewProjectAttributesAsync(context, request.Force, cancellationToken), directory);
-        }
-
-        return new InitResolution(stack, language, mode) { Attributes = attributes, MissingAttributes = missingAttributes };
-    }
-
-    private static IReadOnlyDictionary<string, string> ValidateAttributes(
-        IReadOnlyDictionary<string, string> attributes, WorkingDirectory directory)
-    {
-        try
-        {
-            return StackAttributeRules.Validate(attributes, CliConfigurationPathsOptions.GetProjectConfigPath(directory.Info));
-        }
-        catch (ArgumentException ex)
-        {
-            throw new ProjectStackConfigurationException(ex.Message, ex);
-        }
-    }
-
-    /// <summary>
-    /// Tells the user how to record detected attributes that an existing <c>.func/config.json</c> doesn't have.
-    /// </summary>
-    public void WriteMissingAttributesHint(IReadOnlyDictionary<string, string> missingAttributes)
-    {
-        ArgumentNullException.ThrowIfNull(missingAttributes);
-        if (missingAttributes.Count == 0)
-        {
-            return;
-        }
-
-        // Attribute names and values are restricted to characters that need no JSON escaping.
-        string entries = string.Join(", ", missingAttributes.Select(pair => $"\"{pair.Key}\": \"{pair.Value}\""));
-        _interaction.WriteHint(
-            $"{CliConfigurationPathsOptions.ProjectConfigDisplayPath} doesn't record attributes detected in this project, " +
-            "and func init doesn't add them to an existing project. To record them, add " +
-            $"{entries} to the \"attributes\" object inside \"stack\", creating that object if it's missing.");
+        return new InitResolution(stack, language, mode);
     }
 
     /// <summary>
@@ -303,7 +222,7 @@ internal sealed class InitWorkflow(
             }
             else
             {
-                await CreateConfigurationAsync(directory, resolution, cancellationToken);
+                await Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
             }
         }
         catch (Exception ex)
@@ -471,17 +390,14 @@ internal sealed class InitWorkflow(
         return installed.Single(stack => stack.Descriptor.Identifier == picked.Identifier);
     }
 
-    internal Task CreateConfigurationAsync(DirectoryInfo directory, InitResolution resolution, CancellationToken cancellationToken)
-        => Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, resolution.Attributes, cancellationToken);
-
-    private async Task<(LanguageDescriptor? Language, FunctionsProject? Project)> DetectProjectAsync(
+    private async Task<LanguageDescriptor?> DetectLanguageAsync(
         WorkingDirectory directory, IProjectStack stack, CancellationToken cancellationToken)
     {
         ProjectResolutionResult result = await _projectResolver.ResolveProjectAsync(
             new ProjectResolutionContext(directory, stack), cancellationToken);
         if (result is ProjectResolutionResult.NotResolved notResolved)
         {
-            return notResolved.IsUnrecognized ? (null, null) : throw new ProjectStackResolutionException(notResolved.Message);
+            return notResolved.IsUnrecognized ? null : throw new ProjectStackResolutionException(notResolved.Message);
         }
 
         FunctionsProject project = ((ProjectResolutionResult.Resolved)result).Project;
@@ -498,7 +414,7 @@ internal sealed class InitWorkflow(
                 ?? throw new ProjectStackResolutionException(
                     $"Detected project language '{language.LanguageIdentifier}' is not supported by stack " +
                     $"'{stack.Descriptor.Identifier}'.");
-        return (detected, project);
+        return detected;
     }
 
     private async Task<LanguageDescriptor> SelectLanguageAsync(IProjectStack stack, CancellationToken cancellationToken)

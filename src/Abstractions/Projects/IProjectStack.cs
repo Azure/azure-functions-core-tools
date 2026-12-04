@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
+
 namespace Azure.Functions.Cli.Projects;
 
 /// <summary>
@@ -20,4 +22,22 @@ public interface IProjectStack
     /// <exception cref="ArgumentNullException">The context is null.</exception>
     /// <exception cref="ArgumentException">The context specifies an unsupported language or operation.</exception>
     public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Detects current project attributes for a template run. Omit facts that cannot be established from the project.
+    /// The CLI does not persist these values and requests them again for each template run.
+    /// </summary>
+    /// <param name="workingDirectory">The target directory, which may not exist when creating a project.</param>
+    /// <param name="cancellationToken">A token to cancel detection.</param>
+    /// <exception cref="ArgumentNullException">The working directory is null.</exception>
+    /// <exception cref="IOException">Project files cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to project files is denied.</exception>
+    /// <exception cref="System.Text.Json.JsonException">Project JSON metadata is malformed.</exception>
+    public ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
+        WorkingDirectory workingDirectory, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(workingDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new([]);
+    }
 }

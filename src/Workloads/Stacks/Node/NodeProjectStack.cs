@@ -1,11 +1,15 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.Node;
 
-internal sealed class NodeProjectStack(StackDescriptor descriptor) : IProjectStack
+internal partial class NodeProjectStack(StackDescriptor descriptor) : IProjectStack
 {
     internal static LanguageDescriptor JavaScript { get; } = new("javascript", "JavaScript", "js");
     internal static LanguageDescriptor TypeScript { get; } = new("typescript", "TypeScript", "ts");
@@ -13,6 +17,61 @@ internal sealed class NodeProjectStack(StackDescriptor descriptor) : IProjectSta
     public StackDescriptor Descriptor { get; } = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [JavaScript, TypeScript];
+
+    public virtual async ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
+        WorkingDirectory workingDirectory, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(workingDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
+        FileStream stream;
+        try
+        {
+            stream = File.OpenRead(Path.Combine(workingDirectory.Info.FullName, "package.json"));
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // A new project or a project without package metadata has no detectable model yet.
+            return ReadOnlyDictionary<string, string>.Empty;
+        }
+
+        await using (stream)
+        {
+            using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                throw new JsonException("The project's package.json must contain an object.");
+            }
+
+            string? model = null;
+            string[] sections = ["dependencies", "devDependencies"];
+            foreach (string section in sections)
+            {
+                if (!document.RootElement.TryGetProperty(section, out JsonElement dependencies)
+                    || dependencies.ValueKind != JsonValueKind.Object
+                    || !dependencies.TryGetProperty("@azure/functions", out JsonElement dependency))
+                {
+                    continue;
+                }
+
+                Match match = dependency.ValueKind == JsonValueKind.String
+                    ? ModelVersion().Match(dependency.GetString()!.Trim()) : Match.Empty;
+                if (!match.Success || (model is not null && model != match.Groups["model"].Value))
+                {
+                    return ReadOnlyDictionary<string, string>.Empty;
+                }
+
+                model = match.Groups["model"].Value;
+            }
+
+            return model is null ? ReadOnlyDictionary<string, string>.Empty
+                : new ReadOnlyDictionary<string, string>(new Dictionary<string, string> { ["programmingModel"] = $"v{model}" });
+        }
+    }
+
+    // Complex ranges and non-registry references cannot establish a single programming model.
+    [GeneratedRegex(@"^[~^]?v?(?<model>[34])(?:\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*|[xX*]))?|\.[xX*])?$",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex ModelVersion();
 
     public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
     {

@@ -259,9 +259,11 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 
 ## Step 3: Select init templates on IProjectStack
 
-Stacks can optionally implement `IProjectInitAttributeProvider` to supply validated attributes for a new project.
-The CLI uses those attributes for template constraints and saves them before generation. Adoption instead uses
-attributes detected by `FunctionsProject.DetectAttributesAsync`.
+Override `IProjectStack.GetProjectAttributesAsync` to detect attributes from the current project directory.
+The CLI validates and snapshots them for constraints and bindings on every project template run, including
+explicit templates and adoption. The default returns no attributes. Omit uncertain facts, including those not
+yet established in an empty directory. The CLI never persists attributes in `.func/config.json`; prefer
+deriving facts from project files so manual project changes are reflected on the next run.
 
 Implement `GetInitTemplateAsync` as shown above. `ProjectInitContext` contains the operation
 (`Create` or `Adopt`), resolved language, target working directory, and optional project name.

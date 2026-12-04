@@ -33,6 +33,8 @@ public class ForceConfirmationCancellationTests
         var stack = Substitute.For<IProjectStack>();
         stack.Descriptor.Returns(new StackDescriptor("python", "python", "Python"));
         stack.SupportedLanguages.Returns([new LanguageDescriptor("python", "Python")]);
+        stack.GetProjectAttributesAsync(Arg.Any<WorkingDirectory>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>([]));
         stack.GetInitTemplateAsync(Arg.Any<ProjectInitContext>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
             if (gitOnly)

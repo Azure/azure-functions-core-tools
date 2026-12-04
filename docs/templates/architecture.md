@@ -158,14 +158,14 @@ Native loading drops an entry that has no `type`, so it is never evaluated; this
 in `additionalConfigFiles`, which native loading merges into `template.json`. Validating declarations when a template
 package is installed is a follow-up.
 
-Project facts are stored only in `.func/config.json`:
+Stack identity and language are stored in `.func/config.json`; attributes are detected from the current project
+for every template run and are never persisted by the CLI:
 
 ```json
 {
   "stack": {
     "runtime": "node",
-    "language": "javascript",
-    "attributes": { "programmingModel": "v4" }
+    "language": "javascript"
   }
 }
 ```
@@ -175,7 +175,7 @@ Project facts are stored only in `.func/config.json`:
 - Names contain ASCII letters and digits and start with a letter. They are never trimmed.
 - `programmingModel` and `model2` are valid; `2model`, `programming model`, `programming-model`, `model_name`,
   and `a:b` are not.
-- Names match ignoring case. `programmingModel` and `ProgrammingModel` are the same name, so a configuration
+- Names match ignoring case. `programmingModel` and `ProgrammingModel` are the same name, so an attribute snapshot
   cannot contain both. A template asking for `programmingmodel` matches `programmingModel`.
 - Values are non-empty strings containing only ASCII letters, digits, `.`, `_`, and `-`.
 - `v4`, `3.11`, and `node-20` are valid; an empty value, `v 4`, and the JSON number `4` are not.
@@ -183,34 +183,24 @@ Project facts are stored only in `.func/config.json`:
   `The template requires attribute 'programmingModel' = 'v4'; this project has 'V4'.`
 
 `Allowed` proceeds without a constraint error. A stack or value mismatch is `Restricted` and names the required
-and actual values. `NotEvaluated` with **"Run 'func init' first."** means there are neither saved project facts
-nor a new-project context. A new `func init` has that context: before its first configuration write, it evaluates
-project templates with the selected stack, language, and the attributes the stack's provider returns, so a matching
-constraint is `Allowed` with no `.func/config.json` yet. A missing attribute produces `NotEvaluated` with the guidance
-**`If the project uses it, add "<name>": "<value>" to the "attributes" object inside "stack" in .func/config.json.`**
+and actual values. `NotEvaluated` with **"Run 'func init' first."** means there is no project context.
+A new `func init` has that context: before its first configuration write, it evaluates project templates with the
+selected stack, language, and detected attributes, so a matching constraint is `Allowed` with no `.func/config.json`
+yet. A missing attribute produces `NotEvaluated` with the guidance
+**`Verify the project files and installed stack workload, or choose a compatible template.`**
 Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
 **`--force` never bypasses a constraint.**
 
-`IProjectStackConfiguration` owns attribute reads, validation, and writes. `Read` returns the saved attributes with the
-other project stack settings. It decodes `.func/config.json` with byte-order-mark detection, as startup configuration
-does, so UTF-8 and UTF-16 files with a BOM work. A malformed attributes section doesn't make `Read` fail: the settings
-carry the error, and only commands that use attributes report it. General startup configuration loads
-`.func/config.json` through a JSON provider that drops only the attribute subtree. Consequently, malformed attributes
-(including exact and case-different duplicate keys or `stack.attributes` sections) fail commands that use attributes,
-not every command. `func start` reports the attribute error as a warning and continues without using the attributes.
-Their errors identify the file, attribute, violated rule, and correction. Other malformed configuration still fails.
+`IProjectStack.GetProjectAttributesAsync` receives the target working directory and detects current project facts.
+Its default implementation returns no attributes. Each project template action calls it again, including explicit
+template selection and adoption templates, then validates and snapshots the result before evaluating constraints
+or changing the destination. Configuration-only adoption does not run a template and needs no attribute detection.
+Empty or nonexistent directories have no established facts; stacks must not substitute creation defaults.
 
-Workloads may supply a new project's attributes by implementing `IProjectInitAttributeProvider` on the stack, which receives the
-init context, including the chosen language; stacks without a provider supply none.
-These are runtime declarations, not new workload-manifest fields. Init snapshots them and saves them in the same
-first configuration write, before template creation. Adoption calls the resolved
-`FunctionsProject.DetectAttributesAsync` hook, empty by default, and persists only certain facts from existing files.
-Init never adds attributes to an existing `.func/config.json`, because it has no option to ask for that. When detection
-finds attributes that the saved configuration lacks, init names them and says how to add them by hand. It still refuses
-an initialized project, and completing a missing language writes only the language. Saved values are never changed,
-and detected values that differ from them are not reported. If creation fails after the first write,
-the configuration stays and a plain rerun is refused like any initialized project; `--force` starts over.
-Configuration updates use the existing temp-file-and-rename writer; there is no new metadata file or cross-process locking.
+The Node stack detects `programmingModel` as `v3` or `v4` from an unambiguous `@azure/functions` major version
+in `package.json` dependencies or devDependencies. Missing metadata, complex ranges, unsupported versions, or
+conflicting declarations omit the attribute; malformed JSON fails detection. Detection is not cached, so a manual
+dependency change is reflected on the next template run.
 
 Templates bind facts using native `host:` binding, for example:
 
@@ -227,11 +217,10 @@ Templates bind facts using native `host:` binding, for example:
 ```
 
 Host parameter names that start with `func:` match ignoring case, so a binding can name an attribute in any case.
-Java, Go, or PowerShell can opt in by returning new-project attributes from their provider, overriding the optional
-detection hook, and adding template constraints/bindings. No CLI stack table or new CLI code is required.
-Model selection is not introduced here: workload facts use canonical lowercase values such as `v4` and `v2`.
-A future workload-owned `--model` option must accept any case and select canonical attributes before init snapshots,
-evaluates constraints, or writes configuration; a template parameter alone must not change the saved model.
+Java, Go, or PowerShell can opt in by implementing `GetProjectAttributesAsync` and adding template
+constraints/bindings. No CLI stack table or new CLI code is required. Model selection is not introduced here:
+workload facts use canonical lowercase values such as `v4` and `v2`. Stacks should derive attributes from project
+files instead of persisting duplicate metadata that can become stale; a stack owns any persistence it chooses.
 
 Template-specific options vary by candidate. The CLI must retain the user's original arguments until it can check their syntax against eligible candidates **before choosing the final variant**. An unknown option's value must not accidentally become the project path. For the initial `func new` grammar, an explicit project path belongs before template-specific options; ambiguous ordering produces guidance rather than silently using the current directory.
 
@@ -322,7 +311,7 @@ Templates own parameter definitions, aliases, defaults, and native post-actions:
 - Adoption may return null for configuration-only work. Unused template arguments are then rejected after stack/language resolution.
 - A returned adoption template is preflighted and executed without force, allowing new files only. Existing files are never replaced by template generation, and the directory is never cleared.
 
-Execution proceeds through selection, constraint evaluation, argument binding, dry run, destination preparation (creation only), CLI configuration persistence including attributes, native generation, post-action dispatch, cancellation checking, and success. After the dry run, init rejects planned output under `.func/` or outside the project folder, even with `--force`, before changing the destination or writing configuration. This check resolves `.` and `..` segments but does not follow links or junctions or resolve Windows short names. Preflight never runs post-actions. Null adoption selections skip the engine entirely. A failed or unsupported action exits 1 with diagnostics/manual instructions and leaves generated content in place; a declined script alone does not fail init. Unexpected exceptions and cancellation propagate. No stack configuration callback, option registration, or handwritten scaffolding remains.
+Execution proceeds through selection, live attribute detection, constraint evaluation, argument binding, dry run, destination preparation (creation only), CLI stack/language configuration persistence, native generation, post-action dispatch, cancellation checking, and success. After the dry run, init rejects planned output under `.func/` or outside the project folder, even with `--force`, before changing the destination or writing configuration. This check resolves `.` and `..` segments but does not follow links or junctions or resolve Windows short names. Preflight never runs post-actions. Null adoption selections skip the engine entirely. A failed or unsupported action exits 1 with diagnostics/manual instructions and leaves generated content in place; a declined script alone does not fail init. Unexpected exceptions and cancellation propagate. No stack configuration callback, option registration, or handwritten scaffolding remains.
 
 Only `IProjectStackConfiguration` writes `.func/config.json`, preserving unrelated keys when completing a missing language. A configuration failure prevents template generation. A later template failure can leave configuration and partial additions behind. New-project failures retain existing `--force` restart guidance; adoption failures direct manual review, not destructive reinitialization. A file appearing after preflight is still protected during non-force generation. #6022 tracks transactional replacement of newly created projects; this migration does not add rollback. PowerShell's shipped template package is currently a placeholder, so its creation fails until a compatible project template is installed. Workloads must rebuild against the changed stack contract.
 

@@ -15,13 +15,13 @@ namespace Azure.Functions.Cli.Workloads.Node;
 /// </summary>
 public sealed class NodeWorkload(StackDescriptor descriptor) : Workload
 {
-    private readonly NodeProjectStack _stack = new(descriptor);
+    private readonly StackDescriptor _descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
 
     public override void Configure(FunctionsCliBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Services.AddSingleton(_stack);
-        builder.Services.AddSingleton<IProjectStack>(_stack);
+        builder.Services.AddSingleton(new NodeProjectStack(_descriptor));
+        builder.Services.AddSingleton<IProjectStack>(services => services.GetRequiredService<NodeProjectStack>());
         builder.Services.AddSingleton<INpmCliRunner, NpmCliRunner>();
         builder.AddProjectFactory<NodeProjectFactory>();
         builder.AddTemplateComponent<NodeRestorePostActionProcessor>();

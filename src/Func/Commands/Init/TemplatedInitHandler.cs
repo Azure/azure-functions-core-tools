@@ -65,9 +65,33 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         string stackId = resolution.Stack.Descriptor.Identifier;
         string language = TemplateLanguage.ToTemplateTag(resolution.Language);
+        IEnumerable<KeyValuePair<string, string>> attributes;
+        try
+        {
+            attributes = await resolution.Stack.GetProjectAttributesAsync(request.WorkingDirectory, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _workflow.Interaction.WriteError(
+                $"Could not detect project attributes in '{request.WorkingDirectory.Info.FullName}': {ex.Message}");
+            return 1;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyDictionary<string, string> validatedAttributes;
+        try
+        {
+            validatedAttributes = StackAttributeRules.Validate(attributes, $"stack '{stackId}'");
+        }
+        catch (ArgumentException ex)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return 1;
+        }
+
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             request.WorkingDirectory,
-            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, resolution.Attributes)));
+            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, validatedAttributes)));
         IReadOnlyList<FuncTemplateInfo> candidates;
         try
         {
@@ -218,7 +242,6 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         _workflow.WriteSuccess(resolution.Mode == InitMode.Complete
             ? "Existing project completed for " : "Existing project adopted for ", resolution.Stack);
-        _workflow.WriteMissingAttributesHint(resolution.MissingAttributes);
         return 0;
     }
 

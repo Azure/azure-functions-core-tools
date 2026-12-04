@@ -43,34 +43,26 @@ such as an OS mismatch, shows only its restriction reason. Native loading drops 
 so it is never evaluated. There is no legacy
 fallback after a project template has been selected, and `--force` does not bypass constraints.
 
-The declaration, configuration example, exact rules, and user-facing result descriptions are in
+The declaration, exact rules, and user-facing result descriptions are in
 [Stack constraints and attributes](architecture.md#stack-constraints-and-attributes).
 In particular, `programmingModel`/`model2` are valid names and names differing only in case cannot coexist.
 `2model`, `programming model`, `programming-model`, and `a:b` are invalid. String values `v4`, `3.11`, and `node-20`
 are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of `v4` restricts `V4`, showing both.
 
-An optional `IProjectInitAttributeProvider` on the stack supplies a new project's attributes from the init context;
-stacks without a provider supply none. `FunctionsProject.DetectAttributesAsync`
-is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
-immutable attribute snapshot. The first configuration write includes the new project's attributes before any project
-content. Adoption writes detected facts, not new-project attributes. Init never adds attributes to an existing
-configuration: when detection finds attributes the saved configuration lacks, it names them and says how to add them
-by hand, and still refuses an initialized project. Completing a missing language writes only the language. If creation
-fails after the first write, the configuration stays and a plain rerun is refused; `--force` starts over.
+`IProjectStack.GetProjectAttributesAsync` detects current facts from the target working directory, which may not
+exist yet. The default is empty. `TemplatedInitHandler` invokes it for every template run, including explicit
+templates and adoption, validates the result, and captures an immutable snapshot before constraints or destination
+changes. Configuration-only adoption skips detection. Each future project template action must likewise refresh
+attributes; package install/update/uninstall actions have no project context.
 
-`IProjectStackConfiguration` owns attribute I/O: `Read` returns saved attributes in `ProjectStackSettings`, with a
-read error instead of an exception when they're malformed, and the `CreateAsync` overload that takes attributes writes
-them; the overload without attributes writes none.
-`ProjectConfigurationJsonProvider` drops only attributes from general startup configuration, so the standard
-JSON provider cannot reject duplicate attribute keys before an attribute-consuming command reports the rule.
-Exact and case-different duplicate `stack.attributes` sections are deferred attribute errors too. Init reports them
-without changing the project; start reports a warning and continues because it does not use template attributes.
+`IProjectStackConfiguration` reads and writes stack identity and language, not attributes.
 `TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` adds `func:stack:attribute:<name>` to its
 host defaults, whose `func:` names match ignoring case, and templates read them through native `host:` binding.
 
-Workload additions, including Java, Go, and PowerShell, require only defaults, conservative detection, and template
-declarations; the CLI never interprets stack IDs or attribute meanings. `--model` is not added. A future workload
-option must canonicalize any-case input to lowercase facts before the snapshot and constraint evaluation.
+The Node detector rereads `package.json` on each call and derives `programmingModel` from clear major 3/4
+`@azure/functions` declarations. Uncertain or conflicting declarations produce no attribute, rather than a guessed
+default. Workload additions require only conservative detection and template declarations; the CLI never interprets
+stack IDs or attribute meanings. `--model` is not added.
 
 The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter; these require command integration before they can be used in `func new`.
 

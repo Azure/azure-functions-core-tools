@@ -1574,7 +1574,6 @@ public class InitCommandTests : IAsyncLifetime
                     Arg.Any<DirectoryInfo>(),
                     Arg.Any<IProjectStack>(),
                     Arg.Any<LanguageDescriptor?>(),
-                    Arg.Any<IReadOnlyDictionary<string, string>>(),
                     Arg.Any<CancellationToken>())
                 .Returns(
                     _ => Task.FromException(new ProjectStackConfigurationException(
@@ -1730,7 +1729,6 @@ public class InitCommandTests : IAsyncLifetime
                 Arg.Is<DirectoryInfo>(directory => directory.FullName == Path.GetFullPath(project)),
                 selectedStack,
                 _python,
-                Arg.Any<IReadOnlyDictionary<string, string>>(),
                 Arg.Any<CancellationToken>());
             await configuration.Received(1 - creates).AddMissingLanguageAsync(
                 Arg.Any<DirectoryInfo>(), selectedStack, _python, Arg.Any<CancellationToken>());
@@ -3254,6 +3252,7 @@ public class InitCommandTests : IAsyncLifetime
 
         exitCode.Should().Be(0, _interaction.AllOutput);
         stack.Selections.Should().ContainSingle().Which.Operation.Should().Be(ProjectInitOperation.Adopt);
+        stack.AttributeRequests.Should().BeEmpty();
         factory.DidNotReceiveWithAnyArgs().Create(default!);
         File.ReadAllText(Path.Combine(directory.Path, "host.json")).Should().Be("{}");
         AssertConfigJsonHasShape(directory.Path, "python", "python");
@@ -3374,105 +3373,72 @@ public class InitCommandTests : IAsyncLifetime
         _interaction.AllOutput.Should().Contain(error);
     }
 
-    [Fact]
-    public async Task Init_Attributes_AreSavedBeforeAnyProjectContent()
+    [Theory]
+    [InlineData("create")]
+    [InlineData("adopt")]
+    [InlineData("complete")]
+    public async Task Init_TemplateAttributes_AreDetectedButNeverPersisted(string operation)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string project = Path.Combine(root.Path, "app");
         string home = Path.Combine(root.Path, "home");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, binding: $"{SentinelBindSymbolSource.Prefix}:value");
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
-        ProjectStackConfiguration config = new(new PhysicalFileSystem(), new LocalSettingsProvider());
-        bool observed = false;
-        SentinelBindSymbolSource source = new(() =>
+        if (operation != "create")
         {
-            config.Read(new DirectoryInfo(project)).Attributes["model"].Should().Be("v4");
-            observed = true;
-        });
-        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
-        component.InterfaceType.Returns(typeof(IBindSymbolSource));
-        component.Instance.Returns(source);
-        FakeProjectStack stack = new("python", [_python], attributes: new Dictionary<string, string> { ["model"] = "v4" });
+            Directory.CreateDirectory(project);
+            File.WriteAllText(Path.Combine(project, "host.json"), "{}");
+        }
 
-        int result = await RunInitAsync(project, [stack], stack: "python",
+        if (operation == "complete")
+        {
+            Directory.CreateDirectory(Path.Combine(project, ".func"));
+            File.WriteAllText(Path.Combine(project, ".func", "config.json"), """{"stack":{"runtime":"python"}}""");
+        }
+
+        string package = TemplateFixtures.WriteInitProjectPackage(root.Path,
+            constraints: """{"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}""");
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
+        component.Instance.Returns(new FuncStackConstraintFactory());
+        FakeProjectStack stack = new("python", [_python, _typescript], attributes: new Dictionary<string, string> { ["model"] = "v4" })
+        {
+            Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
+        };
+
+        int result = await RunInitAsync(project, stack, "python", "python",
             templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component]));
 
         result.Should().Be(0, _interaction.AllOutput);
-        observed.Should().BeTrue();
-        stack.AttributeContext!.Language.Should().Be(_python);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Init_Adoption_SavesDetectedFactsRatherThanDefaults(bool certain)
-    {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(root.Path, "host.json"), """{"version":"2.0"}""");
-        var defaults = new Dictionary<string, string> { ["model"] = "v4" };
-        Dictionary<string, string> detected = certain ? new() { ["model"] = "v3" } : [];
-        FakeProjectStack initializer = new("python", [_python], attributes: defaults);
-        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
-            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python, detected), "test"));
-
-        int result = await RunInitAsync(root.Path, [initializer], stack: "python");
-
-        result.Should().Be(0, _interaction.AllOutput);
-        new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider())
-            .Read(new DirectoryInfo(root.Path)).Attributes.Should().BeEquivalentTo(detected);
-        initializer.AttributeContext.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("v3")]
-    [InlineData("V4")]
-    public async Task Init_ExistingConfig_ReportsMissingAttributesWithoutAddingThem(string? value)
-    {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        Directory.CreateDirectory(Path.Combine(root.Path, ".func"));
-        string configPath = Path.Combine(root.Path, ".func", "config.json");
-        string attributesJson = value is null ? "{}" : $$"""{"model":"{{value}}"}""";
-        string original = $$"""{"stack":{"runtime":"python","attributes":{{attributesJson}}},"keep":true}""";
-        File.WriteAllText(configPath, original);
-        string userFile = Path.Combine(root.Path, "user.txt");
-        File.WriteAllText(userFile, "user data");
-        var attributes = new Dictionary<string, string> { ["model"] = "v4" };
-        FakeProjectStack initializer = new("python", [_python], attributes: attributes);
-        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
-            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python, attributes), "test"));
-
-        int result = await RunInitAsync(root.Path, [initializer]);
-
-        result.Should().Be(1, _interaction.AllOutput);
-        File.ReadAllText(configPath).Should().Be(original);
-        File.ReadAllText(userFile).Should().Be("user data");
-        AssertExistingProjectRefused(0);
-        _interaction.AllOutput.Contains("\"model\": \"v4\"").Should().Be(value is null, _interaction.AllOutput);
+        stack.AttributeRequests.Should().ContainSingle().Which.Info.FullName.Should().Be(project);
+        using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(project, ".func", "config.json")));
+        config.RootElement.GetProperty("stack").TryGetProperty("attributes", out _).Should().BeFalse();
     }
 
     [Fact]
-    public async Task Init_CompletingLanguage_ReportsMissingAttributesWithoutAddingThem()
+    public async Task Init_TemplateAttributes_AreRefreshedBetweenRuns()
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        Directory.CreateDirectory(Path.Combine(root.Path, ".func"));
-        string configPath = Path.Combine(root.Path, ".func", "config.json");
-        File.WriteAllText(configPath, """{"stack":{"runtime":"python"}}""");
-        var attributes = new Dictionary<string, string> { ["model"] = "v4" };
-        FakeProjectStack initializer = new("python", [_python, _typescript], attributes: attributes);
-        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
-            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python, attributes), "test"));
+        string project = Path.Combine(root.Path, "app");
+        string home = Path.Combine(root.Path, "home");
+        string package = TemplateFixtures.WriteInitProjectPackage(root.Path,
+            constraints: """{"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}""");
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
+        component.Instance.Returns(new FuncStackConstraintFactory());
+        var attributes = new Dictionary<string, string> { ["model"] = "v3" };
+        FakeProjectStack stack = new("python", [_python], attributes: attributes);
+        RootCommand command = [CreateCommand([stack], TemplateFixtures.CreateTemplaterFactory(home, [component]))];
 
-        int result = await RunInitAsync(root.Path, [initializer]);
+        int first = await command.Parse(["init", project, "--stack", "python"]).InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
+        attributes["model"] = "v4";
+        int second = await command.Parse(["init", project, "--stack", "python"]).InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
-        result.Should().Be(0, _interaction.AllOutput);
-        ProjectStackConfiguration configuration = new(new PhysicalFileSystem(), new LocalSettingsProvider());
-        configuration.Read(new DirectoryInfo(root.Path)).Language.Should().Be(_python.LanguageIdentifier);
-        configuration.Read(new DirectoryInfo(root.Path)).Attributes.Should().BeEmpty();
-        _interaction.Lines.Should().Contain(
-            $"HINT: {CliConfigurationPathsOptions.ProjectConfigDisplayPath} doesn't record attributes detected in this " +
-            "project, and func init doesn't add them to an existing project. To record them, add \"model\": \"v4\" " +
-            "to the \"attributes\" object inside \"stack\", creating that object if it's missing.");
+        first.Should().Be(1);
+        second.Should().Be(0, _interaction.AllOutput);
+        stack.AttributeRequests.Should().HaveCount(2);
     }
 
     [Theory]
@@ -3513,10 +3479,11 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false, "v3", 0)]
+    [InlineData(false, "v4", 0)]
+    [InlineData(false, "v3", 1)]
     [InlineData(true, "v4", 0)]
     [InlineData(true, "v3", 1)]
-    public async Task Init_AdoptionTemplateConstraint_UsesDetectedOrSavedAttributes(bool complete, string saved, int expectedExit)
+    public async Task Init_AdoptionTemplateConstraint_UsesDetectedAttributes(bool complete, string model, int expectedExit)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string project = Path.Combine(root.Path, "app");
@@ -3527,20 +3494,20 @@ public class InitCommandTests : IAsyncLifetime
         {
             Directory.CreateDirectory(Path.Combine(project, ".func"));
             File.WriteAllText(Path.Combine(project, ".func", "config.json"),
-                JsonSerializer.Serialize(new { stack = new { runtime = "python", attributes = new { model = saved } } }));
+                """{"stack":{"runtime":"python"}}""");
         }
 
         Dictionary<string, byte[]> before = SnapshotTree(project);
-        var detected = new Dictionary<string, string> { ["model"] = "v4" };
+        var detected = new Dictionary<string, string> { ["model"] = model };
         _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
-            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python, detected), "test"));
+            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python), "test"));
         string package = TemplateFixtures.WriteInitProjectPackage(root.Path,
             constraints: """{"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}""");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
         component.Instance.Returns(new FuncStackConstraintFactory());
-        FakeProjectStack stack = new("python", [_python, _typescript])
+        FakeProjectStack stack = new("python", [_python, _typescript], attributes: detected)
         {
             Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
         };
@@ -3549,7 +3516,7 @@ public class InitCommandTests : IAsyncLifetime
             templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component]));
 
         exitCode.Should().Be(expectedExit, _interaction.AllOutput);
-        stack.AttributeContext.Should().BeNull();
+        stack.AttributeRequests.Should().ContainSingle();
         if (expectedExit != 0)
         {
             SnapshotTree(project).Should().BeEquivalentTo(before);
@@ -3558,15 +3525,13 @@ public class InitCommandTests : IAsyncLifetime
         else
         {
             File.Exists(Path.Combine(project, "App.txt")).Should().BeTrue();
-            ProjectStackConfiguration config = new(new PhysicalFileSystem(), new LocalSettingsProvider());
-            config.Read(new DirectoryInfo(project)).Attributes["model"].Should().Be("v4");
         }
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Init_InvalidCreationAttributes_StopBeforeDestinationChanges(bool force)
+    public async Task Init_InvalidDetectedAttributes_StopBeforeDestinationChanges(bool force)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string project = Path.Combine(root.Path, "app");
@@ -3577,8 +3542,7 @@ public class InitCommandTests : IAsyncLifetime
         int exitCode = await RunInitAsync(project, stack, "python", "python", force: force);
 
         exitCode.Should().Be(1);
-        stack.AttributeContext!.Operation.Should().Be(ProjectInitOperation.Create);
-        stack.AttributeForce.Should().Be(force);
+        stack.AttributeRequests.Should().ContainSingle().Which.Info.FullName.Should().Be(project);
         File.ReadAllText(Path.Combine(project, "keep.txt")).Should().Be("keep");
         Directory.Exists(Path.Combine(project, ".func")).Should().BeFalse();
     }
@@ -3781,60 +3745,16 @@ public class InitCommandTests : IAsyncLifetime
         AssertExistingProjectRefused(nextLine);
     }
 
-    [Theory]
-    [InlineData("attributes")]
-    [InlineData("Attributes")]
-    public async Task Init_DuplicateAttributeSections_ReportsWithoutThrowingOrChangingFiles(string duplicate)
-    {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        Directory.CreateDirectory(Path.Combine(root.Path, ".func"));
-        string path = Path.Combine(root.Path, ".func", "config.json");
-        string original = $$$$"""{"stack":{"runtime":"python","attributes":{},"{{{{duplicate}}}}":{}}}""";
-        File.WriteAllText(path, original);
-        FakeProjectStack initializer = new("python", [_python]);
-        RootCommand rootCommand = [CreateCommand([initializer])];
-
-        int result = await rootCommand.Parse(["init", root.Path]).InvokeAsync(
-            new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken);
-
-        result.Should().Be(1, _interaction.AllOutput);
-        _interaction.AllOutput.Should().Contain(path).And.Contain("attributes").And.Contain("declared more than once");
-        File.ReadAllText(path).Should().Be(original);
-    }
-
-    [Theory]
-    [InlineData("""{"2model":"v4"}""", "Names must use ASCII letters and digits")]
-    [InlineData("""{"model":4}""", "Values must be a non-empty string")]
-    [InlineData("""{"model":"v4","Model":"v4"}""", "Names are case-insensitive")]
-    public async Task Init_BadAttributes_ReportTheFileAndRuleWithoutChanges(string attributes, string rule)
-    {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        Directory.CreateDirectory(Path.Combine(root.Path, ".func"));
-        string path = Path.Combine(root.Path, ".func", "config.json");
-        string original = $$$"""{"stack":{"runtime":"python","attributes":{{{attributes}}}}}""";
-        File.WriteAllText(path, original);
-        FakeProjectStack initializer = new("python", [_python]);
-
-        int result = await RunInitAsync(root.Path, [initializer]);
-
-        result.Should().Be(1);
-        _interaction.AllOutput.Should().Contain(path).And.Contain(rule).And.ContainEquivalentOf("model");
-        File.ReadAllText(path).Should().Be(original);
-    }
-
     [Fact]
     public async Task Init_AttributeDetectionReadFailure_ReportsAndDoesNotAdopt()
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         File.WriteAllText(Path.Combine(root.Path, "host.json"), """{"version":"2.0"}""");
-        FakeProjectStack initializer = new("python", [_python]);
-        FunctionsProject project = Substitute.For<FunctionsProject>();
-        project.Stack.Returns(initializer);
-        project.Language.Returns(_python);
-        project.DetectAttributesAsync(Arg.Any<CancellationToken>())
-            .Returns(Task.FromException<IReadOnlyDictionary<string, string>>(new IOException("project data unreadable")));
-        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
-            .Returns(ProjectResolutionResults.Resolved(project, "test"));
+        FakeProjectStack initializer = new("python", [_python])
+        {
+            Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
+            AttributeSelector = _ => throw new IOException("project data unreadable"),
+        };
 
         int result = await RunInitAsync(root.Path, [initializer], stack: "python");
 
@@ -3844,8 +3764,33 @@ public class InitCommandTests : IAsyncLifetime
         File.Exists(Path.Combine(root.Path, ".func", "config.json")).Should().BeFalse();
     }
 
-    private sealed class StubFunctionsProject(string stackName, LanguageDescriptor? language,
-        IReadOnlyDictionary<string, string>? attributes = null) : FunctionsProject
+    [Fact]
+    public async Task Init_CancellationDuringAttributeDetection_DoesNotChangeDestination()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        using CancellationTokenSource cancellation = new();
+        string project = Path.Combine(directory.Path, "app");
+        FakeProjectStack stack = new("python", [_python])
+        {
+            AttributeSelector = token =>
+            {
+                cancellation.Cancel();
+                token.IsCancellationRequested.Should().BeTrue();
+                return new(ReadOnlyDictionary<string, string>.Empty);
+            },
+        };
+        ITemplaterFactory factory = Substitute.For<ITemplaterFactory>();
+        RootCommand command = [CreateCommand([stack], factory)];
+
+        Func<Task> invoke = () => command.Parse(["init", project, "--stack", "python"]).InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
+
+        await invoke.Should().ThrowAsync<OperationCanceledException>();
+        Directory.Exists(project).Should().BeFalse();
+        factory.DidNotReceiveWithAnyArgs().Create(default!);
+    }
+
+    private sealed class StubFunctionsProject(string stackName, LanguageDescriptor? language) : FunctionsProject
     {
         private readonly WorkingDirectory _workingDirectory = WorkingDirectory.FromExplicit(Environment.CurrentDirectory);
         private readonly FunctionsWorkerReference _workerReference = FunctionsWorkerReference.FromWorkload(stackName);
@@ -3859,9 +3804,6 @@ public class InitCommandTests : IAsyncLifetime
         public override bool SupportsExtensionBundles => false;
 
         public override FunctionsWorkerReference WorkerReference => _workerReference;
-
-        public override Task<IReadOnlyDictionary<string, string>> DetectAttributesAsync(CancellationToken cancellationToken)
-            => Task.FromResult(attributes ?? ReadOnlyDictionary<string, string>.Empty);
     }
 
     private sealed class FakeProjectStack(
@@ -3869,24 +3811,28 @@ public class InitCommandTests : IAsyncLifetime
         LanguageDescriptor[]? supportedLanguages = null,
         string? workerRuntime = null,
         string? displayName = null,
-        IReadOnlyDictionary<string, string>? attributes = null) : IProjectStack, IProjectInitAttributeProvider
+        IReadOnlyDictionary<string, string>? attributes = null) : IProjectStack
     {
         public StackDescriptor Descriptor { get; } = new(stack, workerRuntime ?? stack, displayName ?? stack);
         public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = supportedLanguages ?? [new(stack, stack)];
         public bool UseDefaultTemplates { get; set; }
         public Func<ProjectInitContext, CancellationToken, ValueTask<string?>>? Selector { get; set; }
         public List<ProjectInitContext> Selections { get; } = [];
-        public ProjectInitContext? AttributeContext { get; private set; }
-        public bool AttributeForce { get; private set; }
+        public List<WorkingDirectory> AttributeRequests { get; } = [];
+        public Func<CancellationToken, ValueTask<IReadOnlyDictionary<string, string>>>? AttributeSelector { get; set; }
 
-        public ValueTask<IReadOnlyDictionary<string, string>> GetNewProjectAttributesAsync(
-            ProjectInitContext context, bool force, CancellationToken cancellationToken = default)
+        public ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
+            WorkingDirectory workingDirectory, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            AttributeContext = context;
-            AttributeForce = force;
-            return new(attributes ?? ReadOnlyDictionary<string, string>.Empty);
+            AttributeRequests.Add(workingDirectory);
+            return AttributeSelector is null
+                ? new(attributes ?? ReadOnlyDictionary<string, string>.Empty)
+                : GetAttributesAsync(cancellationToken);
         }
+
+        private async ValueTask<IEnumerable<KeyValuePair<string, string>>> GetAttributesAsync(CancellationToken cancellationToken)
+            => await AttributeSelector!(cancellationToken);
 
         public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
         {
