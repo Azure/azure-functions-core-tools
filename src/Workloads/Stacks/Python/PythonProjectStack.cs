@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.ObjectModel;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.Python;
@@ -17,13 +16,13 @@ internal class PythonProjectStack(StackDescriptor descriptor) : IProjectStack
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("python", "Python", "py")];
 
     public ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
-        WorkingDirectory workingDirectory, CancellationToken cancellationToken = default)
+        DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(workingDirectory);
+        ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            return new(HasV2EntryPoint(workingDirectory.Info, cancellationToken)
+            return new(HasV2EntryPoint(projectDirectory, cancellationToken)
                 ? _v2Attributes : ReadOnlyDictionary<string, string>.Empty);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

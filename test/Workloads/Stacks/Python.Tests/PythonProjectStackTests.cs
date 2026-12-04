@@ -9,6 +9,7 @@ namespace Azure.Functions.Cli.Workloads.Python.Tests;
 public class PythonProjectStackTests : IDisposable
 {
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("func-python-stack-");
+    private readonly IProjectStack _stack = PythonWorkloadTests.Stack;
 
     public void Dispose() => _directory.Delete(recursive: true);
 
@@ -50,8 +51,8 @@ public class PythonProjectStackTests : IDisposable
             File.WriteAllText(path, "{}");
         }
 
-        IEnumerable<KeyValuePair<string, string>> attributes = await PythonWorkloadTests.Stack.GetProjectAttributesAsync(
-            WorkingDirectory.FromExplicit(_directory.FullName), TestContext.Current.CancellationToken);
+        IEnumerable<KeyValuePair<string, string>> attributes = await _stack.GetProjectAttributesAsync(
+            _directory, TestContext.Current.CancellationToken);
 
         attributes.Should().Equal(expectedV2 ? new Dictionary<string, string> { ["programmingModel"] = "v2" } : []);
     }
@@ -77,8 +78,8 @@ public class PythonProjectStackTests : IDisposable
                 Assert.Skip($"Symbolic links are not available in this environment: {ex.Message}");
             }
 
-            IEnumerable<KeyValuePair<string, string>> attributes = await PythonWorkloadTests.Stack.GetProjectAttributesAsync(
-                WorkingDirectory.FromExplicit(_directory.FullName), TestContext.Current.CancellationToken);
+            IEnumerable<KeyValuePair<string, string>> attributes = await _stack.GetProjectAttributesAsync(
+                _directory, TestContext.Current.CancellationToken);
 
             attributes.Should().Equal(new Dictionary<string, string> { ["programmingModel"] = "v2" });
         }
@@ -99,16 +100,14 @@ public class PythonProjectStackTests : IDisposable
         string configPath = Path.Combine(Directory.CreateDirectory(Path.Combine(_directory.FullName, ".func")).FullName, "config.json");
         const string config = """{"stack":{"runtime":"python","attributes":{"programmingModel":"v2"}}}""";
         File.WriteAllText(configPath, config);
-        var directory = WorkingDirectory.FromExplicit(_directory.FullName);
-
-        IEnumerable<KeyValuePair<string, string>> missing = await PythonWorkloadTests.Stack.GetProjectAttributesAsync(
-            directory, TestContext.Current.CancellationToken);
+        IEnumerable<KeyValuePair<string, string>> missing = await _stack.GetProjectAttributesAsync(
+            _directory, TestContext.Current.CancellationToken);
         File.WriteAllText(Path.Combine(_directory.FullName, "function_app.py"), string.Empty);
-        IEnumerable<KeyValuePair<string, string>> detected = await PythonWorkloadTests.Stack.GetProjectAttributesAsync(
-            directory, TestContext.Current.CancellationToken);
+        IEnumerable<KeyValuePair<string, string>> detected = await _stack.GetProjectAttributesAsync(
+            _directory, TestContext.Current.CancellationToken);
         File.WriteAllText(Path.Combine(_directory.FullName, "function.json"), "{}");
-        IEnumerable<KeyValuePair<string, string>> mixed = await PythonWorkloadTests.Stack.GetProjectAttributesAsync(
-            directory, TestContext.Current.CancellationToken);
+        IEnumerable<KeyValuePair<string, string>> mixed = await _stack.GetProjectAttributesAsync(
+            _directory, TestContext.Current.CancellationToken);
 
         missing.Should().BeEmpty();
         detected.Should().Equal(new Dictionary<string, string> { ["programmingModel"] = "v2" });
@@ -122,10 +121,10 @@ public class PythonProjectStackTests : IDisposable
     public async Task GetProjectAttributesAsync_UnreadableEvidenceRemainsUnknown(bool accessDenied)
     {
         Exception failure = accessDenied ? new UnauthorizedAccessException("Unreadable file") : new IOException("Unreadable file");
-        UnreadableProjectStack stack = new(failure);
+        IProjectStack stack = new UnreadableProjectStack(failure);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await stack.GetProjectAttributesAsync(
-            WorkingDirectory.FromExplicit(_directory.FullName), TestContext.Current.CancellationToken);
+            _directory, TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
     }
@@ -137,8 +136,8 @@ public class PythonProjectStackTests : IDisposable
         File.WriteAllText(path, string.Empty);
         using FileStream locked = new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
 
-        IEnumerable<KeyValuePair<string, string>> attributes = await PythonWorkloadTests.Stack.GetProjectAttributesAsync(
-            WorkingDirectory.FromExplicit(_directory.FullName), TestContext.Current.CancellationToken);
+        IEnumerable<KeyValuePair<string, string>> attributes = await _stack.GetProjectAttributesAsync(
+            _directory, TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
     }
