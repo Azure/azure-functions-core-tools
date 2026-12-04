@@ -3,6 +3,7 @@
 
 using System.Collections.ObjectModel;
 using System.Text;
+using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -74,15 +75,41 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         else if (key is null)
         {
             result.LocalizedErrorMessage.Should().Contain("'programmingModel' = 'v4'");
-            result.LocalizedErrorMessage.Should().Contain("could not be detected");
             result.CallToAction.Should().Be(
-                "Check that the project files establish this value and that the installed workload supports detecting it.");
+                "If the project uses it, add \"programmingModel\": \"v4\" to the \"attributes\" object inside " +
+                "\"stack\" in .func/config.json.");
         }
         else if (expected == Status.Restricted)
         {
             result.LocalizedErrorMessage.Should().Contain(stack == "python" ? "'node'" : "'v4'");
             result.LocalizedErrorMessage.Should().Contain($"'{(stack == "python" ? stack : value)}'");
         }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Diagnostic_MissingAttribute_UsesContextualGuidanceWithoutChangingNativeResult(bool isNewProject)
+    {
+        WriteTemplate(NodeV4);
+        using Templater templater = CreateTemplater("node");
+        FuncTemplateInfo template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+        TemplateConstraintResult result = (await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken)).Single();
+
+        string diagnostic = TemplateConstraintDiagnostics.DescribeFailure(template.Identity, result, isNewProject);
+
+        diagnostic.Should().Contain("'programmingModel' = 'v4'").And.Contain("NotEvaluated")
+            .And.Contain("Report this to the template author.").And.NotContain(".func/config.json");
+        if (isNewProject)
+        {
+            diagnostic.Should().Contain("workload initializer").And.Contain("compatible workload and template")
+                .And.NotContain("Check the project files");
+        }
+        else
+        {
+            diagnostic.Should().Contain("project files").And.Contain("detection support").And.NotContain("initializer");
+        }
+        result.CallToAction.Should().Contain(".func/config.json");
     }
 
     [Fact]

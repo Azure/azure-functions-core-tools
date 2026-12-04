@@ -182,12 +182,14 @@ Only stack and language choices are stored in `.func/config.json`; detectable at
   `The template requires attribute 'programmingModel' = 'v4'; this project has 'V4'.`
 
 `Allowed` proceeds without a constraint error. A stack or value mismatch is `Restricted` and names the required
-and actual values. `NotEvaluated` with **"Run 'func init' first."** means there is neither a resolved stack
+and actual values. The native constraint returns `NotEvaluated` when it has neither a resolved stack
 nor a new-project context. A new `func init` has that context: before its first configuration write, it evaluates
 project templates with the selected stack, language, and the attributes the stack's initializer returns, so a matching
 constraint is `Allowed` with no `.func/config.json` yet. A missing attribute produces `NotEvaluated`, names its required
-name and value, and says it could not be detected. The guidance is to check the project files and installed workload's
-detection support, not to record attributes in configuration.
+name and value. The command presentation boundary replaces the native constraint's legacy configuration advice:
+for new projects, check that the workload initializer supplies the required facts or install a compatible workload and
+template; for existing projects, check the project files and workload detection support. Both include author guidance.
+No command advises recording attributes in configuration.
 Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
 **`--force` never bypasses a constraint.**
 
@@ -199,8 +201,10 @@ still fails. Language completion preserves unrelated configuration, including ob
 Workloads supply a new project's attributes from `IProjectInitializer.GetNewProjectAttributesAsync`, which receives the
 init context, including the chosen language; the default returns none.
 These are transient declarations for a project whose files do not exist yet, not configuration or workload-manifest
-fields. For an existing project, each init invocation calls the resolved `FunctionsProject.DetectAttributesAsync` hook,
-empty by default, and captures only certain facts from current project files. There is no cross-command attribute cache.
+fields. When an existing project is successfully resolved and processing reaches attribute detection, init calls its
+`FunctionsProject.DetectAttributesAsync` hook, empty by default, and captures only certain facts from current project
+files. Earlier validation may stop the command, and unresolved projects provide no detected attributes.
+There is no cross-command attribute cache.
 Neither route persists attributes. Init still refuses an initialized project, and completing a missing language writes
 only the language. If creation or stack setup fails after the first write,
 the configuration stays and a plain rerun is refused like any initialized project; `--force` starts over.

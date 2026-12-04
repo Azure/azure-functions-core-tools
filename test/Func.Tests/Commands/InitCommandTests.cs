@@ -4229,6 +4229,34 @@ public class InitCommandTests
         }
     }
 
+    [Fact]
+    public async Task Init_MissingAttribute_ReportsInitializerGuidanceBeforeCreatingDirectory()
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.Path, "home");
+        string project = Path.Combine(root.Path, "app");
+        const string constraints = """
+            {"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}
+            """;
+        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, constraints: constraints);
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        FakeProjectInitializer initializer = new("python", [_python]);
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
+        component.Instance.Returns(new FuncStackConstraintFactory());
+
+        int result = await RunInitAsync(project, [initializer], stack: "python",
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component]));
+
+        result.Should().Be(1, _interaction.AllOutput);
+        _interaction.AllOutput.Should().Contain("'model' = 'v4'").And.Contain("workload initializer")
+            .And.Contain("compatible workload and template").And.NotContain(".func/config.json")
+            .And.NotContain("Check the project files");
+        Directory.Exists(project).Should().BeFalse();
+        initializer.WasInvoked.Should().BeFalse();
+        initializer.ConfigureCount.Should().Be(0);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

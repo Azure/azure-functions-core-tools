@@ -117,14 +117,12 @@ public sealed class ProjectStackConfigurationTests : IDisposable
         document.RootElement.GetProperty("stack").GetProperty("attributes").GetProperty("programmingModel").GetString().Should().Be("v4");
     }
 
-    [Theory]
-    [InlineData("attributes")]
-    [InlineData("Attributes")]
-    public async Task AddMissingLanguage_IgnoresObsoleteDuplicateAttributeSections(string duplicate)
+    [Fact]
+    public async Task AddMissingLanguage_IgnoresObsoleteDuplicateAttributeSections()
     {
         string path = WriteAttributes("{}");
         File.WriteAllText(path,
-            $$$"""{"stack":{"runtime":"go","attributes":{"model":"v3"},"{{{duplicate}}}":{"model":"v4"}},"keep":"untouched"}""");
+            """{"stack":{"runtime":"go","attributes":{"model":"v3"},"attributes":{"model":"v4"}},"keep":"untouched"}""");
         LanguageDescriptor first = new("first", "First");
         IProjectStack stack = new TestProjectStack("go", "Go", languages: [first, new("second", "Second")]);
 

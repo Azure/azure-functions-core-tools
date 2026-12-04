@@ -37,9 +37,11 @@ separator) and rejects any path under `.func/` (any case) or outside the folder,
 destination preparation, so before any cleanup or configuration write. The check does not follow links or junctions
 or resolve Windows short names such as `FUNC~1`. Limiting where templates can write, for `func init` and `func new`
 together, is a follow-up.
-A `NotEvaluated` result without its own guidance, such as an unknown constraint type, and `func-stack` argument
-errors carry author guidance; an unavailable stack carries init guidance, while an undetected attribute names its
-required value and points to project files and workload detection support. A valid `Restricted` result without guidance,
+A `NotEvaluated` result without its own guidance, such as an unknown constraint type, carries author guidance.
+`TemplateConstraintDiagnostics` replaces `func-stack` NotEvaluated guidance at the command boundary without changing
+the native result or factory: new projects point to the workload initializer and template compatibility; existing
+projects point to project files and workload detection. Both include author guidance, and the native reason still
+names any missing attribute and required value. Neither asks users to save attributes. A valid `Restricted` result without guidance,
 such as an OS mismatch, shows only its restriction reason. Native loading drops a constraint without `type`,
 so it is never evaluated. There is no legacy
 fallback after a project template has been selected, and `--force` does not bypass constraints.
@@ -54,8 +56,9 @@ are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of 
 a new project's attributes; its default is empty. `FunctionsProject.DetectAttributesAsync`
 is an optional workload hook for certain existing-project facts; its default is empty. Both routes capture an
 immutable attribute snapshot without saving it. Before project files exist, init uses the initializer's prospective
-facts for template evaluation. Existing-project init invokes detection each time, so files are the source of truth
-rather than a stale configuration copy. Init still refuses an initialized project. Completing a missing language
+facts for template evaluation. When an existing project resolves and processing reaches detection, init invokes its
+hook for that command, so files are the source of truth rather than a stale configuration copy. Earlier validation can
+stop the command; an unresolved project supplies no detected attributes. Init still refuses an initialized project. Completing a missing language
 writes only the language. If creation or setup fails after the first write, the configuration stays and a plain rerun
 is refused; `--force` starts over.
 
