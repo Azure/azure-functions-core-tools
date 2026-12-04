@@ -3,6 +3,7 @@
     "NoHttp": { "longName": "no-http" },
     "RuntimeVersion": { "longName": "runtime-version" },
     "ManagedDependencies": { "longName": "managed-dependencies" },
+    "ManagedIdentity": { "longName": "managed-identity" },
     "NoBundle": { "longName": "no-bundles" },
     "BundlesChannel": { "longName": "bundles-channel", "shortName": "c" }
   }

@@ -38,6 +38,12 @@
       "defaultValue": "false",
       "description": "Enable managed dependencies and include requirements.psd1."
     },
+    "ManagedIdentity": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Authenticate Azure PowerShell with the app's managed identity at startup."
+    },
     "NoBundle": {
       "type": "parameter",
       "datatype": "bool",
@@ -93,5 +99,22 @@
   ],
   "primaryOutputs": [
     { "path": "host.json" }
-  ]
+  ],
+  "SpecialCustomOperations": {
+    "**/*.ps1.txt": {
+      "operations": [
+        {
+          "type": "conditional",
+          "configuration": {
+            "if": [ "#if" ],
+            "else": [ "#else" ],
+            "elseif": [ "#elseif" ],
+            "endif": [ "#endif" ],
+            "trim": true,
+            "wholeLine": true
+          }
+        }
+      ]
+    }
+  }
 }

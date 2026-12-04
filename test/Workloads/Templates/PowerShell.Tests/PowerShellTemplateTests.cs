@@ -81,8 +81,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         GetGeneratedFiles(output).Should().BeEquivalentTo(expectedFiles);
         File.ReadAllLines(Path.Combine(output, ".funcignore")).Should().Contain(
             ["local.settings.json", "__blobstorage__/", "__queuestorage__/", "__azurite_db*__.json"]);
-        File.ReadAllText(Path.Combine(output, "profile.ps1")).Should().ContainAll(
-            "$env:MSI_SECRET", "Disable-AzContextAutosave -Scope Process", "Connect-AzAccount -Identity");
+        File.ReadAllText(Path.Combine(output, "profile.ps1")).Should().NotContainAny("Connect-AzAccount", "MSI_SECRET");
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("host.json");
         result.CreationResult.PostActions.Should().BeEmpty();
 
@@ -108,6 +107,20 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
         AssertNoTemplateArtifacts(output);
+    }
+
+    [Fact]
+    public async Task Project_ManagedIdentity_AddsGuardedLoginToProfile()
+    {
+        ITemplateInfo template = await GetTemplateAsync("func-powershell");
+
+        ITemplateCreationResult result = await GenerateAsync(template, "App", new Dictionary<string, string?> { ["ManagedIdentity"] = "true" });
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string profile = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "profile.ps1"));
+        profile.Should().Contain("if ($env:MSI_SECRET -and (Get-Module -ListAvailable -Name Az.Accounts)) {");
+        profile.Should().ContainAll("Disable-AzContextAutosave -Scope Process", "Connect-AzAccount -Identity");
+        AssertNoTemplateArtifacts(result.OutputBaseDirectory!);
     }
 
     [Fact]
@@ -163,6 +176,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [InlineData("project", "NoHttp", "no-http", null)]
     [InlineData("project", "RuntimeVersion", "runtime-version", null)]
     [InlineData("project", "ManagedDependencies", "managed-dependencies", null)]
+    [InlineData("project", "ManagedIdentity", "managed-identity", null)]
     [InlineData("project", "NoBundle", "no-bundles", null)]
     [InlineData("project", "BundlesChannel", "bundles-channel", "c")]
     [InlineData("httptrigger", "AuthLevel", "auth-level", "a")]
