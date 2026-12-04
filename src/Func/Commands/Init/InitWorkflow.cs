@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Bundles;
@@ -40,6 +41,17 @@ internal enum InitMode
 internal sealed record InitResolution(IProjectInitializer Initializer, LanguageDescriptor Language, InitMode Mode)
 {
     public IProjectStack Stack => Initializer.Stack;
+
+    /// <summary>
+    /// The attributes a new config records: the initializer's attributes for a new project, or those detected in an adopted one.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Attributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
+
+    /// <summary>
+    /// Attributes detected in the project that an existing config doesn't record. <c>func init</c> reports them but
+    /// never adds them.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> MissingAttributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
 }
 
 /// <summary>
@@ -136,42 +148,111 @@ internal sealed class InitWorkflow(
                     $"--language '{explicitLanguage}' conflicts with {ProjectStackSettings.LanguageSource} " +
                     $"'{persistedLanguage}'.");
             }
+
+            language ??= persisted;
         }
 
         bool complete = settings.HasProjectConfig && settings.Language is null && stack.SupportedLanguages.Count > 1;
-        if (settings.HasProjectConfig && !complete)
-        {
-            _interaction.WriteError(
-                "This directory already contains a Functions project " +
-                $"('{CliConfigurationPathsOptions.ProjectConfigDisplayPath}' is present). " +
-                "Pass --force to re-initialize.");
-            return null;
-        }
-
-        if (complete && request.UnmatchedTokens.Count > 0)
+        if (settings.HasProjectConfig && request.UnmatchedTokens.Count > 0)
         {
             RejectExistingProjectTokens(request);
             return null;
         }
 
-        if (settings.IsAdoptable || complete)
+        IReadOnlyDictionary<string, string> attributes = ReadOnlyDictionary<string, string>.Empty;
+        if (settings.IsAdoptable || settings.HasProjectConfig)
         {
-            LanguageDescriptor? detected = await DetectProjectLanguageAsync(directory, stack, cancellationToken);
+            (LanguageDescriptor? detected, FunctionsProject? project) = await DetectProjectAsync(directory, stack, cancellationToken);
+            if (project is not null)
+            {
+                try
+                {
+                    attributes = await project.DetectAttributesAsync(cancellationToken);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new ProjectStackResolutionException(
+                        $"Could not detect project attributes in '{directory.Info.FullName}': {ex.Message}", ex);
+                }
+            }
             if (language is not null && detected is not null && detected != language)
             {
+                string source = explicitLanguage is null ? ProjectStackSettings.LanguageSource : "--language";
                 throw new ProjectStackResolutionException(
-                    $"--language '{explicitLanguage}' conflicts with detected project language " +
+                    $"{source} '{explicitLanguage ?? settings.Language}' conflicts with detected project language " +
                     $"'{detected.LanguageIdentifier}' for stack '{stack.Descriptor.Identifier}'.");
             }
 
             language ??= detected;
         }
 
+        attributes = ValidateAttributes(attributes, directory);
+
+        // Detected attributes are only reported for an existing config: func init has no way to ask for them to be added.
+        IReadOnlyDictionary<string, string> missingAttributes = ReadOnlyDictionary<string, string>.Empty;
+        if (settings.HasProjectConfig)
+        {
+            if (settings.AttributesReadError is { } error)
+            {
+                throw new ProjectStackConfigurationException(error);
+            }
+
+            missingAttributes = attributes.Where(pair => !settings.Attributes.ContainsKey(pair.Key)).ToDictionary().AsReadOnly();
+        }
+
+        if (settings.HasProjectConfig && !complete)
+        {
+            _interaction.WriteError(
+                "This directory already contains a Functions project " +
+                $"('{CliConfigurationPathsOptions.ProjectConfigDisplayPath}' is present). " +
+                "Pass --force to re-initialize.");
+            WriteMissingAttributesHint(missingAttributes);
+            return null;
+        }
+
         language ??= await SelectLanguageAsync(stack, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         InitMode mode = complete ? InitMode.Complete : settings.IsAdoptable ? InitMode.Adopt : InitMode.Create;
-        return new InitResolution(initializer, language, mode);
+        if (mode == InitMode.Create)
+        {
+            InitContext context = new(directory, request.ProjectName, language, request.Force);
+            attributes = ValidateAttributes(await initializer.GetNewProjectAttributesAsync(context, cancellationToken), directory);
+        }
+
+        return new InitResolution(initializer, language, mode) { Attributes = attributes, MissingAttributes = missingAttributes };
+    }
+
+    private static IReadOnlyDictionary<string, string> ValidateAttributes(
+        IReadOnlyDictionary<string, string> attributes, WorkingDirectory directory)
+    {
+        try
+        {
+            return StackAttributeRules.Validate(attributes, CliConfigurationPathsOptions.GetProjectConfigPath(directory.Info));
+        }
+        catch (ArgumentException ex)
+        {
+            throw new ProjectStackConfigurationException(ex.Message, ex);
+        }
+    }
+
+    /// <summary>
+    /// Tells the user how to record detected attributes that an existing <c>.func/config.json</c> doesn't have.
+    /// </summary>
+    public void WriteMissingAttributesHint(IReadOnlyDictionary<string, string> missingAttributes)
+    {
+        ArgumentNullException.ThrowIfNull(missingAttributes);
+        if (missingAttributes.Count == 0)
+        {
+            return;
+        }
+
+        // Attribute names and values are restricted to characters that need no JSON escaping.
+        string entries = string.Join(", ", missingAttributes.Select(pair => $"\"{pair.Key}\": \"{pair.Value}\""));
+        _interaction.WriteHint(
+            $"{CliConfigurationPathsOptions.ProjectConfigDisplayPath} doesn't record attributes detected in this project, " +
+            "and func init doesn't add them to an existing project. To record them, add " +
+            $"{entries} to the \"attributes\" object inside \"stack\", creating that object if it's missing.");
     }
 
     /// <summary>
@@ -238,7 +319,7 @@ internal sealed class InitWorkflow(
         DirectoryInfo directory = request.WorkingDirectory.Info;
         try
         {
-            await Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+            await CreateConfigurationAsync(directory, resolution, cancellationToken);
         }
         catch (Exception ex)
             when (ex is ProjectStackConfigurationException or IOException or UnauthorizedAccessException)
@@ -287,8 +368,8 @@ internal sealed class InitWorkflow(
 
     /// <summary>
     /// Whether <paramref name="exception"/> is a failure that stack-owned project creation or setup is expected to
-    /// throw: a file system error, or a <see cref="GracefulException"/> for a user-facing failure such as a failed
-    /// <c>dotnet new</c>. Anything else is a bug and goes to the CLI's unexpected-error handling.
+    /// throw: a file system error, or a <see cref="GracefulException"/> for a user-facing failure.
+    /// Anything else is a bug and goes to the CLI's unexpected-error handling.
     /// </summary>
     public static bool IsExpectedStackFailure(Exception exception)
         => exception is IOException or UnauthorizedAccessException or GracefulException;
@@ -426,14 +507,17 @@ internal sealed class InitWorkflow(
         return eligible[picked.Identifier];
     }
 
-    private async Task<LanguageDescriptor?> DetectProjectLanguageAsync(WorkingDirectory directory,
-        IProjectStack stack, CancellationToken cancellationToken)
+    internal Task CreateConfigurationAsync(DirectoryInfo directory, InitResolution resolution, CancellationToken cancellationToken)
+        => Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, resolution.Attributes, cancellationToken);
+
+    private async Task<(LanguageDescriptor? Language, FunctionsProject? Project)> DetectProjectAsync(
+        WorkingDirectory directory, IProjectStack stack, CancellationToken cancellationToken)
     {
         ProjectResolutionResult result = await _projectResolver.ResolveProjectAsync(
             new ProjectResolutionContext(directory, stack), cancellationToken);
         if (result is ProjectResolutionResult.NotResolved notResolved)
         {
-            return notResolved.IsUnrecognized ? null : throw new ProjectStackResolutionException(notResolved.Message);
+            return notResolved.IsUnrecognized ? (null, null) : throw new ProjectStackResolutionException(notResolved.Message);
         }
 
         FunctionsProject project = ((ProjectResolutionResult.Resolved)result).Project;
@@ -444,12 +528,13 @@ internal sealed class InitWorkflow(
                 $"'{project.Stack.Descriptor.Identifier}'.");
         }
 
-        return project.Language is not { } language
+        LanguageDescriptor? detected = project.Language is not { } language
             ? null
             : stack.SupportedLanguages.SingleOrDefault(l => l == language)
                 ?? throw new ProjectStackResolutionException(
                     $"Detected project language '{language.LanguageIdentifier}' is not supported by stack " +
                     $"'{stack.Descriptor.Identifier}'.");
+        return (detected, project);
     }
 
     private async Task<LanguageDescriptor> SelectLanguageAsync(IProjectStack stack, CancellationToken cancellationToken)
@@ -520,7 +605,7 @@ internal sealed class InitWorkflow(
         }
 
         _interaction.WriteWarning(
-            $"--force will delete all files in '{workingDirectory.FullName}' (except a .git directory) "
+            $"--force will delete all files in '{workingDirectory.FullName}' (except a .git file or directory) "
             + "before initializing.");
 
         return await _interaction.ConfirmAsync(
@@ -529,8 +614,8 @@ internal sealed class InitWorkflow(
 
     // Wipes everything in the working directory before a --force re-init so
     // leftover files from the prior stack (node_modules, requirements.txt,
-    // etc.) don't pollute the new project. Preserves a .git directory so the
-    // user doesn't lose history; a .git pointer file (worktree) is not preserved.
+    // etc.) don't pollute the new project. Preserve the .git entry by name so
+    // Git metadata and worktree or submodule pointers survive.
     private static void ClearDirectory(DirectoryInfo workingDirectory)
     {
         DirectoryGuard.ClearExceptGit(workingDirectory);

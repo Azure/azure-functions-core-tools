@@ -128,7 +128,7 @@ Set `RuntimeIdentifiers` when a workload's payload differs by platform. The Work
 - Implementation payloads ship under `tools/<rid>/` rather than `tools/any/`; the CLI derives the content root from the manifest's `runtimeIdentifier`.
 - Publish the pointer and every implementation at the same exact version and to the same feed. The CLI resolves only the mapped package ID at the pointer's exact version from the source that supplied the pointer.
 
-Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `func workload list --json` exposes both logical and physical package IDs.
+Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `func workload list --format json` exposes both logical and physical package IDs.
 
 > **Pack scope.** The package must contain the publish output (workload `.dll`, `.deps.json`, optional `.pdb`, every transitive managed dependency, and any `runtimes/<rid>/` assets the dependencies ship). Use the Workload SDK's `PackAsWorkload` targets rather than manually copying only the primary assembly when a workload has a runtime dependency closure.
 
@@ -242,7 +242,9 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 
 ## Step 3: Implement IProjectInitializer
 
-`IProjectInitializer` extends `func init`. Each registered initializer owns a stack, contributes any extra options it needs, and scaffolds the project.
+`IProjectInitializer` extends `func init`. Each registered initializer owns a stack and contributes any extra options it needs. Project templates own template-based scaffolding; an initializer can also provide legacy scaffolding.
+
+Set `RequiresProjectTemplate` to `true` and throw `NotSupportedException` from `InitializeAsync` when a stack no longer supports legacy scaffolding. If no compatible project template is installed, `func init` fails before modifying the destination. Template parameters are bound from template metadata, although an initializer may register their aliases for help.
 
 ```csharp
 // NodeProjectInitializer.cs
@@ -563,6 +565,12 @@ var packageManager = parseResult.GetValue(PackageManagerOption);
 This is how workloads read their own options without the CLI needing to know about them.
 
 `func init` and `func run` / `func start` group contributed options under `Stack.Descriptor.DisplayName`. Stack headings follow the general `Options` section in ordinal, case-insensitive alphabetical order; options within each group retain their registration order. Return the canonical options from the registry so shared options remain in the general `Options` section without duplicates. Built-in and bundle options also stay in that general section.
+
+In `IStartHostOptionContributor.Configure`, add values needed for project preparation to `StartHostConfiguration.Items`. The CLI copies only the matching stack's entries to `FunctionsProjectHostRunContext.Items` for `PrepareForHostRunAsync`; it does not add them to the host or worker environment. Only one start option contributor may register for a given stack ID.
+
+Use `Items.Add<IMyOptions>(value)` and `Items.Get<IMyOptions>()` when both sides share the same contract type. Otherwise, agree on a case-sensitive string key and a value both sides can read, for example `Items.Add("my-stack:sync-mode", "local")` and `Items.Get<string>("my-stack:sync-mode")`. Type keys and string keys are distinct. Adding a duplicate key throws rather than replacing the original value. Keep payloads free of `System.CommandLine` types.
+
+Preparation must honor `context.Offline`: use local resources for workload-managed preparation or fail with actionable guidance. User-controlled build scripts and plugins are not sandboxed. `context.SkipBuild` independently skips optional builds, not dependency installation, so workload-specific options that skip synchronization should be handled separately.
 
 ## Testing
 

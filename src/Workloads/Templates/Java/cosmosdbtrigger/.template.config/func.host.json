@@ -1,0 +1,10 @@
+{
+  "symbolInfo": {
+    "PackageName": { "longName": "package-name" },
+    "DatabaseName": { "longName": "database-name" },
+    "ContainerName": { "longName": "container-name" },
+    "LeaseContainerName": { "longName": "lease-container-name" },
+    "Connection": { "longName": "connection" },
+    "CreateLeaseContainerIfNotExists": { "longName": "create-lease-container-if-not-exists" }
+  }
+}

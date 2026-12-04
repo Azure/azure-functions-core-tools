@@ -1,0 +1,65 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Cosmos DB" ],
+  "identity": "Azure.Functions.Cli.DotNet.CosmosDBTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.CosmosDBTrigger",
+  "name": "Azure Functions Cosmos DB trigger (C#)",
+  "description": "An Azure Cosmos DB trigger that runs when documents change in a container.",
+  "shortName": "cosmosdbtrigger",
+  "tags": {
+    "language": "C#",
+    "stack": "dotnet",
+    "type": "item"
+  },
+  "sourceName": "CosmosDBFunction",
+  "symbols": {
+    "namespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "Company.Function",
+      "description": "The namespace for the function.",
+      "replaces": "FunctionNamespace"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "CosmosDBConnection",
+      "description": "The app setting that contains the Cosmos DB connection.",
+      "replaces": "ConnectionValue"
+    },
+    "DatabaseName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "databaseName",
+      "description": "The database that contains the monitored container.",
+      "replaces": "DatabaseNameValue"
+    },
+    "ContainerName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "containerName",
+      "description": "The container to monitor.",
+      "replaces": "ContainerNameValue"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "CosmosDBFunction.cs" }
+  ],
+  "postActions": [
+    {
+      "description": "Add the Cosmos DB extension package.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.CosmosDB",
+        "version": "4.16.1",
+        "projectFileExtensions": ".csproj"
+      },
+      "manualInstructions": [
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.CosmosDB version 4.16.1 to your .csproj." }
+      ]
+    }
+  ]
+}

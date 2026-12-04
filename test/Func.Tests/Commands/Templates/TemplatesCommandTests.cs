@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.Text.Json;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Templates;
 using Azure.Functions.Cli.Common;
@@ -10,6 +11,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
+using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Tests.Templates.Packages;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +32,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         Options.Create(new TemplateCatalogOptions()), (Func<PackageSource, NuGetProtocolSourceClient>)(_ => null!));
     private readonly ServiceProvider _services;
     private readonly ITemplaterFactory _factory;
+    private readonly IWorkloadTemplateSource _workloads = Substitute.For<IWorkloadTemplateSource>();
 
     public TemplatesCommandTests()
     {
@@ -39,11 +42,10 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _catalog.ResolveVersionAsync("test.templates", "1.0.0", Feed, false, Arg.Any<CancellationToken>()).Returns(NuGetVersion.Parse("1.0.0"));
         _catalog.OpenPackageAsync("test.templates", NuGetVersion.Parse("1.0.0"), Feed, Arg.Any<CancellationToken>())
             .Returns(_ => new MemoryStream(archive));
-        var workloads = Substitute.For<IWorkloadTemplateSource>();
-        workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
         _services = new ServiceCollection()
             .AddSingleton<IFileSystem>(new PhysicalFileSystem())
-            .AddSingleton(workloads)
+            .AddSingleton(_workloads)
             .AddSingleton(new CliConfigurationPathsOptions(_root))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddTemplateCatalog()
@@ -67,7 +69,12 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         services.Where(d => d.ServiceType == typeof(FuncCliCommand)).Should()
             .Contain(d => d.ImplementationType == typeof(TemplatesCommand))
             .And.NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand)
-                || d.ImplementationType == typeof(TemplatesUninstallCommand) || d.ImplementationType == typeof(TemplatesUpdateCommand));
+                || d.ImplementationType == typeof(TemplatesUninstallCommand) || d.ImplementationType == typeof(TemplatesListCommand)
+                || d.ImplementationType == typeof(TemplatesUpdateCommand));
+        services.Should().Contain(d => d.ServiceType == typeof(TemplatesListCommand)
+            && d.ImplementationType == typeof(TemplatesListCommand));
+        services.Should().Contain(d => d.ServiceType == typeof(TemplatesUpdateCommand)
+            && d.ImplementationType == typeof(TemplatesUpdateCommand));
     }
 
     [Theory]
@@ -141,6 +148,116 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         error.IsUserError.Should().BeTrue();
         error.Message.Should().Contain("not installed").And.Contain("NuGet package ID");
         error.InnerException.Should().BeOfType<TemplatePackageException>();
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("default", false)]
+    [InlineData("DeFaUlT", false)]
+    [InlineData("table", false)]
+    [InlineData("TaBlE", false)]
+    [InlineData("json", true)]
+    [InlineData("JSON", true)]
+    public async Task List_ReturnsVisibleTemplatesFromManagedAndWorkloadSourcesWithoutContactingFeed(string? format, bool json)
+    {
+        const string emptyPackageId = "empty.templates";
+        var version = NuGetVersion.Parse("1.0.0");
+        string templateRoot = TemplateFixtures.WriteBasicPackage(_root, itemHostJson: """{"isHidden":true}""");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
+        _catalog.OpenPackageAsync("test.templates", version, Feed, Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream(TemplatePackageArchives.MakeArchive(includeSecondTemplate: true)));
+        _catalog.ResolveVersionAsync(emptyPackageId, "1.0.0", Feed, false, Arg.Any<CancellationToken>()).Returns(version);
+        _catalog.OpenPackageAsync(emptyPackageId, version, Feed, Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream(TemplatePackageArchives.MakeArchive(id: emptyPackageId, includeTemplate: false)));
+        using (Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root))))
+        {
+            await templater.InstallPackageAsync(new("test.templates", version, Feed), TestContext.Current.CancellationToken);
+            await templater.InstallPackageAsync(new(emptyPackageId, version, Feed), TestContext.Current.CancellationToken);
+        }
+
+        _catalog.ClearReceivedCalls();
+        var command = new TemplatesListCommand(_factory, _interaction);
+
+        int exitCode = await InvokeAsync(command, format is null ? [] : ["--format", format]);
+
+        exitCode.Should().Be(0);
+        _catalog.ReceivedCalls().Should().BeEmpty();
+        if (json)
+        {
+            _interaction.Lines.Should().ContainSingle();
+            using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
+            var items = document.RootElement.EnumerateArray().ToArray();
+            items.Select(item => item.GetProperty("name").GetString()).Should().Equal(
+                "Func Tests Other Type", "Func Tests Project", "Func Tests Untyped", "Test", "Timer trigger");
+            items.Select(item => item.GetProperty("identity").GetString()).Should().Equal(
+                TemplateFixtures.OtherTypeTemplateIdentity, TemplateFixtures.ProjectTemplateIdentity,
+                TemplateFixtures.UntypedTemplateIdentity, "Test.1.0.0", "Test.Timer");
+            items[1].GetProperty("language").GetString().Should().Be("python");
+            items[1].GetProperty("type").GetString().Should().Be("project");
+            items[4].GetProperty("shortNames").EnumerateArray().Select(name => name.GetString()).Should().Equal("timer", "clock");
+            items[4].GetProperty("language").GetString().Should().Be("Python");
+            items[4].GetProperty("stack").GetString().Should().Be("python");
+            items[4].GetProperty("type").GetString().Should().Be("item");
+            items.All(item => !item.TryGetProperty("packageId", out _)).Should().BeTrue();
+            items[2].TryGetProperty("language", out _).Should().BeFalse();
+            items[2].TryGetProperty("type", out _).Should().BeFalse();
+        }
+        else
+        {
+            _interaction.Lines.Should().Equal(
+                "TABLE: [Template, Short names, Language, Stack, Type]",
+                "  ROW: [Func Tests Other Type, func-tests-other-type, , , solution]",
+                "  ROW: [Func Tests Project, func-tests-project, python, , project]",
+                "  ROW: [Func Tests Untyped, func-tests-untyped, , , ]",
+                "  ROW: [Test, test, , , item]",
+                "  ROW: [Timer trigger, timer, clock, Python, python, item]");
+        }
+    }
+
+    [Theory]
+    [InlineData("tests project", "Func Tests Project")]
+    [InlineData("TESTS-PRO", "Func Tests Project")]
+    [InlineData("ClOcK", "Timer trigger")]
+    [InlineData("  TrIgGeR  ", "Timer trigger")]
+    public async Task List_FilterMatchesNamesAndEveryShortNameIgnoringCase(string filter, string expectedName)
+    {
+        string templateRoot = TemplateFixtures.WriteBasicPackage(_root);
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
+        var version = NuGetVersion.Parse("1.0.0");
+        _catalog.OpenPackageAsync("test.templates", version, Feed, Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream(TemplatePackageArchives.MakeArchive(includeSecondTemplate: true)));
+        using (Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root))))
+        {
+            await templater.InstallPackageAsync(new("test.templates", version, Feed), TestContext.Current.CancellationToken);
+        }
+
+        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction), filter, "--format", "json");
+
+        exitCode.Should().Be(0);
+        using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
+        document.RootElement.EnumerateArray().Select(item => item.GetProperty("name").GetString())
+            .Should().Equal(expectedName);
+    }
+
+    [Fact]
+    public async Task List_DoesNotCollapseTemplatesWithTheSameNameAndShortName()
+    {
+        string first = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "first"), "Test.First", "Shared");
+        string second = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "second"), "Test.Second", "Shared");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadTemplateRoot(first, "First.Workload", "1.0.0", DateTime.UtcNow),
+            new WorkloadTemplateRoot(second, "Second.Workload", "1.0.0", DateTime.UtcNow),
+        ]);
+
+        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction), "func-tests-item", "--format", "json");
+
+        exitCode.Should().Be(0);
+        using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
+        document.RootElement.EnumerateArray().Select(item => item.GetProperty("identity").GetString())
+            .Should().Equal("Test.First", "Test.Second");
     }
 
     [Theory]
@@ -426,6 +543,75 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task List_EmptyHiveExplainsHowToInstallTemplates(bool json)
+    {
+        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction), json ? ["--format", "json"] : []);
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().ContainSingle();
+        if (json)
+        {
+            _interaction.Lines.Single().Should().Be("JSON: []");
+        }
+        else
+        {
+            _interaction.Lines.Single().Should().Contain("No templates found")
+                .And.Contain("func workload install <id>").And.Contain("func templates install <package-id>");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task List_UnmatchedFilterReportsNoMatches(bool json)
+    {
+        string templateRoot = TemplateFixtures.WriteBasicPackage(_root);
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
+
+        int exitCode = await InvokeAsync(
+            new TemplatesListCommand(_factory, _interaction), json ? ["missing", "--format", "json"] : ["missing"]);
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().ContainSingle();
+        if (json)
+        {
+            _interaction.Lines.Single().Should().Be("JSON: []");
+        }
+        else
+        {
+            _interaction.Lines.Single().Should().Contain("No templates match 'missing'")
+                .And.Contain("func templates list");
+        }
+    }
+
+    [Theory]
+    [InlineData("xml")]
+    [InlineData("plain")]
+    [InlineData("yaml")]
+    public async Task List_RejectsUnknownFormatBeforeOpeningTemplateHive(string format)
+    {
+        var factory = Substitute.For<ITemplaterFactory>();
+        var command = new TemplatesListCommand(factory, _interaction);
+        var root = new RootCommand();
+        root.Subcommands.Add(command);
+        var parsed = root.Parse(["list", "--format", format]);
+        using StringWriter stderr = new();
+
+        int exitCode = await parsed.InvokeAsync(new InvocationConfiguration
+        {
+            EnableDefaultExceptionHandler = false,
+            Error = stderr,
+        }, TestContext.Current.CancellationToken);
+
+        exitCode.Should().NotBe(0);
+        stderr.ToString().Should().Contain(format);
+        factory.DidNotReceiveWithAnyArgs().Create(default!);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Update_StorageFailuresAreUserErrorsWithInnerException(bool denied)
     {
         var factory = Substitute.For<ITemplaterFactory>();
@@ -517,6 +703,96 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task List_InvalidHostMetadataIsAnActionableUserError()
+    {
+        string templateRoot = TemplateFixtures.WriteBasicPackage(_root, itemHostJson: "{");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
+
+        Func<Task> act = () => InvokeAsync(new TemplatesListCommand(_factory, _interaction));
+
+        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Contain("Update or reinstall").And.Contain("contact its publisher")
+            .And.Contain(TemplateFixtures.ItemTemplateIdentity).And.Contain(templateRoot).And.Contain("func.host.json");
+        error.InnerException.Should().BeOfType<JsonException>();
+    }
+
+    [Theory]
+    [InlineData(true, "templates", "list", "--format", "json")]
+    [InlineData(true, "templates", "list", "--format=JSON")]
+    [InlineData(true, "templates", "list", "--format=json", "--bad-option")]
+    [InlineData(true, "templates", "list", "timer", "--format", "json")]
+    [InlineData(false, "templates", "list")]
+    [InlineData(false, "templates", "list", "--format", "default")]
+    [InlineData(false, "templates", "list", "--format", "DEFAULT")]
+    [InlineData(false, "templates", "list", "--format", "table")]
+    [InlineData(false, "templates", "list", "--format", "TABLE")]
+    [InlineData(false, "templates", "list", "--format", "plain")]
+    [InlineData(false, "templates", "list", "--format", "jsonl")]
+    [InlineData(false, "templates", "list", "--format", "1")]
+    [InlineData(false, "templates", "install", "json")]
+    [InlineData(false, "templates", "list", "--format")]
+    [InlineData(false, "--version", "templates", "list", "--format")]
+    [InlineData(false, "--version", "templates", "list", "--format=1")]
+    [InlineData(false, "--version", "templates", "list", "--format=json", "--format=default")]
+    public void List_AdvisoryPolicyUsesParsedFormatWithoutChangingParserState(bool expected, params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+        var parsed = root.Parse(args, new ParserConfiguration { EnablePosixBundling = false });
+        var action = parsed.Action;
+        var errors = parsed.Errors.ToArray();
+
+        bool suppress = TemplatesListCommand.ShouldSuppressAdvisories(parsed);
+
+        suppress.Should().Be(expected);
+        parsed.Action.Should().BeSameAs(action);
+        parsed.Errors.Should().Equal(errors);
+    }
+
+    [Theory]
+    [InlineData("--format")]
+    [InlineData("--format=1")]
+    [InlineData("--format=json", "--format=default")]
+    public async Task List_AdvisoryPolicyPreservesVersionActionForMalformedOptions(params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+        var parsed = root.Parse(["--version", "templates", "list", .. args], new ParserConfiguration { EnablePosixBundling = false });
+        var action = parsed.Action;
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+
+        TemplatesListCommand.ShouldSuppressAdvisories(parsed).Should().BeFalse();
+        int exitCode = await parsed.InvokeAsync(new InvocationConfiguration
+        {
+            EnableDefaultExceptionHandler = false,
+            Output = stdout,
+            Error = stderr,
+        }, TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        parsed.Action.Should().BeSameAs(action);
+        stderr.ToString().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void List_AdvisoryPolicyRejectsNullParseResult()
+    {
+        FluentActions.Invoking(() => TemplatesListCommand.ShouldSuppressAdvisories(null!))
+            .Should().ThrowExactly<ArgumentNullException>().WithParameterName("parseResult");
+    }
+
+    [Fact]
+    public void List_NullDependenciesAreRejected()
+    {
+        Action missingFactory = () => _ = new TemplatesListCommand(null!, _interaction);
+        Action missingInteraction = () => _ = new TemplatesListCommand(_factory, null!);
+
+        missingFactory.Should().Throw<ArgumentNullException>().WithParameterName("templaterFactory");
+        missingInteraction.Should().Throw<ArgumentNullException>().WithParameterName("interaction");
+    }
+
+    [Fact]
     public async Task Update_ForwardsLinkedInvocationCancellationToken()
     {
         await InstallForUpdateAsync("test.templates", "1.0.0");
@@ -575,9 +851,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         var parent = new TemplatesCommand(
             new TemplatesInstallCommand(_catalog, _factory, _interaction), new TemplatesUninstallCommand(_factory, _interaction),
-            new TemplatesUpdateCommand(_factory, _interaction));
+            new TemplatesListCommand(_factory, _interaction), new TemplatesUpdateCommand(_factory, _interaction));
 
-        parent.Subcommands.Select(c => c.Name).Should().Equal("install", "uninstall", "update");
+        parent.Subcommands.Select(c => c.Name).Should().Equal("install", "uninstall", "list", "update");
         parent.Arguments.Should().BeEmpty();
         parent.Subcommands.SelectMany(c => c.Options).Should().NotContain(o => o.Name == "--stack" || o.Name == "--skip");
     }

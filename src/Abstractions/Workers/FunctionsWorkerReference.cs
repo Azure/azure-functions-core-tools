@@ -31,10 +31,16 @@ public abstract class FunctionsWorkerReference
         return new WorkloadReference(workerId, workerRuntime);
     }
 
-    public static FunctionsWorkerReference FromWorkerInfo(string workerId, string workerRuntime, string workerConfigPath, string version = "")
+    public static FunctionsWorkerReference FromWorkerInfo(string workerId, string workerRuntime, string workerConfigPath)
+        => FromWorkerInfo(workerId, workerRuntime, workerConfigPath, string.Empty);
+
+    public static FunctionsWorkerReference FromWorkerInfo(string workerId, string workerRuntime, string workerConfigPath, string version)
         => FromWorkerInfo(new FunctionsWorkerId(workerId), workerRuntime, workerConfigPath, version);
 
-    public static FunctionsWorkerReference FromWorkerInfo(FunctionsWorkerId workerId, string workerRuntime, string workerConfigPath, string version = "")
+    public static FunctionsWorkerReference FromWorkerInfo(FunctionsWorkerId workerId, string workerRuntime, string workerConfigPath)
+        => FromWorkerInfo(workerId, workerRuntime, workerConfigPath, string.Empty);
+
+    public static FunctionsWorkerReference FromWorkerInfo(FunctionsWorkerId workerId, string workerRuntime, string workerConfigPath, string version)
     {
         ArgumentNullException.ThrowIfNull(workerId);
         ArgumentException.ThrowIfNullOrWhiteSpace(workerRuntime);

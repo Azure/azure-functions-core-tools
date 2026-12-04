@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -146,7 +147,10 @@ internal static class TemplateFixtures
         string targetFrameworkAlias = "target-framework",
         string targetFrameworkShortName = "tfm",
         string? binding = null,
-        Guid? postActionId = null)
+        Guid? postActionId = null,
+        string? constraints = null,
+        string? extraOutput = null,
+        string target = "./")
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
@@ -164,6 +168,7 @@ internal static class TemplateFixtures
                   }
                 ]
                 """;
+        string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
         string templateDirectory = Path.Combine(packageDirectory, "project");
         WriteTemplate(
             Path.Combine(packageDirectory, "project-alternative"),
@@ -186,7 +191,7 @@ internal static class TemplateFixtures
               "name": "Func Tests Init Project",
               "shortName": "{{shortName}}",
               "sourceName": "FunctionsProject",
-              "tags": { "type": "project", "language": "{{language}}" },
+              "tags": { "type": "project", "language": "{{language}}" },{{constraintsJson}}
               "symbols": {
                 "TargetFramework": {
                   "type": "parameter",
@@ -209,7 +214,7 @@ internal static class TemplateFixtures
               "sources": [
                 {
                   "source": "./",
-                  "target": "./",
+                  "target": {{JsonSerializer.Serialize(target)}},
                   "exclude": [ ".template.config/**" ],
                   "modifiers": [ { "condition": "NoHttp", "exclude": [ "Http.txt" ] } ]
                 }
@@ -238,6 +243,12 @@ internal static class TemplateFixtures
             #endif
             await builder.Build().RunAsync();
             """);
+        if (extraOutput is not null)
+        {
+            string outputFile = Path.Combine(templateDirectory, extraOutput);
+            Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
+            File.WriteAllText(outputFile, "{}");
+        }
 
         return packageDirectory;
     }

@@ -20,6 +20,14 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     [InlineData("func-python", "project", "Azure.Functions.Cli.Python.Project.Python")]
     [InlineData("httptrigger", "item", "Azure.Functions.Cli.Python.HttpTrigger.Python")]
     [InlineData("timertrigger", "item", "Azure.Functions.Cli.Python.TimerTrigger.Python")]
+    [InlineData("blobtrigger", "item", "Azure.Functions.Cli.Python.BlobTrigger.Python")]
+    [InlineData("eventgridblobtrigger", "item", "Azure.Functions.Cli.Python.EventGridBlobTrigger.Python")]
+    [InlineData("queuetrigger", "item", "Azure.Functions.Cli.Python.QueueTrigger.Python")]
+    [InlineData("eventgridtrigger", "item", "Azure.Functions.Cli.Python.EventGridTrigger.Python")]
+    [InlineData("eventhubtrigger", "item", "Azure.Functions.Cli.Python.EventHubTrigger.Python")]
+    [InlineData("servicebusqueuetrigger", "item", "Azure.Functions.Cli.Python.ServiceBusQueueTrigger.Python")]
+    [InlineData("servicebustopictrigger", "item", "Azure.Functions.Cli.Python.ServiceBusTopicTrigger.Python")]
+    [InlineData("cosmosdbtrigger", "item", "Azure.Functions.Cli.Python.CosmosDBTrigger.Python")]
     public async Task Templates_AreDiscoveredFromWorkload(string shortName, string type, string identity)
     {
         ITemplateInfo template = await _host.GetTemplateAsync(shortName, cancellationToken: TestContext.Current.CancellationToken);
@@ -145,6 +153,70 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         symbol.GetProperty("shortName").GetString().Should().Be("a");
     }
 
+    [Theory]
+    [InlineData("blobtrigger",
+        "@bp.blob_trigger(arg_name=\"blob\", path=\"samples-workitems/{name}\", connection=\"AzureWebJobsStorage\")")]
+    [InlineData("eventgridblobtrigger",
+        "@bp.blob_trigger(arg_name=\"blob\", path=\"samples-workitems/{name}\", source=\"EventGrid\", connection=\"AzureWebJobsStorage\")")]
+    [InlineData("queuetrigger",
+        "@bp.queue_trigger(arg_name=\"message\", queue_name=\"myqueue-items\", connection=\"AzureWebJobsStorage\")")]
+    [InlineData("eventgridtrigger", "@bp.event_grid_trigger(arg_name=\"event\")")]
+    [InlineData("eventhubtrigger",
+        "@bp.event_hub_message_trigger(arg_name=\"event\", event_hub_name=\"samples-workitems\", connection=\"EventHubConnection\")")]
+    [InlineData("servicebusqueuetrigger",
+        "@bp.service_bus_queue_trigger(arg_name=\"message\", queue_name=\"myqueue\", connection=\"ServiceBusConnection\")")]
+    [InlineData("servicebustopictrigger",
+        "topic_name=\"mytopic\",\n    subscription_name=\"mysubscription\",\n    connection=\"ServiceBusConnection\",")]
+    [InlineData("cosmosdbtrigger",
+        "connection=\"CosmosDBConnection\",\n    database_name=\"databaseName\",\n    container_name=\"containerName\",\n    lease_container_name=\"leases\",")]
+    public async Task Item_Generation_SubstitutesNameAndDefaultBindingSettings(string shortName, string trigger)
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync(shortName, cancellationToken: TestContext.Current.CancellationToken);
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, "Order-Events", cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string output = result.OutputBaseDirectory!;
+        result.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/')).Should().Equal("functions/function_Order_Events.py");
+        string source = File.ReadAllText(Path.Combine(output, "functions", "function_Order_Events.py")).ReplaceLineEndings("\n");
+        source.Should().ContainAll("bp = func.Blueprint()", "name=\"function_Order_Events\"", trigger);
+        source.Should().NotContainAny("ConnectionValue", "PathValue", "NameValue");
+        AssertCleanOutput(output);
+    }
+
+    [Theory]
+    [InlineData("blobtrigger", "Connection", "connection", "connection=\"MySetting\"")]
+    [InlineData("blobtrigger", "Path", "path", "path=\"MySetting/{name}\"")]
+    [InlineData("eventgridblobtrigger", "Connection", "connection", "connection=\"MySetting\"")]
+    [InlineData("eventgridblobtrigger", "Path", "path", "path=\"MySetting/{name}\"")]
+    [InlineData("queuetrigger", "Connection", "connection", "connection=\"MySetting\"")]
+    [InlineData("queuetrigger", "QueueName", "queue-name", "queue_name=\"MySetting\"")]
+    [InlineData("eventhubtrigger", "Connection", "connection", "connection=\"MySetting\"")]
+    [InlineData("eventhubtrigger", "EventHubName", "event-hub-name", "event_hub_name=\"MySetting\"")]
+    [InlineData("servicebusqueuetrigger", "Connection", "connection", "connection=\"MySetting\"")]
+    [InlineData("servicebusqueuetrigger", "QueueName", "queue-name", "queue_name=\"MySetting\"")]
+    [InlineData("servicebustopictrigger", "Connection", "connection", "connection=\"MySetting\"")]
+    [InlineData("servicebustopictrigger", "TopicName", "topic-name", "topic_name=\"MySetting\"")]
+    [InlineData("servicebustopictrigger", "SubscriptionName", "subscription-name", "subscription_name=\"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "Connection", "connection", "connection=\"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "DatabaseName", "database-name", "database_name=\"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "ContainerName", "container-name", "container_name=\"MySetting\"")]
+    public async Task Item_BindingParameter_SubstitutesValueAndDeclaresHostAlias(string shortName, string symbol, string longName, string expected)
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync(shortName, cancellationToken: TestContext.Current.CancellationToken);
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(
+            template, "Example", new Dictionary<string, string?> { [symbol] = "MySetting" },
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "functions", "function_Example.py")).Should().Contain(expected);
+        template.HostConfigPlace.Should().EndWith("func.host.json");
+        string hostPath = Path.Combine(AppContext.BaseDirectory, "content", "templates", shortName, ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+        host.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(longName);
+    }
+
     [Fact]
     public async Task Items_CoexistInGeneratedProjectWithoutReplacingApplication()
     {
@@ -170,6 +242,39 @@ public sealed class PythonTemplateTests : IAsyncLifetime
             .Should().ContainAll("name=\"function_GetOrders\"", "func.AuthLevel.FUNCTION");
         File.ReadAllText(Path.Combine(output, "functions", "function_Cleanup.py"))
             .Should().ContainAll("name=\"function_Cleanup\"", "schedule=\"0 */5 * * * *\"", "func.Blueprint()");
+        AssertCleanOutput(output);
+    }
+
+    [Fact]
+    public async Task TriggerItems_AreAddedAsSeparateBlueprintModules()
+    {
+        string[] shortNames =
+        [
+            "blobtrigger", "eventgridblobtrigger", "queuetrigger", "eventgridtrigger",
+            "eventhubtrigger", "servicebusqueuetrigger", "servicebustopictrigger", "cosmosdbtrigger",
+        ];
+        ITemplateInfo project = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateCreationResult projectResult = await _host.InstantiateAsync(
+            project, "SampleProject", cancellationToken: TestContext.Current.CancellationToken);
+        projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
+        string output = projectResult.OutputBaseDirectory!;
+        string app = File.ReadAllText(Path.Combine(output, "function_app.py"));
+
+        foreach (string shortName in shortNames)
+        {
+            ITemplateInfo template = await _host.GetTemplateAsync(shortName, cancellationToken: TestContext.Current.CancellationToken);
+            ITemplateCreationResult result = await _host.InstantiateAsync(
+                template, shortName, outputDirectory: output, cancellationToken: TestContext.Current.CancellationToken);
+            result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        }
+
+        File.ReadAllText(Path.Combine(output, "function_app.py")).Should().Be(app);
+        foreach (string shortName in shortNames)
+        {
+            File.ReadAllText(Path.Combine(output, "functions", $"function_{shortName}.py"))
+                .Should().ContainAll($"name=\"function_{shortName}\"", "func.Blueprint()");
+        }
+
         AssertCleanOutput(output);
     }
 

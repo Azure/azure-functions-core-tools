@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Collections.ObjectModel;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Configuration;
@@ -14,7 +15,14 @@ internal interface IProjectStackConfiguration
 
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, CancellationToken cancellationToken);
 
-    public Task CompleteLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor language, CancellationToken cancellationToken);
+    /// <summary>
+    /// Writes a new config for the stack, language and attributes.
+    /// </summary>
+    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
+        IReadOnlyDictionary<string, string> attributes, CancellationToken cancellationToken);
+
+    public Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
+        LanguageDescriptor language, CancellationToken cancellationToken);
 }
 
 internal sealed record ProjectStackSettings(bool HasProjectConfig = false, string? StackIdentifier = null, string? Language = null, string? WorkerRuntime = null, bool IsAdoptable = false)
@@ -22,6 +30,16 @@ internal sealed record ProjectStackSettings(bool HasProjectConfig = false, strin
     public const string StackSource = "stack.runtime in .func/config.json";
     public const string LanguageSource = "stack.language in .func/config.json";
     public const string WorkerRuntimeSource = "FUNCTIONS_WORKER_RUNTIME in local.settings.json";
+
+    /// <summary>
+    /// The attributes saved in <c>.func/config.json</c>; empty when <see cref="AttributesReadError"/> is set.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Attributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
+
+    /// <summary>
+    /// Why the saved attributes are invalid. Only commands that use attributes report it.
+    /// </summary>
+    public string? AttributesReadError { get; init; }
 }
 
 internal sealed class ProjectStackConfigurationException(string message, Exception? innerException = null) : Exception(message, innerException);

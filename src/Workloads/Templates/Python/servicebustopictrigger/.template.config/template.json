@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Service Bus" ],
+  "identity": "Azure.Functions.Cli.Python.ServiceBusTopicTrigger.Python",
+  "name": "Azure Functions Service Bus topic trigger (Python)",
+  "description": "A Service Bus trigger that runs when a message is published to a topic subscription.",
+  "shortName": "servicebustopictrigger",
+  "tags": {
+    "language": "Python",
+    "stack": "python",
+    "type": "item"
+  },
+  "symbols": {
+    "FunctionName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "pythonName",
+      "replaces": "FunctionName",
+      "fileRename": "FunctionName"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "ServiceBusConnection",
+      "description": "The app setting that contains the Service Bus connection.",
+      "replaces": "ConnectionValue"
+    },
+    "TopicName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "mytopic",
+      "description": "The topic to monitor.",
+      "replaces": "TopicNameValue"
+    },
+    "SubscriptionName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "mysubscription",
+      "description": "The topic subscription to monitor.",
+      "replaces": "SubscriptionNameValue"
+    }
+  },
+  "forms": {
+    "pythonName": {
+      "identifier": "replace",
+      "pattern": "[^a-zA-Z0-9_]",
+      "replacement": "_"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "functions/function_FunctionName.py" }
+  ]
+}

@@ -40,6 +40,7 @@ internal static class BuiltInCommands
         services.AddSingleton<FuncCliCommand, NewCommand>();
         services.AddSingleton<TemplatesInstallCommand>();
         services.AddSingleton<TemplatesUninstallCommand>();
+        services.AddSingleton<TemplatesListCommand>();
         services.AddSingleton<TemplatesUpdateCommand>();
         services.AddSingleton<FuncCliCommand, TemplatesCommand>();
         services.AddSingleton<FuncCliCommand, StartCommand>();

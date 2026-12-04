@@ -3,193 +3,30 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.DotNet;
 
 /// <summary>
-/// Project initializer for .NET (C# and F#) Azure Functions.
-/// Uses the <c>Microsoft.Azure.Functions.Worker.ProjectTemplates</c> NuGet
-/// template package to scaffold projects via <c>dotnet new func</c>.
+/// Provides .NET stack metadata for template-based project initialization.
 /// </summary>
-internal sealed class DotNetProjectInitializer(
-    IDotnetCliRunner dotnetCli, ITemplateHivePathProvider hivePathProvider, DotNetProjectStack stack) : IProjectInitializer
+internal sealed class DotNetProjectInitializer(DotNetProjectStack stack) : IProjectInitializer
 {
-    internal const string TemplatesPackageName = "Microsoft.Azure.Functions.Worker.ProjectTemplates";
-    internal const string TemplateShortName = "func";
-    internal const string DefaultFramework = "net10.0";
-
-    internal static readonly IReadOnlyList<string> SupportedFrameworks = ["net10.0", "net11.0"];
-
-    internal static readonly TimeSpan HiveTtl = TimeSpan.FromDays(30);
-    internal static readonly TimeSpan OperationTimeout = TimeSpan.FromMinutes(5);
-
-    private readonly IDotnetCliRunner _dotnetCli = dotnetCli ?? throw new ArgumentNullException(nameof(dotnetCli));
-    private readonly ITemplateHivePathProvider _hivePathProvider = hivePathProvider ?? throw new ArgumentNullException(nameof(hivePathProvider));
     public IProjectStack Stack { get; } = stack ?? throw new ArgumentNullException(nameof(stack));
 
-    public Option<string> FrameworkOption { get; private set; } = default!;
+    public bool RequiresProjectTemplate => true;
 
     public IReadOnlyList<Option> GetInitOptions(IInitOptionRegistry registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
-
-        FrameworkOption = registry.GetOrAdd(new Option<string>("--target-framework", "-tfm")
-        {
-            Description = "The target framework for the project (net10.0 or net11.0; default: net10.0; net11.0 requires C#).",
-            DefaultValueFactory = _ => DefaultFramework
-        });
-
-        return [FrameworkOption];
+        return [];
     }
 
-    public async Task InitializeAsync(InitContext context, ParseResult parseResult, CancellationToken cancellationToken = default)
+    public Task InitializeAsync(InitContext context, ParseResult parseResult, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(parseResult);
 
-        if (context.Language is { } language && !Stack.SupportedLanguages.Contains(language))
-        {
-            throw new ArgumentException($"Language '{language.LanguageIdentifier}' is not supported by this initializer.", nameof(context));
-        }
-
-        string projectPath = context.WorkingDirectory.Info.FullName;
-
-        string projectName = context.ProjectName ?? Path.GetFileName(projectPath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(projectName, nameof(context.ProjectName));
-
-        string framework = parseResult.GetValue(FrameworkOption) ?? DefaultFramework;
-        if (!SupportedFrameworks.Contains(framework, StringComparer.OrdinalIgnoreCase))
-        {
-            throw new ArgumentException($"Framework '{framework}' is not supported. Supported frameworks: {string.Join(", ", SupportedFrameworks)}.", nameof(framework));
-        }
-
-        if (framework.Equals("net11.0", StringComparison.OrdinalIgnoreCase) && context.Language == DotNetProjectStack.FSharp)
-        {
-            throw new GracefulException(
-                ".NET 11 isolated project initialization is not yet supported for F#. Use C# or target .NET 10 instead.",
-                isUserError: true);
-        }
-
-        try
-        {
-            await EnsureTemplatesInstalledAsync(cancellationToken);
-        }
-        catch (DotnetCliException ex)
-        {
-            throw new GracefulException(
-                $"Failed to install project templates: {ex.Message}",
-                isUserError: true);
-        }
-
-        Directory.CreateDirectory(projectPath);
-
-        List<string> args =
-        [
-            "new", TemplateShortName,
-            "--name", projectName,
-            "--output", projectPath,
-            "--language", context.Language == DotNetProjectStack.FSharp ? "F#" : "C#",
-            "--Framework", framework,
-            "--debug:custom-hive", _hivePathProvider.HivePath,
-        ];
-
-        if (context.Force)
-        {
-            args.Add("--force");
-        }
-
-        try
-        {
-            await RunWithTimeoutAsync(args, projectPath, cancellationToken);
-        }
-        catch (DotnetCliException ex)
-        {
-            throw new GracefulException(
-                $"Failed to scaffold project: {ex.Message}",
-                isUserError: true);
-        }
-    }
-
-    internal async Task EnsureTemplatesInstalledAsync(CancellationToken cancellationToken)
-    {
-        if (IsHiveFresh())
-        {
-            return;
-        }
-
-        await RunWithTimeoutAsync(
-            ["new", "install", TemplatesPackageName, "--debug:custom-hive", _hivePathProvider.HivePath],
-            workingDirectory: null,
-            cancellationToken);
-
-        WriteTimestamp();
-    }
-
-    private async Task RunWithTimeoutAsync(IReadOnlyList<string> args, string? workingDirectory, CancellationToken cancellationToken)
-    {
-        using CancellationTokenSource timeoutCts = new(OperationTimeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(
-            cancellationToken, timeoutCts.Token);
-
-        try
-        {
-            await _dotnetCli.RunAsync(args, workingDirectory, linkedCts.Token);
-        }
-        catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-        {
-            throw new GracefulException(
-                $"The dotnet CLI operation timed out after {OperationTimeout.TotalMinutes:0} minutes. Check your network connection and try again.",
-                isUserError: true);
-        }
-    }
-
-    private bool IsHiveFresh()
-    {
-        try
-        {
-            string hivePath = _hivePathProvider.HivePath;
-            string timestampPath = _hivePathProvider.TimestampPath;
-
-            if (!File.Exists(timestampPath))
-            {
-                return false;
-            }
-
-            if (!Directory.Exists(hivePath))
-            {
-                return false;
-            }
-
-            bool hasTemplates = Directory
-                .EnumerateFileSystemEntries(hivePath)
-                .Any(e => !string.Equals(Path.GetFileName(e), ".installed", StringComparison.Ordinal));
-
-            if (!hasTemplates)
-            {
-                return false;
-            }
-
-            DateTime installedUtc = File.GetLastWriteTimeUtc(timestampPath);
-            return DateTime.UtcNow - installedUtc < HiveTtl;
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-    }
-
-    private void WriteTimestamp()
-    {
-        try
-        {
-            Directory.CreateDirectory(_hivePathProvider.HivePath);
-            File.WriteAllText(_hivePathProvider.TimestampPath, string.Empty);
-        }
-        catch (IOException)
-        {
-            // Non-fatal; next run will simply reinstall.
-        }
+        throw new NotSupportedException(".NET projects must be created with the template engine.");
     }
 }

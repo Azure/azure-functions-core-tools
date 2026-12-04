@@ -87,6 +87,7 @@ adds a top-level group separate from function generation:
 ```text
 func templates
 ├── install <package-id>  Install a template NuGet package
+├── list [filter] [--format <table|default|json>]  List installed templates
 ├── uninstall <package-id>  Uninstall a managed template package
 └── update [<package-id>]  Update one or all managed template packages
 ```
@@ -104,11 +105,17 @@ package identity/version, and the `FuncTemplate` package type, without a
 template pre-scan. Replacement follows the engine's managed-provider semantics:
 the previous version is removed first and is not restored if the replacement
 fails. The engine records the package ID, version, and feed; matching ID/version
-is a no-op regardless of feed. Update checks each managed NuGet package against
+is a no-op regardless of feed. List discovers individual visible templates from
+managed packages and active workloads, optionally filtering by name or short
+name, without contacting template package feeds. `--format json` emits an array
+(empty when no templates match), while `table` and its `default` alias select table
+output. The normal CLI version advisory is separate and may contact GitHub for table output when its
+cache is absent or expired; JSON output suppresses it to keep standard output
+machine-readable. Update checks each managed NuGet package against
 its recorded feed and uses the managed provider's update path, reporting
 per-package results and continuing after failures. Stable packages select
 stable updates; installed prerelease packages include prereleases. Workload
-template roots are not updated. Install, uninstall, and update do not require an initialized Functions
+template roots are not updated. Install, uninstall, list, and update do not require an initialized Functions
 project and skip first-run workload setup. The NuGet acquisition, package
 lifecycle, and CLI integration layers are shipped. The future
 `func templates search [query]` command remains disabled until the CDN search
@@ -273,7 +280,7 @@ The abstractions library exposes the surface workload authors program against:
 |------|------|
 | `Workload` | The entry point. Its `Configure(FunctionsCliBuilder)` method registers capabilities. Stack entry points opt in to their installed package's `StackDescriptor` through a constructor parameter; other entry points use a parameterless constructor. |
 | `FunctionsCliBuilder` | Supplies `Services` and methods to register commands and project factories. |
-| `IProjectInitializer` | Contributes initialization for its `Stack`. Registers init options via `IInitOptionRegistry` and runs `InitializeAsync(InitContext, ParseResult, CancellationToken)`. |
+| `IProjectInitializer` | Contributes stack metadata and init options, optionally supports legacy `InitializeAsync` scaffolding, and can configure a template-created project. |
 | `IInitOptionRegistry` / `CommonInitOptions` | The registry de-dupes options that multiple workloads contribute (e.g. `--no-bundles`) so each option appears once in `--help` and every workload reads the same parsed value. `CommonInitOptions` is a small factory of the shared options themselves (`NoBundle`, `BundlesChannel`). |
 | `InitContext` | Carries the working directory, project name, resolved language descriptor, and force flag to an initializer. |
 | `FuncCommand` | Parser-independent base for workload-contributed top-level commands. Describes `Name`, `Description`, `Options`, `Arguments`, `Subcommands`, and an `ExecuteAsync(FuncCommandInvocationContext, CancellationToken)`. |
@@ -313,7 +320,7 @@ Build commands (Parser.CreateCommand):
 
 Invoke (when the user runs a command):
   └── func init resolves the right IProjectInitializer (by --stack / single-installed / prompt)
-      and calls InitializeAsync.
+      and uses an installed project template, or calls InitializeAsync if legacy scaffolding is supported.
 ```
 
 ### Empty State (Today)
@@ -361,11 +368,11 @@ The telemetry instrumentation key is injected at build time via `eng/build/Telem
 
 ## CLI Home Directory
 
-The CLI persists configuration, profiles, caches, the version-check stamp, workloads, and the dotnet template hive under a single "func home" root. By default this is `~/.azure-functions/`.
+The CLI persists configuration, profiles, caches, the version-check stamp, workloads, and the template engine hive under a single "func home" root. By default this is `~/.azure-functions/`.
 
 - **Override**: set `FUNC_CLI_HOME` to an absolute path to relocate the entire home (handy for sandboxed CI, devcontainers, or per-user installs that can't write the user profile).
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
-- Subsystems that need their own override on top of the home still honor it: `FUNC_CLI_WORKLOADS_HOME` (workloads root) and `FUNC_CLI_DOTNET_TEMPLATE_HIVE` (dotnet template hive) take precedence over `FUNC_CLI_HOME` when set.
+- `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
 
 ## Version Upgrade Check
 

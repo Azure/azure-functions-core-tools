@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Event Hubs" ],
+  "identity": "Azure.Functions.Cli.Node.EventHubTrigger.JavaScript",
+  "groupIdentity": "Azure.Functions.Cli.Node.EventHubTrigger",
+  "name": "Azure Functions Event Hubs trigger (JavaScript)",
+  "description": "An Event Hubs trigger that runs when a batch of events is received.",
+  "shortName": "eventhubtrigger",
+  "tags": {
+    "language": "JavaScript",
+    "stack": "node",
+    "type": "item"
+  },
+  "sourceName": "EventHubFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "EventHubConnection",
+      "description": "The app setting that contains the Event Hubs connection.",
+      "replaces": "ConnectionValue"
+    },
+    "EventHubName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "samples-workitems",
+      "description": "The event hub to monitor.",
+      "replaces": "EventHubNameValue"
+    },
+    "ConsumerGroup": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "$Default",
+      "description": "The consumer group used to read events.",
+      "replaces": "ConsumerGroupValue"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "src/functions/EventHubFunction.js" }
+  ]
+}
