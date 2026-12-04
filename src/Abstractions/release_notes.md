@@ -1,5 +1,11 @@
 # Azure Functions CLI Abstractions
 
+## Unreleased
+
+#### Changes
+
+- **Compatibility:** `FunctionsProjectHostRunContext` now takes the selected `IFunctionsWorker` instead of a worker runtime string and exposes it as `Worker`. The `WorkerRuntime` property was removed; read `context.Worker.WorkerRuntime` instead. Workloads built against earlier previews that read `WorkerRuntime` must be rebuilt. (#5973)
+
 ## 5.0.0-preview.7
 
 #### Changes

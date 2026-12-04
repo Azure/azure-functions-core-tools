@@ -147,7 +147,8 @@ public class StartInitializationTests : IDisposable
         result.Project.Should().BeSameAs(project);
         project.PreparedContexts.Single().Should().BeSameAs(result.HostRunContext);
         result.HostRunContext.StartupDirectory.FullName.Should().Be(startupDirectory.FullName);
-        result.HostRunContext.WorkerRuntime.Should().Be("dotnet-isolated");
+        result.HostRunContext.Worker.Should().BeSameAs(result.Worker);
+        result.HostRunContext.EnvironmentVariables[FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable].Should().Be("dotnet-isolated");
     }
 
     [Fact]
@@ -502,6 +503,7 @@ public class StartInitializationTests : IDisposable
         result.Worker.Id.Should().Be(installedWorker.Id);
         result.Worker.WorkerConfigPath.Should().Be(installedWorker.WorkerConfigPath);
         result.Worker.Version.Should().Be(installedWorker.Version);
+        result.HostRunContext.Worker.Should().BeSameAs(result.Worker);
         await workerInstaller.Received(1)
             .InstallAsync(workerId, Arg.Any<IReadOnlyDictionary<string, VersionRange>>(), Arg.Any<CancellationToken>());
     }
@@ -1167,7 +1169,7 @@ public class StartInitializationTests : IDisposable
     private static FunctionsProjectHostRunContext CreateHostRunContext(WorkingDirectory workingDirectory)
         => new(
             workingDirectory.Info,
-            "dotnet-isolated",
+            CreateWorker("dotnet-isolated", "dotnet-isolated"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["FUNCTIONS_WORKER_RUNTIME"] = "dotnet-isolated",

@@ -55,6 +55,19 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         _interaction.DidNotReceiveWithAnyArgs().WriteWarning(default!);
     }
 
+    [Fact]
+    public async Task ExposesSelectedWorkerOnHostRunContext()
+    {
+        SetLocalSettings([]);
+        StartInitializationStepContext context = NewContext();
+
+        await NewStep().ExecuteAsync(context, CancellationToken.None);
+
+        context.State.HostRunContext!.Worker.Should().BeSameAs(context.State.Worker);
+        context.State.HostRunContext.EnvironmentVariables[FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable]
+            .Should().Be(context.State.Worker!.WorkerRuntime);
+    }
+
     [Theory]
     [InlineData("PrivateSetting")]
     [InlineData(EncryptedSecretSentinel)]
@@ -343,7 +356,8 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
 
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
-        project.ObservedContext!.Items.Get<IFakePreparationOptions>().NoSync.Should().BeTrue();
+        project.ObservedContext!.Worker.Should().BeSameAs(context.State.Worker);
+        project.ObservedContext.Items.Get<IFakePreparationOptions>().NoSync.Should().BeTrue();
         project.ObservedContext.Items.Get<string>("sync-mode").Should().Be("disabled");
         project.ObservedContext.Items.Should().NotBeSameAs(configuration.Items);
         project.ObservedContext.Offline.Should().Be(offline);

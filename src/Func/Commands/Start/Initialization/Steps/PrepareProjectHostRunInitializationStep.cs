@@ -58,7 +58,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
 
         var hostRunContext = new FunctionsProjectHostRunContext(
             project.WorkingDirectory.Info,
-            worker.WorkerRuntime,
+            worker,
             environmentVariables,
             skipBuild: context.Options.NoBuild,
             offline: context.Options.Offline)

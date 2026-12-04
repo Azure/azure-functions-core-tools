@@ -554,6 +554,8 @@ Use `Items.Add<IMyOptions>(value)` and `Items.Get<IMyOptions>()` when both sides
 
 Preparation must honor `context.Offline`: use local resources for workload-managed preparation or fail with actionable guidance. User-controlled build scripts and plugins are not sandboxed. `context.SkipBuild` independently skips optional builds, not dependency installation, so workload-specific options that skip synchronization should be handled separately.
 
+`context.Worker` is the worker the CLI selected for this run, including any runtime override from the project's `FunctionsWorkerReference`. Use it to inspect the worker's ID, version, and `WorkerConfigPath`. The CLI sets `FUNCTIONS_WORKER_RUNTIME` in `context.EnvironmentVariables` from `context.Worker.WorkerRuntime` and points the host at that runtime's worker directory, so don't change it during preparation.
+
 ## Testing
 
 The contract is plain DI, so tests don't need the host:
