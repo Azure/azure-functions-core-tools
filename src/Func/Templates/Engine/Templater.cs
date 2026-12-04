@@ -38,7 +38,10 @@ internal sealed class Templater : IDisposable
         ArgumentNullException.ThrowIfNull(components);
 
         Context = context;
-        _settings = new(new FuncTemplateEngineHost(context, components), settingsLocation: settingsLocation);
+        _settings = new(
+            new FuncTemplateEngineHost(context, components),
+            settingsLocation: settingsLocation,
+            environment: new TemplateEngineEnvironment());
         _packageManager = new(_settings);
     }
 

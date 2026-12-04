@@ -58,6 +58,15 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
+    public void Settings_DisablesGlobalSettingsFileWatcher()
+    {
+        using Templater templater = CreateTemplater();
+
+        templater.Settings.Environment.GetEnvironmentVariable(TemplateEngineEnvironment.DisableFileWatcherVariable).Should().Be("1");
+        templater.Settings.Environment.GetEnvironmentVariables()[TemplateEngineEnvironment.DisableFileWatcherVariable].Should().Be("1");
+    }
+
+    [Fact]
     public async Task ListProjectTemplatesAsync_UsesEngineTypeAndLanguageFilters()
     {
         string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
