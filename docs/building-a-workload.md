@@ -566,6 +566,12 @@ This is how workloads read their own options without the CLI needing to know abo
 
 `func init` and `func run` / `func start` group contributed options under `Stack.Descriptor.DisplayName`. Stack headings follow the general `Options` section in ordinal, case-insensitive alphabetical order; options within each group retain their registration order. Return the canonical options from the registry so shared options remain in the general `Options` section without duplicates. Built-in and bundle options also stay in that general section.
 
+In `IStartHostOptionContributor.Configure`, add values needed for project preparation to `StartHostConfiguration.Items`. The CLI copies only the matching stack's entries to `FunctionsProjectHostRunContext.Items` for `PrepareForHostRunAsync`; it does not add them to the host or worker environment. Only one start option contributor may register for a given stack ID.
+
+Use `Items.Add<IMyOptions>(value)` and `Items.Get<IMyOptions>()` when both sides share the same contract type. Otherwise, agree on a case-sensitive string key and a value both sides can read, for example `Items.Add("my-stack:sync-mode", "local")` and `Items.Get<string>("my-stack:sync-mode")`. Type keys and string keys are distinct. Adding a duplicate key throws rather than replacing the original value. Keep payloads free of `System.CommandLine` types.
+
+Preparation must honor `context.Offline`: use local resources for workload-managed preparation or fail with actionable guidance. User-controlled build scripts and plugins are not sandboxed. `context.SkipBuild` independently skips optional builds, not dependency installation, so workload-specific options that skip synchronization should be handled separately.
+
 ## Testing
 
 The contract is plain DI, so tests don't need the host:

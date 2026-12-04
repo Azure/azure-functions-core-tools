@@ -21,7 +21,7 @@ public sealed record StartHostConfiguration
     /// <summary>
     /// A configuration that changes nothing about the host run.
     /// </summary>
-    public static StartHostConfiguration Empty { get; } = new();
+    public static StartHostConfiguration Empty => new();
 
     /// <summary>
     /// Environment variables to inject into the host process. Merged over other sources, so a
@@ -29,6 +29,12 @@ public sealed record StartHostConfiguration
     /// </summary>
     public IReadOnlyDictionary<string, string> EnvironmentVariables { get; init; }
         = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Workload-owned values for project preparation. These are passed only to the matching stack
+    /// and are not added to the host or worker environment.
+    /// </summary>
+    public FunctionsProjectItems Items { get; init; } = [];
 
     /// <summary>
     /// An optional interceptor that inspects raw stdout lines from the host process before they
