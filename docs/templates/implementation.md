@@ -65,7 +65,7 @@ default. Workload additions require only conservative detection and template dec
 stack IDs or attribute meanings. `--model` is not added.
 
 Both Node Timer item templates require `programmingModel: "v4"`. Their constraints use the facts from
-`NodeProjectStack.GetProjectAttributesAsync`; no separate project detector or initializer defaults are added.
+`NodeProjectStack.GetProjectAttributesAsync`.
 
 The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter; these require command integration before they can be used in `func new`.
 
