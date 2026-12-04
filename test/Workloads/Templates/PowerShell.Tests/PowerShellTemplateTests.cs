@@ -74,7 +74,8 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
                 "automatically managed by the Functions service",
                 "https://aka.ms/functionsmanageddependency",
                 "https://www.powershellgallery.com/packages/Az");
-            requirements.Should().MatchRegex(@"(?m)^\s*# 'Az' = '\d+\.\*'\s*$");
+            requirements.Should().MatchRegex(@"(?m)^\s*'Az' = '\d+\.\*'\s*$");
+            requirements.Should().NotMatchRegex(@"(?m)^\s*#\s*'");
         }
 
         GetGeneratedFiles(output).Should().BeEquivalentTo(expectedFiles);
