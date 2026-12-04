@@ -198,9 +198,10 @@ or changing the destination. Configuration-only adoption does not run a template
 Empty or nonexistent directories have no established facts; stacks must not substitute creation defaults.
 
 The Node stack detects `programmingModel` as `v3` or `v4` from an unambiguous `@azure/functions` major version
-in `package.json` dependencies or devDependencies. Missing metadata, complex ranges, unsupported versions, or
-conflicting declarations omit the attribute; malformed JSON fails detection. Detection is not cached, so a manual
-dependency change is reflected on the next template run.
+in `package.json` `dependencies`, `devDependencies`, or `optionalDependencies`. Missing metadata, complex ranges,
+unsupported versions, or conflicting declarations omit the attribute, including when an optional dependency overrides
+a conflicting dependency. Malformed JSON fails detection. Detection is not cached, so a manual dependency change is
+reflected on the next template run.
 
 Templates bind facts using native `host:` binding, for example:
 

@@ -43,7 +43,7 @@ internal partial class NodeProjectStack(StackDescriptor descriptor) : IProjectSt
             }
 
             string? model = null;
-            string[] sections = ["dependencies", "devDependencies"];
+            string[] sections = ["dependencies", "devDependencies", "optionalDependencies"];
             foreach (string section in sections)
             {
                 if (!document.RootElement.TryGetProperty(section, out JsonElement dependencies)

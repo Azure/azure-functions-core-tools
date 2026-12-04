@@ -18,6 +18,8 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
     [Theory]
     [InlineData("dependencies", "^4.0.0", "v4")]
     [InlineData("devDependencies", "~3.2.0", "v3")]
+    [InlineData("optionalDependencies", "^4.0.0", "v4")]
+    [InlineData("optionalDependencies", "~3.2.0", "v3")]
     [InlineData("dependencies", "4", "v4")]
     [InlineData("dependencies", "4.x", "v4")]
     [InlineData("dependencies", "4.1.*", "v4")]
@@ -70,6 +72,11 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
     [InlineData("{}")]
     [InlineData("""{"dependencies":{"@azure/functions":4}}""")]
     [InlineData("""{"dependencies":{"@azure/functions":"^4.0.0"},"devDependencies":{"@azure/functions":"^3.0.0"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":"^4.0.0"},"optionalDependencies":{"@azure/functions":"^3.0.0"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":"^3.0.0"},"optionalDependencies":{"@azure/functions":"^4.0.0"}}""")]
+    [InlineData("""{"devDependencies":{"@azure/functions":"^4.0.0"},"optionalDependencies":{"@azure/functions":"^3.0.0"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":"^4.0.0"},"optionalDependencies":{"@azure/functions":"file:../functions"}}""")]
+    [InlineData("""{"dependencies":{"@azure/functions":"^4.0.0"},"optionalDependencies":{"@azure/functions":null}}""")]
     public async Task GetProjectAttributesAsync_UncertainProject_OmitsModel(string package)
     {
         File.WriteAllText(Path.Combine(_directory, "package.json"), package);
@@ -78,6 +85,20 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
             WorkingDirectory.FromExplicit(_directory), TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetProjectAttributesAsync_ConsistentOptionalDependency_ReportsModel()
+    {
+        string package = """
+            {"dependencies":{"@azure/functions":"^4.0.0"},"optionalDependencies":{"@azure/functions":"~4.2.0"}}
+            """;
+        File.WriteAllText(Path.Combine(_directory, "package.json"), package);
+
+        IEnumerable<KeyValuePair<string, string>> attributes = await _stack.GetProjectAttributesAsync(
+            WorkingDirectory.FromExplicit(_directory), TestContext.Current.CancellationToken);
+
+        attributes.Should().BeEquivalentTo(new Dictionary<string, string> { ["programmingModel"] = "v4" });
     }
 
     [Fact]
