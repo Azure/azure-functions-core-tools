@@ -18,7 +18,11 @@ if ($env:MSI_SECRET -and (Get-Module -ListAvailable -Name Az.Accounts)) {
 }
 
 #endif
-# Uncomment the next line to enable legacy AzureRm alias in Azure PowerShell.
-# Enable-AzureRmAlias
+#if (EnableAzureRmAlias)
+# Enable the legacy AzureRm aliases so scripts written for AzureRm run against the Az modules.
+if (Get-Command -Name Enable-AzureRmAlias -ErrorAction SilentlyContinue) {
+    Enable-AzureRmAlias
+}
 
+#endif
 # You can also define functions or aliases that can be referenced in any of your PowerShell functions.

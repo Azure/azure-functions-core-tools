@@ -4,6 +4,7 @@
     "RuntimeVersion": { "longName": "runtime-version" },
     "ManagedDependencies": { "longName": "managed-dependencies" },
     "ManagedIdentity": { "longName": "managed-identity" },
+    "EnableAzureRmAlias": { "longName": "enable-azurerm-alias" },
     "NoBundle": { "longName": "no-bundles" },
     "BundlesChannel": { "longName": "bundles-channel", "shortName": "c" }
   }

@@ -44,6 +44,12 @@
       "defaultValue": "false",
       "description": "Authenticate Azure PowerShell with the app's managed identity at startup."
     },
+    "EnableAzureRmAlias": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Enable legacy AzureRm aliases for scripts written for AzureRm."
+    },
     "NoBundle": {
       "type": "parameter",
       "datatype": "bool",

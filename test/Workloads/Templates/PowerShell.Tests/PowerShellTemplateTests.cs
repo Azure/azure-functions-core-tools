@@ -81,7 +81,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         GetGeneratedFiles(output).Should().BeEquivalentTo(expectedFiles);
         File.ReadAllLines(Path.Combine(output, ".funcignore")).Should().Contain(
             ["local.settings.json", "__blobstorage__/", "__queuestorage__/", "__azurite_db*__.json"]);
-        File.ReadAllText(Path.Combine(output, "profile.ps1")).Should().NotContainAny("Connect-AzAccount", "MSI_SECRET");
+        File.ReadAllText(Path.Combine(output, "profile.ps1")).Should().NotContainAny("Connect-AzAccount", "MSI_SECRET", "Enable-AzureRmAlias");
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("host.json");
         result.CreationResult.PostActions.Should().BeEmpty();
 
@@ -121,6 +121,20 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         profile.Should().Contain("if ($env:MSI_SECRET -and (Get-Module -ListAvailable -Name Az.Accounts)) {");
         profile.Should().ContainAll("Disable-AzContextAutosave -Scope Process", "Connect-AzAccount -Identity");
         AssertNoTemplateArtifacts(result.OutputBaseDirectory!);
+    }
+
+    [Fact]
+    public async Task Project_EnableAzureRmAlias_AddsGuardedAliasToProfile()
+    {
+        ITemplateInfo template = await GetTemplateAsync("func-powershell");
+
+        ITemplateCreationResult result = await GenerateAsync(template, "App", new Dictionary<string, string?> { ["EnableAzureRmAlias"] = "true" });
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string output = result.OutputBaseDirectory!;
+        File.ReadAllText(Path.Combine(output, "profile.ps1")).Should().ContainAll(
+            "if (Get-Command -Name Enable-AzureRmAlias -ErrorAction SilentlyContinue) {", "    Enable-AzureRmAlias");
+        AssertNoTemplateArtifacts(output);
     }
 
     [Fact]
@@ -177,6 +191,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [InlineData("project", "RuntimeVersion", "runtime-version", null)]
     [InlineData("project", "ManagedDependencies", "managed-dependencies", null)]
     [InlineData("project", "ManagedIdentity", "managed-identity", null)]
+    [InlineData("project", "EnableAzureRmAlias", "enable-azurerm-alias", null)]
     [InlineData("project", "NoBundle", "no-bundles", null)]
     [InlineData("project", "BundlesChannel", "bundles-channel", "c")]
     [InlineData("httptrigger", "AuthLevel", "auth-level", "a")]
