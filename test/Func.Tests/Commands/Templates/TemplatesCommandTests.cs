@@ -366,7 +366,11 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Contain(l => l.Contains("Could not repair the missing package archive")
             && l.Contains("Feed unavailable") && l.Contains("func templates install a.templates --version 1.0.0") && l.Contains(Feed));
+        _interaction.Lines.Should().NotContain(l => l.Contains("run 'func templates update' to repair it"));
         _interaction.Lines.Should().Contain(l => l.Contains("'b.templates' 1.0.0 is up to date"));
+        using Templater reopened = _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
+        (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
+            .Should().NotContain(p => p.Identifier == "a.templates");
         await _catalog.DidNotReceive().ResolveVersionAsync("a.templates", Arg.Is<string?>(v => v == null),
             Feed, Arg.Any<bool>(), Arg.Any<CancellationToken>());
     }
@@ -470,7 +474,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("Update available") && l.Contains("'test.templates'") && l.Contains("1.0.0 to 2.0.0"));
-        _interaction.Lines.Should().Contain(l => l.Contains("local package archive is missing"));
+        _interaction.Lines.Should().Contain(l => l.Contains("local package archive is missing")
+            && l.Contains("run 'func templates update' to repair it"));
         File.Exists(archive).Should().BeFalse();
         await _catalog.Received(1).ResolveVersionAsync("test.templates", null, otherFeed, false, Arg.Any<CancellationToken>());
         await _catalog.DidNotReceive().ResolveVersionAsync("other.templates", Arg.Any<string?>(), Arg.Any<string?>(),
