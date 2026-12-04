@@ -17,6 +17,8 @@ namespace Azure.Functions.Cli.Tests.Console;
 
 public class ForceConfirmationRegressionTests(ITestOutputHelper output)
 {
+    private readonly TemplateFixtures _templates = new();
+
     private readonly ITestOutputHelper _output = output ?? throw new ArgumentNullException(nameof(output));
 
     public enum Response
@@ -57,7 +59,7 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
             service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
                 Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
                 new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([initializer.Stack]),
-                TemplateFixtures.CreateEmptyTemplaterFactory(), [initializer]),
+                _templates.CreateEmptyTemplaterFactory(), [initializer]),
             stdoutInput, stdoutAnsi, stderrInput, stderrAnsi, response, CancellationToken.None);
 
         await initializer.Received(!stdoutInput || response == Response.Yes ? 1 : 0).InitializeAsync(

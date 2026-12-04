@@ -9,4 +9,8 @@
     <ProjectReference Include="$(SrcRoot)Func/Func.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="$(TopLevelNamespace).Tests" />
+  </ItemGroup>
+
 </Project>

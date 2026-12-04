@@ -8,9 +8,11 @@ using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.TestHelpers.Templates;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
+using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
 using Status = Microsoft.TemplateEngine.Abstractions.Constraints.TemplateConstraintResult.Status;
@@ -22,27 +24,33 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     private const string NodeV4 = """
         {"stack":{"type":"func-stack","args":{"name":"node","attributes":{"programmingModel":"v4"}}}}
         """;
-    private readonly TempDirectory _root = new PhysicalFileSystem().CreateTempDirectory();
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "func-constraint-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly IPhysicalFileSystem _storage;
     private readonly ServiceProvider _services;
 
     public FuncStackConstraintTests()
     {
-        Directory.CreateDirectory(TemplatesDirectory);
+        _storage = new TemplateFixtures().GetFileSystem(_root);
+        _storage.CreateDirectory(TemplatesDirectory);
         WorkloadTemplateRoot root = new(TemplatesDirectory, "Func.Tests.StackTemplates", "1.0.0", DateTime.UtcNow);
         _services = new ServiceCollection()
-            .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.Path, "home")))
+            .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root, "home")))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
             .AddTemplating()
+            .AddSingleton<ITemplaterFactory>(provider =>
+                new VirtualizedTemplaterFactory(
+                    provider.GetRequiredService<CliConfigurationPathsOptions>(),
+                    provider.GetRequiredService<IFuncTemplateComponentProvider>(),
+                    _storage))
             .BuildServiceProvider();
     }
 
-    private string TemplatesDirectory => Path.Combine(_root.Path, "templates");
+    private string TemplatesDirectory => Path.Combine(_root, "templates");
 
     public async ValueTask DisposeAsync()
     {
         await _services.DisposeAsync();
-        _root.Dispose();
     }
 
     [Theory]
@@ -146,14 +154,14 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         WriteTemplate(NodeV4, $$$"""{"Model":{"type":"bind","binding":"host:func:stack:attribute:{{{key}}}","replaces":"__MODEL__"}}""");
         using Templater templater = CreateTemplater("node", new Dictionary<string, string> { ["programmingModel"] = "v4" });
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
-        string output = Path.Combine(_root.Path, "output");
+        string output = Path.Combine(_root, "output");
 
         ITemplateCreationResult result = await template.InstantiateAsync(
             "Bound", output, ReadOnlyDictionary<string, string>.Empty, force: false, dryRun: false,
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        File.ReadAllText(Path.Combine(output, "Function.txt")).Should().Be("model=v4");
+        _storage.ReadAllText(Path.Combine(output, "Function.txt")).Should().Be("model=v4");
     }
 
     [Theory]
@@ -217,7 +225,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
 
     private Templater CreateTemplater(string? stack, IReadOnlyDictionary<string, string>? attributes = null)
     {
-        var directory = WorkingDirectory.FromExplicit(Path.Combine(_root.Path, "project"));
+        var directory = WorkingDirectory.FromExplicit(Path.Combine(_root, "project"));
         TemplateEngineProjectContext? project = stack is null ? null : new(directory, stack, attributes: attributes);
         return _services.GetRequiredService<ITemplaterFactory>().Create(new(directory, project));
     }
@@ -227,9 +235,12 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     {
         string directory = Path.Combine(TemplatesDirectory, "item");
         string additionalConfig = additionalConfigFiles is null ? string.Empty : $"\n  \"additionalConfigFiles\": {additionalConfigFiles},";
-        Directory.CreateDirectory(Path.Combine(directory, ".template.config"));
-        File.WriteAllText(Path.Combine(directory, ".template.config", "template.json"),
-            $$"""
+        _storage.CreateDirectory(Path.Combine(directory, ".template.config"));
+        using (StreamWriter writer = new(
+            _storage.CreateFile(Path.Combine(directory, ".template.config", "template.json")),
+            encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)))
+        {
+            writer.Write($$"""
             {
               "identity": "Func.Tests.Constraint",
               "name": "Func Tests Constraint",
@@ -238,14 +249,15 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
               "constraints": {{constraints}},{{additionalConfig}}
               "symbols": {{symbols}}
             }
-            """,
-            encoding ?? new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-        if (fragment is not null)
-        {
-            File.WriteAllText(Path.Combine(directory, ".template.config", "extra.template.json"), fragment);
+            """);
         }
 
-        File.WriteAllText(Path.Combine(directory, "Function.txt"), "model=__MODEL__");
+        if (fragment is not null)
+        {
+            _storage.WriteAllText(Path.Combine(directory, ".template.config", "extra.template.json"), fragment);
+        }
+
+        _storage.WriteAllText(Path.Combine(directory, "Function.txt"), "model=__MODEL__");
     }
 
     private sealed class FixedTemplateSource(WorkloadTemplateRoot root) : IWorkloadTemplateSource

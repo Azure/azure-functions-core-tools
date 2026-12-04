@@ -227,7 +227,12 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
 
     private async Task AssertCliPackageAsync(string home, string version, string source, byte[] archive)
     {
-        using Templater templater = CreateFactory(home).Create(Context());
+        TemplateEngineContext context = Context();
+        using Templater templater = CreateFactory(home).Create(context);
+        templater.Context.Should().BeSameAs(context);
+        templater.Settings.Paths.GlobalSettingsDir.Should().Be(Path.Combine(home, "templates"));
+        templater.Settings.Environment.GetEnvironmentVariable(TemplateEngineEnvironment.DisableFileWatcherVariable).Should().Be("1");
+        templater.Settings.Environment.GetEnvironmentVariables()[TemplateEngineEnvironment.DisableFileWatcherVariable].Should().Be("1");
         var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
         package.Should().BeOfType<TemplateNuGetPackage>();
         package.Version.Should().Be(version);

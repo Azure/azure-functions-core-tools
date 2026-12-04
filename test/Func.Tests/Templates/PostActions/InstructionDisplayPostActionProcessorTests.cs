@@ -12,29 +12,17 @@ using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 
-public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
+public sealed class InstructionDisplayPostActionProcessorTests
 {
     private readonly string _root;
+    private readonly TemplateFixtures _templates = new();
     private readonly TestInteractionService _interaction = new();
     private readonly InstructionDisplayPostActionProcessor _processor;
 
     public InstructionDisplayPostActionProcessorTests()
     {
         _root = Path.Combine(Path.GetTempPath(), "func-instruction-post-action-tests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_root);
         _processor = new(_interaction);
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // Best-effort cleanup; a leftover temp directory doesn't affect test results.
-        }
     }
 
     [Fact]
@@ -132,7 +120,7 @@ public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
         services.AddTemplating();
         await using ServiceProvider provider = services.BuildServiceProvider();
-        using Templater templater = new(
+        using Templater templater = _templates.CreateTemplater(
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             Path.Combine(_root, "hive"),
             provider.GetRequiredService<IFuncTemplateComponentProvider>().Get());

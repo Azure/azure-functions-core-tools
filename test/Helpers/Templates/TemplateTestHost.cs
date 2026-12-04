@@ -8,12 +8,13 @@ using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.TestHelpers.Templates;
 
 /// <summary>
-/// Hosts the func template engine over a templates directory in an isolated temporary home, for template tests.
+/// Hosts the func template engine over a templates directory with isolated settings and output.
 /// </summary>
 /// <remarks>
 /// Templates are surfaced through the same workload template provider used in production, so they are discovered
@@ -23,12 +24,14 @@ public sealed class TemplateTestHost : IAsyncDisposable
 {
     private readonly ServiceProvider _services;
     private readonly Templater _templater;
+    private readonly bool _usePhysicalFileSystem;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="TemplateTestHost"/> class.
     /// </summary>
     /// <param name="templatesDirectory">The directory containing the template folders to expose.</param>
-    public TemplateTestHost(string templatesDirectory)
+    /// <param name="usePhysicalFileSystem">Use disk for tests that run an external process against generated files.</param>
+    public TemplateTestHost(string templatesDirectory, bool usePhysicalFileSystem = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(templatesDirectory);
         if (!Directory.Exists(templatesDirectory))
@@ -38,24 +41,48 @@ public sealed class TemplateTestHost : IAsyncDisposable
 
         Root = Path.Combine(Path.GetTempPath(), "func-template-tests-" + Guid.NewGuid().ToString("N"));
         OutputDirectory = Path.Combine(Root, "output");
-        Directory.CreateDirectory(OutputDirectory);
+        _usePhysicalFileSystem = usePhysicalFileSystem;
+        using FuncTemplateEngineHost host = new(new TemplateEngineContext(WorkingDirectory.FromExplicit(Root)), []);
+        if (!usePhysicalFileSystem)
+        {
+            host.VirtualizeDirectory(Root);
+        }
+
+        FileSystem = host.FileSystem;
+        TemplatesDirectory = usePhysicalFileSystem ? Path.GetFullPath(templatesDirectory) : Path.Combine(Root, "templates");
+        if (!usePhysicalFileSystem)
+        {
+            CopyTemplates(templatesDirectory, TemplatesDirectory);
+        }
+
+        FileSystem.CreateDirectory(OutputDirectory);
 
         WorkloadTemplateRoot root = new(
-            Path.GetFullPath(templatesDirectory), "Azure.Functions.Cli.TestTemplates", "1.0.0", DateTime.UtcNow);
+            TemplatesDirectory, "Azure.Functions.Cli.TestTemplates", "1.0.0", DateTime.UtcNow);
 
-        _services = new ServiceCollection()
+        ServiceCollection services = new();
+        services
             .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(Root, "home")))
             .AddSingleton<IInteractionService>(new SpectreInteractionService(new DefaultTheme()))
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
-            .AddTemplating()
-            .BuildServiceProvider();
+            .AddTemplating();
+        if (!usePhysicalFileSystem)
+        {
+            services.AddSingleton<ITemplaterFactory>(provider =>
+                new VirtualizedTemplaterFactory(
+                    provider.GetRequiredService<CliConfigurationPathsOptions>(),
+                    provider.GetRequiredService<IFuncTemplateComponentProvider>(),
+                    FileSystem));
+        }
+
+        _services = services.BuildServiceProvider();
 
         TemplateEngineContext context = new(WorkingDirectory.FromExplicit(OutputDirectory));
         _templater = _services.GetRequiredService<ITemplaterFactory>().Create(context);
     }
 
     /// <summary>
-    /// Gets the temporary directory that holds the engine settings and generated output.
+    /// Gets the root holding the engine settings, template copy, and generated output.
     /// </summary>
     public string Root { get; }
 
@@ -63,6 +90,16 @@ public sealed class TemplateTestHost : IAsyncDisposable
     /// Gets the default directory templates are generated into.
     /// </summary>
     public string OutputDirectory { get; }
+
+    /// <summary>
+    /// Gets the template directory exposed to the engine.
+    /// </summary>
+    public string TemplatesDirectory { get; }
+
+    /// <summary>
+    /// Gets the filesystem used by the template engine.
+    /// </summary>
+    public IPhysicalFileSystem FileSystem { get; }
 
     /// <summary>
     /// Gets the single template with <paramref name="shortName"/>, optionally narrowed to a <c>language</c> tag.
@@ -115,6 +152,11 @@ public sealed class TemplateTestHost : IAsyncDisposable
     {
         _templater.Dispose();
         await _services.DisposeAsync();
+        if (!_usePhysicalFileSystem)
+        {
+            return;
+        }
+
         try
         {
             Directory.Delete(Root, recursive: true);
@@ -122,6 +164,23 @@ public sealed class TemplateTestHost : IAsyncDisposable
         catch (IOException)
         {
             // Best-effort cleanup; a leftover temp directory doesn't affect test results.
+        }
+    }
+
+    private void CopyTemplates(string source, string destination)
+    {
+        FileSystem.CreateDirectory(destination);
+        foreach (string directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+        {
+            FileSystem.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
+        }
+
+        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string target = Path.Combine(destination, Path.GetRelativePath(source, file));
+            using Stream input = File.OpenRead(file);
+            using Stream output = FileSystem.CreateFile(target);
+            input.CopyTo(output);
         }
     }
 

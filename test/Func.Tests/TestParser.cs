@@ -10,6 +10,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
+using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Update;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Loading;
@@ -77,7 +78,7 @@ internal static class TestParser
         services.AddOptions<HostStartupOptions>();
         services.AddBuiltInCommands();
         services.AddSingleton<ITemplaterFactory>(provider =>
-            new TemplaterFactory(
+            new TemplateFixtures().CreateFactory(
                 provider.GetRequiredService<CliConfigurationPathsOptions>(),
                 new FuncTemplateComponentsProvider([], [], provider.GetRequiredService<IInteractionService>())));
         services.AddProfiles();

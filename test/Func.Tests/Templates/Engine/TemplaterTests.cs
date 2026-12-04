@@ -14,8 +14,11 @@ using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.Engine;
 
-public sealed class TemplaterTests : IDisposable
+public sealed class TemplaterTests
 {
+    private readonly TemplateFixtures _templates = new();
+    private readonly Dictionary<string, DateTime> _timestamps = [];
+
     private readonly string _root;
     private readonly string _hive;
 
@@ -23,26 +26,13 @@ public sealed class TemplaterTests : IDisposable
     {
         _root = Path.Combine(Path.GetTempPath(), "func-templater-tests-" + Guid.NewGuid().ToString("N"));
         _hive = Path.Combine(_root, "hive");
-        Directory.CreateDirectory(_hive);
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch
-        {
-            // best-effort cleanup of the temp hive
-        }
     }
 
     [Fact]
     public async Task ListAsync_ReturnsInstalledTemplates()
     {
-        string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
-        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        string packageDirectory = _templates.WriteBasicPackage(_root);
+        await _templates.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
         TemplateResolutionResult result = await templater.ListAsync(CancellationToken.None);
@@ -55,22 +45,17 @@ public sealed class TemplaterTests : IDisposable
             TemplateFixtures.UntypedTemplateIdentity,
         ]);
         result.Templates.Should().AllSatisfy(template => template.Template.Identity.Should().Be(template.Identity));
-    }
-
-    [Fact]
-    public void Settings_DisablesGlobalSettingsFileWatcher()
-    {
-        using Templater templater = CreateTemplater();
-
-        templater.Settings.Environment.GetEnvironmentVariable(TemplateEngineEnvironment.DisableFileWatcherVariable).Should().Be("1");
-        templater.Settings.Environment.GetEnvironmentVariables()[TemplateEngineEnvironment.DisableFileWatcherVariable].Should().Be("1");
+        string source = Path.Combine(packageDirectory, "item", ".template.config", "template.json");
+        _templates.SourceFileSystem.FileExists(source).Should().BeTrue();
+        File.Exists(source).Should().BeFalse();
+        Directory.Exists(_root).Should().BeFalse();
     }
 
     [Fact]
     public async Task ListProjectTemplatesAsync_UsesEngineTypeAndLanguageFilters()
     {
-        string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
-        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        string packageDirectory = _templates.WriteBasicPackage(_root);
+        await _templates.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
         TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
@@ -81,8 +66,8 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public async Task ListProjectTemplatesAsync_ReturnsMultipleApplicableTemplates()
     {
-        string packageDirectory = TemplateFixtures.WriteInitProjectPackage(_root);
-        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        string packageDirectory = _templates.WriteInitProjectPackage(_root);
+        await _templates.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
         TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
@@ -95,8 +80,8 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public async Task ListProjectTemplatesAsync_KeepsEachCandidatesNativeMatchDetails()
     {
-        string packageDirectory = TemplateFixtures.WriteInitProjectPackage(_root);
-        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        string packageDirectory = _templates.WriteInitProjectPackage(_root);
+        await _templates.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
         TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
@@ -119,8 +104,8 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public async Task ListAsync_UnfilteredCandidatesHaveNoMatchDetails()
     {
-        string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
-        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        string packageDirectory = _templates.WriteBasicPackage(_root);
+        await _templates.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
         TemplateResolutionResult result = await templater.ListAsync(CancellationToken.None);
@@ -132,8 +117,8 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public async Task ListAsync_NewWorkload_IsDiscoveredByNextTemplater()
     {
-        string firstRoot = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "first"), "First.Item", "First");
-        string secondRoot = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "second"), "Second.Item", "Second");
+        string firstRoot = _templates.WriteItemPackage(Path.Combine(_root, "first"), "First.Item", "First");
+        string secondRoot = _templates.WriteItemPackage(Path.Combine(_root, "second"), "Second.Item", "Second");
         RuntimeWorkloadInfo firstWorkload = CreateWorkload(firstRoot);
         RuntimeWorkloadInfo secondWorkload = CreateWorkload(secondRoot, packageId: "Test.Workload.B");
         var provider = Substitute.For<IWorkloadProvider>();
@@ -143,7 +128,8 @@ public sealed class TemplaterTests : IDisposable
         {
             (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle().Which.Identity.Should().Be("First.Item");
             string cachePath = Path.Combine(first.Settings.Paths.HostVersionSettingsDir, "templatecache.json");
-            File.Exists(cachePath).Should().BeTrue();
+            first.Settings.Host.FileSystem.FileExists(cachePath).Should().BeTrue();
+            File.Exists(cachePath).Should().BeFalse();
 
             provider.GetRuntimeWorkloads().Returns([firstWorkload, secondWorkload]);
             (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle().Which.Identity.Should().Be("First.Item");
@@ -160,7 +146,7 @@ public sealed class TemplaterTests : IDisposable
     [InlineData(true)]
     public async Task ListAsync_RemovedWorkloadRoot_DropsCachedTemplates(bool deleteDirectory)
     {
-        string root = TemplateFixtures.WriteItemPackage(_root, "Test.Item", "Item");
+        string root = _templates.WriteItemPackage(_root, "Test.Item", "Item");
         var provider = Substitute.For<IWorkloadProvider>();
         provider.GetRuntimeWorkloads().Returns([CreateWorkload(root)]);
         using (Templater first = CreateWorkloadTemplater(provider))
@@ -170,7 +156,7 @@ public sealed class TemplaterTests : IDisposable
 
         if (deleteDirectory)
         {
-            Directory.Delete(root, recursive: true);
+            _templates.SourceFileSystem.DirectoryDelete(root, recursive: true);
         }
         else
         {
@@ -189,12 +175,12 @@ public sealed class TemplaterTests : IDisposable
     [InlineData(1, "Updated")]
     public async Task ListAsync_SameVersionWorkload_RefreshesOnlyWhenTimestampAdvances(int timestampOffsetDays, string expectedName)
     {
-        string root = TemplateFixtures.WriteItemPackage(_root, "Test.Item", "Original");
-        string metadataPath = Path.Combine(_root, "workload.json");
-        File.WriteAllText(metadataPath, "{}");
+        string root = _templates.WriteItemPackage(_root, "Test.Item", "Original");
+        string metadataPath = Path.Combine(Path.GetDirectoryName(root)!, "workload.json");
+        _templates.SourceFileSystem.WriteAllText(metadataPath, "{}");
         DateTime timestamp = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        Directory.SetLastWriteTimeUtc(root, timestamp);
-        File.SetLastWriteTimeUtc(metadataPath, timestamp);
+        _timestamps[root] = timestamp;
+        _timestamps[metadataPath] = timestamp;
         var provider = Substitute.For<IWorkloadProvider>();
         provider.GetRuntimeWorkloads().Returns([CreateWorkload(root)]);
         using (Templater first = CreateWorkloadTemplater(provider))
@@ -202,9 +188,9 @@ public sealed class TemplaterTests : IDisposable
             (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle().Which.Name.Should().Be("Original");
         }
 
-        TemplateFixtures.WriteItemPackage(_root, "Test.Item", "Updated");
-        Directory.SetLastWriteTimeUtc(root, timestamp.AddDays(Math.Min(timestampOffsetDays, 0)));
-        File.SetLastWriteTimeUtc(metadataPath, timestamp.AddDays(timestampOffsetDays));
+        _templates.WriteItemPackage(_root, "Test.Item", "Updated");
+        _timestamps[root] = timestamp.AddDays(Math.Min(timestampOffsetDays, 0));
+        _timestamps[metadataPath] = timestamp.AddDays(timestampOffsetDays);
         using Templater next = CreateWorkloadTemplater(provider);
         TemplateResolutionResult result = await next.ListAsync(CancellationToken.None);
 
@@ -214,8 +200,8 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public async Task ListAsync_ChangedActiveWorkload_UsesNewRootDespiteRetainedOldPayload()
     {
-        string oldRoot = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "v1"), "Test.Item", "Old");
-        string newRoot = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "v2"), "Test.Item", "New");
+        string oldRoot = _templates.WriteItemPackage(Path.Combine(_root, "v1"), "Test.Item", "Old");
+        string newRoot = _templates.WriteItemPackage(Path.Combine(_root, "v2"), "Test.Item", "New");
         var provider = Substitute.For<IWorkloadProvider>();
         provider.GetRuntimeWorkloads().Returns([CreateWorkload(oldRoot)]);
         using (Templater first = CreateWorkloadTemplater(provider))
@@ -230,14 +216,14 @@ public sealed class TemplaterTests : IDisposable
         FuncTemplateInfo template = result.Templates.Should().ContainSingle().Subject;
         template.Name.Should().Be("New");
         template.MountPointUri.Should().Be(newRoot);
-        Directory.Exists(oldRoot).Should().BeTrue();
+        _templates.SourceFileSystem.DirectoryExists(oldRoot).Should().BeTrue();
     }
 
     [Fact]
     public async Task ListAsync_DuplicateIdentity_UsesSourceOrderNotPackageVersion()
     {
-        string newerRoot = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "newer"), "Test.Item", "Newer");
-        string olderRoot = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "older"), "Test.Item", "Older");
+        string newerRoot = _templates.WriteItemPackage(Path.Combine(_root, "newer"), "Test.Item", "Newer");
+        string olderRoot = _templates.WriteItemPackage(Path.Combine(_root, "older"), "Test.Item", "Older");
         var provider = Substitute.For<IWorkloadProvider>();
         provider.GetRuntimeWorkloads().Returns(
         [
@@ -256,7 +242,7 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public async Task ListAsync_ManagedTemplates_UseNativePriorityOverWorkloadTemplates()
     {
-        string root = TemplateFixtures.WriteItemPackage(
+        string root = _templates.WriteItemPackage(
             Path.Combine(_root, "workload"), TemplateFixtures.ItemTemplateIdentity, "Workload item");
         var provider = Substitute.For<IWorkloadProvider>();
         provider.GetRuntimeWorkloads().Returns([CreateWorkload(root)]);
@@ -265,8 +251,8 @@ public sealed class TemplaterTests : IDisposable
             (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle().Which.Name.Should().Be("Workload item");
         }
 
-        string managedRoot = TemplateFixtures.WriteBasicPackage(Path.Combine(_root, "managed"));
-        await TemplateFixtures.InstallAsync(managedRoot, _hive);
+        string managedRoot = _templates.WriteBasicPackage(Path.Combine(_root, "managed"));
+        await _templates.InstallAsync(managedRoot, _hive);
         using Templater next = CreateWorkloadTemplater(provider);
         TemplateResolutionResult result = await next.ListAsync(CancellationToken.None);
 
@@ -280,8 +266,8 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public async Task ListAsync_LoadsFuncHostDataOnDiscoveryAndCacheReload()
     {
-        string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
-        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        string packageDirectory = _templates.WriteBasicPackage(_root);
+        await _templates.InstallAsync(packageDirectory, _hive);
 
         for (int attempt = 0; attempt < 2; attempt++)
         {
@@ -304,8 +290,8 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public async Task ListAsync_InvalidFuncHostFile_ThrowsInsteadOfUsingEmptyMetadata()
     {
-        string packageDirectory = TemplateFixtures.WriteBasicPackage(_root, itemHostJson: "{");
-        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        string packageDirectory = _templates.WriteBasicPackage(_root, itemHostJson: "{");
+        await _templates.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
         Func<Task> act = () => templater.ListAsync(CancellationToken.None);
@@ -351,27 +337,18 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public void Constructor_NullContext_Throws()
     {
-        Action act = () => _ = new Templater(null!, _hive, []);
+        using var settings = _templates.CreateSettings(Context(), _hive, []);
+        Action act = () => _ = new Templater(null!, settings);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("context");
     }
 
-    [Theory]
-    [InlineData("")]
-    [InlineData("  ")]
-    public void Constructor_BlankSettingsLocation_Throws(string settingsLocation)
-    {
-        Action act = () => _ = new Templater(Context(), settingsLocation, []);
-
-        act.Should().Throw<ArgumentException>().WithParameterName("settingsLocation");
-    }
-
     [Fact]
-    public void Constructor_NullComponents_Throws()
+    public void Constructor_NullSettings_Throws()
     {
-        Action act = () => _ = new Templater(Context(), _hive, null!);
+        Action act = () => _ = new Templater(Context(), null!);
 
-        act.Should().Throw<ArgumentNullException>().WithParameterName("components");
+        act.Should().Throw<ArgumentNullException>().WithParameterName("settings");
     }
 
     [Fact]
@@ -397,7 +374,7 @@ public sealed class TemplaterTests : IDisposable
         ICoreTemplateComponent registration = Substitute.For<ICoreTemplateComponent>();
         registration.InterfaceType.Returns(typeof(ITestComponent));
         registration.Instance.Returns(component);
-        using Templater templater = new(Context(), _hive, [registration]);
+        using Templater templater = _templates.CreateTemplater(Context(), _hive, [registration]);
 
         templater.Settings.Components.OfType<ITestComponent>().Should().ContainSingle().Which.Should().BeSameAs(component);
     }
@@ -416,15 +393,19 @@ public sealed class TemplaterTests : IDisposable
     private TemplateEngineContext Context() => new(WorkingDirectory.FromExplicit(_root));
 
     private Templater CreateTemplater()
-        => new(Context(), _hive, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
+        => _templates.CreateTemplater(Context(), _hive, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
 
     private Templater CreateWorkloadTemplater(IWorkloadProvider provider)
     {
-        WorkloadTemplateSource source = new(provider, new PhysicalFileSystem());
+        var fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.DirectoryExists(Arg.Any<string>()).Returns(call => _templates.SourceFileSystem.DirectoryExists(call.Arg<string>()));
+        fileSystem.FileExists(Arg.Any<string>()).Returns(call => _templates.SourceFileSystem.FileExists(call.Arg<string>()));
+        fileSystem.GetLastWriteTimeUtc(Arg.Any<string>()).Returns(call => _timestamps.GetValueOrDefault(call.Arg<string>(), DateTime.UnixEpoch));
+        WorkloadTemplateSource source = new(provider, fileSystem);
         WorkloadTemplatePackageProviderFactory factory = new(source);
         IReadOnlyList<ICoreTemplateComponent> components = new FuncTemplateComponentsProvider(
             [new TestTemplateComponent<ITemplatePackageProviderFactory>(factory)], [], Substitute.For<IInteractionService>()).Get();
-        return new(Context(), _hive, components);
+        return _templates.CreateTemplater(Context(), _hive, components);
     }
 
     private static RuntimeWorkloadInfo CreateWorkload(string templateRoot, string packageId = "Test.Workload.A", string version = "1.0.0")

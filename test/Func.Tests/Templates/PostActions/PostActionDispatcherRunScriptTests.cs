@@ -15,6 +15,7 @@ public sealed class PostActionDispatcherRunScriptTests : IDisposable
     private static readonly Guid _otherActionId = Guid.NewGuid();
 
     private readonly string _root;
+    private readonly TemplateFixtures _templates = new();
     private readonly ConsentInteractionService _interaction = new();
     private readonly ICorePostActionProcessor _runScriptProcessor = Substitute.For<ICorePostActionProcessor>();
     private readonly ICorePostActionProcessor _otherProcessor = Substitute.For<ICorePostActionProcessor>();
@@ -25,30 +26,18 @@ public sealed class PostActionDispatcherRunScriptTests : IDisposable
     public PostActionDispatcherRunScriptTests()
     {
         _root = Path.Combine(Path.GetTempPath(), "func-run-script-tests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_root);
         _runScriptProcessor.Id.Returns(PostActionDispatcher.RunScriptActionId);
         _runScriptProcessor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(true);
         _otherProcessor.Id.Returns(_otherActionId);
         _otherProcessor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(true);
-        _templater = new(
+        _templater = _templates.CreateTemplater(
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             Path.Combine(_root, "hive"),
             [CreateComponent(_runScriptProcessor), CreateComponent(_otherProcessor)]);
         _dispatcher = new(_interaction);
     }
 
-    public void Dispose()
-    {
-        _templater.Dispose();
-        try
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-        catch (IOException)
-        {
-            // Best-effort cleanup; a leftover temp directory doesn't affect test results.
-        }
-    }
+    public void Dispose() => _templater.Dispose();
 
     [Fact]
     public async Task ProcessAsync_AllowYes_RunsScriptWithoutPrompt()

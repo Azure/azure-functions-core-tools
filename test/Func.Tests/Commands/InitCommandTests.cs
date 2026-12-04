@@ -31,6 +31,8 @@ namespace Azure.Functions.Cli.Tests.Commands;
 
 public class InitCommandTests
 {
+    private readonly TemplateFixtures _templates = new();
+
     private static readonly LanguageDescriptor _csharp = new("csharp", "C#", "c#");
     private static readonly LanguageDescriptor _fsharp = new("fsharp", "F#", "f#");
     private static readonly LanguageDescriptor _javascript = new("javascript", "JavaScript", "js");
@@ -79,7 +81,7 @@ public class InitCommandTests
             _bundleReader,
             new InstalledBundleScanner(_installedBundles),
             new InstalledProjectStackCatalog(stacks ?? initializers.Select(i => i.Stack)),
-            templaterFactory ?? TemplateFixtures.CreateEmptyTemplaterFactory(),
+            templaterFactory ?? _templates.CreateEmptyTemplaterFactory(),
             initializers);
 
     private InitCommand CreateCommand(IReadOnlyList<IProjectInitializer> initializers,
@@ -180,8 +182,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -190,7 +192,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 extraArgs: ["-tfm", "net11.0", "--no-http"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
             initializer.WasInvoked.Should().BeFalse();
@@ -212,9 +214,9 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
+            string package = _templates.WriteInitProjectPackage(root);
             string configPath = Path.Combine(package, "project", ".template.config", "template.json");
-            JsonNode config = JsonNode.Parse(File.ReadAllText(configPath))!;
+            JsonNode config = JsonNode.Parse(_templates.SourceFileSystem.ReadAllText(configPath))!;
             config["symbols"]!.AsObject()["Flavor"] = JsonNode.Parse("""
                 {
                   "type": "parameter",
@@ -223,18 +225,18 @@ public class InitCommandTests
                   "choices": [ { "choice": "http" }, { "choice": "timer" } ]
                 }
                 """);
-            File.WriteAllText(configPath, config.ToJsonString());
+            _templates.SourceFileSystem.WriteAllText(configPath, config.ToJsonString());
             string hostPath = Path.Combine(package, "project", ".template.config", "func.host.json");
-            JsonNode host = JsonNode.Parse(File.ReadAllText(hostPath))!;
+            JsonNode host = JsonNode.Parse(_templates.SourceFileSystem.ReadAllText(hostPath))!;
             host["symbolInfo"]!.AsObject()["Flavor"] = JsonNode.Parse("""{ "longName": "flavor" }""");
-            File.WriteAllText(hostPath, host.ToJsonString());
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            _templates.SourceFileSystem.WriteAllText(hostPath, host.ToJsonString());
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
                 output, initializer, language: "python", stack: "python",
                 extraArgs: ["-tfm", "net9.0", "--flavor", "invalid"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             _interaction.AllOutput.Should().Contain("Invalid value 'net9.0' for '--target-framework'.")
@@ -257,8 +259,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -267,7 +269,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 extraArgs: ["--no-telemetry"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(0);
             initializer.WasInvoked.Should().BeFalse();
@@ -293,8 +295,8 @@ public class InitCommandTests
         File.WriteAllText(sentinel, "original content");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -303,7 +305,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 extraArgs: ["--does-not-exist"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             initializer.WasInvoked.Should().BeFalse();
@@ -325,8 +327,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -334,7 +336,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(0);
             File.ReadAllText(Path.Combine(output, "App.txt")).Should().Be("net10.0");
@@ -362,8 +364,8 @@ public class InitCommandTests
         }
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -373,7 +375,7 @@ public class InitCommandTests
                 stack: "python",
                 force: force,
                 extraArgs: ["--target-framework", "invalid"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1, string.Join(Environment.NewLine, _interaction.Lines));
             initializer.WasInvoked.Should().BeFalse();
@@ -401,8 +403,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root, shortName: "func-python-other");
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, shortName: "func-python-other");
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -410,7 +412,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             initializer.WasInvoked.Should().BeFalse();
@@ -431,10 +433,10 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(
+            string package = _templates.WriteInitProjectPackage(
                 root,
                 alternateShortName: TemplateFixtures.InitProjectTemplateShortName);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -442,7 +444,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             initializer.WasInvoked.Should().BeFalse();
@@ -463,10 +465,10 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root, targetFrameworkAlias: "verbose");
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, targetFrameworkAlias: "verbose");
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
-            var command = CreateCommand([initializer], TemplateFixtures.CreateTemplaterFactory(home));
+            var command = CreateCommand([initializer], _templates.CreateTemplaterFactory(home));
             RootCommand rootCommand = [command];
             rootCommand.Options.Add(new Option<bool>("--verbose") { Recursive = true });
 
@@ -495,8 +497,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root, targetFrameworkShortName: "fw");
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, targetFrameworkShortName: "fw");
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = CreateInitializerWithTargetFrameworkOption();
 
             int exitCode = await RunInitAsync(
@@ -505,7 +507,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 extraArgs: [alias, "net11.0"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
             initializer.WasInvoked.Should().BeFalse();
@@ -530,11 +532,11 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(
+            string package = _templates.WriteInitProjectPackage(
                 root, targetFrameworkShortName: templateShortName);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = CreateInitializerWithTargetFrameworkOption();
-            RootCommand rootCommand = [CreateCommand([initializer], TemplateFixtures.CreateTemplaterFactory(home))];
+            RootCommand rootCommand = [CreateCommand([initializer], _templates.CreateTemplaterFactory(home))];
 
             int exitCode = await rootCommand
                 .Parse(["init", output, .. options, "--stack", "python", "--language", "python"])
@@ -565,11 +567,11 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(
+            string package = _templates.WriteInitProjectPackage(
                 root, targetFrameworkShortName: templateShortName);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = CreateInitializerWithTargetFrameworkOption();
-            RootCommand rootCommand = [CreateCommand([initializer], TemplateFixtures.CreateTemplaterFactory(home))];
+            RootCommand rootCommand = [CreateCommand([initializer], _templates.CreateTemplaterFactory(home))];
 
             int exitCode = await rootCommand
                 .Parse(["init", .. options, output, "--stack", "python", "--language", "python"])
@@ -624,8 +626,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = CreateInitializerWithRequiredStringNoHttpOption();
 
             int exitCode = await RunInitAsync(
@@ -634,7 +636,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 extraArgs: ["--no-http"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
             initializer.WasInvoked.Should().BeFalse();
@@ -736,9 +738,9 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            await TemplateFixtures.InstallAsync(
-                TemplateFixtures.WriteInitProjectPackage(root), Path.Combine(home, "templates"));
-            ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home);
+            await _templates.InstallAsync(
+                _templates.WriteInitProjectPackage(root), Path.Combine(home, "templates"));
+            ITemplaterFactory factory = _templates.CreateTemplaterFactory(home);
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int combined = await RunInitAsync(output, initializer, language: "python", stack: "python",
@@ -770,8 +772,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = CreateInitializerWithTargetFrameworkOption();
 
             int exitCode = await RunInitAsync(
@@ -780,7 +782,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 extraArgs: ["--target-framework", "net11.0", "--no-telemetry"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
             initializer.WasInvoked.Should().BeFalse();
@@ -803,8 +805,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -813,7 +815,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 extraArgs: [option],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             string name = option[..option.IndexOf('=')];
@@ -872,8 +874,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root, targetFrameworkShortName: "fw");
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, targetFrameworkShortName: "fw");
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = CreateInitializerWithTargetFrameworkOption();
 
             int exitCode = await RunInitAsync(
@@ -882,7 +884,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 extraArgs: ["-tfm", "net11.0"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             initializer.WasInvoked.Should().BeFalse();
@@ -906,8 +908,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root, targetFrameworkShortName: "fw");
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, targetFrameworkShortName: "fw");
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = CreateInitializerWithTargetFrameworkOption();
 
             int exitCode = await RunInitAsync(
@@ -916,7 +918,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 extraArgs: [first, "net10.0", second, "net11.0"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             initializer.WasInvoked.Should().BeFalse();
@@ -938,8 +940,8 @@ public class InitCommandTests
         try
         {
             var actionId = Guid.NewGuid();
-            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, postActionId: actionId);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             bool postActionCompleted = false;
             FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ =>
                 postActionCompleted.Should().BeTrue());
@@ -966,7 +968,7 @@ public class InitCommandTests
             component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
             component.Instance.Returns(processor);
             RootCommand command = [CreateCommand([initializer],
-                TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
+                _templates.CreateTemplaterFactory(home, [component], _interaction))];
 
             int exitCode = await command.Parse(["init", output, "--stack", "python", "--language", "python"])
                 .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
@@ -993,9 +995,9 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: PostActionDispatcher.RunScriptActionId);
+            string package = _templates.WriteInitProjectPackage(root, postActionId: PostActionDispatcher.RunScriptActionId);
             string templatePath = Path.Combine(package, "project", ".template.config", "template.json");
-            JsonNode template = JsonNode.Parse(File.ReadAllText(templatePath))!;
+            JsonNode template = JsonNode.Parse(_templates.SourceFileSystem.ReadAllText(templatePath))!;
             JsonArray actions = template["postActions"]!.AsArray();
             actions[0]!["args"] = new JsonObject { ["executable"] = "setup", ["args"] = "--restore" };
             if (otherActionFails)
@@ -1008,8 +1010,8 @@ public class InitCommandTests
                 });
             }
 
-            File.WriteAllText(templatePath, template.ToJsonString());
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            _templates.SourceFileSystem.WriteAllText(templatePath, template.ToJsonString());
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
             ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
             processor.Id.Returns(PostActionDispatcher.RunScriptActionId);
@@ -1019,7 +1021,7 @@ public class InitCommandTests
 
             int exitCode = await RunInitAsync(
                 output, initializer, language: "python", stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction));
+                templaterFactory: _templates.CreateTemplaterFactory(home, [component], _interaction));
 
             exitCode.Should().Be(otherActionFails ? 1 : 0, _interaction.AllOutput);
             initializer.ConfigureCount.Should().Be(1);
@@ -1056,8 +1058,8 @@ public class InitCommandTests
         try
         {
             var actionId = Guid.NewGuid();
-            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, postActionId: actionId);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
             ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
             processor.Id.Returns(actionId);
@@ -1068,7 +1070,7 @@ public class InitCommandTests
 
             int exitCode = await RunInitAsync(
                 output, initializer, language: "python", stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, supported ? [component] : [], _interaction));
+                templaterFactory: _templates.CreateTemplaterFactory(home, supported ? [component] : [], _interaction));
 
             exitCode.Should().Be(1, _interaction.AllOutput);
             initializer.ConfigureCount.Should().Be(1);
@@ -1100,8 +1102,8 @@ public class InitCommandTests
         try
         {
             var actionId = Guid.NewGuid();
-            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, postActionId: actionId);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ =>
             {
                 if (unexpectedSetupFailure)
@@ -1118,7 +1120,7 @@ public class InitCommandTests
             component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
             component.Instance.Returns(processor);
             RootCommand command = [CreateCommand([initializer],
-                TemplateFixtures.CreateTemplaterFactory(home, supported ? [component] : [], _interaction))];
+                _templates.CreateTemplaterFactory(home, supported ? [component] : [], _interaction))];
 
             Func<Task<int>> invoke = () => command.Parse(["init", output, "--stack", "python", "--language", "python"])
                 .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
@@ -1162,8 +1164,8 @@ public class InitCommandTests
         try
         {
             var actionId = Guid.NewGuid();
-            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, postActionId: actionId);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
             using CancellationTokenSource cancellation = new();
             ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
@@ -1184,7 +1186,7 @@ public class InitCommandTests
             component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
             component.Instance.Returns(processor);
             RootCommand command = [CreateCommand([initializer],
-                TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
+                _templates.CreateTemplaterFactory(home, [component], _interaction))];
 
             Func<Task> invoke = () => command.Parse(["init", output, "--stack", "python", "--language", "python"])
                 .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
@@ -1220,8 +1222,8 @@ public class InitCommandTests
         try
         {
             var actionId = Guid.NewGuid();
-            string package = TemplateFixtures.WriteInitProjectPackage(root, postActionId: actionId);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, postActionId: actionId);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             using CancellationTokenSource cancellation = new();
             bool postActionCompleted = false;
             FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ =>
@@ -1247,7 +1249,7 @@ public class InitCommandTests
             component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
             component.Instance.Returns(processor);
             RootCommand command = [CreateCommand([initializer],
-                TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
+                _templates.CreateTemplaterFactory(home, [component], _interaction))];
 
             Func<Task<int>> invoke = () => command.Parse(["init", output, "--stack", "python", "--language", "python"])
                 .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
@@ -1281,9 +1283,9 @@ public class InitCommandTests
         string config = Path.Combine(output, ".func", "config.json");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(
+            string package = _templates.WriteInitProjectPackage(
                 root, binding: $"{SentinelBindSymbolSource.Prefix}:value");
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             string[]? entriesAtCreation = null;
             SentinelBindSymbolSource source = new(
                 () => entriesAtCreation = Directory.GetFileSystemEntries(output, "*", SearchOption.AllDirectories));
@@ -1307,7 +1309,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component]));
+                templaterFactory: _templates.CreateTemplaterFactory(home, [component]));
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
             entriesAtCreation.Should().BeEquivalentTo([Path.Combine(output, ".func"), config]);
@@ -1359,8 +1361,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new(
                 "python", [_python], onConfigure: _ => throw new UnauthorizedAccessException("setup failed"));
 
@@ -1369,7 +1371,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             initializer.ConfigureCount.Should().Be(1);
@@ -1409,11 +1411,11 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             using CancellationTokenSource cancellation = new();
             FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ => cancellation.Cancel());
-            RootCommand rootCommand = [CreateCommand([initializer], TemplateFixtures.CreateTemplaterFactory(home))];
+            RootCommand rootCommand = [CreateCommand([initializer], _templates.CreateTemplaterFactory(home))];
 
             Func<Task> invoke = () => rootCommand
                 .Parse(["init", output, "--stack", "python", "--language", "python"])
@@ -1509,8 +1511,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "MyFunctions");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root, shortName: "func-dotnet", language: "F#");
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root, shortName: "func-dotnet", language: "F#");
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             ServiceCollection services = new();
             FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
             builder.Services.Returns(services);
@@ -1521,7 +1523,7 @@ public class InitCommandTests
             int exitCode = await RunInitAsync(
                 output, initializer, language: "fsharp", stack: "dotnet",
                 extraArgs: ["--target-framework", "net11.0"],
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
             File.ReadAllText(Path.Combine(output, "MyFunctions.txt")).Should().Be("net11.0");
@@ -1572,7 +1574,9 @@ public class InitCommandTests
                 builder.Services.AddSingleton(new CliConfigurationPathsOptions(Path.Combine(root, "home")));
                 builder.Services.AddTemplating();
                 builder.Services.AddSingleton<ITemplaterFactory>(services =>
-                    templaterFactory = ActivatorUtilities.CreateInstance<TemplaterFactory>(services));
+                    templaterFactory = _templates.CreateFactory(
+                        services.GetRequiredService<CliConfigurationPathsOptions>(),
+                        services.GetRequiredService<IFuncTemplateComponentProvider>()));
             });
 
             List<string> args = ["init", output, "--stack", "dotnet", "--language", language];
@@ -1679,8 +1683,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             Directory.CreateDirectory(output);
             string sentinel = Path.Combine(output, "keep.txt");
             File.WriteAllText(sentinel, "original content");
@@ -1688,7 +1692,7 @@ public class InitCommandTests
             FakeProjectInitializer initializer = new("python", [_python]);
             RootCommand rootCommand =
             [
-                CreateCommand([initializer], TemplateFixtures.CreateTemplaterFactory(home), interaction),
+                CreateCommand([initializer], _templates.CreateTemplaterFactory(home), interaction),
             ];
 
             int exitCode = await rootCommand.Parse(
@@ -1720,8 +1724,8 @@ public class InitCommandTests
         File.WriteAllText(generatedFile, "user content");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -1729,7 +1733,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             initializer.WasInvoked.Should().BeFalse();
@@ -1750,9 +1754,9 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(
+            string package = _templates.WriteInitProjectPackage(
                 root, binding: $"{SentinelBindSymbolSource.Prefix}:value");
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             Directory.CreateDirectory(output);
             string sentinel = Path.Combine(output, "Http.txt");
             byte[] sentinelContent = "user content"u8.ToArray();
@@ -1767,7 +1771,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component]));
+                templaterFactory: _templates.CreateTemplaterFactory(home, [component]));
 
             exitCode.Should().Be(1);
             Directory.GetFileSystemEntries(output).Should().BeEquivalentTo([sentinel, Path.Combine(output, ".func")]);
@@ -1795,8 +1799,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             Directory.CreateDirectory(output);
             File.WriteAllText(Path.Combine(output, "Http.txt"), "user content");
             File.WriteAllText(Path.Combine(output, "leftover.txt"), "user content");
@@ -1808,7 +1812,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 force: true,
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(0);
             File.ReadAllText(Path.Combine(output, "Http.txt")).Should().Be("HTTP function");
@@ -2126,16 +2130,16 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(
+            string package = _templates.WriteInitProjectPackage(
                 root, binding: $"{SentinelBindSymbolSource.Prefix}:value");
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
 
             // A folder where the template writes a file makes creation fail after the preflight passed.
             SentinelBindSymbolSource source = new(() => Directory.CreateDirectory(Path.Combine(output, "App.txt")));
             ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
             component.InterfaceType.Returns(typeof(IBindSymbolSource));
             component.Instance.Returns(source);
-            ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, [component]);
+            ITemplaterFactory factory = _templates.CreateTemplaterFactory(home, [component]);
             FakeProjectInitializer initializer = new("python", [_python]);
 
             int exitCode = await RunInitAsync(
@@ -2186,8 +2190,8 @@ public class InitCommandTests
         string output = Path.Combine(root, "App");
         try
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
             int attempts = 0;
             FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ =>
             {
@@ -2202,7 +2206,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             exitCode.Should().Be(1);
             File.Exists(Path.Combine(output, "App.txt")).Should().BeTrue();
@@ -2217,7 +2221,7 @@ public class InitCommandTests
                 initializer,
                 language: "python",
                 stack: "python",
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             sameExitCode.Should().Be(1);
             initializer.ConfigureCount.Should().Be(1);
@@ -2231,7 +2235,7 @@ public class InitCommandTests
                 language: "python",
                 stack: "python",
                 force: true,
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                templaterFactory: _templates.CreateTemplaterFactory(home));
 
             retryExitCode.Should().Be(0, _interaction.AllOutput);
             initializer.ConfigureCount.Should().Be(2);
@@ -2373,9 +2377,9 @@ public class InitCommandTests
             switch (route)
             {
                 case "template":
-                    await TemplateFixtures.InstallAsync(
-                        TemplateFixtures.WriteInitProjectPackage(root), Path.Combine(home, "templates"));
-                    templaterFactory = TemplateFixtures.CreateTemplaterFactory(home);
+                    await _templates.InstallAsync(
+                        _templates.WriteInitProjectPackage(root), Path.Combine(home, "templates"));
+                    templaterFactory = _templates.CreateTemplaterFactory(home);
                     break;
                 case "adopt":
                     Directory.CreateDirectory(project);
@@ -2448,9 +2452,9 @@ public class InitCommandTests
             switch (route)
             {
                 case "template":
-                    await TemplateFixtures.InstallAsync(
-                        TemplateFixtures.WriteInitProjectPackage(root), Path.Combine(home, "templates"));
-                    templaterFactory = TemplateFixtures.CreateTemplaterFactory(home);
+                    await _templates.InstallAsync(
+                        _templates.WriteInitProjectPackage(root), Path.Combine(home, "templates"));
+                    templaterFactory = _templates.CreateTemplaterFactory(home);
                     break;
                 case "adopt":
                     Directory.CreateDirectory(project);
@@ -3423,7 +3427,7 @@ public class InitCommandTests
     }
 
     // Installs the init project template under root when useTemplate is set; otherwise init takes the legacy route.
-    private static async Task<ITemplaterFactory?> CreateInitTemplaterFactoryAsync(string root, bool useTemplate)
+    private async Task<ITemplaterFactory?> CreateInitTemplaterFactoryAsync(string root, bool useTemplate)
     {
         if (!useTemplate)
         {
@@ -3431,9 +3435,9 @@ public class InitCommandTests
         }
 
         string home = Path.Combine(root, "home");
-        string package = TemplateFixtures.WriteInitProjectPackage(root);
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
-        return TemplateFixtures.CreateTemplaterFactory(home);
+        string package = _templates.WriteInitProjectPackage(root);
+        await _templates.InstallAsync(package, Path.Combine(home, "templates"));
+        return _templates.CreateTemplaterFactory(home);
     }
 
     // Asserts that the run whose output starts at firstLine stopped at an existing .func/config.json.
@@ -4046,8 +4050,8 @@ public class InitCommandTests
         string home = Path.Combine(root.Path, "home");
         if (templated)
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root.Path);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root.Path);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         }
 
         ProjectStackConfiguration config = new(new PhysicalFileSystem(), new LocalSettingsProvider());
@@ -4057,7 +4061,7 @@ public class InitCommandTests
             attributes: new Dictionary<string, string> { ["model"] = "v4" });
 
         int result = await RunInitAsync(project, [initializer], stack: "python",
-            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+            templaterFactory: _templates.CreateTemplaterFactory(home));
 
         result.Should().Be(0, _interaction.AllOutput);
         VerifyConfig();
@@ -4078,8 +4082,8 @@ public class InitCommandTests
         string home = Path.Combine(root.Path, "home");
         if (templated)
         {
-            string package = TemplateFixtures.WriteInitProjectPackage(root.Path);
-            await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+            string package = _templates.WriteInitProjectPackage(root.Path);
+            await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         }
 
         var attributes = new Dictionary<string, string> { ["model"] = "v4" };
@@ -4095,7 +4099,7 @@ public class InitCommandTests
         Dictionary<string, string> detected = detectsAdditionalFact ? new(attributes) { ["additional"] = "certain" } : attributes;
         _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python, detected), "test"));
-        ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home);
+        ITemplaterFactory factory = _templates.CreateTemplaterFactory(home);
 
         int first = await RunInitAsync(project, [initializer], stack: "python", templaterFactory: factory);
         string configPath = Path.Combine(project, ".func", "config.json");
@@ -4208,14 +4212,14 @@ public class InitCommandTests
         const string constraint = """
             {"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}
             """;
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, constraints: constraint);
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        string package = _templates.WriteInitProjectPackage(root.Path, constraints: constraint);
+        await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         Dictionary<string, string> attributes = value is null ? [] : new() { ["model"] = value };
         FakeProjectInitializer initializer = new("python", [_python], attributes: attributes);
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
         component.Instance.Returns(new FuncStackConstraintFactory());
-        ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, [component]);
+        ITemplaterFactory factory = _templates.CreateTemplaterFactory(home, [component]);
 
         int result = await RunInitAsync(project, [initializer], stack: "python", force: force, templaterFactory: factory);
 
@@ -4240,12 +4244,12 @@ public class InitCommandTests
         string project = Path.Combine(root.Path, "app");
         string otherOs = OperatingSystem.IsWindows() ? "Linux" : "Windows";
         string constraints = $$$"""{"platform":{"type":"os","args":"{{{otherOs}}}"}}""";
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, constraints: constraints);
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        string package = _templates.WriteInitProjectPackage(root.Path, constraints: constraints);
+        await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectInitializer initializer = new("python", [_python]);
 
         int result = await RunInitAsync(project, [initializer], stack: "python", force: force,
-            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+            templaterFactory: _templates.CreateTemplaterFactory(home));
 
         result.Should().Be(1, _interaction.AllOutput);
         _interaction.AllOutput.Should().Contain("os (Restricted)").And.ContainEquivalentOf(otherOs)
@@ -4263,13 +4267,13 @@ public class InitCommandTests
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string home = Path.Combine(root.Path, "home");
         string project = Path.Combine(root.Path, "app");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, constraints: constraints);
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        string package = _templates.WriteInitProjectPackage(root.Path, constraints: constraints);
+        await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectInitializer initializer = new("python", [_python]);
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
         component.Instance.Returns(new FuncStackConstraintFactory());
-        ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, [component]);
+        ITemplaterFactory factory = _templates.CreateTemplaterFactory(home, [component]);
 
         int result = await RunInitAsync(project, [initializer], stack: "python", force: true, templaterFactory: factory);
 
@@ -4291,12 +4295,12 @@ public class InitCommandTests
         string project = Path.Combine(root.Path, "app");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, extraOutput: output);
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        string package = _templates.WriteInitProjectPackage(root.Path, extraOutput: output);
+        await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectInitializer initializer = new("python", [_python]);
 
         int result = await RunInitAsync(
-            project, [initializer], stack: "python", force: force, templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+            project, [initializer], stack: "python", force: force, templaterFactory: _templates.CreateTemplaterFactory(home));
 
         result.Should().Be(1, _interaction.AllOutput);
         _interaction.AllOutput.Should().Contain("under .func/").And.Contain("Report this to the template author.");
@@ -4317,12 +4321,12 @@ public class InitCommandTests
         string project = Path.Combine(root.Path, "app");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, target: target);
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        string package = _templates.WriteInitProjectPackage(root.Path, target: target);
+        await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectInitializer initializer = new("python", [_python]);
 
         int result = await RunInitAsync(
-            project, [initializer], stack: "python", force: force, templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+            project, [initializer], stack: "python", force: force, templaterFactory: _templates.CreateTemplaterFactory(home));
 
         result.Should().Be(1, _interaction.AllOutput);
         _interaction.AllOutput.Should().Contain("under .func/").And.Contain("Report this to the template author.");
@@ -4341,12 +4345,12 @@ public class InitCommandTests
         string project = Path.Combine(root.Path, "app");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, target: "../outside");
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        string package = _templates.WriteInitProjectPackage(root.Path, target: "../outside");
+        await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectInitializer initializer = new("python", [_python]);
 
         int result = await RunInitAsync(
-            project, [initializer], stack: "python", force: force, templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+            project, [initializer], stack: "python", force: force, templaterFactory: _templates.CreateTemplaterFactory(home));
 
         result.Should().Be(1, _interaction.AllOutput);
         _interaction.AllOutput.Should().Contain("outside the project folder").And.Contain("Report this to the template author.");
@@ -4365,8 +4369,8 @@ public class InitCommandTests
         string project = Path.Combine(root.Path, "app");
         string config = Path.Combine(project, ".func", "config.json");
         var actionId = Guid.NewGuid();
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, postActionId: actionId);
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        string package = _templates.WriteInitProjectPackage(root.Path, postActionId: actionId);
+        await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectInitializer initializer = new("python", [_python], onConfigure: _ =>
         {
             File.Exists(config).Should().BeTrue();
@@ -4378,7 +4382,7 @@ public class InitCommandTests
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
         component.Instance.Returns(processor);
-        ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, supported ? [component] : [], _interaction);
+        ITemplaterFactory factory = _templates.CreateTemplaterFactory(home, supported ? [component] : [], _interaction);
 
         int result = await RunInitAsync(project, [initializer], stack: "python", templaterFactory: factory);
 
@@ -4408,8 +4412,8 @@ public class InitCommandTests
         string project = Path.Combine(root.Path, "app");
         string config = Path.Combine(project, ".func", "config.json");
         var actionId = Guid.NewGuid();
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, postActionId: actionId);
-        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        string package = _templates.WriteInitProjectPackage(root.Path, postActionId: actionId);
+        await _templates.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectInitializer initializer = new("python", [_python]);
         using CancellationTokenSource cancellation = new();
         ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
@@ -4423,7 +4427,7 @@ public class InitCommandTests
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
         component.Instance.Returns(processor);
-        RootCommand command = [CreateCommand([initializer], TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
+        RootCommand command = [CreateCommand([initializer], _templates.CreateTemplaterFactory(home, [component], _interaction))];
 
         Func<Task> invoke = () => command.Parse(["init", project, "--stack", "python"])
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);

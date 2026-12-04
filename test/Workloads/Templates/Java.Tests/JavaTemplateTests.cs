@@ -61,8 +61,8 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [InlineData("cosmosdbtrigger", "PackageName", "package-name", null)]
     public void TemplateHostMetadata_ExposesOptionAliases(string template, string symbol, string alias, string? shortAlias)
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "content", "templates", template, ".template.config", "func.host.json");
-        using var metadata = JsonDocument.Parse(File.ReadAllText(path));
+        string path = Path.Combine(_host.TemplatesDirectory, template, ".template.config", "func.host.json");
+        using var metadata = JsonDocument.Parse(_host.FileSystem.ReadAllText(path));
 
         JsonElement symbolInfo = metadata.RootElement.GetProperty("symbolInfo").GetProperty(symbol);
         symbolInfo.GetProperty("longName").GetString().Should().Be(alias);
@@ -99,7 +99,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
-        var pom = XDocument.Load(Path.Combine(output, "pom.xml"));
+        var pom = XDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "pom.xml")));
         XElement root = pom.Root!;
         root.Element(_maven + "groupId")!.Value.Should().Be(expectedPackage);
         root.Element(_maven + "artifactId")!.Value.Should().Be("my-sample-app");
@@ -108,19 +108,19 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         properties.Element(_maven + "functionAppName")!.Value.Should().Be("my-sample-app");
         string[] artifacts = [.. root.Descendants(_maven + "artifactId").Select(element => element.Value)];
         artifacts.Should().Contain(["azure-functions-java-library", "azure-functions-maven-plugin", "maven-compiler-plugin"]);
-        File.Exists(SourcePath(output, expectedPackage, "FunctionHelloWorldSample.java")).Should().Be(!noHttp);
+        _host.FileSystem.FileExists(SourcePath(output, expectedPackage, "FunctionHelloWorldSample.java")).Should().Be(!noHttp);
         if (!noHttp)
         {
-            File.ReadAllText(SourcePath(output, expectedPackage, "FunctionHelloWorldSample.java"))
+            _host.FileSystem.ReadAllText(SourcePath(output, expectedPackage, "FunctionHelloWorldSample.java"))
                 .Should().ContainAll($"package {expectedPackage};", "@FunctionName(\"HelloWorldSample\")", "AuthorizationLevel.ANONYMOUS");
         }
 
-        File.ReadAllText(Path.Combine(output, ".funcignore")).Should().ContainAll(
+        _host.FileSystem.ReadAllText(Path.Combine(output, ".funcignore")).Should().ContainAll(
             "local.settings.json", "__blobstorage__/", "__queuestorage__/", "__azurite_db*__.json");
-        File.Exists(Path.Combine(output, ".gitignore")).Should().BeFalse();
-        File.Exists(Path.Combine(output, "funcignore.txt")).Should().BeFalse();
+        _host.FileSystem.FileExists(Path.Combine(output, ".gitignore")).Should().BeFalse();
+        _host.FileSystem.FileExists(Path.Combine(output, "funcignore.txt")).Should().BeFalse();
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("pom.xml");
-        using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "host.json")));
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "host.json")));
         host.RootElement.GetProperty("version").GetString().Should().Be("2.0");
         host.RootElement.TryGetProperty("extensionBundle", out JsonElement bundle).Should().Be(!noBundle);
         if (!noBundle)
@@ -129,7 +129,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
             bundle.GetProperty("version").GetString().Should().Be("[4.*, 5.0.0)");
         }
 
-        using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
+        using var settings = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
         values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
@@ -151,7 +151,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         result.Status.Should().Be(expectedStatus, result.ErrorMessage);
         if (expectedStatus == CreationResultStatus.Success)
         {
-            using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "host.json")));
+            using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "host.json")));
             host.RootElement.GetProperty("extensionBundle").GetProperty("id").GetString().Should().Be(expectedId);
         }
     }
@@ -171,7 +171,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, name);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        var pom = XDocument.Load(Path.Combine(result.OutputBaseDirectory!, "pom.xml"));
+        var pom = XDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "pom.xml")));
         pom.Root!.Element(_maven + "artifactId")!.Value.Should().Be(expected);
         pom.Root.Element(_maven + "properties")!.Element(_maven + "functionAppName")!.Value.Should().Be(expected);
     }
@@ -185,7 +185,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, name);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        var pom = XDocument.Load(Path.Combine(result.OutputBaseDirectory!, "pom.xml"));
+        var pom = XDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "pom.xml")));
         pom.Root!.Element(_maven + "properties")!.Element(_maven + "functionAppName")!.Value.Should().Be(new string('a', 60));
     }
 
@@ -204,10 +204,10 @@ public sealed class JavaTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
-        File.ReadAllText(SourcePath(output, expectedPackage, fileName)).Should().Contain($"package {expectedPackage};");
+        _host.FileSystem.ReadAllText(SourcePath(output, expectedPackage, fileName)).Should().Contain($"package {expectedPackage};");
         if (shortName == "func-java")
         {
-            var pom = XDocument.Load(Path.Combine(output, "pom.xml"));
+            var pom = XDocument.Parse(_host.FileSystem.ReadAllText(Path.Combine(output, "pom.xml")));
             pom.Root!.Element(_maven + "groupId")!.Value.Should().Be(expectedPackage);
         }
         else
@@ -239,7 +239,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         if (expectedStatus == CreationResultStatus.Success)
         {
             string output = result.OutputBaseDirectory!;
-            string source = File.ReadAllText(SourcePath(output, "com.function", "FunctionGetOrders.java"));
+            string source = _host.FileSystem.ReadAllText(SourcePath(output, "com.function", "FunctionGetOrders.java"));
             source.Should().ContainAll(
                 "public class FunctionGetOrders", "@FunctionName(\"GetOrders\")",
                 "@HttpTrigger(", $"AuthorizationLevel.{expectedAuth}", "HttpMethod.GET", "HttpMethod.POST");
@@ -257,7 +257,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, "function", new Dictionary<string, string?> { ["AuthLevel"] = "anonymous" });
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionFunction.java"));
+        string source = _host.FileSystem.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionFunction.java"));
         source.Should().ContainAll("@FunctionName(\"Function\")", "AuthorizationLevel.ANONYMOUS");
     }
 
@@ -275,7 +275,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, name);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", $"Function{expectedName}.java"));
+        string source = _host.FileSystem.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", $"Function{expectedName}.java"));
         source.Should().ContainAll($"public class Function{expectedName}", $"@FunctionName(\"{expectedName}\")");
     }
 
@@ -289,7 +289,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         template.ParameterDefinitions.ContainsKey("Schedule").Should().BeFalse();
         string output = result.OutputBaseDirectory!;
-        string source = File.ReadAllText(SourcePath(output, "com.function", "FunctionFunction1Cleanup.java"));
+        string source = _host.FileSystem.ReadAllText(SourcePath(output, "com.function", "FunctionFunction1Cleanup.java"));
         source.Should().ContainAll(
             "public class FunctionFunction1Cleanup", "@FunctionName(\"Function1Cleanup\")",
             "@TimerTrigger(name = \"timerInfo\", schedule = \"0 */5 * * * *\")", "ExecutionContext");
@@ -326,7 +326,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
-        string source = File.ReadAllText(SourcePath(output, "com.example.functions", "FunctionProcessItems.java"));
+        string source = _host.FileSystem.ReadAllText(SourcePath(output, "com.example.functions", "FunctionProcessItems.java"));
         source.Should().ContainAll(
             ["package com.example.functions;", "public class FunctionProcessItems", "@FunctionName(\"ProcessItems\")",
             "import com.microsoft.azure.functions.annotation.*;", $"@{annotation}(", "ExecutionContext", .. expected]);
@@ -362,9 +362,9 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, "Orders", new Dictionary<string, string?> { [symbol] = "MySetting" });
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        File.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionOrders.java")).Should().Contain(expected);
-        string hostPath = Path.Combine(AppContext.BaseDirectory, "content", "templates", shortName, ".template.config", "func.host.json");
-        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+        _host.FileSystem.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionOrders.java")).Should().Contain(expected);
+        string hostPath = Path.Combine(_host.TemplatesDirectory, shortName, ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(hostPath));
         host.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(longName);
     }
 
@@ -379,9 +379,9 @@ public sealed class JavaTemplateTests : IAsyncLifetime
             template, "Orders", new Dictionary<string, string?> { ["CreateLeaseContainerIfNotExists"] = value });
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        File.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionOrders.java")).Should().Contain(expected);
-        string hostPath = Path.Combine(AppContext.BaseDirectory, "content", "templates", "cosmosdbtrigger", ".template.config", "func.host.json");
-        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+        _host.FileSystem.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionOrders.java")).Should().Contain(expected);
+        string hostPath = Path.Combine(_host.TemplatesDirectory, "cosmosdbtrigger", ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(_host.FileSystem.ReadAllText(hostPath));
         host.RootElement.GetProperty("symbolInfo").GetProperty("CreateLeaseContainerIfNotExists").GetProperty("longName").GetString()
             .Should().Be("create-lease-container-if-not-exists");
     }
@@ -397,7 +397,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
         string output = projectResult.OutputBaseDirectory!;
         string helloPath = SourcePath(output, "com.example.functions", "FunctionHelloWorldSample.java");
-        string hello = File.ReadAllText(helloPath);
+        string hello = _host.FileSystem.ReadAllText(helloPath);
 
         ITemplateCreationResult first = await GenerateAsync(http, "Orders", parameters, output);
         ITemplateCreationResult second = await GenerateAsync(timer, "Cleanup", parameters, output);
@@ -411,11 +411,11 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         first.CreationEffects!.FileChanges.Should().OnlyContain(change => change.ChangeKind == ChangeKind.Create);
         second.CreationEffects!.FileChanges.Should().OnlyContain(change => change.ChangeKind == ChangeKind.Create);
         third.CreationEffects!.FileChanges.Should().OnlyContain(change => change.ChangeKind == ChangeKind.Create);
-        File.ReadAllText(helloPath).Should().Be(hello);
-        File.ReadAllText(SourcePath(output, "com.example.functions", "FunctionOrders.java")).Should().Contain("@FunctionName(\"Orders\")");
-        File.ReadAllText(SourcePath(output, "com.example.functions", "FunctionCleanup.java")).Should().Contain("@FunctionName(\"Cleanup\")");
-        File.ReadAllText(SourcePath(output, "com.example.functions", "FunctionHealth.java")).Should().Contain("@FunctionName(\"Health\")");
-        File.ReadAllText(SourcePath(output, "com.example.functions", "FunctionHelloWorld.java")).Should().Contain("@FunctionName(\"HelloWorld\")");
+        _host.FileSystem.ReadAllText(helloPath).Should().Be(hello);
+        _host.FileSystem.ReadAllText(SourcePath(output, "com.example.functions", "FunctionOrders.java")).Should().Contain("@FunctionName(\"Orders\")");
+        _host.FileSystem.ReadAllText(SourcePath(output, "com.example.functions", "FunctionCleanup.java")).Should().Contain("@FunctionName(\"Cleanup\")");
+        _host.FileSystem.ReadAllText(SourcePath(output, "com.example.functions", "FunctionHealth.java")).Should().Contain("@FunctionName(\"Health\")");
+        _host.FileSystem.ReadAllText(SourcePath(output, "com.example.functions", "FunctionHelloWorld.java")).Should().Contain("@FunctionName(\"HelloWorld\")");
         AssertNoTemplateArtifacts(output);
     }
 
@@ -441,7 +441,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
             result.CreationEffects!.FileChanges.Should().OnlyContain(change => change.ChangeKind == ChangeKind.Create);
         }
 
-        Directory.GetFiles(Path.Combine(output, "src", "main", "java", "com", "example", "functions"), "*.java")
+        _host.FileSystem.EnumerateFiles(Path.Combine(output, "src", "main", "java", "com", "example", "functions"), "*.java", SearchOption.TopDirectoryOnly)
             .Should().HaveCount(shortNames.Length + 1);
         AssertNoTemplateArtifacts(output);
     }
@@ -464,12 +464,12 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         }
 
         string path = SourcePath(output, "com.example.functions", fileName);
-        string original = File.ReadAllText(path);
+        string original = _host.FileSystem.ReadAllText(path);
 
         ITemplateCreationResult result = await GenerateAsync(http, conflictingName, parameters, output);
 
         result.Status.Should().Be(CreationResultStatus.DestructiveChangesDetected, result.ErrorMessage);
-        File.ReadAllText(path).Should().Be(original);
+        _host.FileSystem.ReadAllText(path).Should().Be(original);
     }
 
     [Theory]
@@ -486,7 +486,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         ITemplateCreationResult result = await GenerateAsync(template, name);
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", $"Function{expectedName}.java"));
+        string source = _host.FileSystem.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", $"Function{expectedName}.java"));
         source.Should().ContainAll($"public class Function{expectedName}", $"@FunctionName(\"{expectedName}\")");
     }
 
@@ -505,7 +505,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
             ITemplateCreationResult result = await GenerateAsync(template, "item-id");
 
             result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-            string source = File.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionItemId.java"));
+            string source = _host.FileSystem.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionItemId.java"));
             source.Should().Contain("@FunctionName(\"ItemId\")");
         }
         finally
@@ -517,13 +517,13 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     private static string SourcePath(string output, string packageName, string fileName)
         => Path.Combine([output, "src", "main", "java", .. packageName.Split('.'), fileName]);
 
-    private static void AssertNoTemplateArtifacts(string output)
+    private void AssertNoTemplateArtifacts(string output)
     {
-        Directory.EnumerateDirectories(output, ".template.config", SearchOption.AllDirectories).Should().BeEmpty();
-        foreach (string file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
+        _host.FileSystem.EnumerateDirectories(output, ".template.config", SearchOption.AllDirectories).Should().BeEmpty();
+        foreach (string file in _host.FileSystem.EnumerateFiles(output, "*", SearchOption.AllDirectories))
         {
             file.Should().NotContain("TemplatePackagePath").And.NotContain("TemplateClassName");
-            File.ReadAllText(file).Should().NotContainAny("#if", "#endif", "TemplatePackagePath", "TemplateClassName", "TemplateFunctionName");
+            _host.FileSystem.ReadAllText(file).Should().NotContainAny("#if", "#endif", "TemplatePackagePath", "TemplateClassName", "TemplateFunctionName");
         }
     }
 

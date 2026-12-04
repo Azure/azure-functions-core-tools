@@ -20,6 +20,8 @@ namespace Azure.Functions.Cli.Tests.Console;
 
 public class PromptCapabilityConsumerTests
 {
+    private readonly TemplateFixtures _templates = new();
+
     [Theory]
     [MemberData(nameof(SpectreInteractionServiceTests.Capabilities), MemberType = typeof(SpectreInteractionServiceTests))]
     public async Task Init_MissingLanguage_UsesWholeCommandCapabilities(bool input, bool stdoutAnsi, bool stderrAnsi, bool noColor)
@@ -41,7 +43,7 @@ public class PromptCapabilityConsumerTests
         var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
             Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
             new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([initializer.Stack]),
-            TemplateFixtures.CreateEmptyTemplaterFactory(), [initializer]);
+            _templates.CreateEmptyTemplaterFactory(), [initializer]);
         string directory = Path.Combine(Path.GetTempPath(), $"func-5511-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
 

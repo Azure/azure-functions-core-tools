@@ -5,20 +5,25 @@ using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.TestHelpers.Templates;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Installer;
+using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Edge;
 using Microsoft.TemplateEngine.Edge.Settings;
+using Microsoft.TemplateEngine.Utils;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates;
 
 /// <summary>
-/// Template packages shared by template engine and command tests.
+/// Shares in-memory template sources and hives within one test.
 /// </summary>
-internal static class TemplateFixtures
+internal sealed class TemplateFixtures
 {
     public const string ItemTemplateIdentity = "Func.Tests.Item";
     public const string ItemTemplateShortName = "func-tests-item";
@@ -29,29 +34,116 @@ internal static class TemplateFixtures
     public const string OtherTypeTemplateIdentity = "Func.Tests.OtherType";
     public const string UntypedTemplateIdentity = "Func.Tests.Untyped";
 
-    public static ITemplaterFactory CreateEmptyTemplaterFactory()
+    private readonly Dictionary<string, IPhysicalFileSystem> _fileSystems = [];
+    private readonly Dictionary<string, string> _sourceDirectories = [];
+    private readonly string _sourceRoot = Path.Combine(Path.GetTempPath(), "func-template-sources-" + Guid.NewGuid().ToString("N"));
+
+    public TemplateFixtures()
+    {
+        using FuncTemplateEngineHost host = new(new TemplateEngineContext(WorkingDirectory.FromExplicit(_sourceRoot)), []);
+        host.VirtualizeDirectory(_sourceRoot);
+        SourceFileSystem = host.FileSystem;
+    }
+
+    public IPhysicalFileSystem SourceFileSystem { get; }
+
+    public ITemplaterFactory CreateEmptyTemplaterFactory()
         => CreateTemplaterFactory(
             Path.Combine(Path.GetTempPath(), "func-init-template-tests", Guid.NewGuid().ToString("N")));
 
-    public static ITemplaterFactory CreateTemplaterFactory(
+    public ITemplaterFactory CreateTemplaterFactory(
         string home, IEnumerable<ICoreTemplateComponent>? components = null, IInteractionService? interaction = null)
     {
         interaction ??= Substitute.For<IInteractionService>();
         ICoreTemplateComponent dispatcher = Substitute.For<ICoreTemplateComponent>();
         dispatcher.InterfaceType.Returns(typeof(PostActionDispatcher));
         dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
-        return new TemplaterFactory(
+        return CreateFactory(
             new CliConfigurationPathsOptions(home),
             new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction));
+    }
+
+    public ITemplaterFactory CreateFactory(CliConfigurationPathsOptions paths, IFuncTemplateComponentProvider components)
+        => new VirtualizedTemplaterFactory(paths, components, GetFileSystem(Path.Combine(paths.Home, "templates")));
+
+    public Templater CreateTemplater(
+        TemplateEngineContext context, string settingsLocation, IReadOnlyList<ICoreTemplateComponent> components)
+        => new(context, CreateSettings(context, settingsLocation, components));
+
+    public EngineEnvironmentSettings CreateSettings(
+        TemplateEngineContext context, string settingsLocation, IReadOnlyList<ICoreTemplateComponent> components)
+        => new(CreateHost(context, settingsLocation, components),
+            settingsLocation: settingsLocation,
+            environment: new TemplateEngineEnvironment());
+
+    private ITemplateEngineHost CreateHost(
+        TemplateEngineContext context, string settingsLocation, IReadOnlyList<ICoreTemplateComponent> components)
+        => new VirtualizedTemplateEngineHost(context, components, GetFileSystem(settingsLocation));
+
+    public IPhysicalFileSystem GetFileSystem(string settingsLocation)
+    {
+        if (!_fileSystems.TryGetValue(settingsLocation, out IPhysicalFileSystem? fileSystem))
+        {
+            fileSystem = new InMemoryFileSystem(settingsLocation, SourceFileSystem);
+            _fileSystems.Add(settingsLocation, fileSystem);
+        }
+
+        return fileSystem;
+    }
+
+    public IFileSystem CreateInstallerFileSystem(string settingsLocation)
+    {
+        IPhysicalFileSystem storage = GetFileSystem(settingsLocation);
+        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.FileExists(Arg.Any<string>()).Returns(call => storage.FileExists(call.Arg<string>()));
+        fileSystem.DirectoryExists(Arg.Any<string>()).Returns(call => storage.DirectoryExists(call.Arg<string>()));
+        fileSystem.When(fs => fs.CreateDirectory(Arg.Any<string>())).Do(call => storage.CreateDirectory(call.Arg<string>()));
+        fileSystem.When(fs => fs.DeleteDirectory(Arg.Any<string>())).Do(call => storage.DirectoryDelete(call.Arg<string>(), true));
+        fileSystem.When(fs => fs.DeleteFile(Arg.Any<string>())).Do(call =>
+        {
+            string path = call.Arg<string>();
+            if (storage.DirectoryExists(path))
+            {
+                throw new IOException("Cannot delete a directory as a file.");
+            }
+
+            storage.FileDelete(path);
+        });
+        fileSystem.When(fs => fs.MoveFile(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>())).Do(call =>
+        {
+            storage.FileCopy(call.ArgAt<string>(0), call.ArgAt<string>(1), call.ArgAt<bool>(2));
+            storage.FileDelete(call.ArgAt<string>(0));
+        });
+        fileSystem.CreateTempDirectory(Arg.Any<string>()).Returns(call =>
+        {
+            string path = Path.Combine(call.Arg<string>(), Path.GetRandomFileName());
+            storage.CreateDirectory(path);
+            return new TempDirectory(path, fileSystem);
+        });
+        fileSystem.SaveStreamToFileAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            await using Stream target = storage.CreateFile(call.Arg<string>());
+            await call.Arg<Stream>().CopyToAsync(target, call.Arg<CancellationToken>());
+        });
+        fileSystem.GetFileInfo(Arg.Any<string>()).Returns(call =>
+        {
+            string path = call.Arg<string>();
+            IFileInfo info = Substitute.For<IFileInfo>();
+            info.PhysicalPath.Returns(path);
+            info.Exists.Returns(_ => storage.FileExists(path));
+            info.LastModified.Returns(_ => new DateTimeOffset(storage.GetLastWriteTimeUtc(path)));
+            return info;
+        });
+        return fileSystem;
     }
 
     /// <summary>
     /// Writes a folder package with one item template, one basic project template, and two templates without an item
     /// or project type, and returns its path.
     /// </summary>
-    public static string WriteBasicPackage(string parentDirectory, string? itemHostJson = null)
+    public string WriteBasicPackage(string parentDirectory, string? itemHostJson = null)
     {
-        string packageDirectory = Path.Combine(parentDirectory, "basic-templates");
+        string packageDirectory = Path.Combine(GetSourceDirectory(parentDirectory), "basic-templates");
 
         WriteTemplate(
             Path.Combine(packageDirectory, "item"),
@@ -120,9 +212,9 @@ internal static class TemplateFixtures
         return packageDirectory;
     }
 
-    public static string WriteItemPackage(string parentDirectory, string identity, string name)
+    public string WriteItemPackage(string parentDirectory, string identity, string name)
     {
-        string packageDirectory = Path.Combine(parentDirectory, "item-template");
+        string packageDirectory = Path.Combine(GetSourceDirectory(parentDirectory), "item-template");
         WriteTemplate(
             packageDirectory,
             $$"""
@@ -138,7 +230,7 @@ internal static class TemplateFixtures
         return packageDirectory;
     }
 
-    public static string WriteInitProjectPackage(
+    public string WriteInitProjectPackage(
         string parentDirectory,
         string shortName = InitProjectTemplateShortName,
         string language = "python",
@@ -152,7 +244,7 @@ internal static class TemplateFixtures
         string? extraOutput = null,
         string target = "./")
     {
-        string packageDirectory = Path.Combine(parentDirectory, "init-templates");
+        string packageDirectory = Path.Combine(GetSourceDirectory(parentDirectory), "init-templates");
         string bindingSymbol = binding is null
             ? string.Empty
             : $$""", "Binding": { "type": "bind", "binding": "{{binding}}" }""";
@@ -235,8 +327,8 @@ internal static class TemplateFixtures
                   }
                 }
                 """));
-        File.WriteAllText(Path.Combine(templateDirectory, "Http.txt"), "HTTP function");
-        File.WriteAllText(Path.Combine(templateDirectory, "Program.cs"), """
+        SourceFileSystem.WriteAllText(Path.Combine(templateDirectory, "Http.txt"), "HTTP function");
+        SourceFileSystem.WriteAllText(Path.Combine(templateDirectory, "Program.cs"), """
             var builder = FunctionsApplication.CreateBuilder(args);
             #if (!NoTelemetry)
             var telemetry = builder.Services.AddOpenTelemetry();
@@ -246,8 +338,8 @@ internal static class TemplateFixtures
         if (extraOutput is not null)
         {
             string outputFile = Path.Combine(templateDirectory, extraOutput);
-            Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
-            File.WriteAllText(outputFile, "{}");
+            SourceFileSystem.CreateDirectory(Path.GetDirectoryName(outputFile)!);
+            SourceFileSystem.WriteAllText(outputFile, "{}");
         }
 
         return packageDirectory;
@@ -256,12 +348,11 @@ internal static class TemplateFixtures
     /// <summary>
     /// Installs a folder package into the template engine settings at <paramref name="settingsLocation"/>.
     /// </summary>
-    public static async Task InstallAsync(string packageDirectory, string settingsLocation)
+    public async Task InstallAsync(string packageDirectory, string settingsLocation)
     {
         TemplateEngineContext context = new(WorkingDirectory.FromExplicit(packageDirectory));
-        using EngineEnvironmentSettings settings = new(
-            new FuncTemplateEngineHost(context, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get()),
-            settingsLocation: settingsLocation);
+        using EngineEnvironmentSettings settings = CreateSettings(
+            context, settingsLocation, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
         using TemplatePackageManager packageManager = new(settings);
 
         IManagedTemplatePackageProvider provider = packageManager.GetBuiltInManagedProvider(InstallationScope.Global);
@@ -271,21 +362,34 @@ internal static class TemplateFixtures
         result.Success.Should().BeTrue(result.ErrorMessage ?? string.Empty);
     }
 
-    private static void WriteTemplate(
+    private string GetSourceDirectory(string parentDirectory)
+    {
+        string path = Path.GetFullPath(parentDirectory);
+        if (!_sourceDirectories.TryGetValue(path, out string? sourceDirectory))
+        {
+            sourceDirectory = Path.Combine(_sourceRoot, _sourceDirectories.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            _sourceDirectories.Add(path, sourceDirectory);
+        }
+
+        return sourceDirectory;
+    }
+
+    private void WriteTemplate(
         string templateDirectory,
         string templateJson,
         (string Name, string Content) contentFile,
         params (string Name, string Content)[] hostFiles)
     {
         string configDirectory = Path.Combine(templateDirectory, ".template.config");
-        Directory.CreateDirectory(configDirectory);
+        SourceFileSystem.CreateDirectory(configDirectory);
 
-        File.WriteAllText(Path.Combine(configDirectory, "template.json"), templateJson);
+        SourceFileSystem.WriteAllText(Path.Combine(configDirectory, "template.json"), templateJson);
         foreach ((string name, string content) in hostFiles)
         {
-            File.WriteAllText(Path.Combine(configDirectory, name), content);
+            SourceFileSystem.WriteAllText(Path.Combine(configDirectory, name), content);
         }
 
-        File.WriteAllText(Path.Combine(templateDirectory, contentFile.Name), contentFile.Content);
+        SourceFileSystem.WriteAllText(Path.Combine(templateDirectory, contentFile.Name), contentFile.Content);
     }
+
 }
