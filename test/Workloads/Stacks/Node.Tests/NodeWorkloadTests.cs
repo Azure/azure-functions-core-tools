@@ -12,7 +12,7 @@ public class NodeWorkloadTests
     internal static NodeProjectStack Stack { get; } = new(new("node", "node", "Node.js"));
 
     [Fact]
-    public void Configure_RegistersProjectInitializer()
+    public void Configure_RegistersProjectStack()
     {
         ServiceCollection services = new();
         FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
@@ -21,10 +21,8 @@ public class NodeWorkloadTests
         new NodeWorkload(Stack.Descriptor).Configure(builder);
 
         ServiceProvider provider = services.BuildServiceProvider();
-        IProjectInitializer initializer = provider.GetRequiredService<IProjectInitializer>();
         IProjectStack stack = provider.GetRequiredService<IProjectStack>();
         stack.Should().BeSameAs(provider.GetRequiredService<NodeProjectStack>());
-        initializer.Stack.Should().BeSameAs(stack);
         stack.Descriptor.Should().BeSameAs(Stack.Descriptor);
         stack.SupportedLanguages.Select(l => l.LanguageIdentifier).Should().Equal("javascript", "typescript");
     }

@@ -35,5 +35,12 @@ internal sealed class DemoProjectFactory : IFunctionsProjectFactory
     {
         public StackDescriptor Descriptor { get; } = new("dotnet", "dotnet-isolated", ".NET");
         public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("csharp", "C#", "c#")];
+
+        public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+            cancellationToken.ThrowIfCancellationRequested();
+            return new(context.Operation == ProjectInitOperation.Adopt ? null : "Azure.Functions.Cli.DotNet.Project.CSharp");
+        }
     }
 }

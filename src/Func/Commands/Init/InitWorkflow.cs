@@ -2,10 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.ObjectModel;
-using System.CommandLine;
-using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Bundles;
-using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -38,12 +35,10 @@ internal enum InitMode
 /// <summary>
 /// The stack, language and mode <c>func init</c> resolved before any route writes.
 /// </summary>
-internal sealed record InitResolution(IProjectInitializer Initializer, LanguageDescriptor Language, InitMode Mode)
+internal sealed record InitResolution(IProjectStack Stack, LanguageDescriptor Language, InitMode Mode)
 {
-    public IProjectStack Stack => Initializer.Stack;
-
     /// <summary>
-    /// The attributes a new config records: the initializer's attributes for a new project, or those detected in an adopted one.
+    /// The attributes to record for a new or adopted project.
     /// </summary>
     public IReadOnlyDictionary<string, string> Attributes { get; init; } = ReadOnlyDictionary<string, string>.Empty;
 
@@ -66,8 +61,7 @@ internal sealed class InitWorkflow(
     InstalledProjectStackCatalog catalog,
     IFunctionsProjectResolver projectResolver,
     IHostJsonBundleSectionReader bundleSectionReader,
-    InstalledBundleScanner bundleScanner,
-    IReadOnlyList<IProjectInitializer> initializers)
+    InstalledBundleScanner bundleScanner)
 {
     private readonly IInteractionService _interaction = interaction
         ?? throw new ArgumentNullException(nameof(interaction));
@@ -89,9 +83,6 @@ internal sealed class InitWorkflow(
     /// </summary>
     public IProjectStackConfiguration Configuration { get; } = configuration
         ?? throw new ArgumentNullException(nameof(configuration));
-
-    public IReadOnlyList<IProjectInitializer> Initializers { get; } = initializers
-        ?? throw new ArgumentNullException(nameof(initializers));
 
     /// <summary>
     /// Validates the stack and language for <paramref name="request"/> and picks the mode, before any route writes.
@@ -118,22 +109,13 @@ internal sealed class InitWorkflow(
         WorkingDirectory directory = request.WorkingDirectory;
         ProjectStackSettings settings = request.Force ? new() : Configuration.Read(directory.Info);
 
-        // No project content is created for an existing project, so options only a template or stack scaffolding
-        // consumes are rejected before any prompt or write.
-        if (settings.IsAdoptable && request.UnmatchedTokens.Count > 0)
-        {
-            RejectExistingProjectTokens(request);
-            return null;
-        }
-
-        IProjectInitializer? initializer = await SelectInitializerAsync(
+        IProjectStack? stack = await SelectStackAsync(
             request.RequestedStack, settings, cancellationToken);
-        if (initializer is null)
+        if (stack is null)
         {
             return null;
         }
 
-        IProjectStack stack = initializer.Stack;
         string? explicitLanguage = request.Language;
         LanguageDescriptor? language = explicitLanguage is null
             ? null
@@ -153,12 +135,6 @@ internal sealed class InitWorkflow(
         }
 
         bool complete = settings.HasProjectConfig && settings.Language is null && stack.SupportedLanguages.Count > 1;
-        if (settings.HasProjectConfig && request.UnmatchedTokens.Count > 0)
-        {
-            RejectExistingProjectTokens(request);
-            return null;
-        }
-
         IReadOnlyDictionary<string, string> attributes = ReadOnlyDictionary<string, string>.Empty;
         if (settings.IsAdoptable || settings.HasProjectConfig)
         {
@@ -198,6 +174,7 @@ internal sealed class InitWorkflow(
             }
 
             missingAttributes = attributes.Where(pair => !settings.Attributes.ContainsKey(pair.Key)).ToDictionary().AsReadOnly();
+            attributes = settings.Attributes;
         }
 
         if (settings.HasProjectConfig && !complete)
@@ -214,13 +191,14 @@ internal sealed class InitWorkflow(
         cancellationToken.ThrowIfCancellationRequested();
 
         InitMode mode = complete ? InitMode.Complete : settings.IsAdoptable ? InitMode.Adopt : InitMode.Create;
-        if (mode == InitMode.Create)
+        if (mode == InitMode.Create && stack is IProjectInitAttributeProvider provider)
         {
-            InitContext context = new(directory, request.ProjectName, language, request.Force);
-            attributes = ValidateAttributes(await initializer.GetNewProjectAttributesAsync(context, cancellationToken), directory);
+            ProjectInitContext context = new(ProjectInitOperation.Create, language, directory, request.ProjectName);
+            attributes = ValidateAttributes(
+                await provider.GetNewProjectAttributesAsync(context, request.Force, cancellationToken), directory);
         }
 
-        return new InitResolution(initializer, language, mode) { Attributes = attributes, MissingAttributes = missingAttributes };
+        return new InitResolution(stack, language, mode) { Attributes = attributes, MissingAttributes = missingAttributes };
     }
 
     private static IReadOnlyDictionary<string, string> ValidateAttributes(
@@ -261,13 +239,13 @@ internal sealed class InitWorkflow(
     /// <returns>
     /// <see langword="true"/> when the folder is ready; otherwise <see langword="false"/> after an error or hint.
     /// </returns>
-    public async Task<bool> PrepareDestinationAsync(InitContext context, CancellationToken cancellationToken)
+    public async Task<bool> PrepareDestinationAsync(InitRequest request, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        DirectoryInfo directory = context.WorkingDirectory.Info;
+        ArgumentNullException.ThrowIfNull(request);
+        DirectoryInfo directory = request.WorkingDirectory.Info;
         try
         {
-            context.WorkingDirectory.CreateIfNotExists();
+            request.WorkingDirectory.CreateIfNotExists();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -276,7 +254,7 @@ internal sealed class InitWorkflow(
             return false;
         }
 
-        if (!context.Force)
+        if (!request.Force)
         {
             return true;
         }
@@ -305,7 +283,7 @@ internal sealed class InitWorkflow(
     }
 
     /// <summary>
-    /// Writes <c>.func/config.json</c> for a new project before a route creates any project content.
+    /// Creates or completes <c>.func/config.json</c> before template content is generated.
     /// </summary>
     /// <returns>
     /// <see langword="true"/> when the config was written; otherwise <see langword="false"/> after an error that says
@@ -319,7 +297,14 @@ internal sealed class InitWorkflow(
         DirectoryInfo directory = request.WorkingDirectory.Info;
         try
         {
-            await CreateConfigurationAsync(directory, resolution, cancellationToken);
+            if (resolution.Mode == InitMode.Complete)
+            {
+                await Configuration.AddMissingLanguageAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+            }
+            else
+            {
+                await CreateConfigurationAsync(directory, resolution, cancellationToken);
+            }
         }
         catch (Exception ex)
             when (ex is ProjectStackConfigurationException or IOException or UnauthorizedAccessException)
@@ -330,7 +315,9 @@ internal sealed class InitWorkflow(
                 : ex.Message;
             _interaction.WriteError(
                 $"Couldn't save '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}': {reason.TrimEnd('.')}.");
-            _interaction.WriteHint(request.Force
+            _interaction.WriteHint(resolution.Mode != InitMode.Create
+                ? "No template files were created. Fix the problem, then run the same command again."
+                : request.Force
                 ? "The folder was cleared, but no project files were created. Fix the problem, then run the same "
                     + "command again."
                 : "No project files were created. Fix the problem, then run the same command again.");
@@ -342,18 +329,27 @@ internal sealed class InitWorkflow(
     }
 
     /// <summary>
-    /// Reports a project creation or stack setup that failed after <c>.func/config.json</c> was written, and explains
-    /// how to start over with <c>--force</c>.
+    /// Reports a template failure after configuration was saved, with recovery guidance for the init operation.
     /// </summary>
     /// <param name="request">The request that failed.</param>
+    /// <param name="resolution">The resolved init operation.</param>
     /// <param name="failure">What failed, including the underlying reason.</param>
     /// <returns>The exit code, 1.</returns>
-    public int ReportCreationFailed(InitRequest request, string failure)
+    public int ReportCreationFailed(InitRequest request, InitResolution resolution, string failure)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(resolution);
         ArgumentException.ThrowIfNullOrEmpty(failure);
 
         _interaction.WriteError(failure);
+
+        if (resolution.Mode != InitMode.Create)
+        {
+            _interaction.WriteRawLine(
+                $"The existing project may contain added files and updated CLI configuration: {request.WorkingDirectory.Info.FullName}");
+            _interaction.WriteHint("Review the diagnostics and added files, then complete adoption manually. Existing project files were not overwritten.");
+            return 1;
+        }
 
         // Raw output keeps the path intact; the original command is not echoed because no quoting protects user
         // input in both cmd and PowerShell.
@@ -367,13 +363,8 @@ internal sealed class InitWorkflow(
     }
 
     /// <summary>
-    /// Whether <paramref name="exception"/> is a failure that stack-owned project creation or setup is expected to
-    /// throw: a file system error, or a <see cref="GracefulException"/> for a user-facing failure.
-    /// Anything else is a bug and goes to the CLI's unexpected-error handling.
+    /// Reports the CLI configuration write.
     /// </summary>
-    public static bool IsExpectedStackFailure(Exception exception)
-        => exception is IOException or UnauthorizedAccessException or GracefulException;
-
     public void WriteConfigWritten()
         => _interaction.WriteLine(l => l
             .Muted("· Wrote ")
@@ -400,49 +391,28 @@ internal sealed class InitWorkflow(
         string token = unmatchedTokens[0];
         _interaction.WriteError(token.StartsWith('-')
             ? $"Unrecognized option '{token}'."
-            : $"Unrecognized argument '{token}'. Specify the project path before template or stack options.");
+            : $"Unrecognized argument '{token}'. Specify the project path before template options.");
         return 1;
     }
 
-    private int RejectExistingProjectTokens(InitRequest request)
+    public int RejectExistingProjectTokens(InitRequest request)
     {
-        // Parse against the stack options only to name a stack option, including its inline '--option=value' form;
-        // nothing is bound for an existing project.
-        ParseResult stackParse = request.StackOptionsCommand.Parse(
-            ["init", .. request.UnmatchedTokens], TemplateCommand.TokenParserConfiguration);
-        Token? first = stackParse.Tokens.SkipWhile(token => token.Type == TokenType.Command).FirstOrDefault();
-        if (first?.Type != TokenType.Option)
+        string first = request.UnmatchedTokens[0];
+        if (!first.StartsWith('-'))
         {
             return RejectUnmatchedTokens(request.UnmatchedTokens);
         }
 
         _interaction.WriteError(
-            $"Option '{first.Value}' is not supported for an existing project because no project content is created. " +
+            $"Option '{first.Split('=')[0]}' is not supported for an existing project because no project template was selected. " +
             "Remove it, or pass --force to re-initialize.");
         return 1;
     }
 
-    private async Task<IProjectInitializer?> SelectInitializerAsync(string? requested,
+    private async Task<IProjectStack?> SelectStackAsync(string? requested,
         ProjectStackSettings settings, CancellationToken cancellationToken)
     {
-        // Check the installed inventory independently of this command's capabilities. An initializer must not hide
-        // a second package claiming its ID.
         IReadOnlyList<IProjectStack> installed = _catalog.Stacks;
-        Dictionary<string, IProjectInitializer> eligible = [with(StringComparer.OrdinalIgnoreCase)];
-        foreach (IProjectInitializer initializer in Initializers)
-        {
-            string id = initializer.Stack.Descriptor.Identifier;
-            if (!eligible.TryAdd(id, initializer))
-            {
-                throw new ProjectStackResolutionException($"Multiple installed initializers claim the '{id}' stack.");
-            }
-
-            if (!installed.Any(owner => ReferenceEquals(owner, initializer.Stack)))
-            {
-                throw new ProjectStackResolutionException(
-                    $"The initializer for '{id}' does not reference its registered project stack.");
-            }
-        }
 
         IProjectStack? selected = null;
         if (requested is not null)
@@ -458,25 +428,19 @@ internal sealed class InitWorkflow(
         selected = _catalog.ResolveProjectStack(settings, selected);
         if (selected is not null)
         {
-            if (eligible.TryGetValue(selected.Descriptor.Identifier, out IProjectInitializer? initializer))
-            {
-                return initializer;
-            }
-
-            throw new ProjectStackResolutionException(
-                $"Stack '{selected.Descriptor.Identifier}' does not provide an initializer for 'func init'.");
+            return selected;
         }
 
-        if (eligible.Count == 0)
+        if (installed.Count == 0)
         {
             RenderHint(WorkloadHintKind.NoWorkloadsInstalled);
             return null;
         }
 
         // Writing the wrong stack into an existing project is worse than asking, so adoption never auto-selects.
-        if (!settings.IsAdoptable && Initializers is [var sole])
+        if (!settings.IsAdoptable && installed is [var sole])
         {
-            RenderHint(WorkloadHintKind.AutoSelectedSoleWorkload, sole.Stack.Descriptor.Identifier);
+            RenderHint(WorkloadHintKind.AutoSelectedSoleWorkload, sole.Descriptor.Identifier);
             return sole;
         }
 
@@ -496,7 +460,7 @@ internal sealed class InitWorkflow(
             return null;
         }
 
-        List<StackDescriptor> choices = [.. Initializers.Select(i => i.Stack.Descriptor)];
+        List<StackDescriptor> choices = [.. installed.Select(stack => stack.Descriptor)];
         StackDescriptor picked = await _interaction.PromptForSelectionAsync(
             settings.IsAdoptable ? "Adopting an existing project. Which stack is it?" : "Select a stack:",
             choices,
@@ -504,7 +468,7 @@ internal sealed class InitWorkflow(
                 ? $"{d.DisplayName} ({d.Identifier})"
                 : d.DisplayName,
             cancellationToken);
-        return eligible[picked.Identifier];
+        return installed.Single(stack => stack.Descriptor.Identifier == picked.Identifier);
     }
 
     internal Task CreateConfigurationAsync(DirectoryInfo directory, InitResolution resolution, CancellationToken cancellationToken)
@@ -566,7 +530,7 @@ internal sealed class InitWorkflow(
             kind,
             "initialize a project",
             requested,
-            [.. Initializers.Select(i => i.Stack.Descriptor.Identifier)]));
+            [.. _catalog.Stacks.Select(stack => stack.Descriptor.Identifier)]));
 
     // A fresh scaffold may pin a preview/experimental bundle channel (via `-c`).
     // Warn when no bundle workload for that channel is installed, pointing at

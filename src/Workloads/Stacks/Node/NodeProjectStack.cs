@@ -13,4 +13,22 @@ internal sealed class NodeProjectStack(StackDescriptor descriptor) : IProjectSta
     public StackDescriptor Descriptor { get; } = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [JavaScript, TypeScript];
+
+    public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!SupportedLanguages.Contains(context.Language))
+        {
+            throw new ArgumentException("The selected language is not supported by this stack.", nameof(context));
+        }
+
+        return context.Operation switch
+        {
+            ProjectInitOperation.Create => new(context.Language == JavaScript
+                ? "Azure.Functions.Cli.Node.Project.JavaScript" : "Azure.Functions.Cli.Node.Project.TypeScript"),
+            ProjectInitOperation.Adopt => new((string?)null),
+            _ => throw new ArgumentException("The init operation is not supported.", nameof(context)),
+        };
+    }
 }

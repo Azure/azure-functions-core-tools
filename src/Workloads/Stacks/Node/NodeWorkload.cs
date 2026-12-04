@@ -11,7 +11,7 @@ namespace Azure.Functions.Cli.Workloads.Node;
 
 /// <summary>
 /// Entry-point for the Node workload. Registers Node-specific project,
-/// initialization, and template restore services.
+/// template selection and template restore services.
 /// </summary>
 public sealed class NodeWorkload(StackDescriptor descriptor) : Workload
 {
@@ -22,7 +22,6 @@ public sealed class NodeWorkload(StackDescriptor descriptor) : Workload
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
-        builder.Services.AddSingleton<IProjectInitializer, NodeProjectInitializer>();
         builder.Services.AddSingleton<INpmCliRunner, NpmCliRunner>();
         builder.AddProjectFactory<NodeProjectFactory>();
         builder.AddTemplateComponent<NodeRestorePostActionProcessor>();

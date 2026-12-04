@@ -1,7 +1,7 @@
 # Azure Functions CLI – PowerShell workload
 
 This workload extends the Azure Functions CLI (`func`) with PowerShell project
-support: `func init --stack powershell` scaffolding, language-specific options,
+support: `func init --stack powershell` template selection, template-owned options,
 and (via the workload model) any future PowerShell-only commands.
 
 ## Install
@@ -14,8 +14,10 @@ func workload install powershell
 
 ## Status
 
-Preview. The project initializer is currently a stub; full scaffolding lands
-in a follow-up release.
+Preview. Creation requires an installed project template with identity
+`Azure.Functions.Cli.PowerShell.Project`. The shipped template content is
+currently a placeholder, so creation fails with installation guidance until
+compatible content is supplied. Adoption only persists CLI configuration.
 
 ## Links
 

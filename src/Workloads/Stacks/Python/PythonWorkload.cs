@@ -11,7 +11,7 @@ namespace Azure.Functions.Cli.Workloads.Python;
 
 /// <summary>
 /// Entry-point for the Python workload. Registers Python-specific
-/// services (project initializer today; project factory / commands later).
+/// stack metadata and project factory.
 /// </summary>
 public sealed class PythonWorkload(StackDescriptor descriptor) : Workload
 {
@@ -22,7 +22,6 @@ public sealed class PythonWorkload(StackDescriptor descriptor) : Workload
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
-        builder.Services.AddSingleton<IProjectInitializer, PythonProjectInitializer>();
         builder.AddProjectFactory(new PythonProjectFactory(_stack));
     }
 }

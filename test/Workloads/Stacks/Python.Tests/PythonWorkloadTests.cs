@@ -12,7 +12,7 @@ public class PythonWorkloadTests
     internal static PythonProjectStack Stack { get; } = new(new("python", "python", "Python"));
 
     [Fact]
-    public void Configure_RegistersProjectInitializer()
+    public void Configure_RegistersProjectStack()
     {
         ServiceCollection services = new();
         FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
@@ -21,10 +21,8 @@ public class PythonWorkloadTests
         new PythonWorkload(Stack.Descriptor).Configure(builder);
 
         ServiceProvider provider = services.BuildServiceProvider();
-        IProjectInitializer initializer = provider.GetRequiredService<IProjectInitializer>();
         IProjectStack stack = provider.GetRequiredService<IProjectStack>();
         stack.Should().BeSameAs(provider.GetRequiredService<PythonProjectStack>());
-        initializer.Stack.Should().BeSameAs(stack);
         stack.Descriptor.Should().BeSameAs(Stack.Descriptor);
         stack.SupportedLanguages.Select(l => l.LanguageIdentifier).Should().Equal("python");
     }

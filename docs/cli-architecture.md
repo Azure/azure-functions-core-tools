@@ -20,7 +20,7 @@ Program.cs
   │       └── For each installed workload: workload.Configure(workloadBuilder)
   │           (workloadBuilder is scoped to the WorkloadInfo so RegisterCommand
   │            calls tag commands with the owning workload; the builder also
-  │            registers IProjectInitializer and any supporting services)
+  │            registers IProjectStack and any supporting services)
   │
   ├── host.StartAsync()    ← OTel listeners subscribed before any tracing
   │
@@ -273,9 +273,8 @@ The abstractions library exposes the surface workload authors program against:
 |------|------|
 | `Workload` | The entry point. Its `Configure(FunctionsCliBuilder)` method registers capabilities. Stack entry points opt in to their installed package's `StackDescriptor` through a constructor parameter; other entry points use a parameterless constructor. |
 | `FunctionsCliBuilder` | Supplies `Services` and methods to register commands and project factories. |
-| `IProjectInitializer` | Contributes stack metadata and init options, optionally supports legacy `InitializeAsync` scaffolding, and can configure a template-created project. |
-| `IInitOptionRegistry` / `CommonInitOptions` | The registry de-dupes options that multiple workloads contribute (e.g. `--no-bundles`) so each option appears once in `--help` and every workload reads the same parsed value. `CommonInitOptions` is a small factory of the shared options themselves (`NoBundle`, `BundlesChannel`). |
-| `InitContext` | Carries the working directory, project name, resolved language descriptor, and force flag to an initializer. |
+| `IProjectStack` | Describes the stack and selects an exact project-template identity for init, without generating or configuring project files. |
+| `ProjectInitContext` / `ProjectInitOperation` | Supplies Create or Adopt, resolved language, working directory, and optional project name. Adoption includes missing-language completion and may select no template. |
 | `FuncCommand` | Parser-independent base for workload-contributed top-level commands. Describes `Name`, `Description`, `Options`, `Arguments`, `Subcommands`, and an `ExecuteAsync(FuncCommandInvocationContext, CancellationToken)`. |
 | `FuncCommandOption` / `FuncCommandArgument` | Typed descriptors used by `FuncCommand`. Identity matters — pass the same descriptor instance to `context.GetValue(...)` to read parsed values. |
 | `FuncCommandInvocationContext` | Read parsed option / argument values without depending on `System.CommandLine`. |
@@ -293,7 +292,7 @@ Configure (CLI startup):
         ├── Activate each IWorkload type
         └── workload.Configure(workloadBuilder)        ← per-workload, scoped
                                                         to a WorkloadInfo
-            └── builder.Services.AddSingleton<IProjectInitializer, …>()
+            └── builder.Services.AddSingleton<IProjectStack>(stack)
                 builder.RegisterCommand(new MyTopLevelCommand())     // optional
                 builder.RegisterCommand<MyDiCommand>()               // optional
                 builder.RegisterCommand(typeof(MyByTypeCommand))     // optional
@@ -305,15 +304,14 @@ Build commands (Parser.CreateCommand):
   ├── Built-in collisions throw (CLI bug); workload commands that collide with
   │   built-ins or with each other are skipped with a warning that names the
   │   workload(s)
-  ├── InitCommand sees IEnumerable<IProjectInitializer>, drives each one through an
-  │   IInitOptionRegistry to register init options (shared names — like --no-bundles —
-  │   collapse to a single canonical Option instance)
+  ├── InitCommand uses installed IProjectStack registrations for stack/language selection
   ├── WorkloadListCommand depends on IWorkloadProvider
   └── HelpCommand built last with a back-reference to the constructed root
 
 Invoke (when the user runs a command):
-  └── func init resolves the right IProjectInitializer (by --stack / single-installed / prompt)
-      and uses an installed project template, or calls InitializeAsync if legacy scaffolding is supported.
+  └── func init resolves IProjectStack (by --stack / project signals / single-installed / prompt),
+      asks GetInitTemplateAsync for an identity, and executes the installed template.
+      Adoption may instead select no template and only persist CLI configuration.
 ```
 
 ### Empty State (Today)
@@ -390,11 +388,14 @@ If a newer version is found, a notice is printed after the command completes.
 ```
 1. Read project identity without discovering or executing workloads.
 2. Resolve a stack ID and one of its declared languages using installed stack descriptors.
-   The picker lists only stacks with an initializer. Duplicate display labels do not merge choices.
+   The picker lists installed stacks. Duplicate display labels do not merge choices.
 3. If all selectors and project signals agree:
    ├── .func/config.json present → complete a missing language on a multi-language stack; otherwise refuse
-   ├── host.json only            → adopt; write CLI config and skip scaffolding
-   └── new project              → write CLI config and scaffold with the resolved InitContext
+   ├── host.json only            → adopt; optional adoption template
+   └── new project              → require a creation template
+4. Ask GetInitTemplateAsync before writes; completion maps to Adopt, forced reinitialization to Create.
+5. Resolve the exact template identity and preflight its arguments/effects, then persist CLI config and generate.
+   A null adoption selection skips the engine and only creates/completes CLI config.
 ```
 
 **Adopt mode** (host.json present, no `.func/config.json`):
@@ -407,9 +408,9 @@ The CLI compares the selected stack and language with the detected project's des
 
 If a multi-language project has no language fingerprint, adoption prompts for the language before creating `.func/config.json`. In a noninteractive session, pass `--language <id>`; without it, init reports the supported IDs and leaves the project untouched. A single-language stack needs no prompt.
 
-Each registered initializer also contributes options to `func init` via `GetInitOptions(IInitOptionRegistry)`; values are read back inside `InitializeAsync` via the `ParseResult`. The registry collapses same-named contributions across workloads so shared options (e.g. `--no-bundles`) show up once in `--help` and every contributing workload reads the canonical instance. These options are validated with their declared types only on the Stack scaffolding route; a selected project template interprets its own aliases, and adoption or repair rejects them. See [Templates Architecture](templates/architecture.md#func-init). An explicit path precedes these options: `func init <path> [options]`.
+Template metadata owns init parameters and aliases; there is no stack option registry or handwritten fallback. An explicit path precedes template options: `func init <path> [options]`. Adoption templates can add files but cannot replace existing content. When no adoption template is selected, template arguments are rejected after stack/language selection and before writes. See [Templates Architecture](templates/architecture.md#func-init). Explicit `--template` selection is deferred and must eventually bypass the stack selector.
 
-Help groups stack-specific options under the owning descriptor's `DisplayName` (for example, `.NET` or `Node.js`). Built-in options, bundle options, and options contributed by multiple stacks stay in the general `Options` section. `func run` (alias `start`) uses each contributor's owning descriptor in the same way. Stack IDs are matched case-insensitively. Empty groups and hidden options are omitted.
+Init help lists CLI-owned options, not legacy stack options. `func run` (alias `start`) still groups its contributed options by the owning descriptor's `DisplayName`; built-in/shared options remain general. Stack IDs are matched case-insensitively.
 
 ### `func setup`
 

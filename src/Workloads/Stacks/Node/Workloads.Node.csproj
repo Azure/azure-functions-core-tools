@@ -23,8 +23,4 @@
                       Pack="true" />
   </ItemGroup>
 
-  <ItemGroup>
-    <EmbeddedResource Include="Templates/**" />
-  </ItemGroup>
-
 </Project>

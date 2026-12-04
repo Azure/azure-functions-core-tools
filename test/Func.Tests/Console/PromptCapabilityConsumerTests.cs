@@ -29,19 +29,24 @@ public class PromptCapabilityConsumerTests
         stderr.Enqueue(ConsoleKey.DownArrow);
         stderr.Enqueue(ConsoleKey.Enter);
         var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
-        var initializer = Substitute.For<IProjectInitializer>();
-        initializer.Stack.Descriptor.Returns(new StackDescriptor("node", "node", "Node.js"));
+        var stack = Substitute.For<IProjectStack>();
+        stack.Descriptor.Returns(new StackDescriptor("node", "node", "Node.js"));
 
-        initializer.Stack.SupportedLanguages.Returns([new LanguageDescriptor("javascript", "JavaScript"), new LanguageDescriptor("typescript", "TypeScript")]);
-        initializer.GetInitOptions(Arg.Any<IInitOptionRegistry>()).Returns([]);
+        stack.SupportedLanguages.Returns([new LanguageDescriptor("javascript", "JavaScript"), new LanguageDescriptor("typescript", "TypeScript")]);
+        stack.GetInitTemplateAsync(Arg.Any<ProjectInitContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<string?>(TemplateFixtures.InitProjectTemplateIdentity));
+        using TempDirectory templates = new PhysicalFileSystem().CreateTempDirectory();
+        string package = TemplateFixtures.WriteInitProjectPackage(templates.Path, language: "TypeScript");
+        string home = Path.Combine(templates.Path, "home");
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var localSettings = Substitute.For<ILocalSettingsProvider>();
         localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
         var installed = Substitute.For<IInstalledBundleWorkloads>();
         installed.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
         var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
             Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
-            new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([initializer.Stack]),
-            TemplateFixtures.CreateEmptyTemplaterFactory(), [initializer]);
+            new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([stack]),
+            TemplateFixtures.CreateTemplaterFactory(home), [stack]);
         string directory = Path.Combine(Path.GetTempPath(), $"func-5511-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
 
@@ -53,15 +58,15 @@ public class PromptCapabilityConsumerTests
             if (input && stdoutAnsi && stderrAnsi)
             {
                 result.Should().Be(0);
-                await initializer.Received(1).InitializeAsync(Arg.Any<InitContext>(), Arg.Any<ParseResult>(), Arg.Any<CancellationToken>());
+                await stack.Received(1).GetInitTemplateAsync(
+                    Arg.Is<ProjectInitContext>(context => context.Language.LanguageIdentifier == "typescript"), Arg.Any<CancellationToken>());
                 stderr.Reads.Should().Be(2);
             }
             else
             {
                 result.Should().Be(1);
                 stderr.Output.Should().Contain("--language <javascript|typescript>");
-                await initializer.DidNotReceiveWithAnyArgs().InitializeAsync(
-                    default!,
+                await stack.DidNotReceiveWithAnyArgs().GetInitTemplateAsync(
                     default!,
                     TestContext.Current.CancellationToken);
                 Directory.GetFileSystemEntries(directory).Should().BeEmpty();

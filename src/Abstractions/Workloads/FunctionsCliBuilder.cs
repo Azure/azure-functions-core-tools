@@ -10,7 +10,7 @@ namespace Azure.Functions.Cli.Workloads;
 
 /// <summary>
 /// Bootstrap surface passed to <see cref="Workload.Configure"/>. Workloads
-/// register services, project initializers, commands, and project factories through
+/// register services, project stacks, commands, and project factories through
 /// <see cref="Services"/> and the builder methods.
 /// </summary>
 /// <remarks>
