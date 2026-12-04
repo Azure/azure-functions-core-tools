@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.IO.Compression;
+using Microsoft.Extensions.FileProviders;
 
 namespace Azure.Functions.Cli.Common;
 
@@ -156,6 +157,17 @@ internal sealed class PhysicalFileSystem : IFileSystem
     public DateTime GetLastWriteTimeUtc(string path) =>
         Directory.Exists(path) ? Directory.GetLastWriteTimeUtc(path) : File.GetLastWriteTimeUtc(path);
 
+    /// <inheritdoc />
+    public IFileInfo GetFileInfo(string path) => new PhysicalFileInfoAdapter(path);
+
+    /// <inheritdoc />
+    public string? ResolveFinalLinkTarget(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
+        return File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName;
+    }
+
     // ── Archive operations ──────────────────────────────────────────────────
 
     /// <inheritdoc />
@@ -190,5 +202,25 @@ internal sealed class PhysicalFileSystem : IFileSystem
         {
             Directory.CreateDirectory(directory);
         }
+    }
+
+    private sealed class PhysicalFileInfoAdapter(string path) : IFileInfo
+    {
+        private readonly string _path = path;
+        private readonly FileInfo _file = new(path);
+
+        public bool Exists => File.Exists(_path);
+
+        public long Length => Exists ? new FileInfo(_path).Length : -1;
+
+        public string? PhysicalPath => _path;
+
+        public string Name => _file.Name;
+
+        public DateTimeOffset LastModified => File.GetLastWriteTimeUtc(_path);
+
+        public bool IsDirectory => false;
+
+        public Stream CreateReadStream() => File.OpenRead(_path);
     }
 }

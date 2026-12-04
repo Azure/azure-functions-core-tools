@@ -22,6 +22,24 @@ internal class TemplateCatalog(
     private readonly Func<PackageSource, NuGetProtocolSourceClient> _clients = clients ?? throw new ArgumentNullException(nameof(clients));
 
     /// <summary>
+    /// Selects and validates the feed, then resolves an exact version so install requests fail before the engine
+    /// removes an existing version.
+    /// </summary>
+    /// <exception cref="ArgumentException">The source is not an HTTP(S) feed URI.</exception>
+    /// <exception cref="TemplatePackageException">
+    /// The package ID, feed, version, or requested combination is invalid or unavailable.
+    /// </exception>
+    public virtual async Task<TemplatePackageReference> ResolvePackageAsync(
+        string packageId, string? version, string? source, bool prerelease, CancellationToken cancellationToken)
+    {
+        ValidatePackageId(packageId);
+        string feed = GetSource(source).Source;
+        FuncTemplateNugetInstaller.ValidateSource(feed);
+        NuGetVersion resolved = await ResolveVersionAsync(packageId, version, feed, prerelease, cancellationToken);
+        return new(packageId, resolved, feed);
+    }
+
+    /// <summary>
     /// Resolves an exact version, preferring the latest listed stable release unless prereleases are requested.
     /// </summary>
     /// <exception cref="ArgumentException">The source is not an HTTP(S) feed URI.</exception>

@@ -25,7 +25,7 @@ internal static class DirectoryGuard
 
     /// <summary>
     /// Deletes all files and subdirectories in <paramref name="directory"/>
-    /// except <c>.git</c>. Clears read-only attributes before deletion.
+    /// except a <c>.git</c> file or directory. Clears read-only attributes before deletion.
     /// </summary>
     internal static void ClearExceptGit(DirectoryInfo directory)
     {
@@ -33,6 +33,11 @@ internal static class DirectoryGuard
 
         foreach (FileInfo file in directory.EnumerateFiles())
         {
+            if (string.Equals(file.Name, ".git", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             file.Attributes = FileAttributes.Normal;
             file.Delete();
         }

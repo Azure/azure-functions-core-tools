@@ -128,7 +128,7 @@ Set `RuntimeIdentifiers` when a workload's payload differs by platform. The Work
 - Implementation payloads ship under `tools/<rid>/` rather than `tools/any/`; the CLI derives the content root from the manifest's `runtimeIdentifier`.
 - Publish the pointer and every implementation at the same exact version and to the same feed. The CLI resolves only the mapped package ID at the pointer's exact version from the source that supplied the pointer.
 
-Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `func workload list --json` exposes both logical and physical package IDs.
+Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `func workload list --format json` exposes both logical and physical package IDs.
 
 > **Pack scope.** The package must contain the publish output (workload `.dll`, `.deps.json`, optional `.pdb`, every transitive managed dependency, and any `runtimes/<rid>/` assets the dependencies ship). Use the Workload SDK's `PackAsWorkload` targets rather than manually copying only the primary assembly when a workload has a runtime dependency closure.
 
@@ -242,7 +242,9 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 
 ## Step 3: Implement IProjectInitializer
 
-`IProjectInitializer` extends `func init`. Each registered initializer owns a stack, contributes any extra options it needs, and scaffolds the project.
+`IProjectInitializer` extends `func init`. Each registered initializer owns a stack and contributes any extra options it needs. Project templates own template-based scaffolding; an initializer can also provide legacy scaffolding.
+
+Set `RequiresProjectTemplate` to `true` and throw `NotSupportedException` from `InitializeAsync` when a stack no longer supports legacy scaffolding. If no compatible project template is installed, `func init` fails before modifying the destination. Template parameters are bound from template metadata, although an initializer may register their aliases for help.
 
 ```csharp
 // NodeProjectInitializer.cs
@@ -413,19 +415,57 @@ target paths. `FileMatcher` is null when source-path metadata is unavailable.
 `context.GetConfiguredFiles("files")` resolves the named argument's source
 patterns to absolute generated paths. It supports semicolon-delimited strings
 or JSON arrays and accepts an optional target-path predicate.
+`context.TryGetConfiguredFiles("files", out var paths)` returns false when the
+argument is absent or blank. It returns true with an empty list when no files
+match or source matching is unavailable.
 
 For the standard restore action, derive from `RestorePostAction`. It supplies
-the action ID, selects `files` or falls back to primary outputs, and attempts
-each target. Implement `CanProcess` for the supported template tags and
-`RestoreAsync` for one target; return false for expected restore failures.
+the action ID, selects configured `files`, and attempts each unique target.
+Configured patterns that match no files fail without falling back. When `files`
+is absent or blank, `TryFindTargets` defaults to primary outputs; override it to
+choose different targets or report a discovery failure. Implement `CanProcess`
+for the supported template tags and `RestoreAsync` for one target; return false
+for expected restore failures.
+
+For the standard add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`),
+derive from `AddReferencePostAction<TReference>`, where `TReference` is the
+workload's `PostActionReference` subtype. It validates the required `reference` and
+`referenceType` arguments and the optional `version`, then selects targets from
+`targetFiles`. If that argument is absent or blank, it calls the virtual
+`TryFindTargets`, which finds nothing by default. If configured patterns match
+no generated files, processing fails rather than discovering a different
+target. Duplicate target paths are processed once. Targets are processed in
+order, stopping at the first failure. In the workload processor's constructor,
+declare supported reference types and their methods:
+
+```csharp
+RegisterReferenceHandlers(
+    ("package", AddPackageReferenceAsync),
+    ("project", AddProjectReferenceAsync));
+```
+
+Each method takes `(PostActionContext context, string targetPath,
+PostActionReference reference, CancellationToken cancellationToken)` and returns
+`Task<bool>`. Type names are matched case-insensitively; blank names, null
+handlers, and duplicate names are rejected. The base class defines no reference
+types. Unregistered types report an unsupported-reference error. Handlers own
+type-specific reporting and interpretation of reference properties, including
+any path resolution or template rename handling. The default `TryGetReference`
+implementation populates the subtype's properties from matching post-action
+arguments; override it when a workload needs custom creation or conversion.
+Subtypes can add properties for ecosystem-specific values such as registries
+or classifiers.
+`context.GetConfiguredPaths(name)` resolves an argument's paths against the
+output directory without source matching.
 
 Use `context.Reporter.ReportStatus(message)` for status and
 `context.Reporter.WriteLog(line, FunctionsReportSeverity.Info)` for subprocess
 output. `Warning` and `Error` severities are also available. This uses the same
 `IFunctionsReporter` contract and `FunctionsReportSeverity` enum as project
-host-run reporting. The CLI currently supplies a no-op reporter to post-action
-processors, so their status and output are discarded. When a processor returns
-`false`, the dispatcher still displays the template's manual instructions.
+host-run reporting. The CLI writes post-action status as a hint and log lines
+at Info, Warning, or Error severity; Info lines are written as plain text. When
+a processor returns `false`, the dispatcher still displays the template's
+manual instructions.
 
 The generic registration activates the processor through DI and retains it as a
 singleton. An already-registered implementation is reused and remains owned by
@@ -434,6 +474,32 @@ DI. Otherwise the CLI creates and disposes it. The instance overload,
 The CLI currently bridges post-action processors to the engine. Other
 `ITemplateComponent` contracts can be registered but are ignored until the CLI
 supports them; arbitrary template-engine types are not exposed.
+
+The .NET stack workload registers the standard NuGet restore action
+(`210D431B-A78B-4D2F-B762-4ED3E3EA9025`) for `dotnet` templates tagged with
+`C#`, `csharp`, `F#`, or `fsharp` (case-insensitive). Its optional `files`
+argument accepts the same source-relative patterns as `dotnet new`, either as a
+semicolon-delimited string or a JSON array. When `files` is absent or blank, it
+restores primary outputs; no primary outputs is a success. Configured patterns
+that match no files fail.
+
+The Node workload registers the same action for `node` templates tagged with
+`JavaScript` or `TypeScript` (case-insensitive). It runs `npm install` in the
+directory containing each matched `package.json`. When `files` is absent
+or blank, it selects `package.json` primary outputs; no such output is a failure.
+Targets not named `package.json`, process-start failures, and non-zero exits are
+reported as restore failures so the template's manual instructions can be displayed.
+
+The .NET workload also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
+for the same templates, running `dotnet add <target> package <id> [--version <v>]`
+or `dotnet add <target> reference <project>`. When `targetFiles` is absent or
+blank, it follows `dotnet new`: it uses the single project file in the
+nearest directory at or above the output directory, filtered by the literal
+`projectFileExtensions` (compared ordinally). Project-file discovery uses the
+platform's file-name casing rules. Multiple projects in that
+directory are an error.
+Its project-reference handler resolves references to absolute paths, following
+template renames when the reference matches exactly one generated file.
 
 ### Selecting a Processor
 
@@ -455,7 +521,9 @@ public bool CanProcess(PostActionSelectionContext context)
 ```
 
 Processors choose accepted values and aliases explicitly; the CLI does not
-resolve them through installed stacks. `CanProcess` must be synchronous and
+resolve them through installed stacks. A workload that owns an `IProjectStack`
+can instead return `context.IsCompatibleWith(stack)`, which matches the stack ID
+and its supported languages or aliases case-insensitively. `CanProcess` must be synchronous and
 side-effect-free. For example, the predicate above accepts this template:
 
 ```json
@@ -482,9 +550,9 @@ to try another processor after possible side effects. Manual instructions and
 `continueOnError` apply as for other post-action failures. Predicate exceptions
 propagate just like unexpected execution exceptions.
 
-The dispatcher is not yet wired into `func init` or `func new`; registering a
-processor alone does not activate template-based generation. Dry runs never
-evaluate predicates or execute processors. Script permission policy remains deferred.
+The dispatcher runs during template-based `func init`, but is not yet wired into
+`func new`. Dry runs never evaluate predicates or execute processors. Script
+permission policy remains deferred.
 
 ## Reading Workload-Specific Options
 
@@ -497,6 +565,12 @@ var packageManager = parseResult.GetValue(PackageManagerOption);
 This is how workloads read their own options without the CLI needing to know about them.
 
 `func init` and `func run` / `func start` group contributed options under `Stack.Descriptor.DisplayName`. Stack headings follow the general `Options` section in ordinal, case-insensitive alphabetical order; options within each group retain their registration order. Return the canonical options from the registry so shared options remain in the general `Options` section without duplicates. Built-in and bundle options also stay in that general section.
+
+In `IStartHostOptionContributor.Configure`, add values needed for project preparation to `StartHostConfiguration.Items`. The CLI copies only the matching stack's entries to `FunctionsProjectHostRunContext.Items` for `PrepareForHostRunAsync`; it does not add them to the host or worker environment. Only one start option contributor may register for a given stack ID.
+
+Use `Items.Add<IMyOptions>(value)` and `Items.Get<IMyOptions>()` when both sides share the same contract type. Otherwise, agree on a case-sensitive string key and a value both sides can read, for example `Items.Add("my-stack:sync-mode", "local")` and `Items.Get<string>("my-stack:sync-mode")`. Type keys and string keys are distinct. Adding a duplicate key throws rather than replacing the original value. Keep payloads free of `System.CommandLine` types.
+
+Preparation must honor `context.Offline`: use local resources for workload-managed preparation or fail with actionable guidance. User-controlled build scripts and plugins are not sandboxed. `context.SkipBuild` independently skips optional builds, not dependency installation, so workload-specific options that skip synchronization should be handled separately.
 
 ## Testing
 

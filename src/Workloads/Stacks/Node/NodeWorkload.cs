@@ -10,8 +10,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Azure.Functions.Cli.Workloads.Node;
 
 /// <summary>
-/// Entry-point for the Node workload. Registers Node-specific
-/// services (project initializer today; project factory / commands later).
+/// Entry-point for the Node workload. Registers Node-specific project,
+/// initialization, and template restore services.
 /// </summary>
 public sealed class NodeWorkload(StackDescriptor descriptor) : Workload
 {
@@ -23,6 +23,8 @@ public sealed class NodeWorkload(StackDescriptor descriptor) : Workload
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
         builder.Services.AddSingleton<IProjectInitializer, NodeProjectInitializer>();
-        builder.AddProjectFactory(new NodeProjectFactory(_stack));
+        builder.Services.AddSingleton<INpmCliRunner, NpmCliRunner>();
+        builder.AddProjectFactory<NodeProjectFactory>();
+        builder.AddTemplateComponent<NodeRestorePostActionProcessor>();
     }
 }

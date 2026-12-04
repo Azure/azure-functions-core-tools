@@ -1,0 +1,7 @@
+{
+  "symbolInfo": {
+    "Connection": { "longName": "connection" },
+    "EventHubName": { "longName": "event-hub-name" },
+    "ConsumerGroup": { "longName": "consumer-group" }
+  }
+}

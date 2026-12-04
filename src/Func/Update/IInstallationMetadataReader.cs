@@ -4,7 +4,8 @@
 namespace Azure.Functions.Cli.Update;
 
 /// <summary>
-/// Reads installer-authored metadata from the running CLI application's base directory.
+/// Reads installer-authored metadata from the directory of the running CLI executable,
+/// following symbolic links such as package-manager aliases.
 /// </summary>
 internal interface IInstallationMetadataReader
 {
@@ -13,11 +14,12 @@ internal interface IInstallationMetadataReader
     /// schema versions, and wire values are rejected to prevent a newer
     /// contract from being interpreted with older update semantics.
     /// </summary>
+    /// <returns>The update policy and executable path, resolving symbolic links when present.</returns>
     /// <exception cref="InvalidOperationException">
     /// The application base directory is unavailable or is not fully qualified.
     /// </exception>
     /// <exception cref="FileNotFoundException">
-    /// The installation metadata file does not exist in the application base directory.
+    /// The installation metadata file does not exist in the executable's directory.
     /// </exception>
     /// <exception cref="InstallationMetadataTooLargeException">
     /// The installation metadata file exceeds 4 KiB.
@@ -30,7 +32,7 @@ internal interface IInstallationMetadataReader
     /// or declares an unknown update policy.
     /// </exception>
     /// <exception cref="IOException">
-    /// The installation metadata file cannot be read.
+    /// The executable's symbolic link cannot be resolved, or the installation metadata file cannot be read.
     /// </exception>
     /// <exception cref="UnauthorizedAccessException">
     /// The installation metadata file cannot be accessed.

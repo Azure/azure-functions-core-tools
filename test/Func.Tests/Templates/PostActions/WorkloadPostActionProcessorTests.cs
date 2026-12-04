@@ -454,14 +454,13 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     }
 
     [Fact]
-    public async Task ProcessPostActionsAsync_WorkloadReports_UsesNoOpReporter()
+    public async Task ProcessPostActionsAsync_WorkloadReports_WritesToInteraction()
     {
         ServiceCollection services = Services();
         var processor = Processor();
         processor.ProcessAsync(Arg.Any<PostActionContext>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             PostActionContext context = call.Arg<PostActionContext>();
-            context.Reporter.Should().BeSameAs(NullFunctionsReporter.Instance);
             context.Reporter.ReportStatus("Workload status");
             context.Reporter.WriteLog("Workload error", FunctionsReportSeverity.Error);
             return Task.FromResult(false);
@@ -474,8 +473,8 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
             Template("node", "TypeScript"), Result(), false, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
-        _interaction.DidNotReceive().WriteHint("Workload status");
-        _interaction.DidNotReceive().WriteError("Workload error");
+        _interaction.Received(1).WriteHint("Workload status");
+        _interaction.Received(1).WriteError("Workload error");
         _interaction.Received().WriteError("Post action failed.");
         _interaction.Received().WriteLine("Manual instructions: Complete this manually.");
     }
@@ -624,6 +623,41 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
 
         context.Stack.Should().Be(stack.Trim());
         context.Language.Should().Be(language.Trim());
+    }
+
+    /// <summary>
+    /// Verifies stack compatibility matching by stack ID, canonical language, and alias.
+    /// </summary>
+    /// <param name="stack">The selected template stack tag.</param>
+    /// <param name="language">The selected template language tag.</param>
+    /// <param name="expected">The expected compatibility.</param>
+    [Theory]
+    [InlineData("dotnet", "C#", true)]
+    [InlineData(" DOTNET ", " csharp ", true)]
+    [InlineData("dotnet", "VB", true)]
+    [InlineData("dotnet-isolated", "C#", false)]
+    [InlineData("dotnet", "Python", false)]
+    [InlineData("dotnet", "Visual Basic", false)]
+    [InlineData("", "C#", false)]
+    [InlineData("dotnet", "", false)]
+    public void SelectionContext_IsCompatibleWith_MatchesStackAndLanguage(string stack, string language, bool expected)
+    {
+        IProjectStack projectStack = Substitute.For<IProjectStack>();
+        projectStack.Descriptor.Returns(new StackDescriptor("dotnet", "dotnet-isolated", ".NET"));
+        projectStack.SupportedLanguages.Returns([new LanguageDescriptor("csharp", "C#", "c#"), new LanguageDescriptor("vb", "Visual Basic")]);
+
+        new PostActionSelectionContext(stack, language).IsCompatibleWith(projectStack).Should().Be(expected);
+    }
+
+    /// <summary>
+    /// Verifies that compatibility checks reject a null stack.
+    /// </summary>
+    [Fact]
+    public void SelectionContext_IsCompatibleWith_NullStack_Throws()
+    {
+        Action act = () => new PostActionSelectionContext("dotnet", "C#").IsCompatibleWith(null!);
+
+        act.Should().Throw<ArgumentNullException>();
     }
 
     private ServiceCollection Services()

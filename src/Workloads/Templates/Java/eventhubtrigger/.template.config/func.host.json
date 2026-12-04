@@ -1,0 +1,8 @@
+{
+  "symbolInfo": {
+    "PackageName": { "longName": "package-name" },
+    "Connection": { "longName": "connection" },
+    "EventHubName": { "longName": "event-hub-name" },
+    "ConsumerGroup": { "longName": "consumer-group" }
+  }
+}

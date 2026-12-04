@@ -79,16 +79,16 @@ Workloads can add their own subcommands by calling `builder.RegisterCommand(...)
 to show the same command help as `func workload install --help` without executing the command.
 Paths can include nested subcommands and aliases; an unknown path reports an error and exits with code 1.
 
-### Planned template package commands
+### Template package commands
 
-The proposed [template package management design](templates/package-management.md)
-would add a top-level group separate from function generation:
+[Template package management](templates/package-management.md)
+adds a top-level group separate from function generation:
 
 ```text
 func templates
-├── search [query]        Search templates in the published CDN index
 ├── install <package-id>  Install a template NuGet package
-└── uninstall <package-id>  Uninstall a managed template package
+├── uninstall <package-id>  Uninstall a managed template package
+└── update [<package-id>]  Update one or all managed template packages
 ```
 
 Like workload commands, install uses one feed: `--source`, then
@@ -98,18 +98,21 @@ packages and indexing individual templates, mapping matches to the package ID
 to install. It does not query NuGet search or use the install feed configuration.
 The CDN client is currently an explicit unavailable stub; its manifest and
 result contracts belong to the separate search/index workstream.
-Install prevalidates the downloaded archive, then delegates package storage and
-registration to the engine's managed provider. Preflight checks require matching
-package identity/version, the `FuncTemplate` package type with no workload type,
-valid `func.host.json` metadata, and at least one template identity; NuGet and
-Microsoft.TemplateEngine handle archive path safety and template-format
-validation. On replacement, the CLI keeps a temporary backup to restore through
-that provider if installation or discovery fails. The engine would record a
-local NuGet package without `NuGetSource`; matching ID/version is a no-op
-regardless of feed. These commands would not require an initialized Functions
-project. They are not yet available; the NuGet acquisition, package lifecycle,
-and CLI integration layers must ship first, with the CDN search implementation
-also required before enabling search.
+Install delegates package storage and registration to the engine's managed
+provider through a source-aware installer that verifies archive integrity,
+package identity/version, and the `FuncTemplate` package type, without a
+template pre-scan. Replacement follows the engine's managed-provider semantics:
+the previous version is removed first and is not restored if the replacement
+fails. The engine records the package ID, version, and feed; matching ID/version
+is a no-op regardless of feed. Update checks each managed NuGet package against
+its recorded feed and uses the managed provider's update path, reporting
+per-package results and continuing after failures. Stable packages select
+stable updates; installed prerelease packages include prereleases. Workload
+template roots are not updated. Install, uninstall, and update do not require an initialized Functions
+project and skip first-run workload setup. The NuGet acquisition, package
+lifecycle, and CLI integration layers are shipped. The future
+`func templates search [query]` command remains disabled until the CDN search
+implementation is available.
 
 ## In-place CLI updates
 
@@ -270,7 +273,7 @@ The abstractions library exposes the surface workload authors program against:
 |------|------|
 | `Workload` | The entry point. Its `Configure(FunctionsCliBuilder)` method registers capabilities. Stack entry points opt in to their installed package's `StackDescriptor` through a constructor parameter; other entry points use a parameterless constructor. |
 | `FunctionsCliBuilder` | Supplies `Services` and methods to register commands and project factories. |
-| `IProjectInitializer` | Contributes initialization for its `Stack`. Registers init options via `IInitOptionRegistry` and runs `InitializeAsync(InitContext, ParseResult, CancellationToken)`. |
+| `IProjectInitializer` | Contributes stack metadata and init options, optionally supports legacy `InitializeAsync` scaffolding, and can configure a template-created project. |
 | `IInitOptionRegistry` / `CommonInitOptions` | The registry de-dupes options that multiple workloads contribute (e.g. `--no-bundles`) so each option appears once in `--help` and every workload reads the same parsed value. `CommonInitOptions` is a small factory of the shared options themselves (`NoBundle`, `BundlesChannel`). |
 | `InitContext` | Carries the working directory, project name, resolved language descriptor, and force flag to an initializer. |
 | `FuncCommand` | Parser-independent base for workload-contributed top-level commands. Describes `Name`, `Description`, `Options`, `Arguments`, `Subcommands`, and an `ExecuteAsync(FuncCommandInvocationContext, CancellationToken)`. |
@@ -310,7 +313,7 @@ Build commands (Parser.CreateCommand):
 
 Invoke (when the user runs a command):
   └── func init resolves the right IProjectInitializer (by --stack / single-installed / prompt)
-      and calls InitializeAsync.
+      and uses an installed project template, or calls InitializeAsync if legacy scaffolding is supported.
 ```
 
 ### Empty State (Today)
@@ -358,11 +361,11 @@ The telemetry instrumentation key is injected at build time via `eng/build/Telem
 
 ## CLI Home Directory
 
-The CLI persists configuration, profiles, caches, the version-check stamp, workloads, and the dotnet template hive under a single "func home" root. By default this is `~/.azure-functions/`.
+The CLI persists configuration, profiles, caches, the version-check stamp, workloads, and the template engine hive under a single "func home" root. By default this is `~/.azure-functions/`.
 
 - **Override**: set `FUNC_CLI_HOME` to an absolute path to relocate the entire home (handy for sandboxed CI, devcontainers, or per-user installs that can't write the user profile).
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
-- Subsystems that need their own override on top of the home still honor it: `FUNC_CLI_WORKLOADS_HOME` (workloads root) and `FUNC_CLI_DOTNET_TEMPLATE_HIVE` (dotnet template hive) take precedence over `FUNC_CLI_HOME` when set.
+- `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
 
 ## Version Upgrade Check
 
@@ -404,7 +407,7 @@ The CLI compares the selected stack and language with the detected project's des
 
 If a multi-language project has no language fingerprint, adoption prompts for the language before creating `.func/config.json`. In a noninteractive session, pass `--language <id>`; without it, init reports the supported IDs and leaves the project untouched. A single-language stack needs no prompt.
 
-Each registered initializer also contributes options to `func init` via `GetInitOptions(IInitOptionRegistry)`; values are read back inside `InitializeAsync` via the `ParseResult`. The registry collapses same-named contributions across workloads so shared options (e.g. `--no-bundles`) show up once in `--help` and every contributing workload reads the canonical instance.
+Each registered initializer also contributes options to `func init` via `GetInitOptions(IInitOptionRegistry)`; values are read back inside `InitializeAsync` via the `ParseResult`. The registry collapses same-named contributions across workloads so shared options (e.g. `--no-bundles`) show up once in `--help` and every contributing workload reads the canonical instance. These options are validated with their declared types only on the Stack scaffolding route; a selected project template interprets its own aliases, and adoption or repair rejects them. See [Templates Architecture](templates/architecture.md#func-init). An explicit path precedes these options: `func init <path> [options]`.
 
 Help groups stack-specific options under the owning descriptor's `DisplayName` (for example, `.NET` or `Node.js`). Built-in options, bundle options, and options contributed by multiple stacks stay in the general `Options` section. `func run` (alias `start`) uses each contributor's owning descriptor in the same way. Stack IDs are matched case-insensitively. Empty groups and hidden options are omitted.
 

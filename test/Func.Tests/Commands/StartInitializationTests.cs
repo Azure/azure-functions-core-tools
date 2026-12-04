@@ -22,6 +22,7 @@ using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NuGet.Versioning;
@@ -45,6 +46,44 @@ public class StartInitializationTests : IDisposable
         {
             Directory.Delete(_tempDir, recursive: true);
         }
+    }
+
+    [Theory]
+    [InlineData("attributes")]
+    [InlineData("Attributes")]
+    public async Task ResolveProject_DuplicateAttributeSections_ReportsAndContinues(string duplicate)
+    {
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(new DirectoryInfo(_tempDir));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string original = $$$$"""{"stack":{"runtime":"python","attributes":{},"{{{{duplicate}}}}":{}}}""";
+        File.WriteAllText(path, original);
+        var directory = WorkingDirectory.FromExplicit(_tempDir);
+        FunctionsProject project = Substitute.For<FunctionsProject>();
+        project.Stack.Returns(new TestProjectStack("python", "Python", languages: [new LanguageDescriptor("python", "Python")]));
+        project.WorkingDirectory.Returns(directory);
+        IFunctionsProjectFactory factory = Substitute.For<IFunctionsProjectFactory>();
+        factory.TryCreateProjectAsync(Arg.Any<ProjectCreationContext>(), Arg.Any<CancellationToken>())
+            .Returns(ProjectCreationResults.Created(project, "matched"));
+        ProjectStackConfiguration configuration = new(new PhysicalFileSystem(), new LocalSettingsProvider());
+        FunctionsProjectResolver resolver = new(
+            [new(TestWorkloads.CreateInfo("Contoso.Python") with { Stack = project.Stack.Descriptor }, factory)],
+            new InstalledProjectStackCatalog([project.Stack]), configuration);
+        using ServiceProvider services = new ServiceCollection()
+            .AddSingleton<IFunctionsProjectResolver>(resolver)
+            .AddSingleton<IProjectStackConfiguration>(configuration)
+            .BuildServiceProvider();
+        ResolveFunctionsProjectInitializationStep step = ActivatorUtilities.CreateInstance<ResolveFunctionsProjectInitializationStep>(services);
+        RecordingStartInitializationRenderer renderer = new();
+        StartInitializationState state = new();
+        StartInitializationStepContext context = new(
+            CreateContext(directory, "5.0.0-test", 0, 1, false), state, step, renderer, TimeProvider.System);
+
+        await step.ExecuteAsync(context, TestContext.Current.CancellationToken);
+
+        state.Project.Should().BeSameAs(project);
+        renderer.Events.OfType<StartInitializationLogEvent>().Should().ContainSingle()
+            .Which.Line.Should().Contain(path).And.Contain("attributes").And.Contain("declared more than once");
+        File.ReadAllText(path).Should().Be(original);
     }
 
     [Fact]
@@ -1302,7 +1341,8 @@ public class StartInitializationTests : IDisposable
             hostProcessRunner,
             new ProcessEnvironment(),
             CreateDisabledAzuriteOrchestrator(),
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider()));
     }
 
     private static IManagedAzuriteOrchestrator CreateDisabledAzuriteOrchestrator()

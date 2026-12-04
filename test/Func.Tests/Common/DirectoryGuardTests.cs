@@ -61,24 +61,32 @@ public class DirectoryGuardTests : IDisposable
         result.Should().BeTrue();
     }
 
-    [Fact]
-    public void ClearExceptGit_RemovesFilesAndDirs_PreservesGit()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClearExceptGit_RemovesFilesAndDirs_PreservesGit(bool gitIsFile)
     {
         // Arrange
         File.WriteAllText(Path.Combine(_tempDir, "host.json"), "{}");
         File.WriteAllText(Path.Combine(_tempDir, "local.settings.json"), "{}");
         Directory.CreateDirectory(Path.Combine(_tempDir, "src"));
         File.WriteAllText(Path.Combine(_tempDir, "src", "app.cs"), "code");
-        string gitDir = Path.Combine(_tempDir, ".git");
-        Directory.CreateDirectory(gitDir);
-        File.WriteAllText(Path.Combine(gitDir, "HEAD"), "ref: refs/heads/main");
+        string gitEntry = Path.Combine(_tempDir, ".git");
+        string gitContentPath = gitIsFile ? gitEntry : Path.Combine(gitEntry, "HEAD");
+        string gitContent = gitIsFile ? "gitdir: ../repo/.git/worktrees/app" : "ref: refs/heads/main";
+        if (!gitIsFile)
+        {
+            Directory.CreateDirectory(gitEntry);
+        }
+
+        File.WriteAllText(gitContentPath, gitContent);
 
         // Act
         DirectoryGuard.ClearExceptGit(new DirectoryInfo(_tempDir));
 
         // Assert
-        Directory.Exists(gitDir).Should().BeTrue();
-        File.Exists(Path.Combine(gitDir, "HEAD")).Should().BeTrue();
+        File.ReadAllText(gitContentPath).Should().Be(gitContent);
+        Directory.EnumerateFileSystemEntries(_tempDir).Should().ContainSingle().Which.Should().Be(gitEntry);
         File.Exists(Path.Combine(_tempDir, "host.json")).Should().BeFalse();
         File.Exists(Path.Combine(_tempDir, "local.settings.json")).Should().BeFalse();
         Directory.Exists(Path.Combine(_tempDir, "src")).Should().BeFalse();

@@ -137,6 +137,44 @@ public class JavaFunctionsProjectTests : IDisposable
         Assert.Contains("No built Functions app", ex.Message);
     }
 
+    [Fact]
+    public async Task Offline_passes_policy_to_maven_and_uses_offline_arguments()
+    {
+        JavaFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromResult(0));
+        bool? observedOffline = null;
+        project.RunMavenPackage = (_, _, offline, _, _, _) =>
+        {
+            observedOffline = offline;
+            CreateStagedApp();
+            return Task.FromResult(0);
+        };
+
+        await project.PrepareForHostRunAsync(CreateContext(offline: true), TestContext.Current.CancellationToken);
+
+        Assert.True(observedOffline);
+        Assert.Contains("--offline", JavaFunctionsProject.MavenArguments(true));
+        Assert.DoesNotContain("--offline", JavaFunctionsProject.MavenArguments(false));
+    }
+
+    [Fact]
+    public async Task Offline_rejects_maven_wrapper_before_it_can_download()
+    {
+        bool invoked = false;
+        JavaFunctionsProject project = CreateProject((_, _, _, _, _) =>
+        {
+            invoked = true;
+            return Task.FromResult(0);
+        });
+        project.ResolveMavenCommand = (_, _) => Task.FromResult<string?>(Path.Combine(_projectDir.FullName, "mvnw.cmd"));
+
+        GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
+            () => project.PrepareForHostRunAsync(CreateContext(offline: true), TestContext.Current.CancellationToken));
+
+        Assert.False(invoked);
+        Assert.Contains("--no-build", ex.Message);
+        Assert.Contains("--offline", ex.Message);
+    }
+
     [Theory]
     [InlineData("mvn.cmd", true)]
     [InlineData("mvnw.CMD", true)]
@@ -160,11 +198,11 @@ public class JavaFunctionsProjectTests : IDisposable
         => new(WorkingDirectory.FromExplicit(_projectDir.FullName), JavaWorkloadTests.Stack)
         {
             ResolveMavenCommand = (_, _) => Task.FromResult<string?>("mvn"),
-            RunMavenPackage = runner,
+            RunMavenPackage = (root, command, _, onOut, onErr, token) => runner(root, command, onOut, onErr, token),
         };
 
-    private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false)
-        => new(_projectDir, "java", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild);
+    private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false, bool offline = false)
+        => new(_projectDir, "java", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
 
     private sealed class CapturingReporter : IFunctionsReporter
     {

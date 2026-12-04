@@ -7,7 +7,7 @@ namespace Azure.Functions.Cli.Projects;
 
 /// <summary>
 /// Contributes stack-specific options to <c>func start</c>/<c>func run</c> and translates the
-/// parsed values into host run adjustments (environment variables, JSON output capture).
+/// parsed values into project preparation options and host run adjustments.
 /// Implementations are registered via DI and consumed by the start command.
 ///
 /// The options an implementation registers via <see cref="GetStartOptions"/> appear in

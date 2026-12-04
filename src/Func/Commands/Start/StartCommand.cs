@@ -38,6 +38,11 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         Description = "A comma-separated list of CORS origins"
     };
 
+    public Option<string?> AddressOption { get; } = new("--address")
+    {
+        Description = "The local IP address to bind to (default: 127.0.0.1)"
+    };
+
     public Option<bool> CorsCredentialsOption { get; } = new("--cors-credentials")
     {
         Description = "Allow cross-origin authenticated requests"
@@ -71,7 +76,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
     public Option<bool> OfflineOption { get; } = new("--offline")
     {
-        Description = "Use only locally installed workloads and skip network installs"
+        Description = "Use locally installed workloads and avoid network dependency installation during project preparation"
     };
 
     public Option<string?> FormatOption { get; } = new("--format")
@@ -173,6 +178,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         AddPathArgument();
         Options.Add(PortOption);
+        Options.Add(AddressOption);
         Options.Add(CorsOption);
         Options.Add(CorsCredentialsOption);
         Options.Add(FunctionsOption);
@@ -192,9 +198,15 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         // Contributors can reuse built-in options; those must remain in the general help section.
         Option[] builtInOptions = [.. Options];
         var registry = new StartOptionRegistry(this);
+        HashSet<StackDescriptor> contributorStacks = [];
         foreach (IStartHostOptionContributor contributor in _startOptionContributors)
         {
             StackDescriptor descriptor = contributor.Stack.Descriptor;
+            if (!contributorStacks.Add(descriptor))
+            {
+                throw new InvalidOperationException($"Multiple start option contributors are registered for stack '{descriptor.Identifier}'.");
+            }
+
             registry.SetActiveStack(descriptor.Identifier);
             IReadOnlyList<Option> options = contributor.GetStartOptions(registry);
             RegisterStackOptionHelp(descriptor, options.Except(builtInOptions));
@@ -382,14 +394,15 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             ParseSpeedMultiplier(Environment.GetEnvironmentVariable("FUNC_DEMO_SPEED")),
             ParseAutoExit(Environment.GetEnvironmentVariable("FUNC_DEMO_AUTOEXIT")),
             parseResult.GetValue(NoAzuriteOption),
-            BuildStackHostConfigurations(parseResult));
+            BuildStackHostConfigurations(parseResult),
+            parseResult.GetValue(AddressOption) ?? hostStartupOptions.Address);
 
     private IReadOnlyDictionary<IProjectStack, StartHostConfiguration> BuildStackHostConfigurations(ParseResult parseResult)
     {
         Dictionary<IProjectStack, StartHostConfiguration> configurations = [with(ReferenceEqualityComparer.Instance)];
         foreach (IStartHostOptionContributor contributor in _startOptionContributors)
         {
-            configurations[contributor.Stack] = contributor.Configure(parseResult);
+            configurations.Add(contributor.Stack, contributor.Configure(parseResult));
         }
 
         return configurations;
