@@ -12,7 +12,7 @@ public class PythonProjectStackTests
     public async Task GetProjectAttributesAsync_DefaultReturnsNoFactsAndValidatesInputs()
     {
         IProjectStack stack = PythonWorkloadTests.Stack;
-        var directory = WorkingDirectory.FromExplicit(Path.Combine(Path.GetTempPath(), "unused-project"));
+        DirectoryInfo directory = new(Path.Combine(Path.GetTempPath(), "unused-project"));
 
         IEnumerable<KeyValuePair<string, string>> attributes = await stack.GetProjectAttributesAsync(
             directory, TestContext.Current.CancellationToken);

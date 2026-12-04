@@ -35,7 +35,7 @@ public class PromptCapabilityConsumerTests
         stack.SupportedLanguages.Returns([new LanguageDescriptor("javascript", "JavaScript"), new LanguageDescriptor("typescript", "TypeScript")]);
         stack.GetInitTemplateAsync(Arg.Any<ProjectInitContext>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<string?>(TemplateFixtures.InitProjectTemplateIdentity));
-        stack.GetProjectAttributesAsync(Arg.Any<WorkingDirectory>(), Arg.Any<CancellationToken>())
+        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>([]));
         using TempDirectory templates = new PhysicalFileSystem().CreateTempDirectory();
         string package = TemplateFixtures.WriteInitProjectPackage(templates.Path, language: "TypeScript");

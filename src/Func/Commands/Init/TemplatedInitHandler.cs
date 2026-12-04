@@ -68,7 +68,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         IEnumerable<KeyValuePair<string, string>> attributes;
         try
         {
-            attributes = await resolution.Stack.GetProjectAttributesAsync(request.WorkingDirectory, cancellationToken);
+            attributes = await resolution.Stack.GetProjectAttributesAsync(request.WorkingDirectory.Info, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

@@ -2,8 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
-using Azure.Functions.Cli.Common;
-
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
 
 public sealed class NodeProjectStackAttributeTests : IDisposable
@@ -39,7 +37,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         File.WriteAllText(Path.Combine(_directory, "package.json"), json);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.GetProjectAttributesAsync(
-            WorkingDirectory.FromExplicit(_directory), TestContext.Current.CancellationToken);
+            new DirectoryInfo(_directory), TestContext.Current.CancellationToken);
 
         if (model is null)
         {
@@ -54,7 +52,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
     [Fact]
     public async Task GetProjectAttributesAsync_RechecksFilesAfterModelChanges()
     {
-        var directory = WorkingDirectory.FromExplicit(_directory);
+        DirectoryInfo directory = new(_directory);
         string package = Path.Combine(_directory, "package.json");
         File.WriteAllText(package, """{"dependencies":{"@azure/functions":"^4.0.0"}}""");
 
@@ -82,7 +80,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         File.WriteAllText(Path.Combine(_directory, "package.json"), package);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.GetProjectAttributesAsync(
-            WorkingDirectory.FromExplicit(_directory), TestContext.Current.CancellationToken);
+            new DirectoryInfo(_directory), TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
     }
@@ -96,7 +94,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         File.WriteAllText(Path.Combine(_directory, "package.json"), package);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.GetProjectAttributesAsync(
-            WorkingDirectory.FromExplicit(_directory), TestContext.Current.CancellationToken);
+            new DirectoryInfo(_directory), TestContext.Current.CancellationToken);
 
         attributes.Should().BeEquivalentTo(new Dictionary<string, string> { ["programmingModel"] = "v4" });
     }
@@ -105,7 +103,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
     public async Task GetProjectAttributesAsync_NewProject_ReturnsNoAttributes()
     {
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.GetProjectAttributesAsync(
-            WorkingDirectory.FromExplicit(Path.Combine(_directory, "new")), TestContext.Current.CancellationToken);
+            new DirectoryInfo(Path.Combine(_directory, "new")), TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
     }
@@ -116,7 +114,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         File.WriteAllText(Path.Combine(_directory, "package.json"), "not json");
 
         Func<Task> detect = () => _stack.GetProjectAttributesAsync(
-            WorkingDirectory.FromExplicit(_directory), TestContext.Current.CancellationToken).AsTask();
+            new DirectoryInfo(_directory), TestContext.Current.CancellationToken).AsTask();
 
         await detect.Should().ThrowAsync<JsonException>();
     }
@@ -129,6 +127,6 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => _stack.GetProjectAttributesAsync(
-            WorkingDirectory.FromExplicit(_directory), cancellation.Token).AsTask());
+            new DirectoryInfo(_directory), cancellation.Token).AsTask());
     }
 }

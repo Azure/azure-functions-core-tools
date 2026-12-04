@@ -3409,7 +3409,7 @@ public class InitCommandTests : IAsyncLifetime
             templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component]));
 
         result.Should().Be(0, _interaction.AllOutput);
-        stack.AttributeRequests.Should().ContainSingle().Which.Info.FullName.Should().Be(project);
+        stack.AttributeRequests.Should().ContainSingle().Which.FullName.Should().Be(project);
         using var config = JsonDocument.Parse(File.ReadAllText(Path.Combine(project, ".func", "config.json")));
         config.RootElement.GetProperty("stack").TryGetProperty("attributes", out _).Should().BeFalse();
     }
@@ -3542,7 +3542,7 @@ public class InitCommandTests : IAsyncLifetime
         int exitCode = await RunInitAsync(project, stack, "python", "python", force: force);
 
         exitCode.Should().Be(1);
-        stack.AttributeRequests.Should().ContainSingle().Which.Info.FullName.Should().Be(project);
+        stack.AttributeRequests.Should().ContainSingle().Which.FullName.Should().Be(project);
         File.ReadAllText(Path.Combine(project, "keep.txt")).Should().Be("keep");
         Directory.Exists(Path.Combine(project, ".func")).Should().BeFalse();
     }
@@ -3818,14 +3818,14 @@ public class InitCommandTests : IAsyncLifetime
         public bool UseDefaultTemplates { get; set; }
         public Func<ProjectInitContext, CancellationToken, ValueTask<string?>>? Selector { get; set; }
         public List<ProjectInitContext> Selections { get; } = [];
-        public List<WorkingDirectory> AttributeRequests { get; } = [];
+        public List<DirectoryInfo> AttributeRequests { get; } = [];
         public Func<CancellationToken, ValueTask<IReadOnlyDictionary<string, string>>>? AttributeSelector { get; set; }
 
         public ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
-            WorkingDirectory workingDirectory, CancellationToken cancellationToken = default)
+            DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            AttributeRequests.Add(workingDirectory);
+            AttributeRequests.Add(projectDirectory);
             return AttributeSelector is null
                 ? new(attributes ?? ReadOnlyDictionary<string, string>.Empty)
                 : GetAttributesAsync(cancellationToken);
