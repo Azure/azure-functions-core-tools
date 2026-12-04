@@ -1,0 +1,35 @@
+name: Public API promotion tests
+
+on:
+  pull_request:
+    paths:
+      - eng/scripts/mark-api-shipped.ps1
+      - test/Engineering/PublicApiPromotion.Tests.ps1
+      - .github/workflows/public-api-promotion-tests.yml
+  push:
+    branches:
+      - vnext
+    paths:
+      - eng/scripts/mark-api-shipped.ps1
+      - test/Engineering/PublicApiPromotion.Tests.ps1
+      - .github/workflows/public-api-promotion-tests.yml
+
+permissions:
+  contents: read
+
+jobs:
+  public-api-promotion:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - macos-latest
+          - ubuntu-latest
+          - windows-latest
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate public API promotion
+        shell: pwsh
+        run: ./test/Engineering/PublicApiPromotion.Tests.ps1
