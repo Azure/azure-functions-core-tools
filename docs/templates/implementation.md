@@ -131,7 +131,6 @@ This order is a delivery plan, not a mandate for a large framework or a complete
 
 - **Per-action results (#6002/#6008):** once the dispatcher returns individual results, include each action's outcome
   in JSON and identify the action that failed or threw.
-- **Run-script opt-in (#6054/#6088):** ordinary interactive `func new` uses the dispatcher's prompt policy, defaulting to no. JSON mode, `--non-interactive`, and unavailable interactive consoles use `AllowRunScripts.No`. A public `--allow-scripts` opt-in remains future work.
 
 ## Stack template selection
 

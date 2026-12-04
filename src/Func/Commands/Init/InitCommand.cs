@@ -45,12 +45,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             "before scaffolding the new project."
     };
 
-    public Option<AllowRunScripts?> AllowScriptsOption { get; } = new("--allow-scripts")
-    {
-        Description = "Allow template scripts: yes runs without asking, no skips, prompt asks before each script. " +
-            "Defaults to prompt on interactive consoles and no otherwise.",
-        HelpName = "yes|no|prompt",
-    };
+    public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
 
     private readonly InitWorkflow _workflow;
     private readonly TemplatedInitHandler _templatedInit;
@@ -98,7 +93,6 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         Options.Add(NameOption);
         Options.Add(LanguageOption);
         Options.Add(ForceOption);
-        AllowScriptsOption.AcceptOnlyFromAmong("yes", "no", "prompt");
         Options.Add(AllowScriptsOption);
     }
 

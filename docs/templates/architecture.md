@@ -312,7 +312,7 @@ primary outputs are used only when `files` is absent or blank. It also supplies 
 (`B17581D1-C5C9-4489-8F0A-004BE667B814`), declared by its bundled trigger templates, which runs `dotnet add` with
 `dotnet new` target discovery. The dispatcher runs during `func init` and, after creating the item, during `func new`.
 
-`func init --allow-scripts yes|no|prompt` sets the `AllowRunScripts` policy described above for 'Run script' post-actions. Omitting it preserves the console-dependent default above. The option is CLI-owned, not a template parameter. It applies to both creation and adoption templates, including missing-language completion; configuration-only adoption runs no post-actions.
+`func init --allow-scripts yes|no|prompt` and `func new --allow-scripts yes|no|prompt` set the `AllowRunScripts` policy described above for 'Run script' post-actions. Omitting it preserves the console-dependent default above. `func new` treats `--non-interactive` and `--format json` as unable to prompt, so `prompt` (or no option) declines there. The option is CLI-owned, not a template parameter. For `func init`, it applies to both creation and adoption templates, including missing-language completion; configuration-only adoption runs no post-actions.
 
 See [workload authoring](../building-a-workload.md#template-post-actions) for registration, context, reporting, and lifetime details.
 
@@ -360,8 +360,8 @@ The implemented `func new` path adds a function to an existing, initialized Func
 `project.Language`, or the stack's language when the project language is null and that stack declares exactly one
 supported language. If no effective language is known, it fails without selecting a template.
 
-The command surface is `func new [template] [path]` with `--name`, `--force`, `--non-interactive`, `--list`, and
-`--format`; it has no `--template`/`-t`, `--path`, `--output`, or public dry-run. The template is named only by the
+The command surface is `func new [template] [path]` with `--name`, `--force`, `--non-interactive`, `--allow-scripts`,
+`--list`, and `--format`; it has no `--template`/`-t`, `--path`, `--output`, or public dry-run. The template is named only by the
 positional argument, which leaves `--template` and `-t` free for template-defined options. A token that looks like a
 path (`.`, `..`, rooted, or containing a separator) or starts with `-` is never read as the template, so
 `func new ./app` still sets only the path; a bare project name must follow a template (`func new httptrigger app`). It

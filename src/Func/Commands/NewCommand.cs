@@ -56,6 +56,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         Description = "Refuse to prompt.",
     };
 
+    public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
+
     public Option<bool> ListOption { get; } = new("--list", "-l")
     {
         Description = "List available templates (temporarily unavailable).",
@@ -92,6 +94,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         Options.Add(NameOption);
         Options.Add(ForceOption);
         Options.Add(NonInteractiveOption);
+        Options.Add(AllowScriptsOption);
         Options.Add(ListOption);
         Options.Add(FormatOption);
     }
@@ -251,7 +254,13 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         {
             // TODO: include per-action results, and name the action that failed or threw, once PostActionDispatcher
             // returns them; it returns only one PostActionExecutionStatus today.
-            // TODO (#6054/#6088): support an explicit --allow-scripts opt-in.
+            // A prompt policy declines instead of asking when this run may not prompt.
+            AllowRunScripts allowRunScripts = parseResult.GetValue(AllowScriptsOption) ?? AllowRunScripts.Prompt;
+            if (allowRunScripts == AllowRunScripts.Prompt && !canPrompt)
+            {
+                allowRunScripts = AllowRunScripts.No;
+            }
+
             string? postActionError = null;
             Exception? postActionException = null;
             try
@@ -260,7 +269,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                     template,
                     result,
                     isDryRun: false,
-                    allowRunScripts: canPrompt ? AllowRunScripts.Prompt : AllowRunScripts.No,
+                    allowRunScripts,
                     cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException

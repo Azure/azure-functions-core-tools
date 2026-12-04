@@ -4,6 +4,7 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Commands.Templating;
 
@@ -195,6 +196,21 @@ internal abstract class TemplateCommand : FuncCliCommand
             .Where(index => parseResult.Tokens[index] is var token
                 && !consumed.Contains(token)
                 && !(token.Type == TokenType.Option && consumedOptionNames.Contains(token.Value)));
+    }
+
+    /// <summary>
+    /// Creates the <c>--allow-scripts</c> option that sets the consent policy for template 'Run script' post actions.
+    /// </summary>
+    protected static Option<AllowRunScripts?> CreateAllowScriptsOption()
+    {
+        Option<AllowRunScripts?> option = new("--allow-scripts")
+        {
+            Description = "Allow template scripts: yes runs without asking, no skips, prompt asks before each script. " +
+                "Defaults to prompt on interactive consoles and no otherwise.",
+            HelpName = "yes|no|prompt",
+        };
+        option.AcceptOnlyFromAmong("yes", "no", "prompt");
+        return option;
     }
 
     /// <summary>

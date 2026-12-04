@@ -5,7 +5,7 @@ Navigation gateway, not a competing specification. Start with [Templates Archite
 ## Current behavior
 
 [NewCommand](../src/Func/Commands/NewCommand.cs) takes positional `[template] [path]`, `--name` / `-n`, `--force`,
-`--non-interactive`, `--list` / `-l`, and `--format`, plus inherited/global options. It has no `--template` / `-t`
+`--non-interactive`, `--allow-scripts`, `--list` / `-l`, and `--format`, plus inherited/global options. It has no `--template` / `-t`
 (templates may define those), `--path`, `--output` or public dry-run. It creates functions from installed item
 templates in an initialized project; `--list` remains unavailable.
 

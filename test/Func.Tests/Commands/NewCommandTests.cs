@@ -909,6 +909,9 @@ public sealed class NewCommandTests : IDisposable
     [Theory]
     [InlineData("--non-interactive")]
     [InlineData("--format", "json")]
+    [InlineData("--allow-scripts", "no")]
+    [InlineData("--allow-scripts", "prompt", "--non-interactive")]
+    [InlineData("--allow-scripts", "prompt", "--format", "json")]
     public async Task RunScript_NonPromptingOptionsDeclineEvenOnInteractiveConsole(params string[] options)
     {
         Guid actionId = PostActionDispatcher.RunScriptActionId;
@@ -932,6 +935,50 @@ public sealed class NewCommandTests : IDisposable
             using var document = JsonDocument.Parse(json);
             document.RootElement.GetProperty("post_action_status").GetString().Should().Be("cancelled");
         }
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("--non-interactive")]
+    [InlineData("--format", "json")]
+    public async Task RunScript_AllowScriptsYes_RunsWithoutPrompting(params string[] options)
+    {
+        Guid actionId = PostActionDispatcher.RunScriptActionId;
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: actionId);
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+        ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds: true);
+        processor.Id.Returns(actionId);
+        NewCommand command = CreateCommand(interaction, CreatePostActionTemplaterFactory(processor, interaction));
+
+        int exitCode = await RunTemplateAsync(command, "http", ["--name", "Orders", "--allow-scripts", "yes", .. options]);
+
+        exitCode.Should().Be(0, interaction.AllOutput);
+        interaction.Lines.Should().NotContain(line => line.StartsWith("CONFIRM:", StringComparison.Ordinal));
+        await processor.Received(1).ProcessAsync(
+            Arg.Is<EnginePostActionContext>(context => context.Action.ActionId == actionId),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("--allow-scripts")]
+    [InlineData("--allow-scripts=maybe")]
+    public async Task InvalidAllowScripts_RejectsBeforeCreatingFunction(string option)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        NewCommand command = CreateCommand();
+        ParseResult result = command.Parse(["http", _project, "--name", "Orders", option], _parserConfiguration);
+
+        int exitCode = await result.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
+
+        result.Errors.Should().NotBeEmpty();
+        exitCode.Should().NotBe(0);
+        AssertOnlyProjectConfig();
     }
 
     private NewCommand CreateCommand(IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
