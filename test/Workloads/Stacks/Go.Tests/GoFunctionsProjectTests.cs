@@ -4,6 +4,8 @@
 using System.Diagnostics;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workers;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.Go.Tests;
 
@@ -247,7 +249,11 @@ public class GoFunctionsProjectTests : IDisposable
         };
 
     private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false, bool offline = false)
-        => new(_projectDir, "go", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    {
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("go");
+        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    }
 
     private sealed class CapturingReporter : IFunctionsReporter
     {

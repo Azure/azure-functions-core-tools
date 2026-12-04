@@ -3,6 +3,8 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workers;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.Python.Tests;
 
@@ -384,10 +386,11 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     private FunctionsProjectHostRunContext CreateContext(bool offline = false)
-        => new(_projectDir, "python", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["FUNCTIONS_WORKER_RUNTIME"] = "python",
-        }, offline: offline);
+    {
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("python");
+        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), offline: offline);
+    }
 
     private sealed class CapturingReporter : IFunctionsReporter
     {
