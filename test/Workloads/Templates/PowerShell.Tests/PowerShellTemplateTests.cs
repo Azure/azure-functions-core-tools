@@ -78,7 +78,8 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         }
 
         GetGeneratedFiles(output).Should().BeEquivalentTo(expectedFiles);
-        File.ReadAllLines(Path.Combine(output, ".funcignore")).Should().Contain("local.settings.json");
+        File.ReadAllLines(Path.Combine(output, ".funcignore")).Should().Contain(
+            ["local.settings.json", "__blobstorage__/", "__queuestorage__/", "__azurite_db*__.json"]);
         File.ReadAllText(Path.Combine(output, "profile.ps1")).Should().ContainAll(
             "$env:MSI_SECRET", "Disable-AzContextAutosave -Scope Process", "Connect-AzAccount -Identity");
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("host.json");
