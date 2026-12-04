@@ -84,6 +84,9 @@ The Node detector rereads `package.json` on each call and derives `programmingMo
 default. Workload additions require only conservative detection and template declarations; the CLI never interprets
 stack IDs or attribute meanings. `--model` is not added.
 
+Both Node Timer item templates require `programmingModel: "v4"`. Their constraints use the facts from
+`NodeProjectStack.GetProjectAttributesAsync`; no separate project detector or initializer defaults are added.
+
 The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter;
 `func new` binds them like any other template-owned option, but Python item creation is not yet qualified.
 
