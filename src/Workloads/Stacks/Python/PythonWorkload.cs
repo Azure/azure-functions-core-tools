@@ -22,6 +22,11 @@ public sealed class PythonWorkload(StackDescriptor descriptor) : Workload
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
-        builder.AddProjectFactory(new PythonProjectFactory(_stack));
+        builder.Services.AddSingleton<UvLocator>();
+        builder.Services.AddSingleton<PythonProcessRunner>();
+        builder.Services.AddSingleton<PythonSupportedVersions>();
+        builder.Services.AddSingleton<IUvSyncRunner, UvSyncRunner>();
+        builder.AddProjectFactory<PythonProjectFactory>();
+        builder.AddTemplateComponent<PythonRestorePostActionProcessor>();
     }
 }

@@ -42,6 +42,9 @@ public class PythonWorkloadTests
 
         new PythonWorkload(Stack.Descriptor).Configure(builder);
 
-        builder.Received(1).AddProjectFactory(Arg.Any<PythonProjectFactory>());
+        builder.Received(1).AddProjectFactory<PythonProjectFactory>();
+        builder.Received(1).AddTemplateComponent<PythonRestorePostActionProcessor>();
+        using ServiceProvider provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IUvSyncRunner>().Should().BeOfType<UvSyncRunner>();
     }
 }
