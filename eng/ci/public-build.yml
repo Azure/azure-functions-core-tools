@@ -57,6 +57,7 @@ extends:
           parameters:
             projects: Azure.Functions.Cli.slnx
             sign: false
+            build_args: -p:PublishTelemetryUploader=false
 
         - template: /eng/ci/templates/jobs/e2e-dotnet-windows.yml@self
 

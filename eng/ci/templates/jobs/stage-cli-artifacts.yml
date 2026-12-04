@@ -39,8 +39,22 @@ jobs:
       itemPattern: |
         **/func
         **/func.exe
+        **/func-telemetry
+        **/func-telemetry.exe
         **/install.ps1
         **/install.sh
+    - input: pipelineArtifact
+      targetPath: $(drop_path)
+      artifactName: drop_telemetry_linux
+      itemPattern: '**/linux-*/func-telemetry'
+    - input: pipelineArtifact
+      targetPath: $(drop_path)
+      artifactName: drop_telemetry_windows
+      itemPattern: '**/win-*/func-telemetry.exe'
+    - input: pipelineArtifact
+      targetPath: $(drop_path)
+      artifactName: drop_telemetry_macos
+      itemPattern: '**/osx-*/func-telemetry'
     - ${{ if eq(parameters.includeNpmPackage, true) }}:
       - input: pipelineArtifact
         targetPath: $(drop_path)/npm
@@ -66,6 +80,7 @@ jobs:
           folderPath: $(drop_path)
           signPatterns: |
             **/win-*/func.exe
+            **/win-*/func-telemetry.exe
             install.ps1
 
       - task: CopyFiles@2
@@ -133,7 +148,8 @@ jobs:
 
             $source = Get-Item "$dropDir/func"
             chmod +x "$dropDir/func"
-            tar -czf $archivePath -C $dropDir func
+            chmod +x "$dropDir/func-telemetry"
+            tar -czf $archivePath -C $dropDir func func-telemetry
             $archive = Get-Item $archivePath
 
             [PSCustomObject]@{ File = $source.Name; 'Size (MB)' = '{0:N2}' -f ($source.Length / 1MB) },
@@ -149,7 +165,8 @@ jobs:
             New-Item -ItemType Directory -Path '$(release_path)' -Force | Out-Null
 
             $source = Get-Item "$dropDir/func.exe"
-            Compress-Archive -Path $source.FullName -DestinationPath $archivePath
+            $uploader = Get-Item "$dropDir/func-telemetry.exe"
+            Compress-Archive -Path $source.FullName, $uploader.FullName -DestinationPath $archivePath
             $archive = Get-Item $archivePath
 
             [PSCustomObject]@{ File = $source.Name; 'Size (MB)' = '{0:N2}' -f ($source.Length / 1MB) },

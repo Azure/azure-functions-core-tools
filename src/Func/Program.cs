@@ -60,80 +60,109 @@ int exitCode = 0;
 string commandName = "unknown";
 
 FuncAliasNudge? aliasNudge = null;
-using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
+Activity? activity = null;
+CliTelemetryManager? telemetryManager = null;
+TelemetryUploaderLauncher? telemetryUploader = null;
+FuncRootCommand? rootCommand = null;
+ParseResult? commandParseResult = null;
+IHost? host = null;
+try
 {
-    FuncRootCommand? rootCommand = null;
-    ParseResult? commandParseResult = null;
+    host = await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
+    telemetryManager = host.Services.GetRequiredService<CliTelemetryManager>();
+    telemetryUploader = host.Services.GetRequiredService<TelemetryUploaderLauncher>();
     try
     {
-        using IHost host = await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
-        await host.StartAsync(cts.Token);
+        telemetryManager.Initialize();
+    }
+    catch (Exception)
+    {
+        // Telemetry is best effort and must not change CLI behavior.
+        telemetryManager.Shutdown();
+        telemetryManager = null;
+        telemetryUploader = null;
+    }
 
-        // Capture nudge before host disposal so it can run after the
-        // version notice. Its dependencies (interaction, version
-        // provider) are stateless singletons that outlive the host.
-        aliasNudge = host.Services.GetRequiredService<FuncAliasNudge>();
+    activity = CliTelemetry.Trace.StartCommandActivity();
+    await host.StartAsync(cts.Token);
 
-        rootCommand = Parser.CreateCommand(host.Services);
-        string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
+    // Capture nudge before host disposal so it can run after the
+    // version notice. Its dependencies (interaction, version
+    // provider) are stateless singletons that outlive the host.
+    aliasNudge = host.Services.GetRequiredService<FuncAliasNudge>();
 
-        // Disable POSIX bundling so single-dash typos like `-name` surface as unrecognized options.
-        var parserConfiguration = new ParserConfiguration { EnablePosixBundling = false };
-        commandParseResult = rootCommand.Parse(normalizedArgs, parserConfiguration);
-        commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
-        allowAdvisories = !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
-            && !SetupCommand.ShouldSuppressAdvisories(commandParseResult);
-        if (allowAdvisories)
+    rootCommand = Parser.CreateCommand(host.Services);
+    string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
+
+    // Disable POSIX bundling so single-dash typos like `-name` surface as unrecognized options.
+    var parserConfiguration = new ParserConfiguration { EnablePosixBundling = false };
+    commandParseResult = rootCommand.Parse(normalizedArgs, parserConfiguration);
+    commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
+    allowAdvisories = !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
+        && !SetupCommand.ShouldSuppressAdvisories(commandParseResult);
+    if (allowAdvisories)
+    {
+        versionCheckTask = VersionChecker.CheckForUpdateAsync(cts.Token);
+    }
+
+    activity?.SetCommandName(commandName);
+
+    IFirstRunCoordinator firstRunCoordinator = host.Services.GetRequiredService<IFirstRunCoordinator>();
+    int? firstRunExitCode = await firstRunCoordinator.EnsureFirstRunPromptedAsync(commandName, commandParseResult, cts.Token);
+    if (firstRunExitCode is int firstRunResult)
+    {
+        exitCode = firstRunResult;
+    }
+    else
+    {
+        var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
+        bool ownsTerminal = commandParseResult.CommandResult.Command is StartCommand startCommand
+            && startCommand.UsesFullScreen(commandParseResult);
+        if (ownsTerminal)
         {
-            versionCheckTask = VersionChecker.CheckForUpdateAsync(cts.Token);
+            config.ProcessTerminationTimeout = null;
         }
 
-        activity?.SetCommandName(commandName);
-
-        IFirstRunCoordinator firstRunCoordinator = host.Services.GetRequiredService<IFirstRunCoordinator>();
-        int? firstRunExitCode = await firstRunCoordinator.EnsureFirstRunPromptedAsync(commandName, commandParseResult, cts.Token);
-        if (firstRunExitCode is int firstRunResult)
-        {
-            exitCode = firstRunResult;
-        }
-        else
-        {
-            var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
-            bool ownsTerminal = commandParseResult.CommandResult.Command is StartCommand startCommand
-                && startCommand.UsesFullScreen(commandParseResult);
-            if (ownsTerminal)
+        using PosixSignalRegistration? termination = ownsTerminal
+            ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
             {
-                config.ProcessTerminationTimeout = null;
-            }
-
-            using PosixSignalRegistration? termination = ownsTerminal
-                ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
-                {
-                    context.Cancel = true;
-                    interrupts.RequestStop(143);
-                })
-                : null;
-            exitCode = await commandParseResult.InvokeAsync(config, cts.Token);
-        }
+                context.Cancel = true;
+                interrupts.RequestStop(143);
+            })
+            : null;
+        exitCode = await commandParseResult.InvokeAsync(config, cts.Token);
     }
-    catch (OperationCanceledException)
+}
+catch (OperationCanceledException)
+{
+    // SIGINT — not a failure to record on the activity.
+    exitCode = 130;
+}
+catch (GracefulException ex)
+{
+    activity?.Fail(ex);
+    interaction.WriteError(ex.Message);
+
+    if (ex.VerboseMessage is not null
+        && rootCommand is not null
+        && commandParseResult?.GetValue(rootCommand.VerboseOption) is true)
     {
-        // SIGINT — not a failure to record on the activity.
-        exitCode = 130;
+        interaction.WriteHint(ex.VerboseMessage);
     }
-    catch (GracefulException ex)
+
+    exitCode = 1;
+}
+catch (Exception ex)
+{
+    activity?.Fail(ex);
+    unexpectedErrors.Report(ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
+    exitCode = 1;
+}
+finally
+{
+    try
     {
-        activity?.Fail(ex);
-        interaction.WriteError(ex.Message);
-
-        if (ex.VerboseMessage is not null
-            && rootCommand is not null
-            && commandParseResult?.GetValue(rootCommand.VerboseOption) is true)
-        {
-            interaction.WriteHint(ex.VerboseMessage);
-        }
-
-        exitCode = 1;
+        host?.Dispose();
     }
     catch (Exception ex)
     {
@@ -141,12 +170,26 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         unexpectedErrors.Report(ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
         exitCode = 1;
     }
-    finally
+
+    stopwatch.Stop();
+    CliTelemetry.Metric.RecordCommand(commandName, exitCode, stopwatch.ElapsedMilliseconds);
+    activity?.Dispose();
+
+    try
     {
-        stopwatch.Stop();
-        CliTelemetry.Metric.RecordCommand(commandName, exitCode, stopwatch.ElapsedMilliseconds);
+        bool shouldLaunchUploader = telemetryManager?.HasAzureMonitor is true;
+        telemetryManager?.Persist();
+        telemetryManager?.Shutdown();
+        if (shouldLaunchUploader)
+        {
+            telemetryUploader?.EnsureRunning();
+        }
     }
-} // activity disposed (and stopped) here, before host shutdown flushes
+    catch (Exception)
+    {
+        // Telemetry is best effort and must not change CLI behavior.
+    }
+}
 
 // Skip trailing advisories for check/JSON setup, including after failures.
 // Other commands retain the bounded version notice unless cancelled.
@@ -156,9 +199,6 @@ if (allowAdvisories && exitCode != 130)
     aliasNudge?.TryPrint(exitCode, commandName);
 }
 
-// Container disposal (triggered by `using var host` going out of scope)
-// disposes the OTel providers, which flushes pending telemetry. No explicit
-// flush needed here.
 return exitCode;
 
 /// <summary>

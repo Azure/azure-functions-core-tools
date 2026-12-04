@@ -30,12 +30,6 @@ internal static class CliTelemetry
     /// </summary>
     public const string SourceName = "azure.functions.cli";
 
-    /// <summary>
-    /// Sentinel value used in dev/local builds where the real instrumentation
-    /// key has not been injected via the build-time attribute.
-    /// </summary>
-    private const string EmptyInstrumentationKey = "00000000-0000-0000-0000-000000000000";
-
     public static readonly string CliVersion = ResolveCliVersion();
 
     public static readonly ActivitySource Trace = new(SourceName, CliVersion);
@@ -65,7 +59,7 @@ internal static class CliTelemetry
     /// </summary>
     public static ResourceBuilder CreateResourceBuilder()
     {
-        return ResourceBuilder.CreateDefault()
+        return ResourceBuilder.CreateEmpty()
             .AddService(serviceName: SourceName, serviceVersion: CliVersion)
             .AddAttributes(GetResourceAttributes());
     }
@@ -81,9 +75,6 @@ internal static class CliTelemetry
             .AddService(serviceName: SourceName, serviceVersion: CliVersion)
             .AddAttributes(GetResourceAttributes());
     }
-
-    private static readonly HashSet<string> _optOutFalseSentinels =
-        [with(StringComparer.OrdinalIgnoreCase), "no", "n", "0", "false", "off"];
 
     /// <summary>
     /// Returns the Azure Monitor connection string when telemetry is
@@ -105,33 +96,7 @@ internal static class CliTelemetry
     internal static bool TryGetConnectionString(
         string? key, string? optOutValue, string? legacyOptOutValue, [NotNullWhen(true)] out string? connectionString)
     {
-        connectionString = null;
-
-        if (string.IsNullOrEmpty(key) || key == EmptyInstrumentationKey)
-        {
-            return false;
-        }
-
-        if (IsOptedOut(optOutValue) || IsOptedOut(legacyOptOutValue))
-        {
-            return false;
-        }
-
-        connectionString = $"InstrumentationKey={key}";
-        return true;
-    }
-
-    private static bool IsOptedOut(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return false;
-        }
-
-        // Explicit "off" sentinels mean the user has not opted out;
-        // anything else (including unrecognized values) is treated as
-        // opt-out, so we fail safe toward not collecting telemetry.
-        return !_optOutFalseSentinels.Contains(value.Trim());
+        return TelemetryConfiguration.TryGetConnectionString(key, optOutValue, legacyOptOutValue, out connectionString);
     }
 
     private static string ResolveCliVersion()
