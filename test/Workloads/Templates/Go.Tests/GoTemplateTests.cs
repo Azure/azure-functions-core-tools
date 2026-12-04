@@ -176,9 +176,9 @@ public sealed class GoTemplateTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("blobtrigger", "Blob", "[]byte",
+    [InlineData("blobtrigger", "Blob", "client *blob.Client",
         "sdk.WithPath(\"samples-workitems/{name}\")", "sdk.WithConnection(\"AzureWebJobsStorage\")")]
-    [InlineData("eventgridblobtrigger", "Blob", "[]byte",
+    [InlineData("eventgridblobtrigger", "Blob", "client *blob.Client",
         "sdk.WithPath(\"samples-workitems/{name}\")", "sdk.WithConnection(\"AzureWebJobsStorage\")", "sdk.WithSource(\"EventGrid\")")]
     [InlineData("queuetrigger", "Queue", "bindings.QueueMessage",
         "sdk.WithQueueName(\"myqueue-items\")", "sdk.WithConnection(\"AzureWebJobsStorage\")")]
@@ -216,7 +216,16 @@ public sealed class GoTemplateTests : IAsyncLifetime
             source.Should().NotContain("sdk.WithSource(");
         }
 
-        source.Should().NotContainAny("triggers/blob", "azure-sdk-for-go");
+        string[] blobImports = ["\"github.com/azure/azure-functions-golang-worker/triggers/blob\"", "\"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/blob\""];
+        if (method == "Blob")
+        {
+            source.Should().ContainAll(blobImports);
+        }
+        else
+        {
+            source.Should().NotContainAny(blobImports);
+        }
+
         Directory.GetFiles(output).Select(Path.GetFileName).Should().Equal("Function1_Process_function.go");
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path).Should().Equal("Function1_Process_function.go");
         result.CreationResult.PostActions.Should().BeEmpty();
