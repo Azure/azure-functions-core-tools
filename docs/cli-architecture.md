@@ -100,9 +100,10 @@ cache format (version `2.0`), produced by scanning NuGet packages and indexing
 individual templates, and maps results to the package ID to install. A required
 name matches template names or short names, ignoring case; additional filters
 are deferred. It does not query NuGet search or use the
-install feed configuration. Until a Functions index is published there is no
-default URL; `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` selects the index, and search
-fails with guidance when it is unset.
+install feed configuration. Until a Functions index is published, search
+defaults to a temporary index checked into this repository
+(`eng/templates/search-index.json`); `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
+overrides it.
 Install delegates package storage and registration to the engine's managed
 provider through a source-aware installer that verifies archive integrity,
 package identity/version, and the `FuncTemplate` package type, without a
