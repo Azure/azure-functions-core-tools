@@ -68,7 +68,7 @@ Both Node Timer item templates require `programmingModel: "v4"`. Their constrain
 `NodeProjectStack.GetProjectAttributesAsync`.
 
 `PythonProjectStack.GetProjectAttributesAsync` detects `programmingModel: "v2"` for existing projects.
-Detection requires function_app.py, and no function.json in the project folder or its immediate subfolders; linked folders are skipped.
+Detection requires `function_app.py`, and no `function.json` in the project folder or its immediate subfolders; linked folders are skipped.
 Missing, unreadable or uncertain evidence leaves the attribute out. Facts are detected again for each template run
 and are never saved to `.func/config.json`. The Python Timer template requires v2 without an interpreter-version constraint.
 
