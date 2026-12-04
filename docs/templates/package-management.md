@@ -1,15 +1,15 @@
 # Template Package Management
 
-**Status:** Search, install, and uninstall are implemented in CLI v5. Search
+**Status:** Search, install, uninstall, list, and update are implemented in CLI v5. Search
 needs an explicitly configured index URL until the Functions template index is
 published. Acceptance criteria describe behavior to validate, not a claim of
 release qualification on every platform.
 
-`func templates` manages template NuGet packages independently of function
-generation. `func new` remains the command for adding a function, and `func init`
-remains the command for initializing a project. Package management does not
-require an initialized project, resolve project compatibility, or acquire
-workloads automatically.
+`func templates` searches a remote index, lists installed templates, and manages
+template NuGet packages independently of function generation. `func new`
+remains the command for adding a function, and `func init` remains the command
+for initializing a project. These commands do not require an initialized project,
+resolve project compatibility, or acquire workloads automatically.
 
 ## Command surface
 
@@ -17,10 +17,12 @@ workloads automatically.
 func templates search <name> [--format table|json]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
+func templates list [filter] [--format <table|default|json>]
+func templates update [<package-id>]
 ```
 
 The initial surface excludes folder and local archive installation, batch
-operations, package aliases, and advanced search. Package IDs identify
+install/uninstall operations, package aliases, and advanced search. Package IDs identify
 NuGet packages, not individual template identities or short names.
 
 ## Feed configuration
@@ -169,8 +171,9 @@ with an install hint. No matches produce a warning and exit code 0.
 `packageId`, plus `groupIdentity`, `author`, `description`, `packageVersion`,
 and `packageDescription` when the index provides them (null values are
 omitted); it is `[]` when nothing matches. `--format table` is the default; any
-other value is rejected by the parser. Search does not check project
-compatibility, filter by stack, or install packages.
+other value is rejected by the parser. JSON output suppresses CLI version and
+alias advisories. Search does not check project compatibility, filter by stack,
+or install packages.
 
 Missing or invalid configuration, HTTP failures, network failures, timeouts,
 and unsupported index content are user errors with guidance. URLs in the error
@@ -263,6 +266,70 @@ Uninstalling a managed package may reveal a template previously shadowed by
 that package. This command does not introduce a new duplicate-template or
 precedence policy.
 
+## List
+
+`func templates list` shows individual, non-hidden templates from managed
+packages and active workload roots, including both project and item templates.
+It sorts by template name and identity. The optional `filter` matches a
+case-insensitive substring of the template name or any short name; it does not
+match package IDs. Templates are listed without checking compatibility with a
+particular project. A package with no discovered templates contributes no rows.
+
+Discovery uses the local template engine and its cache; it may scan installed
+template contents but does not contact a template package feed or check for
+updates. The normal CLI version advisory is separate: for table output it may
+contact GitHub when the cached check is absent or expired. `--format json`
+suppresses that advisory to keep standard output valid JSON.
+
+The default format shows a table of template name, short names, language, stack,
+and type, using the same table presentation as `func workload list`. Pass
+`--format table` or `--format default` to select this output explicitly;
+`default` is an alias for `table`. An empty list or unmatched filter prints
+guidance. `--format json`
+emits an array with `name`, `identity`, and `shortNames`; `language`, `stack`,
+and `type` appear when present in the template metadata. An empty result is
+`[]`. `--format` accepts `table`, `default`, or `json`:
+
+```json
+[
+  {
+    "name": "Azure Functions HTTP trigger (C#)",
+    "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
+    "shortNames": ["httptrigger"],
+    "language": "C#",
+    "stack": "dotnet",
+    "type": "item"
+  }
+]
+```
+
+## Update
+
+`func templates update [<package-id>]` updates one installed managed NuGet
+package. Omit the ID to update all managed template packages; workload-provided
+templates are not targets. IDs are matched case-insensitively. An unknown ID is
+a user error; an empty managed inventory reports that no packages are installed.
+No initialized project or workload setup is required.
+
+Each package is checked against its recorded `NuGetSource`, not the current
+`FUNC_CLI_TEMPLATES_SOURCE`. The engine's installer chooses the latest listed
+stable version for an installed stable package, and includes prereleases when
+the installed version is a prerelease. It never downgrades a newer installed
+version. There is no `--prerelease` override, `--source`, or check-only mode.
+Use `install --prerelease` to opt a stable package into previews, or
+`install --version` for an exact version.
+
+The command reports updated, repaired, up-to-date, or failed as each package
+finishes. If an installed archive is missing, it first attempts to restore the
+recorded version from its recorded feed, then checks for updates. A failed repair,
+check, or update does not stop the remaining packages; any failure produces exit
+code 1. Cancellation stops processing, preserving results already reported.
+Updates use the engine's managed-provider update path. As with install
+replacement, a failed update can leave the prior version removed; no rollback
+is attempted. The failure message includes an install command pinned to the
+previously installed version and recorded `--source` so recovery does not
+resolve the same invalid replacement again.
+
 ## Engine boundary and failure safety
 
 Use the same func hive and DI-registered engine components as installed-template
@@ -278,8 +345,8 @@ with focused integration tests. Replacement removes the prior package before
 acquisition and verification, matching the engine's managed-provider semantics.
 Feed and version-resolution failures occur before replacement. Template
 operations do not coordinate concurrent CLI processes that share a func home,
-matching workload package operations. Avoid running template installs or
-uninstalls concurrently against the same home.
+matching workload package operations. Avoid running template installs,
+uninstalls, or updates concurrently against the same home.
 
 If replacement or cancellation fails after mutation begins, the previous
 package may already be removed. Report the failure; there is no recovery
@@ -295,6 +362,9 @@ and leave unexpected runtime failures distinguishable from user errors.
 Focused coverage must establish:
 
 - Command registration, help, input validation, and operation without a project.
+- Local template listing from managed packages and workloads, visibility,
+  name/short-name filtering, stable ordering, and table and JSON output
+  (including an empty array).
 - Dedicated template feed precedence and unchanged workload configuration.
 - Template search over a representative `2.0` index: package-ID mapping,
   matching, empty results, missing or invalid endpoint configuration,

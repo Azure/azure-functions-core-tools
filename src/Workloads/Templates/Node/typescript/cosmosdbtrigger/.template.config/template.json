@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Cosmos DB" ],
+  "identity": "Azure.Functions.Cli.Node.CosmosDBTrigger.TypeScript",
+  "groupIdentity": "Azure.Functions.Cli.Node.CosmosDBTrigger",
+  "name": "Azure Functions Cosmos DB trigger (TypeScript)",
+  "description": "An Azure Cosmos DB trigger that runs when documents change in a container.",
+  "shortName": "cosmosdbtrigger",
+  "tags": {
+    "language": "TypeScript",
+    "stack": "node",
+    "type": "item"
+  },
+  "sourceName": "CosmosDBFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "CosmosDBConnection",
+      "description": "The app setting that contains the Cosmos DB connection.",
+      "replaces": "ConnectionValue"
+    },
+    "DatabaseName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "databaseName",
+      "description": "The database that contains the monitored container.",
+      "replaces": "DatabaseNameValue"
+    },
+    "ContainerName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "containerName",
+      "description": "The container to monitor.",
+      "replaces": "ContainerNameValue"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "src/functions/CosmosDBFunction.ts" }
+  ]
+}

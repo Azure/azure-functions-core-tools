@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.CommandLine;
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
@@ -319,6 +320,54 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         context.State.HostRunContext!.EnvironmentVariables.ContainsKey("FUNCTIONS_ENABLE_DEBUGGER_WAIT").Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ParsedItems_ReachOnlyMatchingProjectWithoutEnteringEnvironment(bool offline, bool noBuild)
+    {
+        SetLocalSettings([]);
+        var command = new RootCommand();
+        var registry = new StartOptionRegistry(command);
+        var contributor = new FakeOptionContributor();
+        contributor.GetStartOptions(registry);
+        StartHostConfiguration configuration = contributor.Configure(command.Parse("--no-sync"));
+        var otherItems = new FunctionsProjectItems();
+        otherItems.Add<IFakePreparationOptions>(new FakePreparationOptions(false));
+        var configurations = new Dictionary<IProjectStack, StartHostConfiguration>(ReferenceEqualityComparer.Instance)
+        {
+            [contributor.Stack] = configuration,
+            [new TestProjectStack("other", "Other")] = new StartHostConfiguration { Items = otherItems },
+        };
+        var project = new FakeProject(_projectDir);
+        StartInitializationStepContext context = NewContext(project, stackConfigurations: configurations, offline: offline, noBuild: noBuild);
+
+        await NewStep().ExecuteAsync(context, CancellationToken.None);
+
+        project.ObservedContext!.Items.Get<IFakePreparationOptions>().NoSync.Should().BeTrue();
+        project.ObservedContext.Items.Get<string>("sync-mode").Should().Be("disabled");
+        project.ObservedContext.Items.Should().NotBeSameAs(configuration.Items);
+        project.ObservedContext.Offline.Should().Be(offline);
+        project.ObservedContext.SkipBuild.Should().Be(noBuild);
+        project.ObservedContext.EnvironmentVariables.Keys.Should().NotContain("--no-sync");
+    }
+
+    [Fact]
+    public async Task Items_ForNonMatchingStack_AreNotPassedToProject()
+    {
+        SetLocalSettings([]);
+        var items = new FunctionsProjectItems();
+        items.Add<IFakePreparationOptions>(new FakePreparationOptions(true));
+        var configurations = new Dictionary<IProjectStack, StartHostConfiguration>(ReferenceEqualityComparer.Instance)
+        {
+            [new TestProjectStack("other", "Other")] = new StartHostConfiguration { Items = items },
+        };
+        var project = new FakeProject(_projectDir);
+
+        await NewStep().ExecuteAsync(NewContext(project, stackConfigurations: configurations), CancellationToken.None);
+
+        project.ObservedContext!.Items.Should().BeEmpty();
+    }
+
     private string SetEncryptedLocalSettings(Dictionary<string, string> values)
     {
         string path = Path.Combine(_projectDir, CliConfigurationNames.LocalSettingsFileName);
@@ -342,13 +391,15 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         IStartInitializationRenderer? renderer = null,
         string? stepId = null,
         IReadOnlyDictionary<IProjectStack, StartHostConfiguration>? stackConfigurations = null,
-        bool demoMode = true)
+        bool demoMode = true,
+        bool offline = false,
+        bool noBuild = false)
     {
         var options = new StartCommandOptions(
             WorkingDirectory.FromExplicit(_projectDir),
             Port: null, Cors: [], CorsCredentials: false, Functions: [],
-            NoBuild: false, EnableAuth: false, RequestedProfileName: null, RequestedHostVersion: null,
-            Offline: false, OutputMode: OutputMode.Plain, NoTui: true, LogFilePath: null,
+            NoBuild: noBuild, EnableAuth: false, RequestedProfileName: null, RequestedHostVersion: null,
+            Offline: offline, OutputMode: OutputMode.Plain, NoTui: true, LogFilePath: null,
             DemoMode: demoMode, DemoFunctionCount: 0, DemoSpeedMultiplier: 0.001, DemoAutoExit: true,
             StackHostConfigurations: stackConfigurations);
 
@@ -377,6 +428,8 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     {
         public bool PrepareCalled { get; private set; }
 
+        public FunctionsProjectHostRunContext? ObservedContext { get; private set; }
+
         public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
 
         internal static IProjectStack NodeStack { get; } = new TestProjectStack("node", "Node.js");
@@ -390,7 +443,32 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         public override Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
         {
             PrepareCalled = true;
+            ObservedContext = context;
             return Task.CompletedTask;
+        }
+    }
+
+    private interface IFakePreparationOptions
+    {
+        public bool NoSync { get; }
+    }
+
+    private sealed record FakePreparationOptions(bool NoSync) : IFakePreparationOptions;
+
+    private sealed class FakeOptionContributor : IStartHostOptionContributor
+    {
+        private readonly Option<bool> _noSync = new("--no-sync");
+
+        public IProjectStack Stack => FakeProject.NodeStack;
+
+        public IReadOnlyList<Option> GetStartOptions(StartOptionRegistry registry) => [registry.GetOrAdd(_noSync)];
+
+        public StartHostConfiguration Configure(ParseResult parseResult)
+        {
+            var items = new FunctionsProjectItems();
+            items.Add<IFakePreparationOptions>(new FakePreparationOptions(parseResult.GetValue(_noSync)));
+            items.Add("sync-mode", "disabled");
+            return new StartHostConfiguration { Items = items };
         }
     }
 

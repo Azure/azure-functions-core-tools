@@ -42,15 +42,21 @@ internal sealed partial class DotNetSourceProject(WorkingDirectory workingDirect
 
         context.Reporter.ReportStatus(context.SkipBuild ? "Resolving .NET build output" : "Running dotnet build");
 
-        context.StartupDirectory = await BuildAndGetOutputDirectoryAsync(projectDir, targetName, context.SkipBuild, context.Reporter, cancellationToken);
+        context.StartupDirectory = await BuildAndGetOutputDirectoryAsync(projectDir, targetName, context.SkipBuild, context.Offline, context.Reporter, cancellationToken);
     }
 
-    private async Task<DirectoryInfo> BuildAndGetOutputDirectoryAsync(string projectDir, string targetName, bool requireAssemblyExists, IFunctionsReporter reporter, CancellationToken cancellationToken)
+    private async Task<DirectoryInfo> BuildAndGetOutputDirectoryAsync(string projectDir, string targetName, bool requireAssemblyExists, bool offline, IFunctionsReporter reporter, CancellationToken cancellationToken)
     {
         // Keep structured target results separate from console output so builds can stream diagnostics
         // while output-path lookups remain silent on success.
         string resultFile = Path.Combine(Path.GetTempPath(), $"func-dotnet-build-{Guid.NewGuid():N}.json");
         List<string> arguments = ["build", ProjectFilePath, $"--getTargetResult:{targetName}", $"--getResultOutputFile:{resultFile}"];
+
+        if (offline)
+        {
+            arguments.Add("--no-restore");
+        }
+
         object diagnosticGate = new();
         List<string> diagnostics = [];
         HashSet<string> seenDiagnostics = [];
@@ -130,6 +136,11 @@ internal sealed partial class DotNetSourceProject(WorkingDirectory workingDirect
                             : $"'dotnet build' failed (exit {ex.ExitCode}).";
                         message += " Run 'dotnet build' in the project folder for details.";
                     }
+                }
+
+                if (offline)
+                {
+                    message += " Restore the project dependencies before running with --offline, or remove --offline.";
                 }
 
                 throw new GracefulException(message, ex, isUserError: true);

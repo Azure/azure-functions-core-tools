@@ -141,7 +141,7 @@ public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
         action.ActionId.Returns(InstructionDisplayPostActionProcessor.ActionId);
 
         PostActionExecutionStatus status = await templater.ProcessPostActionsAsync(
-            Substitute.For<ITemplateInfo>(), CreateResult(action), isDryRun: false, TestContext.Current.CancellationToken);
+            Substitute.For<ITemplateInfo>(), CreateResult(action), isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Success);
         _interaction.Lines.Should().ContainSingle(line => line == "Manual instructions: Run restore");

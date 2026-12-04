@@ -1,0 +1,47 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Queue" ],
+  "identity": "Azure.Functions.Cli.Python.QueueTrigger.Python",
+  "name": "Azure Functions Queue trigger (Python)",
+  "description": "A Queue Storage trigger that runs when a message is added to a queue.",
+  "shortName": "queuetrigger",
+  "tags": {
+    "language": "Python",
+    "stack": "python",
+    "type": "item"
+  },
+  "symbols": {
+    "FunctionName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "pythonName",
+      "replaces": "FunctionName",
+      "fileRename": "FunctionName"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "AzureWebJobsStorage",
+      "description": "The app setting that contains the storage connection.",
+      "replaces": "ConnectionValue"
+    },
+    "QueueName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "myqueue-items",
+      "description": "The queue to monitor.",
+      "replaces": "QueueNameValue"
+    }
+  },
+  "forms": {
+    "pythonName": {
+      "identifier": "replace",
+      "pattern": "[^a-zA-Z0-9_]",
+      "replacement": "_"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "functions/function_FunctionName.py" }
+  ]
+}

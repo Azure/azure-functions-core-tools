@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.DotNet.Templates;
 using Microsoft.Extensions.DependencyInjection;
 
 [assembly: CliWorkload<Azure.Functions.Cli.Workloads.DotNet.DotNetWorkload>()]
@@ -21,7 +22,6 @@ public sealed class DotNetWorkload(StackDescriptor descriptor) : Workload
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddSingleton<IDotnetPathResolver, DotnetPathResolver>();
         builder.Services.AddSingleton<IDotnetCliRunner, DotnetCliRunner>();
-        builder.Services.AddSingleton<ITemplateHivePathProvider, TemplateHivePathProvider>();
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
         builder.Services.AddSingleton<IProjectInitializer, DotNetProjectInitializer>();

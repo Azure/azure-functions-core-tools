@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Event Grid" ],
+  "identity": "Azure.Functions.Cli.Node.EventGridTrigger.JavaScript",
+  "groupIdentity": "Azure.Functions.Cli.Node.EventGridTrigger",
+  "name": "Azure Functions Event Grid trigger (JavaScript)",
+  "description": "An Event Grid trigger that runs when an event is delivered.",
+  "shortName": "eventgridtrigger",
+  "tags": {
+    "language": "JavaScript",
+    "stack": "node",
+    "type": "item"
+  },
+  "sourceName": "EventGridFunction",
+  "primaryOutputs": [
+    { "path": "src/functions/EventGridFunction.js" }
+  ]
+}

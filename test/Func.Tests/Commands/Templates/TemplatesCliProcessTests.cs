@@ -4,6 +4,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -39,6 +40,197 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
         await AssertCliPackageAsync(home, "1.0.0", feed.Source, archive);
+        await File.WriteAllTextAsync(new CliConfigurationPathsOptions(home).VersionCachePath, "9999.0.0", TestContext.Current.CancellationToken);
+
+        var listed = await RunCliAsync(home, ["templates", "list", "--format", "json"]);
+
+        listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
+        using var document = JsonDocument.Parse(listed.StandardOutput);
+        var template = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+        template.GetProperty("name").GetString().Should().Be("Test");
+        template.GetProperty("identity").GetString().Should().Be("Test.1.0.0");
+        template.GetProperty("shortNames").EnumerateArray().Select(name => name.GetString()).Should().Equal("test");
+        template.GetProperty("type").GetString().Should().Be("item");
+        template.TryGetProperty("packageId", out _).Should().BeFalse();
+
+        var defaultTable = await RunCliAsync(home, ["templates", "list"]);
+        var explicitDefault = await RunCliAsync(home, ["templates", "list", "--format", "default"]);
+        var caseInsensitiveDefault = await RunCliAsync(home, ["templates", "list", "--format", "DEFAULT"]);
+        var explicitTable = await RunCliAsync(home, ["templates", "list", "--format", "table"]);
+
+        defaultTable.ExitCode.Should().Be(0, defaultTable.StandardOutput + defaultTable.StandardError);
+        defaultTable.StandardOutput.Should().Contain("Template").And.Contain("Short names").And.Contain("Test");
+        explicitDefault.ExitCode.Should().Be(0, explicitDefault.StandardOutput + explicitDefault.StandardError);
+        explicitDefault.StandardOutput.Should().Be(defaultTable.StandardOutput);
+        caseInsensitiveDefault.ExitCode.Should().Be(0, caseInsensitiveDefault.StandardOutput + caseInsensitiveDefault.StandardError);
+        caseInsensitiveDefault.StandardOutput.Should().Be(defaultTable.StandardOutput);
+        explicitTable.ExitCode.Should().Be(0, explicitTable.StandardOutput + explicitTable.StandardError);
+        explicitTable.StandardOutput.Should().Be(defaultTable.StandardOutput);
+
+        var filtered = await RunCliAsync(home, ["templates", "list", "TeS", "--format", "json"]);
+
+        filtered.ExitCode.Should().Be(0, filtered.StandardOutput + filtered.StandardError);
+        using var filteredDocument = JsonDocument.Parse(filtered.StandardOutput);
+        filteredDocument.RootElement.EnumerateArray().Should().ContainSingle()
+            .Which.GetProperty("identity").GetString().Should().Be("Test.1.0.0");
+
+        var unmatched = await RunCliAsync(home, ["templates", "list", "test.templates", "--format", "json"]);
+
+        unmatched.ExitCode.Should().Be(0, unmatched.StandardOutput + unmatched.StandardError);
+        unmatched.StandardOutput.Trim().Should().Be("[]");
+    }
+
+    [Fact]
+    public async Task List_EmptyHiveOutsideProjectEmitsJsonWithoutSetupOutput()
+    {
+        var result = await RunCliAsync(Path.Combine(_root, "empty-home"), ["templates", "list", "--format", "json"]);
+
+        result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
+        result.StandardOutput.Trim().Should().Be("[]");
+    }
+
+    [Fact]
+    public async Task List_HelpDescribesTableAndJsonFormats()
+    {
+        var result = await RunCliAsync(Path.Combine(_root, "help-home"), ["templates", "list", "--help"]);
+
+        result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
+        result.StandardOutput.Should().Contain("Output format: default (table) or json.").And.NotContain("plain");
+    }
+
+    [Theory]
+    [InlineData(true, "--format", "json")]
+    [InlineData(true, "--format=JSON")]
+    [InlineData(false)]
+    [InlineData(false, "--format=default")]
+    [InlineData(false, "--format=DEFAULT")]
+    [InlineData(false, "--format=table")]
+    [InlineData(false, "--format=TABLE")]
+    public async Task List_CachedVersionNoticeDoesNotCorruptJson(bool json, params string[] options)
+    {
+        const string cachedVersion = "9999.0.0";
+        string home = Path.Combine(_root, "advisory-home");
+        Directory.CreateDirectory(home);
+        CliConfigurationPathsOptions paths = new(home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, cachedVersion, TestContext.Current.CancellationToken);
+
+        var result = await RunCliAsync(home, ["templates", "list", .. options]);
+
+        result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
+        result.StandardError.Should().BeEmpty();
+        if (json)
+        {
+            result.StandardOutput.Should().NotContain("A newer version").And.NotContain(cachedVersion);
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            document.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
+            document.RootElement.GetArrayLength().Should().Be(0);
+        }
+        else
+        {
+            result.StandardOutput.Should().Contain("No templates found")
+                .And.Contain("A newer version").And.Contain(cachedVersion);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, "--format", "json")]
+    [InlineData(true, "--format=JSON")]
+    [InlineData(false)]
+    [InlineData(false, "--format=table")]
+    public async Task Search_CachedVersionNoticeDoesNotCorruptJson(bool json, params string[] options)
+    {
+        const string cachedVersion = "9999.0.0";
+        string home = Path.Combine(_root, "search-advisory-home");
+        Directory.CreateDirectory(home);
+        CliConfigurationPathsOptions paths = new(home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, cachedVersion, TestContext.Current.CancellationToken);
+        await using LoopbackTemplateFeed feed = new();
+        Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL"] = feed.SearchIndexUrl };
+
+        var result = await RunCliAsync(home, ["templates", "search", "TiMeR", .. options], environment);
+
+        result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
+        result.StandardError.Should().BeEmpty();
+        if (json)
+        {
+            result.StandardOutput.Should().NotContain("A newer version").And.NotContain(cachedVersion);
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            var template = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+            template.GetProperty("identity").GetString().Should().Be("Test.Timer");
+            template.GetProperty("packageId").GetString().Should().Be("test.templates");
+        }
+        else
+        {
+            result.StandardOutput.Should().Contain("Timer trigger").And.Contain("test.templates")
+                .And.Contain("A newer version").And.Contain(cachedVersion);
+        }
+    }
+
+    [Fact]
+    public async Task Search_JsonFailureSuppressesCachedVersionNotice()
+    {
+        const string cachedVersion = "9999.0.0";
+        string home = Path.Combine(_root, "search-failure-advisory-home");
+        Directory.CreateDirectory(home);
+        CliConfigurationPathsOptions paths = new(home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, cachedVersion, TestContext.Current.CancellationToken);
+        await using LoopbackTemplateFeed feed = new();
+        Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL"] = feed.SearchIndexUrl + "-missing" };
+
+        var result = await RunCliAsync(home, ["templates", "search", "timer", "--format=json"], environment);
+
+        result.ExitCode.Should().Be(1);
+        (result.StandardOutput + result.StandardError).Should().Contain("HTTP 404")
+            .And.NotContain("A newer version").And.NotContain(cachedVersion);
+    }
+
+    [Fact]
+    public async Task Update_UsesRecordedFeedReportsNoOpAndFailedReplacementWithoutRollback()
+    {
+        await using LoopbackTemplateFeed feed = new();
+        feed.Add("1.0.0", TemplatePackageArchives.MakeArchive());
+        byte[] replacement = TemplatePackageArchives.MakeArchive("2.0.0");
+        feed.Add("2.0.0", replacement);
+        feed.Add("4.0.0-preview.1", TemplatePackageArchives.MakeArchive("4.0.0-preview.1"));
+        string home = Path.Combine(_root, "update-home");
+        (await RunCliAsync(home, ["templates", "install", "test.templates", "--version", "1.0.0", "--source", feed.Source]))
+            .ExitCode.Should().Be(0);
+        Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SOURCE"] = CliProcessTestRunner.UnusedSource };
+
+        var updated = await RunCliAsync(home, ["templates", "update", "TEST.TEMPLATES"], environment);
+        var noOp = await RunCliAsync(home, ["templates", "update"], environment);
+
+        updated.ExitCode.Should().Be(0, updated.StandardOutput + updated.StandardError);
+        updated.StandardOutput.Should().Contain("Updated template package 'test.templates' from 1.0.0 to 2.0.0.");
+        noOp.ExitCode.Should().Be(0, noOp.StandardOutput + noOp.StandardError);
+        noOp.StandardOutput.Should().Contain("is up to date");
+        await AssertCliPackageAsync(home, "2.0.0", feed.Source, replacement);
+
+        var listed = await RunCliAsync(home, ["templates", "list", "--format", "json"]);
+
+        listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
+        using (var document = JsonDocument.Parse(listed.StandardOutput))
+        {
+            document.RootElement.EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("identity").GetString().Should().Be("Test.2.0.0");
+        }
+
+        feed.Add("3.0.0", TemplatePackageArchives.MakeArchive("3.0.0", types: "Other"));
+        var failed = await RunCliAsync(home, ["templates", "update"], environment);
+
+        failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
+        (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed")
+            .And.Contain("func templates install test.templates")
+            .And.Contain("--version 2.0.0")
+            .And.Contain(feed.Source);
+        using Templater templater = CreateFactory(home).Create(Context());
+        (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+
+        var recovered = await RunCliAsync(home,
+            ["templates", "install", "test.templates", "--version", "2.0.0", "--source", feed.Source], environment);
+
+        recovered.ExitCode.Should().Be(0, recovered.StandardOutput + recovered.StandardError);
+        await AssertCliPackageAsync(home, "2.0.0", feed.Source, replacement);
     }
 
     [Fact]
@@ -119,7 +311,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
     }
 
     /// <summary>
-    /// Serves one package's V3 service index, registration, and flat-container resources over loopback HTTP.
+    /// Serves a test package feed and template search index over loopback HTTP.
     /// </summary>
     private sealed class LoopbackTemplateFeed : IAsyncDisposable
     {
@@ -139,6 +331,8 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         }
 
         public string Source => _address + "index.json";
+
+        public string SearchIndexUrl => _address + "search.json";
 
         public void Add(string version, byte[] package)
         {
@@ -174,6 +368,12 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
                 {
                     return Encoding.UTF8.GetBytes(
                         $$"""{"version":"3.0.0","resources":[{"@id":"{{_address}}flat/","@type":"PackageBaseAddress/3.0.0"},{"@id":"{{_address}}registration/","@type":"RegistrationsBaseUrl/3.6.0"}]}""");
+                }
+
+                if (path == "/search.json")
+                {
+                    return Encoding.UTF8.GetBytes(
+                        """{"Version":"2.0","TemplatePackages":[{"Name":"test.templates","Version":"1.0.0","Templates":[{"Identity":"Test.Timer","Name":"Timer trigger","ShortNameList":["timer"]}]}]}""");
                 }
 
                 if (path == $"/registration/{PackageId}/index.json")

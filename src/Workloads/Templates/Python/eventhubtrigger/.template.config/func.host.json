@@ -1,0 +1,6 @@
+{
+  "symbolInfo": {
+    "Connection": { "longName": "connection" },
+    "EventHubName": { "longName": "event-hub-name" }
+  }
+}

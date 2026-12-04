@@ -40,6 +40,14 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         Options.Add(FormatOption);
     }
 
+    internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
+    {
+        ArgumentNullException.ThrowIfNull(parseResult);
+
+        return parseResult.CommandResult.Command is TemplatesSearchCommand search
+            && TemplatesCommand.IsJsonFormat(parseResult.GetResult(search.FormatOption));
+    }
+
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         bool json = parseResult.GetValue(FormatOption) == TemplatesSearchFormat.Json;

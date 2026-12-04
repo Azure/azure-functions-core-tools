@@ -62,7 +62,8 @@ internal class FuncTemplateEngineHost(
 
     private static Dictionary<string, string> CreateDefaults(TemplateEngineContext context)
     {
-        Dictionary<string, string> defaults = [with(StringComparer.Ordinal)];
+        // Attribute names are case-insensitive, so these defaults match parameter names ignoring case.
+        Dictionary<string, string> defaults = [with(StringComparer.OrdinalIgnoreCase)];
 
         if (context.Project is { } project)
         {
@@ -75,6 +76,11 @@ internal class FuncTemplateEngineHost(
             if (project.Language is not null)
             {
                 defaults[FuncTemplateEngineHostParameters.Language] = project.Language;
+            }
+
+            foreach ((string name, string value) in project.Attributes)
+            {
+                defaults[FuncTemplateEngineHostParameters.StackAttribute(name)] = value;
             }
         }
 

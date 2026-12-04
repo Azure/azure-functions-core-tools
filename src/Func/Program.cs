@@ -8,6 +8,7 @@ using Azure.Functions.Cli;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Commands.Start;
+using Azure.Functions.Cli.Commands.Templates;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
@@ -82,7 +83,9 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         commandParseResult = rootCommand.Parse(normalizedArgs, parserConfiguration);
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
         allowAdvisories = !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
-            && !SetupCommand.ShouldSuppressAdvisories(commandParseResult);
+            && !SetupCommand.ShouldSuppressAdvisories(commandParseResult)
+            && !TemplatesListCommand.ShouldSuppressAdvisories(commandParseResult)
+            && !TemplatesSearchCommand.ShouldSuppressAdvisories(commandParseResult);
         if (allowAdvisories)
         {
             versionCheckTask = VersionChecker.CheckForUpdateAsync(cts.Token);
@@ -148,7 +151,7 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     }
 } // activity disposed (and stopped) here, before host shutdown flushes
 
-// Skip trailing advisories for check/JSON setup, including after failures.
+// Skip trailing advisories for setup checks and machine-readable output, including after failures.
 // Other commands retain the bounded version notice unless cancelled.
 if (allowAdvisories && exitCode != 130)
 {

@@ -70,7 +70,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         var status = await templater.ProcessPostActionsAsync(
-            Template(stack, language), Result(), false, TestContext.Current.CancellationToken);
+            Template(stack, language), Result(), false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Success);
         node.Received(1).CanProcess(Arg.Is<PostActionSelectionContext>(context =>
@@ -100,7 +100,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         var status = await templater.ProcessPostActionsAsync(
-            Template(stack, language), Result(), false, TestContext.Current.CancellationToken);
+            Template(stack, language), Result(), false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.Received().WriteLine("Manual instructions: Complete this manually.");
@@ -127,7 +127,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         var status = await templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), Result(), false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), Result(), false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Success);
         await processor.Received(1).ProcessAsync(Arg.Any<PostActionContext>(), TestContext.Current.CancellationToken);
@@ -145,7 +145,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         var status = await templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), Result(), false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), Result(), false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.Received().WriteError(Arg.Is<string>(message =>
@@ -174,7 +174,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         var status = await templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), Result(), false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), Result(), false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         first.Received(sameInstance ? 2 : 1).CanProcess(Arg.Any<PostActionSelectionContext>());
@@ -212,7 +212,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         var status = await templater.ProcessPostActionsAsync(
-            Template(null, null), Result(), false, TestContext.Current.CancellationToken);
+            Template(null, null), Result(), false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Success);
         await core.Received(1).ProcessAsync(Arg.Any<EnginePostActionContext>(), TestContext.Current.CancellationToken);
@@ -238,7 +238,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         var status = await templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), Result(continueOnError), dryRun, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), Result(continueOnError), dryRun, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(expectedSuccess ? PostActionExecutionStatus.Success : PostActionExecutionStatus.Failure);
         await ineligible.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
@@ -267,7 +267,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         Func<Task> act = () => templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), Result(), false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), Result(), false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(exception);
         await first.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
@@ -302,7 +302,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         creation.PostActions.Returns([firstAction, nextAction]);
 
         var status = await templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), result, false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), result, false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.Received().WriteLine("Manual instructions: Complete this manually.");
@@ -326,7 +326,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         Func<Task> act = () => templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), Result(), false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), Result(), false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(exception);
     }
@@ -359,7 +359,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         processor.ProcessAsync(Arg.Do<PostActionContext>(context => captured = context), Arg.Any<CancellationToken>()).Returns(true);
 
         await templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), result, false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), result, false, allowRunScripts: null, TestContext.Current.CancellationToken);
         arguments["command"] = "changed";
         output.Path.Returns("changed");
         changes[0].TargetRelativePath.Returns("changed");
@@ -412,7 +412,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         processor.ProcessAsync(Arg.Do<PostActionContext>(context => captured = context), Arg.Any<CancellationToken>()).Returns(true);
 
         var status = await templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), result, false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), result, false, allowRunScripts: null, TestContext.Current.CancellationToken);
         changes[0].SourceRelativePath.Returns("./changed");
         changes[0].TargetRelativePath.Returns("changed");
 
@@ -444,7 +444,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         processor.ProcessAsync(Arg.Do<PostActionContext>(context => captured = context), Arg.Any<CancellationToken>()).Returns(true);
 
         var status = await templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), result, false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), result, false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Success);
         captured.Should().NotBeNull();
@@ -470,7 +470,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
 
         var status = await templater.ProcessPostActionsAsync(
-            Template("node", "TypeScript"), Result(), false, TestContext.Current.CancellationToken);
+            Template("node", "TypeScript"), Result(), false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Failure);
         _interaction.Received(1).WriteHint("Workload status");
@@ -527,7 +527,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         try
         {
             var status = await templater.ProcessPostActionsAsync(
-                Template("fixture", "Fixture"), result, false, TestContext.Current.CancellationToken);
+                Template("fixture", "Fixture"), result, false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
             status.Should().Be(PostActionExecutionStatus.Success);
             registration.Component.Should().BeAssignableTo<RestorePostAction>();

@@ -24,25 +24,38 @@ internal static class TemplateEngineExtensions
         /// <param name="template">The exact template that produced the creation result.</param>
         /// <param name="creationResult">The result of template creation or its dry run.</param>
         /// <param name="isDryRun">Whether to list actions without executing them.</param>
+        /// <param name="allowRunScripts">
+        /// Whether 'Run script' actions may execute; null prompts on interactive consoles and declines otherwise.
+        /// </param>
         /// <param name="cancellationToken">The cancellation token.</param>
         /// <returns>The post-action execution status.</returns>
         public Task<PostActionExecutionStatus> ProcessPostActionsAsync(
-            ITemplateInfo template, ITemplateCreationResult creationResult, bool isDryRun, CancellationToken cancellationToken = default)
+            ITemplateInfo template,
+            ITemplateCreationResult creationResult,
+            bool isDryRun,
+            AllowRunScripts? allowRunScripts,
+            CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(templater);
             ArgumentNullException.ThrowIfNull(template);
             ArgumentNullException.ThrowIfNull(creationResult);
 
-            if (!templater.Settings.Components.TryGetComponent(
-                PostActionDispatcher.ComponentId, out PostActionDispatcher? dispatcher)
-                || dispatcher is null)
-            {
-                throw new InvalidOperationException(
-                    "The template post-action dispatcher is not registered. Register templating services with AddTemplating.");
-            }
-
-            return dispatcher.ProcessAsync(templater, template, creationResult, isDryRun, cancellationToken);
+            return GetPostActionDispatcher(templater)
+                .ProcessAsync(templater, template, creationResult, isDryRun, allowRunScripts, cancellationToken);
         }
+    }
+
+    private static PostActionDispatcher GetPostActionDispatcher(Templater templater)
+    {
+        if (!templater.Settings.Components.TryGetComponent(
+            PostActionDispatcher.ComponentId, out PostActionDispatcher? dispatcher)
+            || dispatcher is null)
+        {
+            throw new InvalidOperationException(
+                "The template post-action dispatcher is not registered. Register templating services with AddTemplating.");
+        }
+
+        return dispatcher;
     }
 
     extension(IEngineEnvironmentSettings settings)
@@ -93,7 +106,8 @@ internal static class TemplateEngineExtensions
             catch (JsonException exception)
             {
                 throw new JsonException(
-                    $"Invalid host configuration for template '{template.Identity}' at '{template.HostConfigPlace}': {exception.Message}", exception);
+                    $"Invalid host configuration for template '{template.Identity}' from source '{template.MountPointUri}' at '{template.HostConfigPlace}': {exception.Message}",
+                    exception);
             }
             catch (FileNotFoundException exception)
             {
@@ -105,12 +119,14 @@ internal static class TemplateEngineExtensions
             catch (IOException exception)
             {
                 throw new IOException(
-                    $"Could not read host configuration for template '{template.Identity}' at '{template.HostConfigPlace}'.", exception);
+                    $"Could not read host configuration for template '{template.Identity}' from source '{template.MountPointUri}' at '{template.HostConfigPlace}'.",
+                    exception);
             }
             catch (UnauthorizedAccessException exception)
             {
                 throw new UnauthorizedAccessException(
-                    $"Could not read host configuration for template '{template.Identity}' at '{template.HostConfigPlace}'.", exception);
+                    $"Could not read host configuration for template '{template.Identity}' from source '{template.MountPointUri}' at '{template.HostConfigPlace}'.",
+                    exception);
             }
         }
     }

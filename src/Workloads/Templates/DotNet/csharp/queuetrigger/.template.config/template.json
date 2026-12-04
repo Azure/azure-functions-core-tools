@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Queue" ],
+  "identity": "Azure.Functions.Cli.DotNet.QueueTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.QueueTrigger",
+  "name": "Azure Functions Queue trigger (C#)",
+  "description": "A Queue Storage trigger that runs when a message is added to a queue.",
+  "shortName": "queuetrigger",
+  "tags": {
+    "language": "C#",
+    "stack": "dotnet",
+    "type": "item"
+  },
+  "sourceName": "QueueFunction",
+  "symbols": {
+    "namespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "Company.Function",
+      "description": "The namespace for the function.",
+      "replaces": "FunctionNamespace"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "AzureWebJobsStorage",
+      "description": "The app setting that contains the storage connection.",
+      "replaces": "ConnectionValue"
+    },
+    "QueueName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "myqueue-items",
+      "description": "The queue to monitor.",
+      "replaces": "QueueNameValue"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "QueueFunction.cs" }
+  ],
+  "postActions": [
+    {
+      "description": "Add the Queue Storage extension package.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues",
+        "version": "5.5.5",
+        "projectFileExtensions": ".csproj"
+      },
+      "manualInstructions": [
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues version 5.5.5 to your .csproj." }
+      ]
+    }
+  ]
+}

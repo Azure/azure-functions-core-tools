@@ -96,7 +96,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
         using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
-        values.TryGetProperty("AzureWebJobsStorage", out _).Should().BeFalse();
+        values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
         File.Exists(Path.Combine(output, ".gitignore")).Should().BeFalse();
         Directory.Exists(Path.Combine(output, "local-settings")).Should().BeFalse();
@@ -238,7 +238,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
         using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
         JsonElement values = settings.RootElement.GetProperty("Values");
-        values.TryGetProperty("AzureWebJobsStorage", out _).Should().BeFalse();
+        values.GetProperty("AzureWebJobsStorage").GetString().Should().Be("UseDevelopmentStorage=true");
         values.TryGetProperty("FUNCTIONS_WORKER_RUNTIME", out _).Should().BeFalse();
         Directory.Exists(Path.Combine(output, ".template.config")).Should().BeFalse();
         foreach (string file in Directory.EnumerateFiles(output))
@@ -509,26 +509,34 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("httptrigger", "Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore")]
-    [InlineData("timertrigger", "Microsoft.Azure.Functions.Worker.Extensions.Timer")]
-    public async Task Item_Generation_ReplacesNameAndNamespaceAndDeclaresPackageAction(string shortName, string package)
+    [InlineData("httptrigger", "Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore",
+        "[HttpTrigger(AuthorizationLevel.Function, \"get\", \"post\")] HttpRequest request")]
+    [InlineData("timertrigger", "Microsoft.Azure.Functions.Worker.Extensions.Timer", "[TimerTrigger(\"0 */5 * * * *\")]")]
+    [InlineData("blobtrigger", "Microsoft.Azure.Functions.Worker.Extensions.Storage.Blobs",
+        "[BlobTrigger(\"samples-workitems/{name}\", Connection = \"AzureWebJobsStorage\")] Stream stream")]
+    [InlineData("eventgridblobtrigger", "Microsoft.Azure.Functions.Worker.Extensions.Storage.Blobs",
+        "[BlobTrigger(\"samples-workitems/{name}\", Source = BlobTriggerSource.EventGrid, Connection = \"AzureWebJobsStorage\")] Stream stream")]
+    [InlineData("queuetrigger", "Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues",
+        "[QueueTrigger(\"myqueue-items\", Connection = \"AzureWebJobsStorage\")] QueueMessage message")]
+    [InlineData("eventgridtrigger", "Microsoft.Azure.Functions.Worker.Extensions.EventGrid", "[EventGridTrigger] CloudEvent cloudEvent")]
+    [InlineData("eventhubtrigger", "Microsoft.Azure.Functions.Worker.Extensions.EventHubs",
+        "[EventHubTrigger(\"samples-workitems\", Connection = \"EventHubConnection\")] EventData[] events")]
+    [InlineData("servicebusqueuetrigger", "Microsoft.Azure.Functions.Worker.Extensions.ServiceBus",
+        "[ServiceBusTrigger(\"myqueue\", Connection = \"ServiceBusConnection\")] ServiceBusReceivedMessage message")]
+    [InlineData("servicebustopictrigger", "Microsoft.Azure.Functions.Worker.Extensions.ServiceBus",
+        "[ServiceBusTrigger(\"mytopic\", \"mysubscription\", Connection = \"ServiceBusConnection\")] ServiceBusReceivedMessage message")]
+    [InlineData("cosmosdbtrigger", "Microsoft.Azure.Functions.Worker.Extensions.CosmosDB",
+        "databaseName: \"databaseName\",\n            containerName: \"containerName\",\n            Connection = \"CosmosDBConnection\",")]
+    public async Task Item_Generation_ReplacesNameAndNamespaceAndDeclaresPackageAction(string shortName, string package, string trigger)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName, "item");
 
         ITemplateCreationResult result = await GenerateAsync(template, "MyFunction", new() { ["namespace"] = "Example.Functions" });
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
-        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.cs"));
-        source.Should().ContainAll("namespace Example.Functions;", "public sealed class MyFunction", "[Function(nameof(MyFunction))]");
-        source.Should().NotContain("FunctionNamespace");
-        if (shortName == "httptrigger")
-        {
-            source.Should().ContainAll("HttpRequest", "IActionResult", "Hello, world!");
-        }
-        else
-        {
-            source.Should().ContainAll("[TimerTrigger(\"0 */5 * * * *\")]", "ILogger<MyFunction>");
-        }
+        string source = File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.cs")).ReplaceLineEndings("\n");
+        source.Should().ContainAll("namespace Example.Functions;", "public sealed class MyFunction", "[Function(nameof(MyFunction))]", trigger);
+        source.Should().NotContainAny("FunctionNamespace", "ConnectionValue", "PathValue", "NameValue");
 
         IPostAction action = result.CreationResult!.PostActions.Should().ContainSingle().Subject;
         action.ActionId.Should().Be(new Guid("B17581D1-C5C9-4489-8F0A-004BE667B814"));
@@ -596,6 +604,37 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         JsonElement symbol = host.RootElement.GetProperty("symbolInfo").GetProperty("AuthorizationLevel");
         symbol.GetProperty("longName").GetString().Should().Be("auth-level");
         symbol.GetProperty("shortName").GetString().Should().Be("a");
+    }
+
+    [Theory]
+    [InlineData("blobtrigger", "Connection", "connection", "Connection = \"MySetting\"")]
+    [InlineData("blobtrigger", "Path", "path", "[BlobTrigger(\"MySetting/{name}\"")]
+    [InlineData("eventgridblobtrigger", "Connection", "connection", "Connection = \"MySetting\"")]
+    [InlineData("eventgridblobtrigger", "Path", "path", "[BlobTrigger(\"MySetting/{name}\"")]
+    [InlineData("queuetrigger", "Connection", "connection", "Connection = \"MySetting\"")]
+    [InlineData("queuetrigger", "QueueName", "queue-name", "[QueueTrigger(\"MySetting\"")]
+    [InlineData("eventhubtrigger", "Connection", "connection", "Connection = \"MySetting\"")]
+    [InlineData("eventhubtrigger", "EventHubName", "event-hub-name", "[EventHubTrigger(\"MySetting\"")]
+    [InlineData("servicebusqueuetrigger", "Connection", "connection", "Connection = \"MySetting\"")]
+    [InlineData("servicebusqueuetrigger", "QueueName", "queue-name", "[ServiceBusTrigger(\"MySetting\"")]
+    [InlineData("servicebustopictrigger", "Connection", "connection", "Connection = \"MySetting\"")]
+    [InlineData("servicebustopictrigger", "TopicName", "topic-name", "[ServiceBusTrigger(\"MySetting\", \"mysubscription\"")]
+    [InlineData("servicebustopictrigger", "SubscriptionName", "subscription-name", "[ServiceBusTrigger(\"mytopic\", \"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "Connection", "connection", "Connection = \"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "DatabaseName", "database-name", "databaseName: \"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "ContainerName", "container-name", "containerName: \"MySetting\"")]
+    public async Task Item_BindingParameter_SubstitutesValueAndDeclaresHostAlias(string shortName, string symbol, string longName, string expected)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName, "item");
+
+        ITemplateCreationResult result = await GenerateAsync(template, "MyFunction", new() { [symbol] = "MySetting" });
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.cs")).Should().Contain(expected);
+        template.HostConfigPlace.Should().EndWith("func.host.json");
+        string hostPath = Path.Combine(AppContext.BaseDirectory, "content", "templates", "csharp", shortName, ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+        host.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(longName);
     }
 
     private async Task PublishAsync(string output, string projectFile)
