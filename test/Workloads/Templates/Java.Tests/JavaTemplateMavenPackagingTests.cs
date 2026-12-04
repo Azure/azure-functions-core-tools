@@ -35,7 +35,15 @@ public sealed class JavaTemplateMavenPackagingTests : IAsyncLifetime
             ("timertrigger", "CON", null),
             ("timertrigger", "host", null),
             // Maven replaces the staged lib directory when copying dependencies.
-            ("httptrigger", "lib", null));
+            ("httptrigger", "lib", null),
+            ("blobtrigger", "Blob", null),
+            ("eventgridblobtrigger", "EventGridBlob", null),
+            ("queuetrigger", "Queue", null),
+            ("eventgridtrigger", "EventGrid", null),
+            ("eventhubtrigger", "EventHub", null),
+            ("servicebusqueuetrigger", "ServiceBusQueue", null),
+            ("servicebustopictrigger", "ServiceBusTopic", null),
+            ("cosmosdbtrigger", "CosmosDB", null));
 
         await VerifyMavenPrerequisitesAsync(project);
         (int exitCode, string log) = await RunMavenAsync(project, "--batch-mode", "-q", "clean", "package", "-DskipTests");
@@ -54,6 +62,14 @@ public sealed class JavaTemplateMavenPackagingTests : IAsyncLifetime
             ["FunctionCON"] = "FunctionFunctionCON",
             ["FunctionHost"] = "FunctionFunctionHost",
             ["FunctionLib"] = "FunctionFunctionLib",
+            ["Blob"] = "FunctionBlob",
+            ["EventGridBlob"] = "FunctionEventGridBlob",
+            ["Queue"] = "FunctionQueue",
+            ["EventGrid"] = "FunctionEventGrid",
+            ["EventHub"] = "FunctionEventHub",
+            ["ServiceBusQueue"] = "FunctionServiceBusQueue",
+            ["ServiceBusTopic"] = "FunctionServiceBusTopic",
+            ["CosmosDB"] = "FunctionCosmosDB",
         };
         foreach ((string function, string className) in expectedEntryPoints)
         {
@@ -65,6 +81,10 @@ public sealed class JavaTemplateMavenPackagingTests : IAsyncLifetime
         GetBinding(http, "httpTrigger").GetProperty("authLevel").GetString().Should().Be("ANONYMOUS");
         using JsonDocument timer = ReadFunctionMetadata(staged, "Cleanup");
         GetBinding(timer, "timerTrigger").GetProperty("schedule").GetString().Should().Be("0 */5 * * * *");
+        using JsonDocument blob = ReadFunctionMetadata(staged, "Blob");
+        GetBinding(blob, "blobTrigger").GetProperty("path").GetString().Should().Be("mycontainer/{name}");
+        using JsonDocument topic = ReadFunctionMetadata(staged, "ServiceBusTopic");
+        GetBinding(topic, "serviceBusTrigger").GetProperty("topicName").GetString().Should().Be("mysbtopic");
     }
 
     private async Task<string> GenerateProjectAsync(params (string ShortName, string Name, string? AuthLevel)[] items)

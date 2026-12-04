@@ -1,0 +1,7 @@
+{
+  "symbolInfo": {
+    "PackageName": { "longName": "package-name" },
+    "Connection": { "longName": "connection" },
+    "Path": { "longName": "path" }
+  }
+}

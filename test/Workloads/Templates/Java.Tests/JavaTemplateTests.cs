@@ -25,6 +25,14 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [InlineData("func-java", "project", "Azure.Functions.Cli.Java.Project")]
     [InlineData("httptrigger", "item", "Azure.Functions.Cli.Java.HttpTrigger")]
     [InlineData("timertrigger", "item", "Azure.Functions.Cli.Java.TimerTrigger")]
+    [InlineData("blobtrigger", "item", "Azure.Functions.Cli.Java.BlobTrigger")]
+    [InlineData("eventgridblobtrigger", "item", "Azure.Functions.Cli.Java.EventGridBlobTrigger")]
+    [InlineData("queuetrigger", "item", "Azure.Functions.Cli.Java.QueueTrigger")]
+    [InlineData("eventgridtrigger", "item", "Azure.Functions.Cli.Java.EventGridTrigger")]
+    [InlineData("eventhubtrigger", "item", "Azure.Functions.Cli.Java.EventHubTrigger")]
+    [InlineData("servicebusqueuetrigger", "item", "Azure.Functions.Cli.Java.ServiceBusQueueTrigger")]
+    [InlineData("servicebustopictrigger", "item", "Azure.Functions.Cli.Java.ServiceBusTopicTrigger")]
+    [InlineData("cosmosdbtrigger", "item", "Azure.Functions.Cli.Java.CosmosDBTrigger")]
     public async Task Templates_AreDiscoveredFromWorkload(string shortName, string type, string identity)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName);
@@ -43,6 +51,14 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [InlineData("httptrigger", "PackageName", "package-name", null)]
     [InlineData("httptrigger", "AuthLevel", "auth-level", "a")]
     [InlineData("timertrigger", "PackageName", "package-name", null)]
+    [InlineData("blobtrigger", "PackageName", "package-name", null)]
+    [InlineData("eventgridblobtrigger", "PackageName", "package-name", null)]
+    [InlineData("queuetrigger", "PackageName", "package-name", null)]
+    [InlineData("eventgridtrigger", "PackageName", "package-name", null)]
+    [InlineData("eventhubtrigger", "PackageName", "package-name", null)]
+    [InlineData("servicebusqueuetrigger", "PackageName", "package-name", null)]
+    [InlineData("servicebustopictrigger", "PackageName", "package-name", null)]
+    [InlineData("cosmosdbtrigger", "PackageName", "package-name", null)]
     public void TemplateHostMetadata_ExposesOptionAliases(string template, string symbol, string alias, string? shortAlias)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "content", "templates", template, ".template.config", "func.host.json");
@@ -179,6 +195,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [InlineData("httptrigger", "com.class.1orders", "com.pkg_class.pkg1orders", "FunctionOrders.java")]
     [InlineData("timertrigger", "java.CON", "pkg_java.pkg_CON", "FunctionOrders.java")]
     [InlineData("httptrigger", "../outside", "_outside", "FunctionOrders.java")]
+    [InlineData("cosmosdbtrigger", "com.class.1orders", "com.pkg_class.pkg1orders", "FunctionOrders.java")]
     public async Task PackageName_IsNormalizedInSourceAndPath(string shortName, string packageName, string expectedPackage, string fileName)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName);
@@ -281,6 +298,94 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         AssertNoTemplateArtifacts(output);
     }
 
+    [Theory]
+    [InlineData("blobtrigger", "BlobTrigger",
+        "@StorageAccount(\"AzureWebJobsStorage\")",
+        "@BlobTrigger(name = \"content\", path = \"mycontainer/{name}\", dataType = \"binary\") byte[] content")]
+    [InlineData("eventgridblobtrigger", "BlobTrigger",
+        "@StorageAccount(\"AzureWebJobsStorage\")",
+        "@BlobTrigger(name = \"content\", source = \"EventGrid\", path = \"mycontainer/{name}\", dataType = \"binary\") byte[] content")]
+    [InlineData("queuetrigger", "QueueTrigger",
+        "@QueueTrigger(name = \"message\", queueName = \"myqueue\", connection = \"AzureWebJobsStorage\") String message")]
+    [InlineData("eventgridtrigger", "EventGridTrigger", "@EventGridTrigger(name = \"eventGridEvent\") String message")]
+    [InlineData("eventhubtrigger", "EventHubTrigger",
+        "@EventHubTrigger(name = \"message\", eventHubName = \"myeventhub\", connection = \"EventHubConnection\", consumerGroup = \"$Default\", cardinality = Cardinality.MANY) List<String> message")]
+    [InlineData("servicebusqueuetrigger", "ServiceBusQueueTrigger",
+        "@ServiceBusQueueTrigger(name = \"message\", queueName = \"mysbqueue\", connection = \"ServiceBusConnection\") String message")]
+    [InlineData("servicebustopictrigger", "ServiceBusTopicTrigger",
+        "topicName = \"mysbtopic\",", "subscriptionName = \"mysubscription\",", "connection = \"ServiceBusConnection\"")]
+    [InlineData("cosmosdbtrigger", "CosmosDBTrigger",
+        "databaseName = \"databaseName\",", "containerName = \"containerName\",", "leaseContainerName=\"leases\",",
+        "connection = \"CosmosDBConnection\",", "createLeaseContainerIfNotExists = true", "Object inputItem")]
+    public async Task Item_Generation_SubstitutesNamesAndDefaultBindingValues(string shortName, string annotation, params string[] expected)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName);
+
+        ITemplateCreationResult result = await GenerateAsync(
+            template, "Process-Items", new Dictionary<string, string?> { ["PackageName"] = "com.example.functions" });
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string output = result.OutputBaseDirectory!;
+        string source = File.ReadAllText(SourcePath(output, "com.example.functions", "FunctionProcessItems.java"));
+        source.Should().ContainAll(
+            ["package com.example.functions;", "public class FunctionProcessItems", "@FunctionName(\"ProcessItems\")",
+            "import com.microsoft.azure.functions.annotation.*;", $"@{annotation}(", "ExecutionContext", .. expected]);
+        source.Should().NotContainAny("Value\"", "Value/");
+        result.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/'))
+            .Should().Equal("src/main/java/com/example/functions/FunctionProcessItems.java");
+        AssertNoTemplateArtifacts(output);
+    }
+
+    [Theory]
+    [InlineData("blobtrigger", "Connection", "connection", "@StorageAccount(\"MySetting\")")]
+    [InlineData("blobtrigger", "Path", "path", "path = \"MySetting/{name}\"")]
+    [InlineData("eventgridblobtrigger", "Connection", "connection", "@StorageAccount(\"MySetting\")")]
+    [InlineData("eventgridblobtrigger", "Path", "path", "path = \"MySetting/{name}\"")]
+    [InlineData("queuetrigger", "Connection", "connection", "connection = \"MySetting\"")]
+    [InlineData("queuetrigger", "QueueName", "queue-name", "queueName = \"MySetting\"")]
+    [InlineData("eventhubtrigger", "Connection", "connection", "connection = \"MySetting\"")]
+    [InlineData("eventhubtrigger", "EventHubName", "event-hub-name", "eventHubName = \"MySetting\"")]
+    [InlineData("eventhubtrigger", "ConsumerGroup", "consumer-group", "consumerGroup = \"MySetting\"")]
+    [InlineData("servicebusqueuetrigger", "Connection", "connection", "connection = \"MySetting\"")]
+    [InlineData("servicebusqueuetrigger", "QueueName", "queue-name", "queueName = \"MySetting\"")]
+    [InlineData("servicebustopictrigger", "Connection", "connection", "connection = \"MySetting\"")]
+    [InlineData("servicebustopictrigger", "TopicName", "topic-name", "topicName = \"MySetting\"")]
+    [InlineData("servicebustopictrigger", "SubscriptionName", "subscription-name", "subscriptionName = \"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "Connection", "connection", "connection = \"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "DatabaseName", "database-name", "databaseName = \"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "ContainerName", "container-name", "containerName = \"MySetting\"")]
+    [InlineData("cosmosdbtrigger", "LeaseContainerName", "lease-container-name", "leaseContainerName=\"MySetting\"")]
+    public async Task Item_BindingParameter_SubstitutesValueAndDeclaresHostAlias(string shortName, string symbol, string longName, string expected)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName);
+
+        ITemplateCreationResult result = await GenerateAsync(template, "Orders", new Dictionary<string, string?> { [symbol] = "MySetting" });
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionOrders.java")).Should().Contain(expected);
+        string hostPath = Path.Combine(AppContext.BaseDirectory, "content", "templates", shortName, ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+        host.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(longName);
+    }
+
+    [Theory]
+    [InlineData("true", "createLeaseContainerIfNotExists = true")]
+    [InlineData("false", "createLeaseContainerIfNotExists = false")]
+    public async Task CosmosDBTrigger_CreateLeaseContainerIfNotExists_SubstitutesBoolean(string value, string expected)
+    {
+        ITemplateInfo template = await GetTemplateAsync("cosmosdbtrigger");
+
+        ITemplateCreationResult result = await GenerateAsync(
+            template, "Orders", new Dictionary<string, string?> { ["CreateLeaseContainerIfNotExists"] = value });
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(SourcePath(result.OutputBaseDirectory!, "com.function", "FunctionOrders.java")).Should().Contain(expected);
+        string hostPath = Path.Combine(AppContext.BaseDirectory, "content", "templates", "cosmosdbtrigger", ".template.config", "func.host.json");
+        using var host = JsonDocument.Parse(File.ReadAllText(hostPath));
+        host.RootElement.GetProperty("symbolInfo").GetProperty("CreateLeaseContainerIfNotExists").GetProperty("longName").GetString()
+            .Should().Be("create-lease-container-if-not-exists");
+    }
+
     [Fact]
     public async Task ProjectAndItems_CoexistWithoutOverwritingFunctions()
     {
@@ -311,6 +416,33 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         File.ReadAllText(SourcePath(output, "com.example.functions", "FunctionCleanup.java")).Should().Contain("@FunctionName(\"Cleanup\")");
         File.ReadAllText(SourcePath(output, "com.example.functions", "FunctionHealth.java")).Should().Contain("@FunctionName(\"Health\")");
         File.ReadAllText(SourcePath(output, "com.example.functions", "FunctionHelloWorld.java")).Should().Contain("@FunctionName(\"HelloWorld\")");
+        AssertNoTemplateArtifacts(output);
+    }
+
+    [Fact]
+    public async Task Project_CoreTriggerItems_AreAllAddedToGeneratedProject()
+    {
+        string[] shortNames =
+        [
+            "blobtrigger", "eventgridblobtrigger", "queuetrigger", "eventgridtrigger",
+            "eventhubtrigger", "servicebusqueuetrigger", "servicebustopictrigger", "cosmosdbtrigger",
+        ];
+        ITemplateInfo project = await GetTemplateAsync("func-java");
+        Dictionary<string, string?> parameters = new() { ["PackageName"] = "com.example.functions" };
+        ITemplateCreationResult projectResult = await GenerateAsync(project, "App", parameters);
+        projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
+        string output = projectResult.OutputBaseDirectory!;
+
+        foreach (string shortName in shortNames)
+        {
+            ITemplateCreationResult result = await GenerateAsync(await GetTemplateAsync(shortName), $"{shortName}-item", parameters, output);
+
+            result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+            result.CreationEffects!.FileChanges.Should().OnlyContain(change => change.ChangeKind == ChangeKind.Create);
+        }
+
+        Directory.GetFiles(Path.Combine(output, "src", "main", "java", "com", "example", "functions"), "*.java")
+            .Should().HaveCount(shortNames.Length + 1);
         AssertNoTemplateArtifacts(output);
     }
 
@@ -345,6 +477,8 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [InlineData("httptrigger", "GetOrders", "GetOrders")]
     [InlineData("timertrigger", "clean_up", "CleanUp")]
     [InlineData("timertrigger", "HTTPTrigger", "HTTPTrigger")]
+    [InlineData("blobtrigger", "process-blob", "ProcessBlob")]
+    [InlineData("servicebustopictrigger", "COM1", "FunctionCOM1")]
     public async Task Item_Name_UsesJavaStyleCasing(string shortName, string name, string expectedName)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName);
@@ -359,6 +493,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [Theory]
     [InlineData("httptrigger")]
     [InlineData("timertrigger")]
+    [InlineData("eventhubtrigger")]
     public async Task Item_Name_UsesConsistentCasingInTurkishCulture(string shortName)
     {
         CultureInfo originalCulture = CultureInfo.CurrentCulture;
