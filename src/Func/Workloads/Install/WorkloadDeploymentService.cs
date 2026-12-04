@@ -14,7 +14,8 @@ namespace Azure.Functions.Cli.Workloads.Install;
 internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadStore store, IWorkloadMetadataReader metadataReader)
     : IWorkloadDeploymentService
 {
-    private const string ReplacedDirectoryMarker = ".replaced-";
+    // Version directories and their staging siblings start with a digit, so this prefix can't match them.
+    private const string ReplacedDirectoryPrefix = ".replaced-";
 
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IWorkloadStore _store = store ?? throw new ArgumentNullException(nameof(store));
@@ -674,7 +675,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             return;
         }
 
-        string replacedPath = installPath + ReplacedDirectoryMarker + Guid.NewGuid().ToString("N");
+        string replacedPath = Path.Combine(Path.GetDirectoryName(installPath)!, ReplacedDirectoryPrefix + Guid.NewGuid().ToString("N"));
         Directory.Move(installPath, replacedPath);
         try
         {
@@ -716,7 +717,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             return;
         }
 
-        foreach (string replaced in Directory.EnumerateDirectories(parent, "*" + ReplacedDirectoryMarker + "*"))
+        foreach (string replaced in Directory.EnumerateDirectories(parent, ReplacedDirectoryPrefix + "*"))
         {
             TryDeleteDirectory(replaced);
         }

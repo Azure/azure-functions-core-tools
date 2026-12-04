@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.IO.Compression;
-using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Text.Json;
 using Azure.Functions.Cli.Workloads;
@@ -489,7 +488,12 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         string installPath = installed.Entry.PackageRoot;
         string loadedAssemblyPath = Path.Combine(installPath, "Loaded.dll");
         File.Copy(typeof(NuGetVersion).Assembly.Location, loadedAssemblyPath);
-        WeakReference loadContext = LoadAssembly(loadedAssemblyPath);
+        AssemblyLoadContext? loadContext = LoadAssembly(loadedAssemblyPath);
+        if (OperatingSystem.IsWindows())
+        {
+            FluentActions.Invoking(() => File.Delete(loadedAssemblyPath))
+                .Should().Throw<UnauthorizedAccessException>("the reinstall must run while Windows holds the assembly lock");
+        }
 
         try
         {
@@ -507,7 +511,10 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         }
         finally
         {
-            UnloadAndDelete(loadContext, home);
+            WeakReference unloaded = new(loadContext);
+            loadContext.Unload();
+            loadContext = null;
+            ReleaseAndDelete(unloaded, home);
         }
     }
 
@@ -551,7 +558,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         stagedFileLock.Should().NotBeNull("the failure must come from moving the staged replacement");
         File.ReadAllText(Path.Combine(installPath, "templates", "initial", "template.txt")).Should().Be("1.0.0");
         Directory.Exists(Path.Combine(installPath, "templates", "reinstalled")).Should().BeFalse();
-        Directory.EnumerateDirectories(Path.GetDirectoryName(installPath)!, "*.replaced-*").Should().BeEmpty();
+        Directory.EnumerateDirectories(Path.GetDirectoryName(installPath)!, ".replaced-*").Should().BeEmpty();
         (await File.ReadAllBytesAsync(_paths.WorkloadRegistryPath, TestContext.Current.CancellationToken))
             .Should().Equal(registryBefore);
     }
@@ -559,14 +566,17 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Deployment_LeftoverReplacedDirectories_AreRemoved(bool uninstall)
+    public async Task Deployment_LeftoverReplacedDirectories_AreRemovedWithoutTouchingVersionDirectories(bool uninstall)
     {
         WorkloadStore store = new(_paths);
         WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
         string packageDirectory = Path.GetDirectoryName(_paths.GetInstallDirectory("example.workload", "1.0.0"))!;
-        string leftover = Path.Combine(packageDirectory, "0.9.0.replaced-" + Guid.NewGuid().ToString("N"));
+        string leftover = Path.Combine(packageDirectory, ".replaced-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(leftover);
         File.WriteAllText(Path.Combine(leftover, "Old.dll"), "old");
+        string lookalikeVersion = _paths.GetInstallDirectory("example.workload", "0.9.0-preview.replaced-1");
+        Directory.CreateDirectory(lookalikeVersion);
+        File.WriteAllText(Path.Combine(lookalikeVersion, "workload.json"), "{}");
 
         await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -578,6 +588,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         }
 
         Directory.Exists(leftover).Should().BeFalse();
+        File.Exists(Path.Combine(lookalikeVersion, "workload.json")).Should().BeTrue();
     }
 
     [Fact]
@@ -713,18 +724,16 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             RuntimeIdentifier = runtimeIdentifier,
         };
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference LoadAssembly(string assemblyPath)
+    private static AssemblyLoadContext LoadAssembly(string assemblyPath)
     {
         AssemblyLoadContext context = new("loaded-workload", isCollectible: true);
         context.LoadFromAssemblyPath(assemblyPath);
-        return new WeakReference(context);
+        return context;
     }
 
-    private static void UnloadAndDelete(WeakReference loadContext, string directory)
+    private static void ReleaseAndDelete(WeakReference unloadedContext, string directory)
     {
-        (loadContext.Target as AssemblyLoadContext)?.Unload();
-        for (int attempt = 0; loadContext.IsAlive && attempt < 10; attempt++)
+        for (int attempt = 0; unloadedContext.IsAlive && attempt < 10; attempt++)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
