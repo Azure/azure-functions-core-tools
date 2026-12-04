@@ -319,6 +319,85 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
 
     [Theory]
     [Trait("Category", "Integration")]
+    [InlineData("json")]
+    [InlineData("plain")]
+    public async Task Program_New_AllowedScriptWritingToStdout_KeepsJsonResultAlone(string format)
+    {
+        const string marker = "ScriptStdoutMarker";
+        DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-script-stdout-");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        try
+        {
+            CliConfigurationPathsOptions paths = new(Path.Combine(root.FullName, "home"));
+            WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
+            DirectoryInfo project = root.CreateSubdirectory("project");
+            project.CreateSubdirectory(".func");
+            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
+            await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
+            Directory.CreateDirectory(paths.Home);
+            await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
+
+            Type stack = typeof(DotNetWorkload);
+            string assembly = Path.GetFileName(stack.Assembly.Location);
+            WorkloadEntry entry = new()
+            {
+                PackageId = "Test.DotNet",
+                PackageVersion = "1.0.0",
+                EntryPoint = new EntryPointSpec { AssemblyPath = assembly, Type = stack.FullName! },
+                Stack = new StackDescriptor("dotnet", "dotnet-isolated", ".NET"),
+                TemplateRoot = "templates",
+            };
+            string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
+            Directory.CreateDirectory(payload);
+            File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
+            string templates = Path.Combine(payload, entry.TemplateRoot);
+            TemplateFixtures.WriteFunctionTemplate(templates, "Test.Http", "C#", postActionId: PostActionDispatcher.RunScriptActionId);
+            string configPath = Path.Combine(templates, "Test.Http", ".template.config", "template.json");
+            JsonNode config = JsonNode.Parse(await File.ReadAllTextAsync(configPath, token))!;
+            config["postActions"]![0]!["args"] = OperatingSystem.IsWindows()
+                ? new JsonObject
+                {
+                    ["executable"] = "cmd.exe",
+                    ["args"] = $"/d /c \"echo {marker}& echo ran>script-ran.txt\"",
+                    ["redirectStandardOutput"] = "false",
+                }
+                : new JsonObject
+                {
+                    ["executable"] = "sh",
+                    ["args"] = $"-c \"echo {marker}; echo ran > script-ran.txt\"",
+                    ["redirectStandardOutput"] = "false",
+                };
+            await File.WriteAllTextAsync(configPath, config.ToJsonString(), token);
+            await new WorkloadStore(workloads).SaveWorkloadAsync(entry, token);
+
+            CliProcessTestRunner.CliResult result = await new CliProcessTestRunner(output).RunAsync(
+                root.FullName, paths.Home, workloads.Home, project.FullName,
+                ["new", "http", "--name", "Orders", "--allow-scripts", "yes", "--format", format], token);
+
+            result.ExitCode.Should().Be(0, "stdout: {0}; stderr: {1}", result.StandardOutput, result.StandardError);
+            File.Exists(Path.Combine(project.FullName, "Orders.cs")).Should().BeTrue();
+            File.Exists(Path.Combine(project.FullName, "script-ran.txt")).Should().BeTrue();
+            if (format == "json")
+            {
+                using var document = JsonDocument.Parse(result.StandardOutput);
+                document.RootElement.GetProperty("success").GetBoolean().Should().BeTrue();
+                document.RootElement.GetProperty("post_action_status").GetString().Should().Be("success");
+                result.StandardOutput.Should().NotContain(marker);
+                result.StandardError.Should().Contain(marker);
+            }
+            else
+            {
+                result.StandardOutput.Should().Contain(marker);
+            }
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Theory]
+    [Trait("Category", "Integration")]
     [InlineData("plain")]
     [InlineData("json")]
     public async Task Program_New_ListWithoutInitialization_ReportsUnavailable(string format)

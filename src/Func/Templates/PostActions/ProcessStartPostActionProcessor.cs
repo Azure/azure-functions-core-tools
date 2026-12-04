@@ -47,8 +47,10 @@ internal sealed class ProcessStartPostActionProcessor(
 
         args.TryGetValue("args", out string? arguments);
 
-        // Streams are redirected unless the template explicitly opts out with "false".
-        bool redirectStandardOutput = !IsFalse(args, "redirectStandardOutput");
+        // Streams are redirected unless the template explicitly opts out with "false". When stdout is reserved for a
+        // machine-readable result, opted-out stdout is still captured and relayed with the CLI's other text output.
+        bool relayStandardOutput = IsFalse(args, "redirectStandardOutput") && _interaction.IsStandardOutputReserved;
+        bool redirectStandardOutput = !IsFalse(args, "redirectStandardOutput") || relayStandardOutput;
         bool redirectStandardError = !IsFalse(args, "redirectStandardError");
 
         string outputBasePath = Path.GetFullPath(context.OutputBasePath);
@@ -90,6 +92,11 @@ internal sealed class ProcessStartPostActionProcessor(
                 outcome.ExitCode is int exitCode ? $"Command failed with exit code {exitCode}." : "Command failed.");
             WriteCommandOutput(request, outcome);
             return false;
+        }
+
+        if (relayStandardOutput && !string.IsNullOrEmpty(outcome.StandardOutput))
+        {
+            _interaction.WriteRawLine(outcome.StandardOutput.TrimEnd('\r', '\n'));
         }
 
         _interaction.WriteSuccess("Command succeeded.");

@@ -22,6 +22,7 @@ internal class TestInteractionService : IInteractionService
     public IReadOnlyList<string> Lines => _lines;
     public string AllOutput => string.Join(Environment.NewLine, _lines);
     public virtual bool IsInteractive => false;
+    public bool IsStandardOutputReserved { get; set; }
     public ITheme Theme { get; } = new DefaultTheme();
 
     // --- Plain output ---

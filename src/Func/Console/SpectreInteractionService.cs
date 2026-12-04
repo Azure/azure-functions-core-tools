@@ -32,7 +32,13 @@ internal class SpectreInteractionService : IInteractionService
         _textOutput = _stdout;
     }
 
-    internal void RedirectTextToStandardError() => _textOutput = _stderr;
+    internal void RedirectTextToStandardError()
+    {
+        _textOutput = _stderr;
+        IsStandardOutputReserved = true;
+    }
+
+    public bool IsStandardOutputReserved { get; private set; }
 
     public ITheme Theme => _theme;
 

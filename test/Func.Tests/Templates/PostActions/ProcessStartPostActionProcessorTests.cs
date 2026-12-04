@@ -183,6 +183,34 @@ public sealed class ProcessStartPostActionProcessorTests
         _interaction.Lines.Should().NotContain("Output from command:");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessAsync_StandardOutputReserved_RelaysOptedOutOutput(bool reserved)
+    {
+        _interaction.IsStandardOutputReserved = reserved;
+        _runner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
+            .Returns(new ProcessOutcome(0, "script output\r\n", string.Empty, TimedOut: false, ExecutableNotFound: false));
+
+        bool result = await _processor.ProcessAsync(
+            CreateContext(new() { ["executable"] = "tool", ["redirectStandardOutput"] = "false" }),
+            TestContext.Current.CancellationToken);
+
+        result.Should().BeTrue();
+        await _runner.Received(1).RunAsync(
+            Arg.Is<ProcessRunRequest>(request => request.RedirectStandardOutput == reserved && request.RedirectStandardError),
+            TestContext.Current.CancellationToken);
+        if (reserved)
+        {
+            _interaction.Lines.Should().ContainInOrder(
+                "Running command 'tool'...", "script output", "SUCCESS: Command succeeded.");
+        }
+        else
+        {
+            _interaction.Lines.Should().NotContain("script output");
+        }
+    }
+
     [Fact]
     public async Task ProcessAsync_ExecutableNotFound_ReturnsFalse()
     {
