@@ -22,7 +22,7 @@ internal sealed class ProfileListCommand : FuncCliCommand
 
     public Option<ProfileListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output mode: default or json. Default: default (table)."
+        Description = "Output format: default (table) or json."
     };
 
     private readonly IInteractionService _interaction;

@@ -26,7 +26,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
 
     private Option<ListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output format: table (default) or json. 'default' is an alias for table.",
+        Description = "Output format: default (table) or json.",
     };
 
     public TemplatesListCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
