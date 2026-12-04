@@ -19,14 +19,17 @@ internal class TemplateSearch(IHttpClientFactory httpClientFactory, IOptions<Tem
     private readonly ILogger<TemplateSearch> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <summary>
-    /// Downloads the index and returns templates matching the optional case-insensitive query.
+    /// Downloads the index and returns templates whose name or short name contains the supplied name, ignoring case.
     /// </summary>
+    /// <exception cref="ArgumentException">The name is empty or whitespace.</exception>
+    /// <exception cref="ArgumentNullException">The name is null.</exception>
     /// <exception cref="TemplateSearchException">
     /// The index URL is not configured or invalid, or the index cannot be downloaded or is not a supported format.
     /// </exception>
-    public virtual async Task<IReadOnlyList<TemplateSearchResult>> SearchAsync(string? query, CancellationToken cancellationToken)
+    public virtual async Task<IReadOnlyList<TemplateSearchResult>> SearchAsync(string name, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Uri indexUri = GetIndexUri();
         string displayUrl = indexUri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
         TemplateSearchIndex index = await DownloadAsync(indexUri, displayUrl, cancellationToken);
@@ -35,7 +38,7 @@ internal class TemplateSearch(IHttpClientFactory httpClientFactory, IOptions<Tem
             _logger.LogDebug("Skipped {Count} malformed entries in template search index {IndexUrl}", index.SkippedEntryCount, displayUrl);
         }
 
-        return index.Search(query);
+        return index.Search(name);
     }
 
     private Uri GetIndexUri()

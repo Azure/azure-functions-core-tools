@@ -86,19 +86,21 @@ adds a top-level group separate from function generation:
 
 ```text
 func templates
-├── search [query]  Search templates and show the package that provides each one
+├── list <name>  List matching templates and show the package that provides each one
 ├── install <package-id>  Install a template NuGet package
 └── uninstall <package-id>  Uninstall a managed template package
 ```
 
 Like workload commands, install uses one feed: `--source`, then
 `FUNC_CLI_TEMPLATES_SOURCE`, then nuget.org. It does not read `NuGet.Config`.
-Search instead downloads a CDN-hosted JSON index in the `dotnet new search`
+List instead downloads a CDN-hosted JSON index in the `dotnet new search`
 cache format (version `2.0`), produced by scanning NuGet packages and indexing
-individual templates, and maps matches to the package ID to install. It does not
-query NuGet search or use the install feed configuration. Until a Functions
-index is published there is no default URL; `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
-selects the index, and search fails with guidance when it is unset.
+individual templates, and maps results to the package ID to install. A required
+name matches template names or short names, ignoring case; additional filters
+are deferred. It does not query NuGet search or use the
+install feed configuration. Until a Functions index is published there is no
+default URL; `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` selects the index, and listing
+fails with guidance when it is unset.
 Install delegates package storage and registration to the engine's managed
 provider through a source-aware installer that verifies archive integrity,
 package identity/version, and the `FuncTemplate` package type, without a

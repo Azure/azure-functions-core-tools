@@ -9,38 +9,45 @@ using Azure.Functions.Cli.Templates.Packages;
 namespace Azure.Functions.Cli.Commands.Templates;
 
 /// <summary>
-/// Searches individual templates in the template search index and shows the package that provides each one.
+/// Lists individual templates in the template index and shows the package that provides each one.
 /// </summary>
-internal sealed class TemplatesSearchCommand : FuncCliCommand
+internal sealed class TemplatesListCommand : FuncCliCommand
 {
     private readonly TemplateSearch _search;
     private readonly IInteractionService _interaction;
 
-    private Argument<string?> QueryArgument { get; } = new("query")
+    private Argument<string> NameArgument { get; } = new("name")
     {
-        Arity = ArgumentArity.ZeroOrOne,
-        Description = "Optional case-insensitive text to match in template names, short names, classifications, languages, stacks, or package IDs.",
+        Arity = ArgumentArity.ExactlyOne,
+        Description = "Case-insensitive text to match in template names or short names.",
     };
 
-    private Option<TemplatesSearchFormat> FormatOption { get; } = new("--format") { Description = "Output mode: table or json. Default: table." };
+    private Option<TemplatesListFormat> FormatOption { get; } = new("--format") { Description = "Output mode: table or json. Default: table." };
 
-    public TemplatesSearchCommand(TemplateSearch search, IInteractionService interaction)
-        : base("search", "Search templates in the template search index.")
+    public TemplatesListCommand(TemplateSearch search, IInteractionService interaction)
+        : base("list", "List templates in the template index.")
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
-        Arguments.Add(QueryArgument);
+        NameArgument.Validators.Add(result =>
+        {
+            if (string.IsNullOrWhiteSpace(result.GetValue(NameArgument)))
+            {
+                result.AddError("A template name or short name is required.");
+            }
+        });
+        Arguments.Add(NameArgument);
         Options.Add(FormatOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        bool json = parseResult.GetValue(FormatOption) == TemplatesSearchFormat.Json;
-        string? query = parseResult.GetValue(QueryArgument);
+        bool json = parseResult.GetValue(FormatOption) == TemplatesListFormat.Json;
+        string name = parseResult.GetValue(NameArgument)!;
         IReadOnlyList<TemplateSearchResult> results;
         try
         {
-            results = await _search.SearchAsync(query, cancellationToken);
+            results = await _search.SearchAsync(name, cancellationToken);
         }
         catch (TemplateSearchException ex)
         {
@@ -77,9 +84,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
 
         if (results.Count == 0)
         {
-            _interaction.WriteWarning(string.IsNullOrWhiteSpace(query)
-                ? "The template search index contains no templates."
-                : $"No templates match '{query.Trim()}'.");
+            _interaction.WriteWarning($"No templates match '{name.Trim()}'.");
             return 0;
         }
 
@@ -95,7 +100,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         return 0;
     }
 
-    internal enum TemplatesSearchFormat
+    internal enum TemplatesListFormat
     {
         Table,
         Json,

@@ -59,12 +59,15 @@ internal sealed class TemplateSearchIndex
     }
 
     /// <summary>
-    /// Returns templates whose name, short name, classification, language, stack, or package ID contains the query, ignoring case.
+    /// Returns templates whose name or short name contains the supplied name, ignoring case.
     /// </summary>
-    public IReadOnlyList<TemplateSearchResult> Search(string? query)
+    /// <exception cref="ArgumentException">The name is empty or whitespace.</exception>
+    /// <exception cref="ArgumentNullException">The name is null.</exception>
+    public IReadOnlyList<TemplateSearchResult> Search(string name)
     {
-        string? text = query?.Trim();
-        IEnumerable<TemplateSearchResult> matches = string.IsNullOrEmpty(text) ? Templates : Templates.Where(t => Matches(t, text));
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        string text = name.Trim();
+        IEnumerable<TemplateSearchResult> matches = Templates.Where(t => Matches(t, text));
         return [.. matches
             .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(t => t.PackageId, StringComparer.OrdinalIgnoreCase)
@@ -158,11 +161,7 @@ internal sealed class TemplateSearchIndex
 
     private static bool Matches(TemplateSearchResult template, string text)
         => template.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
-            || template.PackageId.Contains(text, StringComparison.OrdinalIgnoreCase)
-            || template.ShortNames.Any(s => s.Contains(text, StringComparison.OrdinalIgnoreCase))
-            || template.Classifications.Any(c => c.Contains(text, StringComparison.OrdinalIgnoreCase))
-            || template.Stacks.Any(s => s.Contains(text, StringComparison.OrdinalIgnoreCase))
-            || (template.Language?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false);
+            || template.ShortNames.Any(s => s.Contains(text, StringComparison.OrdinalIgnoreCase));
 
     private static string? GetString(JsonObject node, string propertyName)
         => node[propertyName] is JsonValue value && value.TryGetValue(out string? text) ? text : null;

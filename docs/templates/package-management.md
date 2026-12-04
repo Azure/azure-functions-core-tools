@@ -1,6 +1,6 @@
 # Template Package Management
 
-**Status:** Search, install, and uninstall are implemented in CLI v5. Search
+**Status:** List, install, and uninstall are implemented in CLI v5. Listing
 needs an explicitly configured index URL until the Functions template index is
 published. Acceptance criteria describe behavior to validate, not a claim of
 release qualification on every platform.
@@ -14,7 +14,7 @@ workloads automatically.
 ## Command surface
 
 ```text
-func templates search [query] [--format table|json]
+func templates list <name> [--format table|json]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 ```
@@ -48,21 +48,18 @@ workload catalog's configuration values; the template and workload feed
 variables are independent. Do not add an application configuration file or a
 layered configuration pipeline.
 
-Search uses the template search index, not this NuGet feed. Neither `--source`
-nor `FUNC_CLI_TEMPLATES_SOURCE` selects a search endpoint.
-
 Uninstall uses installed package identity and recorded state; it does not
 contact or resolve a feed.
 
-## Search
+## List
 
-`func templates search` downloads a JSON index published to a CDN. A separate
+`func templates list` downloads a JSON index published to a CDN. A separate
 producer scans NuGet template packages and indexes the individual templates
-inside them. Users search by template; each result names the owning NuGet
+inside them. Users list or filter individual templates; each result names the owning NuGet
 package ID and indexed version so users know what to install.
 
 The CLI does not query a NuGet `SearchQueryService` or scan packages during
-search, and does not fall back to NuGet search if the index is unavailable.
+index lookup, and does not fall back to NuGet search if the index is unavailable.
 Installation by known package ID does not depend on the index, and always
 validates the acquired package rather than trusting search metadata.
 
@@ -70,10 +67,10 @@ validates the acquired package rather than trusting search metadata.
 
 There is no built-in index URL yet. Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
 to an absolute HTTP(S) URL; this variable is independent of the install feed.
-Without it, search fails with configuration guidance instead of returning an
+Without it, listing fails with configuration guidance instead of returning an
 empty result. URLs with userinfo or a fragment are rejected without echoing the
 value. Query strings, such as SAS tokens, are sent but omitted from messages.
-The index is downloaded on every search, with no local cache.
+The index is downloaded on every list invocation, with no local cache.
 
 ### Index format
 
@@ -158,9 +155,11 @@ Functions index producer is published. Expected shape:
 
 ### Matching and output
 
-The optional query is trimmed and matched as a case-insensitive substring of
-the template name, any short name, any classification, the `language` tag, any
-stack, or the package ID. Without a query, every indexed template is listed.
+The required name is trimmed and matched as a case-insensitive substring of
+the template name or any short name. Missing, empty, or whitespace-only names
+are rejected before downloading the index. Matching does not consider package
+IDs, classifications, languages, stacks, authors, or other metadata; additional
+filters are deferred.
 Results are one row per template, sorted by template name and then package ID,
 and show the template, short names, language, stacks, package ID, and version
 with an install hint. No matches produce a warning and exit code 0.
@@ -170,7 +169,7 @@ with an install hint. No matches produce a warning and exit code 0.
 `packageId`, plus `groupIdentity`, `author`, `description`, `packageVersion`,
 and `packageDescription` when the index provides them (null values are
 omitted); it is `[]` when nothing matches. `--format table` is the default; any
-other value is rejected by the parser. Search does not check project
+other value is rejected by the parser. Listing does not check project
 compatibility, filter by stack, or install packages.
 
 Missing or invalid configuration, HTTP failures, network failures, timeouts,

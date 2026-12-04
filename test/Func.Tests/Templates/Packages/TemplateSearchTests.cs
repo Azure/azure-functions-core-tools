@@ -73,7 +73,7 @@ public sealed class TemplateSearchTests
         TemplateSearchIndex index = await ReadIndexAsync(Index);
 
         index.SkippedEntryCount.Should().Be(0);
-        index.Search(null).Should().BeEquivalentTo(
+        index.Search("trigger").Should().BeEquivalentTo(
             [
                 new TemplateSearchResult(
                     "Contoso.Templates.Web", "1.2.0", "Azure.Functions.Template.Http", "HTTP trigger", ["http", "http-trigger"], "Microsoft",
@@ -164,18 +164,35 @@ public sealed class TemplateSearchTests
     [Theory]
     [InlineData("TIMER", "Timer trigger")]
     [InlineData("http-trig", "HTTP trigger")]
-    [InlineData(" azure functions ", "HTTP trigger")]
-    [InlineData("contoso", "HTTP trigger")]
-    [InlineData("c#", "HTTP trigger")]
-    [InlineData("DOTNET", "HTTP trigger")]
+    [InlineData(" HTTP ", "HTTP trigger")]
+    [InlineData("azure functions")]
+    [InlineData("contoso")]
+    [InlineData("c#")]
+    [InlineData("DOTNET")]
+    [InlineData("Microsoft")]
+    [InlineData("Azure.Functions.Template.Http")]
+    [InlineData("request")]
     [InlineData("trigger", "HTTP trigger", "Timer trigger")]
     [InlineData("item")]
     [InlineData("missing")]
-    public async Task Search_MatchesNameShortNameClassificationLanguageStackOrPackageIdIgnoringCase(string query, params string[] expected)
+    public async Task Search_MatchesOnlyNameOrShortNameIgnoringCase(string name, params string[] expected)
     {
         TemplateSearchIndex index = await ReadIndexAsync(Index);
 
-        index.Search(query).Select(t => t.Name).Should().Equal(expected);
+        index.Search(name).Select(t => t.Name).Should().Equal(expected);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Search_MissingOrBlankNameIsRejected(string? name)
+    {
+        TemplateSearchIndex index = await ReadIndexAsync(Index);
+
+        Action act = () => index.Search(name!);
+
+        act.Should().Throw<ArgumentException>().WithParameterName("name");
     }
 
     [Theory]
@@ -212,12 +229,26 @@ public sealed class TemplateSearchTests
 
     [Theory]
     [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task SearchAsync_MissingOrBlankNameIsRejectedWithoutRequest(string? name)
+    {
+        var handler = new StubHttpMessageHandler((_, _) => throw new InvalidOperationException("No request expected."));
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync(name!, TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
+        handler.LastRequest.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null)]
     [InlineData("  ")]
     public async Task SearchAsync_UnconfiguredIndexGivesGuidanceWithoutRequest(string? indexUrl)
     {
         var handler = new StubHttpMessageHandler((_, _) => throw new InvalidOperationException("No request expected."));
 
-        Func<Task> act = () => CreateSearch(indexUrl, handler).SearchAsync(null, TestContext.Current.CancellationToken);
+        Func<Task> act = () => CreateSearch(indexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<TemplateSearchException>()
             .WithMessage($"*not configured*{TemplateSearchOptionsSetup.IndexUrlEnvironmentVariable}*");
@@ -233,7 +264,7 @@ public sealed class TemplateSearchTests
     {
         var handler = new StubHttpMessageHandler((_, _) => throw new InvalidOperationException("No request expected."));
 
-        Func<Task> act = () => CreateSearch(indexUrl, handler).SearchAsync(null, TestContext.Current.CancellationToken);
+        Func<Task> act = () => CreateSearch(indexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
         error.Message.Should().Contain("absolute HTTP(S) URL").And.NotContain("secret");
@@ -246,7 +277,7 @@ public sealed class TemplateSearchTests
         var handler = new StubHttpMessageHandler((_, _) =>
             new HttpResponseMessage(HttpStatusCode.NotFound) { ReasonPhrase = $"Not Found at {IndexUrl}?sig=secret" });
 
-        Func<Task> act = () => CreateSearch(IndexUrl + "?sig=secret", handler).SearchAsync(null, TestContext.Current.CancellationToken);
+        Func<Task> act = () => CreateSearch(IndexUrl + "?sig=secret", handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
         error.Message.Should().Contain($"'{IndexUrl}'").And.Contain($"HTTP 404 (Not Found at {IndexUrl})");
@@ -260,7 +291,7 @@ public sealed class TemplateSearchTests
         var failure = new HttpRequestException("Connection refused.");
         var handler = new StubHttpMessageHandler((_, _) => throw failure);
 
-        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync(null, TestContext.Current.CancellationToken);
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
         error.Message.Should().Contain("Could not download").And.Contain(IndexUrl);
@@ -274,7 +305,7 @@ public sealed class TemplateSearchTests
             "Redirect failed.", new IOException($"Could not connect to https://user:pass@mirror.test/index.json?sig=secret and {IndexUrl}?sig=secret."));
         var handler = new StubHttpMessageHandler((_, _) => throw failure);
 
-        Func<Task> act = () => CreateSearch(IndexUrl + "?sig=secret", handler).SearchAsync(null, TestContext.Current.CancellationToken);
+        Func<Task> act = () => CreateSearch(IndexUrl + "?sig=secret", handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         string details = (await act.Should().ThrowAsync<TemplateSearchException>()).Which.ToString();
         details.Should().Contain("https://mirror.test/index.json").And.Contain("Redirect failed.")
@@ -287,7 +318,7 @@ public sealed class TemplateSearchTests
         var handler = new StubHttpMessageHandler((_, _) =>
             throw new TaskCanceledException("Timed out.", new TimeoutException($"No response from {IndexUrl}?sig=secret.")));
 
-        Func<Task> act = () => CreateSearch(IndexUrl + "?sig=secret", handler).SearchAsync(null, TestContext.Current.CancellationToken);
+        Func<Task> act = () => CreateSearch(IndexUrl + "?sig=secret", handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
         error.Message.Should().Contain("Timed out");
@@ -299,7 +330,7 @@ public sealed class TemplateSearchTests
     {
         var handler = new StubHttpMessageHandler((_, _) => Json("""{ "Version": "2.0", "VERSION": "2.0", "TemplatePackages": [] }"""));
 
-        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync(null, TestContext.Current.CancellationToken);
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
         error.Message.Should().Contain("is not supported").And.Contain("duplicate property");
@@ -311,7 +342,7 @@ public sealed class TemplateSearchTests
     {
         var handler = new StubHttpMessageHandler((_, _) => Json("""{ "Version": "1.0.0.0", "TemplatePackages": [] }"""));
 
-        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync(null, TestContext.Current.CancellationToken);
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
         error.Message.Should().Contain("is not supported").And.Contain("Expected version '2.0'");
@@ -328,7 +359,7 @@ public sealed class TemplateSearchTests
             throw new TaskCanceledException();
         });
 
-        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync(null, cancellation.Token);
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", cancellation.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
