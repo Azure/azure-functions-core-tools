@@ -34,7 +34,7 @@ internal sealed class WorkloadListCommand : FuncCliCommand
 
     public Option<WorkloadListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output mode: default or json. Default: default (table).",
+        Description = "Output format: default (table) or json.",
     };
 
     public WorkloadListCommand(IInteractionService interaction, IWorkloadProvider workloads, IWorkloadStore store)

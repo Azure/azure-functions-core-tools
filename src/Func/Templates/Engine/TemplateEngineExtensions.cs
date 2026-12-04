@@ -122,7 +122,8 @@ internal static class TemplateEngineExtensions
             catch (JsonException exception)
             {
                 throw new JsonException(
-                    $"Invalid host configuration for template '{template.Identity}' at '{template.HostConfigPlace}': {exception.Message}", exception);
+                    $"Invalid host configuration for template '{template.Identity}' from source '{template.MountPointUri}' at '{template.HostConfigPlace}': {exception.Message}",
+                    exception);
             }
             catch (FileNotFoundException exception)
             {
@@ -134,12 +135,14 @@ internal static class TemplateEngineExtensions
             catch (IOException exception)
             {
                 throw new IOException(
-                    $"Could not read host configuration for template '{template.Identity}' at '{template.HostConfigPlace}'.", exception);
+                    $"Could not read host configuration for template '{template.Identity}' from source '{template.MountPointUri}' at '{template.HostConfigPlace}'.",
+                    exception);
             }
             catch (UnauthorizedAccessException exception)
             {
                 throw new UnauthorizedAccessException(
-                    $"Could not read host configuration for template '{template.Identity}' at '{template.HostConfigPlace}'.", exception);
+                    $"Could not read host configuration for template '{template.Identity}' from source '{template.MountPointUri}' at '{template.HostConfigPlace}'.",
+                    exception);
             }
         }
     }
