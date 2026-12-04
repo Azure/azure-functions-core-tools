@@ -79,7 +79,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Contain(d => d.ImplementationType == typeof(TemplatesCommand))
             .And.NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand)
                 || d.ImplementationType == typeof(TemplatesUninstallCommand)
-                || d.ImplementationType == typeof(TemplatesListCommand));
+                || d.ImplementationType == typeof(TemplatesSearchCommand));
     }
 
     [Theory]
@@ -156,11 +156,11 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task List_RendersTemplatesWithOwningPackageAndInstallHint()
+    public async Task Search_RendersTemplatesWithOwningPackageAndInstallHint()
     {
         _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_search, _interaction), "timer");
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]")
@@ -173,11 +173,11 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(null)]
     [InlineData("")]
     [InlineData("  ")]
-    public async Task List_MissingOrBlankNameIsRejectedBeforeSearching(string? name)
+    public async Task Search_MissingOrBlankNameIsRejectedBeforeSearching(string? name)
     {
         string[] arguments = name is null ? [] : [name];
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_search, _interaction), arguments);
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), arguments);
 
         exitCode.Should().NotBe(0);
         await _search.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
@@ -186,11 +186,11 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Theory]
     [InlineData("json")]
     [InlineData("JSON")]
-    public async Task List_JsonFormatEmitsTemplateAndPackageFields(string format)
+    public async Task Search_JsonFormatEmitsTemplateAndPackageFields(string format)
     {
         _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_search, _interaction), "timer", "--format", format);
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--format", format);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainSingle().Which.Should().Be(
@@ -201,34 +201,34 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
-    public void List_InvalidFormatIsRejectedByParser()
+    public void Search_InvalidFormatIsRejectedByParser()
     {
         var root = new RootCommand();
-        root.Subcommands.Add(new TemplatesListCommand(_search, _interaction));
+        root.Subcommands.Add(new TemplatesSearchCommand(_search, _interaction));
 
-        ParseResult result = root.Parse(["list", "timer", "--format", "yaml"]);
+        ParseResult result = root.Parse(["search", "timer", "--format", "yaml"]);
 
         result.Errors.Should().ContainSingle().Which.Message.Should().Contain("yaml");
     }
 
     [Fact]
-    public async Task List_NoMatchesWarnsAndSucceeds()
+    public async Task Search_NoMatchesWarnsAndSucceeds()
     {
         _search.SearchAsync("missing", Arg.Any<CancellationToken>()).Returns([]);
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_search, _interaction), "missing");
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "missing");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal("WARNING: No templates match 'missing'.");
     }
 
     [Fact]
-    public async Task List_IndexFailureIsUserError()
+    public async Task Search_IndexFailureIsUserError()
     {
         var failure = new TemplateSearchException("Template search is not configured.");
         _search.SearchAsync("timer", Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 
-        Func<Task> act = () => InvokeAsync(new TemplatesListCommand(_search, _interaction), "timer");
+        Func<Task> act = () => InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
 
         var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
@@ -240,11 +240,11 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public void Parent_ContainsOnlyApprovedSubcommandsWithoutProjectPath()
     {
         var parent = new TemplatesCommand(
-            new TemplatesListCommand(_search, _interaction),
+            new TemplatesSearchCommand(_search, _interaction),
             new TemplatesInstallCommand(_catalog, _factory, _interaction),
             new TemplatesUninstallCommand(_factory, _interaction));
 
-        parent.Subcommands.Select(c => c.Name).Should().Equal("list", "install", "uninstall");
+        parent.Subcommands.Select(c => c.Name).Should().Equal("search", "install", "uninstall");
         parent.Arguments.Should().BeEmpty();
         parent.Subcommands.SelectMany(c => c.Options).Should().NotContain(o => o.Name == "--stack" || o.Name == "--skip");
     }

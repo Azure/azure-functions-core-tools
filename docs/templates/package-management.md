@@ -1,6 +1,6 @@
 # Template Package Management
 
-**Status:** List, install, and uninstall are implemented in CLI v5. Listing
+**Status:** Search, install, and uninstall are implemented in CLI v5. Search
 needs an explicitly configured index URL until the Functions template index is
 published. Acceptance criteria describe behavior to validate, not a claim of
 release qualification on every platform.
@@ -14,7 +14,7 @@ workloads automatically.
 ## Command surface
 
 ```text
-func templates list <name> [--format table|json]
+func templates search <name> [--format table|json]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 ```
@@ -51,12 +51,12 @@ layered configuration pipeline.
 Uninstall uses installed package identity and recorded state; it does not
 contact or resolve a feed.
 
-## List
+## Search
 
-`func templates list` downloads a JSON index published to a CDN. A separate
+`func templates search` downloads a JSON index published to a CDN. A separate
 producer scans NuGet template packages and indexes the individual templates
-inside them. Users list or filter individual templates; each result names the owning NuGet
-package ID and indexed version so users know what to install.
+inside them. Users search individual templates; each result names the owning
+NuGet package ID and indexed version so users know what to install.
 
 The CLI does not query a NuGet `SearchQueryService` or scan packages during
 index lookup, and does not fall back to NuGet search if the index is unavailable.
@@ -67,10 +67,10 @@ validates the acquired package rather than trusting search metadata.
 
 There is no built-in index URL yet. Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
 to an absolute HTTP(S) URL; this variable is independent of the install feed.
-Without it, listing fails with configuration guidance instead of returning an
+Without it, search fails with configuration guidance instead of returning an
 empty result. URLs with userinfo or a fragment are rejected without echoing the
 value. Query strings, such as SAS tokens, are sent but omitted from messages.
-The index is downloaded on every list invocation, with no local cache.
+The index is downloaded on every search, with no local cache.
 
 ### Index format
 
@@ -169,7 +169,7 @@ with an install hint. No matches produce a warning and exit code 0.
 `packageId`, plus `groupIdentity`, `author`, `description`, `packageVersion`,
 and `packageDescription` when the index provides them (null values are
 omitted); it is `[]` when nothing matches. `--format table` is the default; any
-other value is rejected by the parser. Listing does not check project
+other value is rejected by the parser. Search does not check project
 compatibility, filter by stack, or install packages.
 
 Missing or invalid configuration, HTTP failures, network failures, timeouts,

@@ -9,9 +9,9 @@ using Azure.Functions.Cli.Templates.Packages;
 namespace Azure.Functions.Cli.Commands.Templates;
 
 /// <summary>
-/// Lists individual templates in the template index and shows the package that provides each one.
+/// Searches individual templates in the template index and shows the package that provides each one.
 /// </summary>
-internal sealed class TemplatesListCommand : FuncCliCommand
+internal sealed class TemplatesSearchCommand : FuncCliCommand
 {
     private readonly TemplateSearch _search;
     private readonly IInteractionService _interaction;
@@ -22,10 +22,10 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         Description = "Case-insensitive text to match in template names or short names.",
     };
 
-    private Option<TemplatesListFormat> FormatOption { get; } = new("--format") { Description = "Output mode: table or json. Default: table." };
+    private Option<TemplatesSearchFormat> FormatOption { get; } = new("--format") { Description = "Output mode: table or json. Default: table." };
 
-    public TemplatesListCommand(TemplateSearch search, IInteractionService interaction)
-        : base("list", "List templates in the template index.")
+    public TemplatesSearchCommand(TemplateSearch search, IInteractionService interaction)
+        : base("search", "Search templates in the template index.")
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
@@ -42,7 +42,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        bool json = parseResult.GetValue(FormatOption) == TemplatesListFormat.Json;
+        bool json = parseResult.GetValue(FormatOption) == TemplatesSearchFormat.Json;
         string name = parseResult.GetValue(NameArgument)!;
         IReadOnlyList<TemplateSearchResult> results;
         try
@@ -100,7 +100,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         return 0;
     }
 
-    internal enum TemplatesListFormat
+    internal enum TemplatesSearchFormat
     {
         Table,
         Json,
