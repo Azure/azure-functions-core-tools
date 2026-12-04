@@ -25,24 +25,13 @@ internal abstract class TemplateCommand : FuncCliCommand
         CustomParser = ParseTemplateName,
     };
 
-    // TODO: Bind to an output-directory type backed by the filesystem abstraction once it supports directories.
-    public Option<string?> OutputOption { get; } = new("--output", "-o")
-    {
-        Description = "The output directory (defaults to the current directory).",
-    };
+    public OutputOption OutputOption { get; } = new();
 
     protected TemplateCommand(string name, string description)
         : base(name, description)
     {
         TreatUnmatchedTokensAsErrors = false;
         TemplateArgument.Validators.Add(ValidateTemplateArgument);
-        OutputOption.Validators.Add(result =>
-        {
-            if (result.Tokens.Count > 0 && string.IsNullOrWhiteSpace(result.Tokens[0].Value))
-            {
-                result.AddError("The output directory cannot be empty.");
-            }
-        });
         Arguments.Add(TemplateArgument);
         Options.Add(OutputOption);
     }
@@ -56,18 +45,6 @@ internal abstract class TemplateCommand : FuncCliCommand
         EnablePosixBundling = false,
         ResponseFileTokenReplacer = null,
     };
-
-    /// <summary>
-    /// Resolves the output directory, retaining whether the user supplied it explicitly.
-    /// </summary>
-    protected WorkingDirectory GetWorkingDirectory(ParseResult parseResult)
-    {
-        ArgumentNullException.ThrowIfNull(parseResult);
-
-        return parseResult.GetValue(OutputOption) is { } output
-            ? WorkingDirectory.FromExplicit(output)
-            : WorkingDirectory.FromCwd();
-    }
 
     /// <summary>
     /// Returns, in command-line order, the tokens after this command that were not consumed by its options, its

@@ -129,7 +129,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     private InitRequest CreateRequest(ParseResult parseResult)
         => new(
-            GetWorkingDirectory(parseResult),
+            parseResult.GetValue(OutputOption)!,
             parseResult.GetValue(TemplateArgument),
             parseResult.GetValue(NameOption),
             parseResult.GetValue(StackOption),

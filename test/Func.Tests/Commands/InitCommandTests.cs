@@ -3804,7 +3804,7 @@ public class InitCommandTests : IAsyncLifetime
         ParseResult result = command.Parse(["my-app"]);
 
         result.GetValue(command.TemplateArgument).Should().Be("my-app");
-        result.GetValue(command.OutputOption).Should().BeNull();
+        result.GetValue(command.OutputOption)!.WasExplicit.Should().BeFalse();
     }
 
     [Fact]

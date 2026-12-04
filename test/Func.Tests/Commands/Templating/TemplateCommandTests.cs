@@ -25,7 +25,7 @@ public sealed class TemplateCommandTests
 
         result.Errors.Should().BeEmpty();
         result.GetValue(command.TemplateArgument).Should().Be("custom");
-        WorkingDirectory directory = command.ResolveDirectory(result);
+        WorkingDirectory directory = result.GetValue(command.OutputOption)!;
         directory.Info.FullName.Should().Be(Path.GetFullPath(output));
         directory.WasExplicit.Should().BeTrue();
         directory.OriginalPath.Should().Be(output);
@@ -42,7 +42,7 @@ public sealed class TemplateCommandTests
 
         result.Errors.Should().BeEmpty();
         result.GetValue(command.TemplateArgument).Should().BeNull();
-        WorkingDirectory directory = command.ResolveDirectory(result);
+        WorkingDirectory directory = result.GetValue(command.OutputOption)!;
         directory.Info.FullName.Should().Be(Environment.CurrentDirectory);
         directory.WasExplicit.Should().BeFalse();
         directory.OriginalPath.Should().BeNull();
@@ -97,6 +97,5 @@ public sealed class TemplateCommandTests
 
     private sealed class StubTemplateCommand() : TemplateCommand("generate", "Generate files from a template.")
     {
-        public WorkingDirectory ResolveDirectory(ParseResult result) => GetWorkingDirectory(result);
     }
 }
