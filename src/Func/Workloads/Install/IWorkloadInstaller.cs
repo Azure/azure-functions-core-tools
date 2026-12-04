@@ -21,8 +21,8 @@ internal interface IWorkloadInstaller
     /// <param name="nupkgPath">Path to a <c>.nupkg</c> on disk.</param>
     /// <param name="allowUntrusted">Explicitly bypass publisher trust checks, but not workload format or identity checks.</param>
     /// <param name="force">
-    /// When <c>true</c>, an existing install of the same id+version is removed
-    /// before extraction.
+    /// When <c>true</c>, an existing install of the same id+version is replaced
+    /// by the extracted package.
     /// </param>
     /// <param name="cancellationToken">Token to cancel the install.</param>
     /// <returns>
@@ -38,6 +38,7 @@ internal interface IWorkloadInstaller
     /// The install directory exists without a matching registry entry and
     /// <paramref name="force"/> is <c>false</c>.
     /// </exception>
+    /// <exception cref="WorkloadBusyException">Another CLI process kept the package locked too long.</exception>
     public Task<WorkloadInstallResult> InstallFromPackageAsync(string nupkgPath, bool force = false,
         IProgress<WorkloadInstallProgress>? progress = null, bool allowUntrusted = false, CancellationToken cancellationToken = default);
 
@@ -77,6 +78,7 @@ internal interface IWorkloadInstaller
     /// The alias matches multiple packages and <paramref name="exact"/> is
     /// <c>false</c>.
     /// </exception>
+    /// <exception cref="WorkloadBusyException">Another CLI process kept the package locked too long.</exception>
     public Task<WorkloadInstallResult> InstallFromCatalogAsync(string packageId, NuGetVersion? version, string? source,
         bool? includePrerelease, bool exact, bool force, IProgress<WorkloadInstallProgress>? progress = null, bool allowUntrusted = false,
         WorkloadStackRequirement? requiredStack = null, CancellationToken cancellationToken = default);
@@ -107,6 +109,7 @@ internal interface IWorkloadInstaller
     /// <paramref name="packageId"/> is not installed, or
     /// <paramref name="targetInstalledVersion"/> is not present.
     /// </exception>
+    /// <exception cref="WorkloadBusyException">Another CLI process kept the package locked too long.</exception>
     public Task<WorkloadUpdateResult> UpdateAsync(string packageId, NuGetVersion? targetInstalledVersion, string? source,
         bool? includePrerelease, bool allowMajor, IProgress<WorkloadInstallProgress>? progress = null, bool allowUntrusted = false,
         CancellationToken cancellationToken = default);
@@ -120,6 +123,7 @@ internal interface IWorkloadInstaller
     /// (<paramref name="packageId"/>, <paramref name="version"/>). Returns
     /// <c>true</c> when an entry was removed, <c>false</c> when none existed.
     /// </summary>
+    /// <exception cref="WorkloadBusyException">Another CLI process kept the package locked too long.</exception>
     public Task<bool> UninstallAsync(string packageId, string version, CancellationToken cancellationToken = default);
 
     public Task<bool> UninstallAsync(string packageId, string version,

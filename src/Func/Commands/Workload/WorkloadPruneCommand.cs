@@ -81,16 +81,25 @@ internal sealed class WorkloadPruneCommand : FuncCliCommand
             for (int i = 1; i < ordered.Count; i++)
             {
                 PruneCandidate candidate = ordered[i];
-                bool removed = candidate.Ownership == WorkloadOwnershipKind.Logical
-                    ? await _installer.UninstallAsync(
-                        candidate.PackageId,
-                        candidate.PackageVersion,
-                        WorkloadOwnershipKind.Logical,
-                        cancellationToken)
-                    : await _installer.UninstallAsync(
-                        candidate.PackageId,
-                        candidate.PackageVersion,
-                        cancellationToken);
+                bool removed;
+                try
+                {
+                    removed = candidate.Ownership == WorkloadOwnershipKind.Logical
+                        ? await _installer.UninstallAsync(
+                            candidate.PackageId,
+                            candidate.PackageVersion,
+                            WorkloadOwnershipKind.Logical,
+                            cancellationToken)
+                        : await _installer.UninstallAsync(
+                            candidate.PackageId,
+                            candidate.PackageVersion,
+                            cancellationToken);
+                }
+                catch (WorkloadBusyException ex)
+                {
+                    throw new GracefulException(ex.Message, isUserError: true);
+                }
+
                 if (removed)
                 {
                     removedCount++;
