@@ -41,7 +41,7 @@ internal sealed class CliTestSession : ICliTestClient, IDisposable
             expected.Add(packageId, Path.GetFileNameWithoutExtension(packagePath)[(packageId.Length + 1)..]);
         }
 
-        using var inventory = JsonDocument.Parse(await RunCheckedAsync(RootPath, ["workload", "list", "--json"], null, cancellationToken));
+        using var inventory = JsonDocument.Parse(await RunCheckedAsync(RootPath, ["workload", "list", "--format", "json"], null, cancellationToken));
         var installed = inventory.RootElement.EnumerateArray().ToDictionary(
             item => item.GetProperty("packageId").GetString()!,
             item => item.GetProperty("packageVersion").GetString()!);

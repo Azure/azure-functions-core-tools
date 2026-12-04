@@ -188,7 +188,8 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
     /// <param name="handlers">The supported reference types and their handlers.</param>
     /// <exception cref="ArgumentNullException">The list or a handler is null.</exception>
     /// <exception cref="ArgumentException">A reference type is blank or already registered.</exception>
-    protected void RegisterReferenceHandlers(params (string ReferenceType, ReferenceHandler Handler)[] handlers)
+    protected void RegisterReferenceHandlers(
+        params (string ReferenceType, AddReferencePostAction<TReference>.ReferenceHandler Handler)[] handlers)
     {
         ArgumentNullException.ThrowIfNull(handlers);
         foreach ((string referenceType, ReferenceHandler handler) in handlers)
@@ -198,7 +199,6 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
             _referenceHandlers.Add(referenceType.Trim(), handler);
         }
     }
-
     private static bool TryGetRequiredArgument(
         PostActionContext context, string name, [NotNullWhen(true)] out string? value)
     {

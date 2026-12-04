@@ -168,7 +168,7 @@ internal class SpectreInteractionService : IInteractionService
         ArgumentNullException.ThrowIfNull(value);
 
         // Bypass _stdout (which would re-render via Spectre) and write the
-        // raw JSON directly so consumers piping `--json` get clean output.
+        // raw JSON directly so consumers piping `--format json` get clean output.
         string json = System.Text.Json.JsonSerializer.Serialize(value, _jsonOptions);
         System.Console.Out.WriteLine(json);
     }
