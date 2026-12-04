@@ -130,8 +130,8 @@ internal sealed class Templater : IDisposable
     /// <summary>
     /// Lists project templates with an exact, case-insensitive short name before the language is known.
     /// </summary>
-    public async Task<TemplateResolutionResult> ListProjectTemplatesByNameAsync(string name,
-        CancellationToken cancellationToken = default)
+    public async Task<TemplateResolutionResult> ListProjectTemplatesByNameAsync(
+        string name, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -139,12 +139,15 @@ internal sealed class Templater : IDisposable
 
         IReadOnlyList<ITemplateMatchInfo> matches = await _packageManager.GetTemplatesAsync(
             WellKnownSearchFilters.MatchesAllCriteria,
-            [WellKnownSearchFilters.TypeFilter("project")],
+            [
+                WellKnownSearchFilters.TypeFilter("project"),
+                WellKnownSearchFilters.NameFilter(name),
+            ],
             cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return new TemplateResolutionResult(
             [.. matches
-                .Where(match => match.Info.ShortNameList.Contains(name, StringComparer.OrdinalIgnoreCase))
+                .Where(match => match.MatchDisposition.All(disposition => disposition.Kind == MatchKind.Exact))
                 .Select(match => (FuncTemplateInfo.Create(match.Info, _settings), match))]);
     }
 

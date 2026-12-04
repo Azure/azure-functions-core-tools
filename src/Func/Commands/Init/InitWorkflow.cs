@@ -201,7 +201,8 @@ internal sealed class InitWorkflow(
 
         IProjectStack? stack = selected.TaggedStack is { } selectedStack
             ? _catalog.ResolveProjectStack(settings, selectedStack)
-            : await SelectStackAsync(request.RequestedStack, settings, cancellationToken);
+            : await SelectStackAsync(request.RequestedStack, settings, cancellationToken,
+                [.. _catalog.Stacks.Where(candidate => SupportsTemplateLanguage(candidate, selected.LanguageTag, request.Language))]);
         if (stack is null)
         {
             return null;
@@ -501,9 +502,9 @@ internal sealed class InitWorkflow(
     }
 
     private async Task<IProjectStack?> SelectStackAsync(string? requested,
-        ProjectStackSettings settings, CancellationToken cancellationToken)
+        ProjectStackSettings settings, CancellationToken cancellationToken, IReadOnlyList<IProjectStack>? eligible = null)
     {
-        IReadOnlyList<IProjectStack> installed = _catalog.Stacks;
+        IReadOnlyList<IProjectStack> installed = eligible ?? _catalog.Stacks;
 
         IProjectStack? selected = null;
         if (requested is not null)
@@ -531,7 +532,7 @@ internal sealed class InitWorkflow(
         // Writing the wrong stack into an existing project is worse than asking, so adoption never auto-selects.
         if (!settings.IsAdoptable && installed is [var sole])
         {
-            RenderHint(WorkloadHintKind.AutoSelectedSoleWorkload, sole.Descriptor.Identifier);
+            RenderHint(WorkloadHintKind.AutoSelectedSoleWorkload, sole.Descriptor.Identifier, installed);
             return sole;
         }
 
@@ -545,7 +546,7 @@ internal sealed class InitWorkflow(
             }
             else
             {
-                RenderHint(WorkloadHintKind.AmbiguousStackChoice);
+                RenderHint(WorkloadHintKind.AmbiguousStackChoice, stacks: installed);
             }
 
             return null;
@@ -614,12 +615,12 @@ internal sealed class InitWorkflow(
             cancellationToken);
     }
 
-    private void RenderHint(WorkloadHintKind kind, string? requested = null)
+    private void RenderHint(WorkloadHintKind kind, string? requested = null, IReadOnlyList<IProjectStack>? stacks = null)
         => _hintRenderer.Render(new WorkloadHint(
             kind,
             "initialize a project",
             requested,
-            [.. _catalog.Stacks.Select(stack => stack.Descriptor.Identifier)]));
+            [.. (stacks ?? _catalog.Stacks).Select(stack => stack.Descriptor.Identifier)]));
 
     // A fresh scaffold may pin a preview/experimental bundle channel (via `-c`).
     // Warn when no bundle workload for that channel is installed, pointing at

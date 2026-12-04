@@ -3915,8 +3915,9 @@ public class InitCommandTests : IAsyncLifetime
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         string output = Path.Combine(directory.Path, "App");
         FakeProjectStack python = new("python", [_python]);
+        FakeProjectStack other = new("other", [_python]);
         FakeProjectStack node = new("node", [_typescript]);
-        RootCommand root = [CreateCommand([python, node], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+        RootCommand root = [CreateCommand([python, other, node], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
         string[] args = specifyStack
             ? ["init", "custom", "--output", output, "--stack", "python"]
             : ["init", "custom", "--output", output];
@@ -3931,8 +3932,33 @@ public class InitCommandTests : IAsyncLifetime
         else
         {
             Directory.Exists(output).Should().BeFalse();
-            _hintRenderer.Hints.Should().ContainSingle().Which.Kind.Should().Be(WorkloadHintKind.AmbiguousStackChoice);
+            WorkloadHint hint = _hintRenderer.Hints.Should().ContainSingle().Subject;
+            hint.Kind.Should().Be(WorkloadHintKind.AmbiguousStackChoice);
+            hint.InstalledStacks.Should().BeEquivalentTo(["python", "other"]);
         }
+    }
+
+    [Fact]
+    public async Task Init_NamedTemplateWithoutStackTagAutoSelectsOnlyLanguageCompatibleStack()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "custom", null, "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        string output = Path.Combine(directory.Path, "App");
+        FakeProjectStack python = new("python", [_python]);
+        FakeProjectStack node = new("node", [_typescript]);
+        RootCommand root = [CreateCommand([node, python], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+
+        int exitCode = await root.Parse(["init", "custom", "--output", output])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        AssertConfigJsonHasShape(output, "python", null);
+        WorkloadHint hint = _hintRenderer.Hints.Should().ContainSingle().Subject;
+        hint.Kind.Should().Be(WorkloadHintKind.AutoSelectedSoleWorkload);
+        hint.RequestedStack.Should().Be("python");
     }
 
     [Theory]
