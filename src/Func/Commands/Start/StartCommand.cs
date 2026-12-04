@@ -287,19 +287,12 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
                 hostStreamForDashboard = azuriteFailureDetector;
             }
 
-            var hostFailureDetector = new HostFailureDetectingHostEventStream(hostStreamForDashboard);
+            var hostFailureDetector = new HostFailureDetectingHostEventStream(hostStreamForDashboard, BuildHostFailureMessage);
             hostStreamForDashboard = hostFailureDetector;
 
             IHostEventStream dashboardEventStream = _eventStreamFactory.Create(mode, initializationEvents, hostStreamForDashboard);
             var pipeline = new DashboardPipeline(state, dashboardEventStream, renderer, eventSink, _interaction);
             int exitCode = await pipeline.RunAsync(cancellationToken);
-
-            // The host exits 0 after reporting a failure, so surface it here.
-            if (hostFailureDetector.Failure is { } hostFailure)
-            {
-                throw new GracefulException(BuildHostFailureMessage(hostFailure), isUserError: true);
-            }
-
             outcome = FunctionsProjectHostRunOutcomes.Completed(exitCode);
             return exitCode;
         }
