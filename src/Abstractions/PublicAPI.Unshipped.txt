@@ -267,6 +267,7 @@ Azure.Functions.Cli.Projects.IProjectInitializer
 Azure.Functions.Cli.Projects.IProjectInitializer.ConfigureProjectAsync(Azure.Functions.Cli.Commands.InitContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Azure.Functions.Cli.Projects.IProjectInitializer.DefaultFunctionNameValidator.get -> System.Text.RegularExpressions.Regex?
 Azure.Functions.Cli.Projects.IProjectInitializer.GetInitOptions(Azure.Functions.Cli.Projects.IInitOptionRegistry! registry) -> System.Collections.Generic.IReadOnlyList<System.CommandLine.Option!>!
+Azure.Functions.Cli.Projects.IProjectInitializer.GetNewProjectAttributesAsync(Azure.Functions.Cli.Commands.InitContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
 Azure.Functions.Cli.Projects.IProjectInitializer.InitializeAsync(Azure.Functions.Cli.Commands.InitContext! context, System.CommandLine.ParseResult! parseResult, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Azure.Functions.Cli.Projects.IProjectInitializer.RequiresProjectTemplate.get -> bool
 Azure.Functions.Cli.Projects.IProjectInitializer.Stack.get -> Azure.Functions.Cli.Projects.IProjectStack!
@@ -750,6 +751,7 @@ virtual Azure.Functions.Cli.Commands.FuncCommand.Arguments.get -> System.Collect
 virtual Azure.Functions.Cli.Commands.FuncCommand.Options.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Commands.FuncCommandOption!>!
 virtual Azure.Functions.Cli.Commands.FuncCommand.Subcommands.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Commands.FuncCommand!>!
 virtual Azure.Functions.Cli.Projects.FunctionsProject.CompleteHostRunAsync(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+virtual Azure.Functions.Cli.Projects.FunctionsProject.DetectAttributesAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
 virtual Azure.Functions.Cli.Projects.FunctionsProject.Language.get -> Azure.Functions.Cli.Projects.LanguageDescriptor?
 virtual Azure.Functions.Cli.Projects.FunctionsProject.PrepareForHostRunAsync(Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 virtual Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.EqualityContract.get -> System.Type!
