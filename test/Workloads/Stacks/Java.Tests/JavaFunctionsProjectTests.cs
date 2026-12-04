@@ -3,6 +3,8 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workers;
+using NSubstitute;
 using Xunit;
 
 namespace Azure.Functions.Cli.Workloads.Java.Tests;
@@ -202,7 +204,11 @@ public class JavaFunctionsProjectTests : IDisposable
         };
 
     private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false, bool offline = false)
-        => new(_projectDir, "java", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    {
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("java");
+        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    }
 
     private sealed class CapturingReporter : IFunctionsReporter
     {

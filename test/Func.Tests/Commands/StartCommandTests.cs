@@ -750,7 +750,7 @@ public class StartCommandTests : IDisposable
         project ??= new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
             project.WorkingDirectory.Info,
-            project.TestWorker.WorkerRuntime,
+            project.TestWorker,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
         var runInfo = new DashboardRunInfo(CliVersion: "5.0.0-test", ProfileName: "none", StackName: ".NET");

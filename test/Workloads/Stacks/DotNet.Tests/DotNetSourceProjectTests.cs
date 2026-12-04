@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests;
@@ -452,7 +453,11 @@ public class DotNetSourceProjectTests : IDisposable
         => new(WorkingDirectory.FromExplicit(_projectDir.FullName), projectFile, _dotnetCli, DotNetWorkloadTests.Stack);
 
     private FunctionsProjectHostRunContext CreateHostRunContext(bool skipBuild = false, bool offline = false)
-        => new(_projectDir, "dotnet", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    {
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("dotnet");
+        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    }
 
     private void SetupTargetPathResult(string json)
     {

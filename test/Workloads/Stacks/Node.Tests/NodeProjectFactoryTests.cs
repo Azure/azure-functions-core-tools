@@ -235,9 +235,10 @@ public class NodeProjectFactoryTests : IDisposable
         ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
         FunctionsProject project = result.Should().BeOfType<ProjectCreationResult.Created>().Which.Project;
+        IFunctionsWorker worker = await ResolveWorkerAsync(project);
 
         await project.PrepareForHostRunAsync(
-            new(_projectDir, "node", new Dictionary<string, string>()), TestContext.Current.CancellationToken);
+            new(_projectDir, worker, new Dictionary<string, string>()), TestContext.Current.CancellationToken);
 
         await _npmCli.Received(1).RunStreamingAsync(
             Arg.Is<IReadOnlyList<string>>(args => args.SequenceEqual(new[] { "install" })),
