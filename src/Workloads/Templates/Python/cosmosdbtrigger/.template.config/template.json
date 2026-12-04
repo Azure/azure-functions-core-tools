@@ -1,0 +1,54 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Cosmos DB" ],
+  "identity": "Azure.Functions.Cli.Python.CosmosDBTrigger.Python",
+  "name": "Azure Functions Cosmos DB trigger (Python)",
+  "description": "An Azure Cosmos DB trigger that runs when documents change in a container.",
+  "shortName": "cosmosdbtrigger",
+  "tags": {
+    "language": "Python",
+    "stack": "python",
+    "type": "item"
+  },
+  "symbols": {
+    "FunctionName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "pythonName",
+      "replaces": "FunctionName",
+      "fileRename": "FunctionName"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "CosmosDBConnection",
+      "description": "The app setting that contains the Cosmos DB connection.",
+      "replaces": "ConnectionValue"
+    },
+    "DatabaseName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "databaseName",
+      "description": "The database that contains the monitored container.",
+      "replaces": "DatabaseNameValue"
+    },
+    "ContainerName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "containerName",
+      "description": "The container to monitor.",
+      "replaces": "ContainerNameValue"
+    }
+  },
+  "forms": {
+    "pythonName": {
+      "identifier": "replace",
+      "pattern": "[^a-zA-Z0-9_]",
+      "replacement": "_"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "functions/function_FunctionName.py" }
+  ]
+}

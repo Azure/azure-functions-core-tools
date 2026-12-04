@@ -1,0 +1,47 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Event Hubs" ],
+  "identity": "Azure.Functions.Cli.Python.EventHubTrigger.Python",
+  "name": "Azure Functions Event Hubs trigger (Python)",
+  "description": "An Event Hubs trigger that runs when events are received.",
+  "shortName": "eventhubtrigger",
+  "tags": {
+    "language": "Python",
+    "stack": "python",
+    "type": "item"
+  },
+  "symbols": {
+    "FunctionName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "pythonName",
+      "replaces": "FunctionName",
+      "fileRename": "FunctionName"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "EventHubConnection",
+      "description": "The app setting that contains the Event Hubs connection.",
+      "replaces": "ConnectionValue"
+    },
+    "EventHubName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "samples-workitems",
+      "description": "The event hub to monitor.",
+      "replaces": "EventHubNameValue"
+    }
+  },
+  "forms": {
+    "pythonName": {
+      "identifier": "replace",
+      "pattern": "[^a-zA-Z0-9_]",
+      "replacement": "_"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "functions/function_FunctionName.py" }
+  ]
+}
