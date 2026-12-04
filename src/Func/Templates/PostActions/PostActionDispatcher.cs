@@ -24,53 +24,28 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
     public Guid Id => ComponentId;
 
     /// <summary>
-    /// Processes the post actions of <paramref name="creationResult"/> in declared order, prompting before 'Run script'
-    /// actions on interactive consoles and declining them otherwise.
-    /// </summary>
-    /// <param name="templater">The templater that instantiated the template.</param>
-    /// <param name="template">The exact template that produced the creation result.</param>
-    /// <param name="creationResult">The result of the template instantiation or dry run.</param>
-    /// <param name="isDryRun"><c>true</c> to only list the actions that would run.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The combined status.</returns>
-    public Task<PostActionExecutionStatus> ProcessAsync(
-        Templater templater,
-        ITemplateInfo template,
-        ITemplateCreationResult creationResult,
-        bool isDryRun,
-        CancellationToken cancellationToken = default)
-        => ProcessCoreAsync(templater, template, creationResult, isDryRun, allowRunScripts: null, cancellationToken);
-
-    /// <summary>
     /// Processes the post actions of <paramref name="creationResult"/> in declared order.
     /// </summary>
     /// <param name="templater">The templater that instantiated the template.</param>
     /// <param name="template">The exact template that produced the creation result.</param>
     /// <param name="creationResult">The result of the template instantiation or dry run.</param>
     /// <param name="isDryRun"><c>true</c> to only list the actions that would run.</param>
-    /// <param name="allowRunScripts">Whether 'Run script' actions may execute.</param>
+    /// <param name="allowRunScripts">
+    /// Whether 'Run script' actions may execute; null prompts on interactive consoles and declines otherwise.
+    /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
     /// The combined status. A failed or declined action with <see cref="IPostAction.ContinueOnError"/> doesn't stop
     /// processing of later actions, but still contributes its status. A declined 'Run script' action contributes
     /// <see cref="PostActionExecutionStatus.Cancelled"/>.
     /// </returns>
-    public Task<PostActionExecutionStatus> ProcessAsync(
-        Templater templater,
-        ITemplateInfo template,
-        ITemplateCreationResult creationResult,
-        bool isDryRun,
-        AllowRunScripts allowRunScripts,
-        CancellationToken cancellationToken = default)
-        => ProcessCoreAsync(templater, template, creationResult, isDryRun, allowRunScripts, cancellationToken);
-
-    private async Task<PostActionExecutionStatus> ProcessCoreAsync(
+    public async Task<PostActionExecutionStatus> ProcessAsync(
         Templater templater,
         ITemplateInfo template,
         ITemplateCreationResult creationResult,
         bool isDryRun,
         AllowRunScripts? allowRunScripts,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(templater);
         ArgumentNullException.ThrowIfNull(template);

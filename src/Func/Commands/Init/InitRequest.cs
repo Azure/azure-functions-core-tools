@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Commands.Init;
 
@@ -14,6 +15,7 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// <param name="RequestedStack">The requested stack, if any.</param>
 /// <param name="Language">The requested language as given, if any; resolved against the stack's languages.</param>
 /// <param name="Force">Whether the directory may be re-initialized.</param>
+/// <param name="AllowScripts">The script consent policy, or null to use the dispatcher's console-dependent default.</param>
 /// <param name="StackOptionsCommand">
 /// The command holding the options contributed by installed stacks. Only routes that consume stack options parse
 /// <paramref name="UnmatchedTokens"/> against it.
@@ -29,6 +31,7 @@ internal sealed record InitRequest(
     string? RequestedStack,
     string? Language,
     bool Force,
+    AllowRunScripts? AllowScripts,
     Command StackOptionsCommand,
     IReadOnlyList<Option> ReservedOptions,
     IReadOnlyList<string> UnmatchedTokens);

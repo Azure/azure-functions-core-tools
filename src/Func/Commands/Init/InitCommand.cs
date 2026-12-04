@@ -10,6 +10,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads;
 
 namespace Azure.Functions.Cli.Commands;
@@ -47,6 +48,13 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
     {
         Description = "Re-initialize the directory: deletes its contents (except a .git file or directory) " +
             "before scaffolding the new project."
+    };
+
+    public Option<AllowRunScripts?> AllowScriptsOption { get; } = new("--allow-scripts")
+    {
+        Description = "Allow template scripts: yes runs without asking, no skips, prompt asks before each script. " +
+            "Defaults to prompt on interactive consoles and no otherwise.",
+        HelpName = "yes|no|prompt",
     };
 
     // Stack options are kept off this command so their typed validation cannot reject a template invocation before
@@ -103,6 +111,8 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         Options.Add(NameOption);
         Options.Add(LanguageOption);
         Options.Add(ForceOption);
+        AllowScriptsOption.AcceptOnlyFromAmong("yes", "no", "prompt");
+        Options.Add(AllowScriptsOption);
 
         // The registry shares canonical instances across workloads; help uses
         // their ownership to distinguish shared options from stack-specific ones.
@@ -159,6 +169,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             parseResult.GetValue(StackOption),
             parseResult.GetValue(LanguageOption),
             parseResult.GetValue(ForceOption),
+            parseResult.GetValue(AllowScriptsOption),
             _stackOptionsCommand,
             GetReservedOptions([]),
             GetTemplateTokens(parseResult, []));

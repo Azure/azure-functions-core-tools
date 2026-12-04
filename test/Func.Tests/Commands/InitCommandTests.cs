@@ -108,6 +108,29 @@ public class InitCommandTests
         description.Should().Contain("func setup --features");
     }
 
+    [Theory]
+    [InlineData("--allow-scripts")]
+    [InlineData("--allow-scripts=")]
+    [InlineData("--allow-scripts maybe")]
+    [InlineData("--allow-scripts 1")]
+    [InlineData("--allow-scripts yes,no")]
+    public async Task InitCommand_InvalidAllowScripts_RejectsBeforeCreatingProject(string option)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        FakeProjectInitializer initializer = new("python", [_python]);
+        RootCommand root = [CreateCommand([initializer])];
+        ParseResult result = root.Parse($"init \"{output}\" --stack python {option}");
+
+        int exitCode = await result.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Errors.Should().NotBeEmpty();
+        exitCode.Should().NotBe(0);
+        Directory.Exists(output).Should().BeFalse();
+        initializer.WasInvoked.Should().BeFalse();
+        initializer.ConfigureCount.Should().Be(0);
+    }
+
     [Fact]
     public void InitCommand_StackOptionDescription_ListsCanonicalIdsSorted()
     {
@@ -1043,6 +1066,80 @@ public class InitCommandTests
         {
             CleanupDirectory(root);
         }
+    }
+
+    [Theory]
+    [InlineData("yes", false, false, true, false)]
+    [InlineData("no", true, true, false, false)]
+    [InlineData("prompt", true, true, true, true)]
+    [InlineData("prompt", true, false, false, true)]
+    [InlineData("prompt", false, true, false, false)]
+    [InlineData(null, true, true, true, true)]
+    [InlineData(null, true, false, false, true)]
+    [InlineData(null, false, true, false, false)]
+    public async Task InitCommand_AllowScripts_AppliesConsentPolicy(
+        string? policy, bool interactive, bool consent, bool shouldRun, bool shouldPrompt)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(directory.Path, "home");
+        string output = Path.Combine(directory.Path, "App");
+        string package = TemplateFixtures.WriteInitProjectPackage(
+            directory.Path, postActionId: PostActionDispatcher.RunScriptActionId);
+        string templatePath = Path.Combine(package, "project", ".template.config", "template.json");
+        JsonNode template = JsonNode.Parse(File.ReadAllText(templatePath))!;
+        template["postActions"]![0]!["args"] = new JsonObject { ["executable"] = "setup", ["args"] = "--restore" };
+        File.WriteAllText(templatePath, template.ToJsonString());
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        ScriptConsentInteractionService interaction = new(interactive, consent);
+        FakeProjectInitializer initializer = new("python", [_python]);
+        ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
+        processor.Id.Returns(PostActionDispatcher.RunScriptActionId);
+        processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(true);
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
+        component.Instance.Returns(processor);
+        RootCommand root = [CreateCommand([initializer],
+            TemplateFixtures.CreateTemplaterFactory(home, [component], interaction), interaction)];
+        string[] policyArgs = policy is null ? [] : ["--allow-scripts", policy];
+        string[] args = ["init", output, "--stack", "python", .. policyArgs];
+
+        int exitCode = await root.Parse(args).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0, interaction.AllOutput);
+        await processor.Received(shouldRun ? 1 : 0)
+            .ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>());
+        interaction.Lines.Count(line => line.StartsWith("CONFIRM: Do you want to run this action?", StringComparison.Ordinal))
+            .Should().Be(shouldPrompt ? 1 : 0);
+        initializer.ConfigureCount.Should().Be(1);
+        initializer.WasInvoked.Should().BeFalse();
+        interaction.AllOutput.Should().Contain("Project initialized for");
+        if (!shouldRun)
+        {
+            interaction.AllOutput.Should().Contain("Restore dependencies manually.");
+            interaction.AllOutput.Should().Contain("Actual command: setup --restore");
+        }
+    }
+
+    [Fact]
+    public async Task InitCommand_AllowScripts_TemplateCannotRedefineOption()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(directory.Path, "home");
+        string output = Path.Combine(directory.Path, "App");
+        string package = TemplateFixtures.WriteInitProjectPackage(directory.Path, targetFrameworkAlias: "allow-scripts");
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        FakeProjectInitializer initializer = new("python", [_python]);
+
+        int exitCode = await RunInitAsync(
+            output, initializer, language: "python", stack: "python",
+            extraArgs: ["--allow-scripts", "yes"],
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("--allow-scripts").And.Contain("conflicts with a built-in option");
+        Directory.Exists(output).Should().BeFalse();
+        initializer.WasInvoked.Should().BeFalse();
+        initializer.ConfigureCount.Should().Be(0);
     }
 
     [Theory]
@@ -4586,6 +4683,18 @@ public class InitCommandTests
     private sealed class InteractiveTestInteractionService : TestInteractionService
     {
         public override bool IsInteractive => true;
+    }
+
+    private sealed class ScriptConsentInteractionService(bool interactive, bool consent) : TestInteractionService
+    {
+        public override bool IsInteractive => interactive;
+
+        public override async Task<bool> ConfirmAsync(
+            string prompt, bool defaultValue, bool whenInputUnavailable, CancellationToken cancellationToken = default)
+        {
+            await base.ConfirmAsync(prompt, defaultValue, whenInputUnavailable, cancellationToken);
+            return consent;
+        }
     }
 
     /// <summary>

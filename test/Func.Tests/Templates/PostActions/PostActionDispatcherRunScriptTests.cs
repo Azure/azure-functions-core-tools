@@ -159,7 +159,7 @@ public sealed class PostActionDispatcherRunScriptTests : IDisposable
         ITemplateCreationResult result = CreateResult([CreateRunScriptAction()]);
 
         PostActionExecutionStatus status = await _dispatcher.ProcessAsync(
-            _templater, _template, result, isDryRun: false, TestContext.Current.CancellationToken);
+            _templater, _template, result, isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(expectPrompt ? PostActionExecutionStatus.Success : PostActionExecutionStatus.Cancelled);
         _interaction.Lines.Any(line => line.StartsWith("CONFIRM:", StringComparison.Ordinal)).Should().Be(expectPrompt);
