@@ -14,7 +14,6 @@ func init() {
 		sdk.WithContainer("ContainerNameValue"),
 		sdk.WithConnection("ConnectionValue"),
 		sdk.WithLeaseContainer("leases"),
-		sdk.WithCreateLeaseContainerIfNotExists(true),
 	)
 }
 

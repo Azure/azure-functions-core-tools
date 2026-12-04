@@ -191,7 +191,7 @@ public sealed class GoTemplateTests : IAsyncLifetime
         "sdk.WithTopicName(\"mytopic\")", "sdk.WithSubscriptionName(\"mysubscription\")", "sdk.WithConnection(\"ServiceBusConnection\")")]
     [InlineData("cosmosdbtrigger", "CosmosDB", "[]bindings.CosmosDocument",
         "sdk.WithDatabase(\"databaseName\")", "sdk.WithContainer(\"containerName\")", "sdk.WithConnection(\"CosmosDBConnection\")",
-        "sdk.WithLeaseContainer(\"leases\")", "sdk.WithCreateLeaseContainerIfNotExists(true)")]
+        "sdk.WithLeaseContainer(\"leases\")")]
     public async Task CoreTrigger_Defaults_GenerateNamedFunction(
         string shortName, string method, string argumentType, params string[] defaults)
     {
