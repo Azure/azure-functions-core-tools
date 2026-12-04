@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 namespace Azure.Functions.Cli.Templates.Packages;
 
 /// <summary>
-/// Reads the version 2.0 template search cache format published for <c>dotnet new search</c>.
+/// Reads the Functions template search index: the version 2.0 <c>dotnet new search</c> cache format plus a template <c>Stacks</c> list.
 /// </summary>
 /// <remarks>
 /// Property names are case-insensitive, so names differing only by case are duplicates and reject the index.
@@ -59,7 +59,7 @@ internal sealed class TemplateSearchIndex
     }
 
     /// <summary>
-    /// Returns templates whose name, short name, classification, or package ID contains the query, ignoring case.
+    /// Returns templates whose name, short name, classification, language, stack, or package ID contains the query, ignoring case.
     /// </summary>
     public IReadOnlyList<TemplateSearchResult> Search(string? query)
     {
@@ -108,9 +108,10 @@ internal sealed class TemplateSearchIndex
             }
 
             string? packageVersion = GetString(package, "Version");
+            string? packageDescription = GetString(package, "Description");
             foreach (JsonNode? templateNode in packageTemplates)
             {
-                if (TryReadTemplate(templateNode, packageId, packageVersion) is { } template)
+                if (TryReadTemplate(templateNode, packageId, packageVersion, packageDescription) is { } template)
                 {
                     templates.Add(template);
                 }
@@ -124,7 +125,7 @@ internal sealed class TemplateSearchIndex
         return new TemplateSearchIndex(templates, skipped);
     }
 
-    private static TemplateSearchResult? TryReadTemplate(JsonNode? node, string packageId, string? packageVersion)
+    private static TemplateSearchResult? TryReadTemplate(JsonNode? node, string packageId, string? packageVersion, string? packageDescription)
     {
         if (node is not JsonObject template
             || GetString(template, "Identity") is not { } identity
@@ -144,17 +145,82 @@ internal sealed class TemplateSearchIndex
             shortNames,
             GetString(template, "Author"),
             GetString(template, "Description"),
-            template["Classifications"] is JsonArray classifications ? ReadStrings(classifications) : []);
+            GetStrings(template, "Classifications"))
+        {
+            PackageDescription = packageDescription,
+            GroupIdentity = GetString(template, "GroupIdentity"),
+            Precedence = template["Precedence"] is JsonValue precedence && precedence.TryGetValue(out int value) ? value : 0,
+            Tags = ReadTags(template["TagsCollection"]),
+            Parameters = ReadParameters(template["Parameters"]),
+            Stacks = GetStrings(template, "Stacks"),
+        };
     }
 
     private static bool Matches(TemplateSearchResult template, string text)
         => template.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
             || template.PackageId.Contains(text, StringComparison.OrdinalIgnoreCase)
             || template.ShortNames.Any(s => s.Contains(text, StringComparison.OrdinalIgnoreCase))
-            || template.Classifications.Any(c => c.Contains(text, StringComparison.OrdinalIgnoreCase));
+            || template.Classifications.Any(c => c.Contains(text, StringComparison.OrdinalIgnoreCase))
+            || template.Stacks.Any(s => s.Contains(text, StringComparison.OrdinalIgnoreCase))
+            || (template.Language?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false);
 
     private static string? GetString(JsonObject node, string propertyName)
         => node[propertyName] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
+
+    private static IReadOnlyList<string> GetStrings(JsonObject node, string propertyName)
+        => node[propertyName] is JsonArray array ? ReadStrings(array) : [];
+
+    // Tag values that are not strings are ignored, as the SDK reader does.
+    private static Dictionary<string, string> ReadTags(JsonNode? node)
+    {
+        Dictionary<string, string> tags = [with(StringComparer.OrdinalIgnoreCase)];
+        if (node is JsonObject tagsObject)
+        {
+            foreach ((string key, JsonNode? tagValue) in tagsObject)
+            {
+                if (tagValue is JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text))
+                {
+                    tags[key] = text;
+                }
+            }
+        }
+
+        return tags;
+    }
+
+    private static IReadOnlyList<TemplateSearchParameter> ReadParameters(JsonNode? node)
+    {
+        if (node is not JsonArray array)
+        {
+            return [];
+        }
+
+        List<TemplateSearchParameter> parameters = [];
+        foreach (JsonObject parameter in array.OfType<JsonObject>())
+        {
+            if (GetString(parameter, "Name") is not { } name || string.IsNullOrWhiteSpace(name))
+            {
+                continue;
+            }
+
+            List<TemplateSearchParameterChoice> choices = [];
+            if (parameter["Choices"] is JsonObject choicesObject)
+            {
+                foreach ((string value, JsonNode? choiceNode) in choicesObject)
+                {
+                    var choice = choiceNode as JsonObject;
+                    choices.Add(new TemplateSearchParameterChoice(
+                        value,
+                        choice is null ? null : GetString(choice, "DisplayName"),
+                        choice is null ? null : GetString(choice, "Description")));
+                }
+            }
+
+            parameters.Add(new TemplateSearchParameter(name, GetString(parameter, "DataType"), GetString(parameter, "Description"), choices));
+        }
+
+        return parameters;
+    }
 
     // The SDK writes ShortNameList as an array but its reader also accepts a bare string.
     private static IReadOnlyList<string>? GetShortNames(JsonObject template)

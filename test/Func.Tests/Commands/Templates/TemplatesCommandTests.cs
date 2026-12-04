@@ -26,7 +26,12 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 {
     private const string Feed = "https://feed.test/v3/index.json";
     private static readonly TemplateSearchResult _timerTemplate = new(
-        "Contoso.Functions.Templates", "1.2.0", "Contoso.Timer", "Timer trigger", ["timer"], null, null, ["Trigger"]);
+        "Contoso.Functions.Templates", "1.2.0", "Contoso.Timer", "Timer trigger", ["timer"], null, null, ["Trigger"])
+    {
+        Tags = new Dictionary<string, string> { ["language"] = "C#" },
+        Parameters = [new("schedule", "choice", null, [new("hourly", "Hourly", null)])],
+        Stacks = ["dotnet", "python"],
+    };
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-templates-command-" + Guid.NewGuid().ToString("N"));
     private readonly TestInteractionService _interaction = new();
@@ -158,8 +163,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
 
         exitCode.Should().Be(0);
-        _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Package ID, Version]")
-            .And.Contain("  ROW: [Timer trigger, timer, Contoso.Functions.Templates, 1.2.0]")
+        _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]")
+            .And.Contain("  ROW: [Timer trigger, timer, C#, dotnet, python, Contoso.Functions.Templates, 1.2.0]")
             .And.Contain(l => l.Contains("Showing 1 template."))
             .And.Contain(l => l.Contains("func templates install <package-id>"));
     }
@@ -175,7 +180,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainSingle().Which.Should().Be(
-            "JSON: [{\"name\":\"Timer trigger\",\"identity\":\"Contoso.Timer\",\"shortNames\":[\"timer\"],\"classifications\":[\"Trigger\"]," +
+            "JSON: [{\"name\":\"Timer trigger\",\"identity\":\"Contoso.Timer\",\"precedence\":0,\"shortNames\":[\"timer\"],\"classifications\":[\"Trigger\"]," +
+            "\"tags\":{\"language\":\"C#\"},\"stacks\":[\"dotnet\",\"python\"]," +
+            "\"parameters\":[{\"name\":\"schedule\",\"dataType\":\"choice\",\"choices\":[{\"value\":\"hourly\",\"displayName\":\"Hourly\"}]}]," +
             "\"packageId\":\"Contoso.Functions.Templates\",\"packageVersion\":\"1.2.0\"}]");
     }
 

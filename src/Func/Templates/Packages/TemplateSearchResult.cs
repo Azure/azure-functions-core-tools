@@ -14,4 +14,25 @@ internal sealed record TemplateSearchResult(
     IReadOnlyList<string> ShortNames,
     string? Author,
     string? Description,
-    IReadOnlyList<string> Classifications);
+    IReadOnlyList<string> Classifications)
+{
+    public string? PackageDescription { get; init; }
+
+    public string? GroupIdentity { get; init; }
+
+    public int Precedence { get; init; }
+
+    public IReadOnlyDictionary<string, string> Tags { get; init; } = new Dictionary<string, string>();
+
+    public IReadOnlyList<TemplateSearchParameter> Parameters { get; init; } = [];
+
+    /// <summary>
+    /// Gets the Functions stacks the template supports, such as <c>dotnet</c> or <c>python</c>.
+    /// </summary>
+    public IReadOnlyList<string> Stacks { get; init; } = [];
+
+    /// <summary>
+    /// Gets the template's <c>language</c> tag, if any.
+    /// </summary>
+    public string? Language => Tags.TryGetValue("language", out string? language) ? language : null;
+}

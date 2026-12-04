@@ -15,93 +15,60 @@ public sealed class TemplateSearchTests
 {
     private const string IndexUrl = "https://cdn.test/templates/searchCacheV2.json";
 
-    // Matches what the .NET SDK's template search cache serializer writes for version 2.0: every property is emitted (nulls included),
-    // ShortNameList and Classifications are always arrays, a single owner is a bare string, and packages are sorted by name.
+    // The Functions index shape: the dotnet new search cache v2.0 format plus a template Stacks list. Optional properties may be omitted.
     private const string Index = """
         {
-          "Version": "2.0",
           "TemplatePackages": [
             {
-              "Name": "Contoso.Functions.Templates",
-              "Version": "1.2.0",
-              "TotalDownloads": 1200,
-              "Owners": "contoso",
-              "Reserved": true,
-              "Description": "Contoso Functions templates",
-              "IconUrl": "https://cdn.test/icon.png",
+              "Name": "Azure.Functions.Templates.Core",
+              "Version": "2.0.1",
               "Templates": [
                 {
-                  "Identity": "Contoso.Functions.Http.CSharp",
-                  "GroupIdentity": "Contoso.Functions.Http",
-                  "Precedence": 0,
-                  "Name": "HTTP trigger",
-                  "ShortNameList": [ "http", "httptrigger" ],
-                  "Author": null,
-                  "Description": null,
-                  "ThirdPartyNotices": null,
-                  "Classifications": [ "Azure Functions", "Web" ],
-                  "TagsCollection": { "language": "C#", "type": "item" },
-                  "Parameters": [],
-                  "BaselineInfo": {},
-                  "PostActions": []
-                },
-                {
-                  "Identity": "Contoso.Functions.Timer.CSharp",
-                  "GroupIdentity": "Contoso.Functions.Timer",
-                  "Precedence": 100,
+                  "Identity": "Azure.Functions.Template.Timer",
                   "Name": "Timer trigger",
-                  "ShortNameList": [ "timer" ],
-                  "Author": "Contoso",
-                  "Description": "Runs on a schedule.",
-                  "ThirdPartyNotices": null,
-                  "Classifications": [ "Azure Functions", "Trigger" ],
-                  "TagsCollection": { "language": "C#", "type": "item" },
-                  "Parameters": [
-                    {
-                      "Name": "schedule",
-                      "DataType": "choice",
-                      "Description": "CRON schedule.",
-                      "DefaultIfOptionWithoutValue": null,
-                      "Choices": { "0 */5 * * * *": { "Description": "Every five minutes", "DisplayName": null } }
-                    }
-                  ],
-                  "BaselineInfo": {},
-                  "PostActions": [ "210d431b-a78b-4d2f-b762-4ed3e3ea9025" ]
+                  "ShortNameList": ["timer"],
+                  "Author": "Microsoft",
+                  "Description": "A function that runs on a schedule."
                 }
               ]
             },
             {
-              "Name": "Fabrikam.Queue.Templates",
-              "Version": null,
-              "TotalDownloads": 0,
-              "Owners": [ "fabrikam", "fabrikam-bot" ],
-              "Reserved": false,
-              "Description": null,
-              "IconUrl": null,
+              "Name": "Contoso.Templates.Web",
+              "Version": "1.2.0",
+              "Description": "Web templates for Contoso",
               "Templates": [
                 {
-                  "Identity": "Fabrikam.Queue",
-                  "GroupIdentity": null,
-                  "Precedence": 0,
-                  "Name": "Queue trigger",
-                  "ShortNameList": [ "queue" ],
-                  "Author": null,
-                  "Description": null,
-                  "ThirdPartyNotices": null,
-                  "Classifications": [ "Trigger" ],
-                  "TagsCollection": {},
-                  "Parameters": [],
-                  "BaselineInfo": {},
-                  "PostActions": []
+                  "Identity": "Azure.Functions.Template.Http",
+                  "Name": "HTTP trigger",
+                  "ShortNameList": ["http", "http-trigger"],
+                  "GroupIdentity": "Azure.Functions.Template.Http.Group",
+                  "Precedence": 100,
+                  "Author": "Microsoft",
+                  "Description": "A function that runs when it receives an HTTP request.",
+                  "Classifications": ["Azure Functions", "HTTP"],
+                  "TagsCollection": { "language": "C#", "type": "item" },
+                  "Parameters": [
+                    {
+                      "Name": "authLevel",
+                      "DataType": "choice",
+                      "Description": "The authorization level.",
+                      "Choices": {
+                        "anonymous": { "Description": "No key required", "DisplayName": "Anonymous" },
+                        "function": { "Description": "Function key required", "DisplayName": "Function" }
+                      }
+                    }
+                  ],
+                  "Stacks": ["dotnet"]
                 }
               ]
             }
-          ]
+          ],
+          "Version": "2.0"
         }
         """;
 
     [Fact]
-    public async Task ReadAsync_MapsDotnetSearchCacheTemplatesToOwningPackages()
+    public async Task ReadAsync_MapsIndexedTemplatesToOwningPackages()
     {
         TemplateSearchIndex index = await ReadIndexAsync(Index);
 
@@ -109,14 +76,58 @@ public sealed class TemplateSearchTests
         index.Search(null).Should().BeEquivalentTo(
             [
                 new TemplateSearchResult(
-                    "Contoso.Functions.Templates", "1.2.0", "Contoso.Functions.Http.CSharp", "HTTP trigger", ["http", "httptrigger"], null, null,
-                    ["Azure Functions", "Web"]),
-                new TemplateSearchResult("Fabrikam.Queue.Templates", null, "Fabrikam.Queue", "Queue trigger", ["queue"], null, null, ["Trigger"]),
+                    "Contoso.Templates.Web", "1.2.0", "Azure.Functions.Template.Http", "HTTP trigger", ["http", "http-trigger"], "Microsoft",
+                    "A function that runs when it receives an HTTP request.", ["Azure Functions", "HTTP"])
+                {
+                    PackageDescription = "Web templates for Contoso",
+                    GroupIdentity = "Azure.Functions.Template.Http.Group",
+                    Precedence = 100,
+                    Tags = new Dictionary<string, string> { ["language"] = "C#", ["type"] = "item" },
+                    Parameters =
+                    [
+                        new TemplateSearchParameter(
+                            "authLevel", "choice", "The authorization level.",
+                            [new("anonymous", "Anonymous", "No key required"), new("function", "Function", "Function key required")]),
+                    ],
+                    Stacks = ["dotnet"],
+                },
                 new TemplateSearchResult(
-                    "Contoso.Functions.Templates", "1.2.0", "Contoso.Functions.Timer.CSharp", "Timer trigger", ["timer"], "Contoso", "Runs on a schedule.",
-                    ["Azure Functions", "Trigger"]),
+                    "Azure.Functions.Templates.Core", "2.0.1", "Azure.Functions.Template.Timer", "Timer trigger", ["timer"], "Microsoft",
+                    "A function that runs on a schedule.", []),
             ],
             o => o.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task ReadAsync_IgnoresMalformedOptionalTemplateMetadata()
+    {
+        const string json = """
+            {
+              "Version": "2.0",
+              "TemplatePackages": [
+                {
+                  "Name": "Odd.Templates",
+                  "Description": 5,
+                  "Templates": [
+                    {
+                      "Identity": "Odd", "Name": "Odd", "ShortNameList": [ "odd" ],
+                      "Precedence": "high", "TagsCollection": { "language": 1, "type": "item" }, "Stacks": "dotnet",
+                      "Parameters": [ { "DataType": "string" }, { "Name": "p", "Choices": { "a": null } }, 3 ]
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        TemplateSearchResult template = (await ReadIndexAsync(json)).Templates.Should().ContainSingle().Subject;
+
+        template.PackageDescription.Should().BeNull();
+        template.Precedence.Should().Be(0);
+        template.Tags.Should().Equal(new Dictionary<string, string> { ["type"] = "item" });
+        template.Language.Should().BeNull();
+        template.Stacks.Should().BeEmpty();
+        template.Parameters.Should().ContainSingle().Which.Should().BeEquivalentTo(new TemplateSearchParameter("p", null, null, [new("a", null, null)]));
     }
 
     [Fact]
@@ -149,14 +160,18 @@ public sealed class TemplateSearchTests
         index.Templates.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new TemplateSearchResult("Lenient.Templates", null, "Lenient.Bare", "Bare short name", ["bare"], null, null, []));
     }
+
     [Theory]
     [InlineData("TIMER", "Timer trigger")]
-    [InlineData("httptrig", "HTTP trigger")]
-    [InlineData(" web ", "HTTP trigger")]
-    [InlineData("fabrikam", "Queue trigger")]
-    [InlineData("trigger", "HTTP trigger", "Queue trigger", "Timer trigger")]
+    [InlineData("http-trig", "HTTP trigger")]
+    [InlineData(" azure functions ", "HTTP trigger")]
+    [InlineData("contoso", "HTTP trigger")]
+    [InlineData("c#", "HTTP trigger")]
+    [InlineData("DOTNET", "HTTP trigger")]
+    [InlineData("trigger", "HTTP trigger", "Timer trigger")]
+    [InlineData("item")]
     [InlineData("missing")]
-    public async Task Search_MatchesNameShortNameClassificationOrPackageIdIgnoringCase(string query, params string[] expected)
+    public async Task Search_MatchesNameShortNameClassificationLanguageStackOrPackageIdIgnoringCase(string query, params string[] expected)
     {
         TemplateSearchIndex index = await ReadIndexAsync(Index);
 
@@ -189,9 +204,9 @@ public sealed class TemplateSearchTests
     {
         var handler = new StubHttpMessageHandler((_, _) => Json(Index));
 
-        IReadOnlyList<TemplateSearchResult> results = await CreateSearch(IndexUrl, handler).SearchAsync("queue", TestContext.Current.CancellationToken);
+        IReadOnlyList<TemplateSearchResult> results = await CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
-        results.Should().ContainSingle().Which.PackageId.Should().Be("Fabrikam.Queue.Templates");
+        results.Should().ContainSingle().Which.PackageId.Should().Be("Azure.Functions.Templates.Core");
         handler.LastRequest!.RequestUri.Should().Be(new Uri(IndexUrl));
     }
 

@@ -19,7 +19,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
     private Argument<string?> QueryArgument { get; } = new("query")
     {
         Arity = ArgumentArity.ZeroOrOne,
-        Description = "Optional case-insensitive text to match in template names, short names, tags, or package IDs.",
+        Description = "Optional case-insensitive text to match in template names, short names, classifications, languages, stacks, or package IDs.",
     };
 
     private Option<TemplatesSearchFormat> FormatOption { get; } = new("--format") { Description = "Output mode: table or json. Default: table." };
@@ -53,12 +53,24 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
             {
                 name = r.Name,
                 identity = r.Identity,
+                groupIdentity = r.GroupIdentity,
+                precedence = r.Precedence,
                 shortNames = r.ShortNames,
                 author = r.Author,
                 description = r.Description,
                 classifications = r.Classifications,
+                tags = r.Tags,
+                stacks = r.Stacks,
+                parameters = r.Parameters.Select(p => new
+                {
+                    name = p.Name,
+                    dataType = p.DataType,
+                    description = p.Description,
+                    choices = p.Choices.Select(c => new { value = c.Value, displayName = c.DisplayName, description = c.Description }),
+                }),
                 packageId = r.PackageId,
                 packageVersion = r.PackageVersion,
+                packageDescription = r.PackageDescription,
             }));
             return 0;
         }
@@ -72,8 +84,11 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         }
 
         _interaction.WriteTable(
-            ["Template", "Short names", "Package ID", "Version"],
-            results.Select(r => new[] { r.Name, string.Join(", ", r.ShortNames), r.PackageId, r.PackageVersion ?? string.Empty }));
+            ["Template", "Short names", "Language", "Stacks", "Package ID", "Version"],
+            results.Select(r => new[]
+            {
+                r.Name, string.Join(", ", r.ShortNames), r.Language ?? string.Empty, string.Join(", ", r.Stacks), r.PackageId, r.PackageVersion ?? string.Empty,
+            }));
         _interaction.WriteBlankLine();
         _interaction.WriteHint($"Showing {results.Count} {(results.Count == 1 ? "template" : "templates")}.");
         _interaction.WriteHint("Run 'func templates install <package-id>' to install a package; add --version to pin the listed version.");
