@@ -26,7 +26,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
 
     private Option<ListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output mode: default (table) or json.",
+        Description = "Output format: table (default) or json. 'default' is an alias for table.",
     };
 
     public TemplatesListCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
@@ -116,7 +116,8 @@ internal sealed class TemplatesListCommand : FuncCliCommand
 
     private enum ListFormat
     {
-        Default,
+        Table,
+        Default = Table,
         Json,
     }
 }

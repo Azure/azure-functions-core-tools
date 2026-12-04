@@ -56,6 +56,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         var defaultTable = await RunCliAsync(home, ["templates", "list"]);
         var explicitDefault = await RunCliAsync(home, ["templates", "list", "--format", "default"]);
         var caseInsensitiveDefault = await RunCliAsync(home, ["templates", "list", "--format", "DEFAULT"]);
+        var explicitTable = await RunCliAsync(home, ["templates", "list", "--format", "table"]);
 
         defaultTable.ExitCode.Should().Be(0, defaultTable.StandardOutput + defaultTable.StandardError);
         defaultTable.StandardOutput.Should().Contain("Template").And.Contain("Short names").And.Contain("Test");
@@ -63,6 +64,8 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         explicitDefault.StandardOutput.Should().Be(defaultTable.StandardOutput);
         caseInsensitiveDefault.ExitCode.Should().Be(0, caseInsensitiveDefault.StandardOutput + caseInsensitiveDefault.StandardError);
         caseInsensitiveDefault.StandardOutput.Should().Be(defaultTable.StandardOutput);
+        explicitTable.ExitCode.Should().Be(0, explicitTable.StandardOutput + explicitTable.StandardError);
+        explicitTable.StandardOutput.Should().Be(defaultTable.StandardOutput);
 
         var filtered = await RunCliAsync(home, ["templates", "list", "TeS", "--format", "json"]);
 
@@ -92,7 +95,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         var result = await RunCliAsync(Path.Combine(_root, "help-home"), ["templates", "list", "--help"]);
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
-        result.StandardOutput.Should().Contain("default (table) or json").And.NotContain("plain");
+        result.StandardOutput.Should().Contain("table (default) or json").And.Contain("'default' is an alias").And.NotContain("plain");
     }
 
     [Theory]
@@ -101,6 +104,8 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
     [InlineData(false)]
     [InlineData(false, "--format=default")]
     [InlineData(false, "--format=DEFAULT")]
+    [InlineData(false, "--format=table")]
+    [InlineData(false, "--format=TABLE")]
     public async Task List_CachedVersionNoticeDoesNotCorruptJson(bool json, params string[] options)
     {
         const string cachedVersion = "9999.0.0";

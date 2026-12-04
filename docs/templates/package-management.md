@@ -16,7 +16,7 @@ compatibility, or acquire workloads automatically.
 ```text
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
-func templates list [filter] [--format <default|json>]
+func templates list [filter] [--format <table|default|json>]
 func templates update [<package-id>]
 ```
 
@@ -174,17 +174,18 @@ particular project. A package with no discovered templates contributes no rows.
 
 Discovery uses the local template engine and its cache; it may scan installed
 template contents but does not contact a template package feed or check for
-updates. The normal CLI version advisory is separate: in `default` mode it may
+updates. The normal CLI version advisory is separate: for table output it may
 contact GitHub when the cached check is absent or expired. `--format json`
 suppresses that advisory to keep standard output valid JSON.
 
 The default format shows a table of template name, short names, language, stack,
 and type, using the same table presentation as `func workload list`. Pass
-`--format default` to select this output explicitly. An empty list or unmatched
-filter prints guidance. `--format json`
+`--format table` or `--format default` to select this output explicitly;
+`default` is an alias for `table`. An empty list or unmatched filter prints
+guidance. `--format json`
 emits an array with `name`, `identity`, and `shortNames`; `language`, `stack`,
 and `type` appear when present in the template metadata. An empty result is
-`[]`. `--format` accepts `default` or `json`:
+`[]`. `--format` accepts `table`, `default`, or `json`:
 
 ```json
 [

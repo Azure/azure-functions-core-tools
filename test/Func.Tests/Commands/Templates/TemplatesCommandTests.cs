@@ -154,6 +154,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(null, false)]
     [InlineData("default", false)]
     [InlineData("DeFaUlT", false)]
+    [InlineData("table", false)]
+    [InlineData("TaBlE", false)]
     [InlineData("json", true)]
     [InlineData("JSON", true)]
     public async Task List_ReturnsVisibleTemplatesFromManagedAndWorkloadSourcesWithoutContactingFeed(string? format, bool json)
@@ -485,7 +487,6 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Theory]
     [InlineData("xml")]
     [InlineData("plain")]
-    [InlineData("table")]
     [InlineData("yaml")]
     public async Task List_RejectsUnknownFormatBeforeOpeningTemplateHive(string format)
     {
@@ -622,6 +623,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(false, "templates", "list")]
     [InlineData(false, "templates", "list", "--format", "default")]
     [InlineData(false, "templates", "list", "--format", "DEFAULT")]
+    [InlineData(false, "templates", "list", "--format", "table")]
+    [InlineData(false, "templates", "list", "--format", "TABLE")]
     [InlineData(false, "templates", "list", "--format", "plain")]
     [InlineData(false, "templates", "list", "--format", "jsonl")]
     [InlineData(false, "templates", "list", "--format", "1")]
