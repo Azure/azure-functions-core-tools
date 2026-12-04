@@ -1,0 +1,1650 @@
+{
+  "Version": "2.0",
+  "TemplatePackages": [
+    {
+      "Name": "Azure.Functions.Templates.AgentFrameworkMultiAgentGo",
+      "Version": "1.1.1",
+      "Description": "Create a Go Azure Functions app for Agent Framework Multi-Agent, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.AgentFrameworkMultiAgentGo.functions-quickstart-go-agent-framework-multi-agent",
+          "Name": "Azure Functions Agent Framework Multi-Agent (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-agent-framework-multi-agent"
+          ],
+          "Description": "Create a Go Azure Functions app for Agent Framework Multi-Agent, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.CosmosDbDotNet",
+      "Version": "1.0.2",
+      "Description": "Create a .NET isolated Azure Functions app that reacts to changes in Azure Cosmos DB, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.CosmosDbDotNet.functions-quickstart-dotnet-cosmosdb",
+          "Name": "Azure Functions Cosmos DB Trigger QuickStart (.NET)",
+          "ShortNameList": [
+            "functions-quickstart-dotnet-cosmosdb"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app that reacts to changes in Azure Cosmos DB, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.CosmosDbGo",
+      "Version": "1.0.1",
+      "Description": "Create a Go Azure Functions app for Cosmos DB Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.CosmosDbGo.functions-quickstart-go-cosmosdb",
+          "Name": "Azure Functions Cosmos DB Trigger (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-cosmosdb"
+          ],
+          "Description": "Create a Go Azure Functions app for Cosmos DB Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.CosmosDbJavaScript",
+      "Version": "1.0.1",
+      "Description": "Create a JavaScript Azure Functions app for Cosmos DB Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.CosmosDbJavaScript.functions-quickstart-javascript-cosmosdb",
+          "Name": "Azure Functions Cosmos DB Trigger (JavaScript)",
+          "ShortNameList": [
+            "functions-quickstart-javascript-cosmosdb"
+          ],
+          "Description": "Create a JavaScript Azure Functions app for Cosmos DB Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "JavaScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.CosmosDbPython",
+      "Version": "1.1.1",
+      "Description": "Create a Python Azure Functions app for Cosmos DB Trigger, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.CosmosDbPython.functions-quickstart-python-cosmosdb",
+          "Name": "Azure Functions Cosmos DB Trigger (Python)",
+          "ShortNameList": [
+            "functions-quickstart-python-cosmosdb"
+          ],
+          "Description": "Create a Python Azure Functions app for Cosmos DB Trigger, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.CosmosDbTypeScript",
+      "Version": "1.0.2",
+      "Description": "Create a TypeScript Azure Functions app that processes Azure Cosmos DB changes, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.CosmosDbTypeScript.functions-quickstart-typescript-cosmosdb",
+          "Name": "Azure Functions Cosmos DB QuickStart (TypeScript)",
+          "ShortNameList": [
+            "functions-quickstart-typescript-cosmosdb"
+          ],
+          "Description": "Create a TypeScript Azure Functions app that processes Azure Cosmos DB changes, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.DailyBlogHostedSkillPython",
+      "Version": "1.1.1",
+      "Description": "Create a Python Azure Functions app for Daily Blog Summarizer Hosted Skill, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.DailyBlogHostedSkillPython.ai-hosted-skills-python",
+          "Name": "Azure Functions Daily Blog Summarizer Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-python"
+          ],
+          "Description": "Create a Python Azure Functions app for Daily Blog Summarizer Hosted Skill, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.DurableFanOutFanInDotNet",
+      "Version": "1.0.2",
+      "Description": "Create a .NET isolated Durable Functions app that demonstrates fan-out/fan-in, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.DurableFanOutFanInDotNet.functions-quickstart-dotnet-durable-fanout-fanin",
+          "Name": "Azure Functions Durable Functions Fan-Out/Fan-In QuickStart (.NET)",
+          "ShortNameList": [
+            "functions-quickstart-dotnet-durable-fanout-fanin"
+          ],
+          "Description": "Create a .NET isolated Durable Functions app that demonstrates fan-out/fan-in, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.DurableFanOutFanInGo",
+      "Version": "1.0.1",
+      "Description": "Create a Go Azure Functions app for Durable Functions Fan-Out/Fan-In, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.DurableFanOutFanInGo.functions-quickstart-go-durable-fanout-fanin",
+          "Name": "Azure Functions Durable Functions Fan-Out/Fan-In (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-durable-fanout-fanin"
+          ],
+          "Description": "Create a Go Azure Functions app for Durable Functions Fan-Out/Fan-In, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.DurableFanOutFanInPython",
+      "Version": "1.1.1",
+      "Description": "Create a Python Azure Functions app for Durable Functions Fan-Out/Fan-In, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.DurableFanOutFanInPython.functions-quickstart-python-durable-fanout-fanin",
+          "Name": "Azure Functions Durable Functions Fan-Out/Fan-In (Python)",
+          "ShortNameList": [
+            "functions-quickstart-python-durable-fanout-fanin"
+          ],
+          "Description": "Create a Python Azure Functions app for Durable Functions Fan-Out/Fan-In, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.DurableFanOutFanInTypeScript",
+      "Version": "1.1.1",
+      "Description": "Create a TypeScript Azure Functions app for Durable Functions Fan-Out/Fan-In, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.DurableFanOutFanInTypeScript.functions-quickstart-typescript-durable-fanout-fanin",
+          "Name": "Azure Functions Durable Functions Fan-Out/Fan-In (TypeScript)",
+          "ShortNameList": [
+            "functions-quickstart-typescript-durable-fanout-fanin"
+          ],
+          "Description": "Create a TypeScript Azure Functions app for Durable Functions Fan-Out/Fan-In, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.DurableOrderProcessingDotNet",
+      "Version": "1.0.1",
+      "Description": "Create a .NET isolated Durable Functions app that orchestrates order processing, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.DurableOrderProcessingDotNet.durable-order-processor-csharp",
+          "Name": "Azure Functions Durable Functions Order Processing QuickStart (.NET)",
+          "ShortNameList": [
+            "durable-order-processor-csharp"
+          ],
+          "Description": "Create a .NET isolated Durable Functions app that orchestrates order processing, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.DurableOrderProcessingGo",
+      "Version": "1.1.1",
+      "Description": "Create a Go Azure Functions app for Durable Functions Order Processing, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.DurableOrderProcessingGo.durable-order-processor-go",
+          "Name": "Azure Functions Durable Functions Order Processing (Go)",
+          "ShortNameList": [
+            "durable-order-processor-go"
+          ],
+          "Description": "Create a Go Azure Functions app for Durable Functions Order Processing, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.DurableOrderProcessingPython",
+      "Version": "1.1.1",
+      "Description": "Create a Python Azure Functions app for Durable Functions Order Processing, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.DurableOrderProcessingPython.durable-order-processor-python",
+          "Name": "Azure Functions Durable Functions Order Processing (Python)",
+          "ShortNameList": [
+            "durable-order-processor-python"
+          ],
+          "Description": "Create a Python Azure Functions app for Durable Functions Order Processing, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventGridBlobDotNet",
+      "Version": "1.0.3",
+      "Description": "Create a .NET isolated Azure Functions app that processes Azure Blob Storage events delivered through Event Grid, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventGridBlobDotNet.functions-quickstart-dotnet-eventgrid-blob",
+          "Name": "Azure Functions Event Grid Blob Trigger QuickStart (.NET)",
+          "ShortNameList": [
+            "functions-quickstart-dotnet-eventgrid-blob"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app that processes Azure Blob Storage events delivered through Event Grid, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventGridBlobGo",
+      "Version": "1.1.1",
+      "Description": "Create a Go Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventGridBlobGo.functions-quickstart-go-eventgrid-blob",
+          "Name": "Azure Functions Event Grid Blob Trigger (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-eventgrid-blob"
+          ],
+          "Description": "Create a Go Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventGridBlobJava",
+      "Version": "1.1.1",
+      "Description": "Create a Java Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventGridBlobJava.functions-quickstart-java-eventgrid-blob",
+          "Name": "Azure Functions Event Grid Blob Trigger (Java)",
+          "ShortNameList": [
+            "functions-quickstart-java-eventgrid-blob"
+          ],
+          "Description": "Create a Java Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Java",
+            "stack": "java",
+            "type": "project"
+          },
+          "Stacks": [
+            "java"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventGridBlobJavaScript",
+      "Version": "1.1.1",
+      "Description": "Create a JavaScript Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventGridBlobJavaScript.functions-quickstart-javascript-eventgrid-blob",
+          "Name": "Azure Functions Event Grid Blob Trigger (JavaScript)",
+          "ShortNameList": [
+            "functions-quickstart-javascript-eventgrid-blob"
+          ],
+          "Description": "Create a JavaScript Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "JavaScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventGridBlobPowerShell",
+      "Version": "1.0.2",
+      "Description": "Create a PowerShell Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventGridBlobPowerShell.functions-quickstart-powershell-eventgrid-blob",
+          "Name": "Azure Functions Event Grid Blob Trigger (PowerShell)",
+          "ShortNameList": [
+            "functions-quickstart-powershell-eventgrid-blob"
+          ],
+          "Description": "Create a PowerShell Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "PowerShell",
+            "stack": "powershell",
+            "type": "project"
+          },
+          "Stacks": [
+            "powershell"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventGridBlobPython",
+      "Version": "1.1.1",
+      "Description": "Create a Python Azure Functions app for Event Grid Blob Trigger, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventGridBlobPython.functions-quickstart-python-eventgrid-blob",
+          "Name": "Azure Functions Event Grid Blob Trigger (Python)",
+          "ShortNameList": [
+            "functions-quickstart-python-eventgrid-blob"
+          ],
+          "Description": "Create a Python Azure Functions app for Event Grid Blob Trigger, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventGridBlobTypeScript",
+      "Version": "1.1.1",
+      "Description": "Create a TypeScript Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventGridBlobTypeScript.functions-quickstart-typescript-eventgrid-blob",
+          "Name": "Azure Functions Event Grid Blob Trigger (TypeScript)",
+          "ShortNameList": [
+            "functions-quickstart-typescript-eventgrid-blob"
+          ],
+          "Description": "Create a TypeScript Azure Functions app for Event Grid Blob Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventHubsDotNet",
+      "Version": "1.0.3",
+      "Description": "Create a .NET isolated Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventHubsDotNet.functions-quickstart-dotnet-eventhub",
+          "Name": "Azure Functions Event Hubs QuickStart (.NET)",
+          "ShortNameList": [
+            "functions-quickstart-dotnet-eventhub"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventHubsGo",
+      "Version": "1.1.1",
+      "Description": "Create a Go Azure Functions app for Event Hubs Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventHubsGo.functions-quickstart-go-eventhub",
+          "Name": "Azure Functions Event Hubs Trigger (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-eventhub"
+          ],
+          "Description": "Create a Go Azure Functions app for Event Hubs Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventHubsJava",
+      "Version": "1.0.1",
+      "Description": "Create a Java Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventHubsJava.functions-quickstart-java-eventhub",
+          "Name": "Azure Functions Event Hubs QuickStart (Java)",
+          "ShortNameList": [
+            "functions-quickstart-java-eventhub"
+          ],
+          "Description": "Create a Java Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Java",
+            "stack": "java",
+            "type": "project"
+          },
+          "Stacks": [
+            "java"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventHubsJavaScript",
+      "Version": "1.0.2",
+      "Description": "Create a JavaScript Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventHubsJavaScript.functions-quickstart-javascript-eventhub",
+          "Name": "Azure Functions Event Hubs QuickStart (JavaScript)",
+          "ShortNameList": [
+            "functions-quickstart-javascript-eventhub"
+          ],
+          "Description": "Create a JavaScript Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "JavaScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventHubsPowerShell",
+      "Version": "1.0.1",
+      "Description": "Create a PowerShell Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventHubsPowerShell.functions-quickstart-powershell-eventhub",
+          "Name": "Azure Functions Event Hubs QuickStart (PowerShell)",
+          "ShortNameList": [
+            "functions-quickstart-powershell-eventhub"
+          ],
+          "Description": "Create a PowerShell Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "PowerShell",
+            "stack": "powershell",
+            "type": "project"
+          },
+          "Stacks": [
+            "powershell"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventHubsPython",
+      "Version": "1.0.1",
+      "Description": "Create a Python Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventHubsPython.functions-quickstart-python-eventhub",
+          "Name": "Azure Functions Event Hubs QuickStart (Python)",
+          "ShortNameList": [
+            "functions-quickstart-python-eventhub"
+          ],
+          "Description": "Create a Python Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.EventHubsTypeScript",
+      "Version": "1.0.2",
+      "Description": "Create a TypeScript Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.EventHubsTypeScript.functions-quickstart-typescript-eventhub",
+          "Name": "Azure Functions Event Hubs QuickStart (TypeScript)",
+          "ShortNameList": [
+            "functions-quickstart-typescript-eventhub"
+          ],
+          "Description": "Create a TypeScript Azure Functions app that processes Event Hubs messages, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.HostedSkillsSamplesPython",
+      "Version": "1.2.1",
+      "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-alert-investigation-eventhub-python",
+          "Name": "Azure Functions Alert Investigation Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-alert-investigation-eventhub-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-claims-review-workflow-python",
+          "Name": "Azure Functions Insurance Claims Review Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-claims-review-workflow-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-contract-review-durable-python",
+          "Name": "Azure Functions Contract Review Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-contract-review-durable-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-customer-retention-cosmos-python",
+          "Name": "Azure Functions Customer Retention Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-customer-retention-cosmos-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-customer-returns-queue-python",
+          "Name": "Azure Functions Customer Returns Review Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-customer-returns-queue-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-daily-work-briefing-timer-python",
+          "Name": "Azure Functions Daily Work Briefing Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-daily-work-briefing-timer-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-expense-policy-queue-python",
+          "Name": "Azure Functions Expense Policy Routing Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-expense-policy-queue-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-invoice-review-blob-python",
+          "Name": "Azure Functions Invoice Review Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-invoice-review-blob-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-record-repair-servicebus-python",
+          "Name": "Azure Functions Record Repair Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-record-repair-servicebus-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-starter-blob-python",
+          "Name": "Azure Functions Document Summary Hosted Skill Starter (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-starter-blob-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-starter-cosmos-python",
+          "Name": "Azure Functions Product Watch Hosted Skill Starter (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-starter-cosmos-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-starter-hosted-skill-binding-python",
+          "Name": "Azure Functions Hosted Skill Binding Starter (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-starter-hosted-skill-binding-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-starter-queue-python",
+          "Name": "Azure Functions Support Triage Hosted Skill Starter (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-starter-queue-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-starter-servicebus-python",
+          "Name": "Azure Functions Order Review Hosted Skill Starter (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-starter-servicebus-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-supplier-change-servicebus-python",
+          "Name": "Azure Functions Supplier Change Review Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-supplier-change-servicebus-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.HostedSkillsSamplesPython.ai-hosted-skills-teams-helpdesk-connector-python",
+          "Name": "Azure Functions Teams IT Helpdesk Hosted Skill (Python)",
+          "ShortNameList": [
+            "ai-hosted-skills-teams-helpdesk-connector-python"
+          ],
+          "Description": "Create a Python Azure Functions app that demonstrates Hosted Skills, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.HttpDotNet",
+      "Version": "1.0.1",
+      "Description": "Create a .NET isolated Azure Functions app with an HTTP trigger and Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.HttpDotNet.functions-quickstart-dotnet-http",
+          "Name": "Azure Functions HTTP Trigger (Bicep) QuickStart (.NET)",
+          "ShortNameList": [
+            "functions-quickstart-dotnet-http"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app with an HTTP trigger and Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.HttpGo",
+      "Version": "1.1.1",
+      "Description": "Create a Go Azure Functions app for HTTP Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.HttpGo.functions-quickstart-go-http",
+          "Name": "Azure Functions HTTP Trigger (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-http"
+          ],
+          "Description": "Create a Go Azure Functions app for HTTP Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.HttpJava",
+      "Version": "1.1.1",
+      "Description": "Create a Java Azure Functions app for HTTP Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.HttpJava.http-trigger-java-azd",
+          "Name": "Azure Functions HTTP Trigger (Java)",
+          "ShortNameList": [
+            "http-trigger-java-azd"
+          ],
+          "Description": "Create a Java Azure Functions app for HTTP Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Java",
+            "stack": "java",
+            "type": "project"
+          },
+          "Stacks": [
+            "java"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.HttpPowerShell",
+      "Version": "1.0.1",
+      "Description": "Create a PowerShell Azure Functions app for HTTP Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.HttpPowerShell.functions-quickstart-powershell-http",
+          "Name": "Azure Functions HTTP Trigger (PowerShell)",
+          "ShortNameList": [
+            "functions-quickstart-powershell-http"
+          ],
+          "Description": "Create a PowerShell Azure Functions app for HTTP Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "PowerShell",
+            "stack": "powershell",
+            "type": "project"
+          },
+          "Stacks": [
+            "powershell"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.HttpPython",
+      "Version": "1.0.2",
+      "Description": "Create a Python Azure Functions app for HTTP Trigger, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.HttpPython.functions-quickstart-python-http",
+          "Name": "Azure Functions HTTP Trigger (Python)",
+          "ShortNameList": [
+            "functions-quickstart-python-http"
+          ],
+          "Description": "Create a Python Azure Functions app for HTTP Trigger, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.HttpTerraformDotNet",
+      "Version": "1.0.3",
+      "Description": "Create a .NET isolated Azure Functions app with an HTTP trigger and Terraform infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.HttpTerraformDotNet.functions-quickstart-dotnet-http-terraform",
+          "Name": "Azure Functions HTTP Trigger (Terraform) QuickStart (.NET)",
+          "ShortNameList": [
+            "functions-quickstart-dotnet-http-terraform"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app with an HTTP trigger and Terraform infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.HttpTypeScript",
+      "Version": "1.1.1",
+      "Description": "Create a TypeScript Azure Functions app for HTTP Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.HttpTypeScript.functions-quickstart-typescript-http",
+          "Name": "Azure Functions HTTP Trigger (TypeScript)",
+          "ShortNameList": [
+            "functions-quickstart-typescript-http"
+          ],
+          "Description": "Create a TypeScript Azure Functions app for HTTP Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.McpServerRemoteGo",
+      "Version": "1.0.2",
+      "Description": "Create a remote MCP server with Go on Azure Functions, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.McpServerRemoteGo.functions-quickstart-go-mcp",
+          "Name": "Azure Functions Remote MCP Server (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-mcp"
+          ],
+          "Description": "Create a remote MCP server with Go on Azure Functions, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.PollingConnectorsDotNet",
+      "Version": "1.1.1",
+      "Description": "Create a .NET isolated Azure Functions app that polls Office 365 or SharePoint using a managed connector, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.PollingConnectorsDotNet.office365-connector-trigger-csharp",
+          "Name": "Azure Functions Office 365 Polling Connector QuickStart (.NET)",
+          "ShortNameList": [
+            "office365-connector-trigger-csharp"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app that polls Office 365 or SharePoint using a managed connector, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.PollingConnectorsDotNet.sharepoint-connector-trigger-csharp",
+          "Name": "Azure Functions SharePoint Polling Connector QuickStart (.NET)",
+          "ShortNameList": [
+            "sharepoint-connector-trigger-csharp"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app that polls Office 365 or SharePoint using a managed connector, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.PollingConnectorsPython",
+      "Version": "1.0.5",
+      "Description": "Create Python Azure Functions apps that poll Office 365 and SharePoint.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.PollingConnectorsPython.office365-connector-trigger-python",
+          "Name": "Azure Functions Office 365 Polling Connector (Python)",
+          "ShortNameList": [
+            "office365-connector-trigger-python"
+          ],
+          "Description": "Create Python Azure Functions apps that poll Office 365 and SharePoint.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.PollingConnectorsPython.sharepoint-connector-trigger-python",
+          "Name": "Azure Functions SharePoint Polling Connector (Python)",
+          "ShortNameList": [
+            "sharepoint-connector-trigger-python"
+          ],
+          "Description": "Create Python Azure Functions apps that poll Office 365 and SharePoint.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.PollingConnectorsTypeScript",
+      "Version": "1.0.5",
+      "Description": "Create TypeScript Azure Functions apps that poll Office 365 and SharePoint.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.PollingConnectorsTypeScript.office365-connector-trigger-typescript",
+          "Name": "Azure Functions Office 365 Polling Connector (TypeScript)",
+          "ShortNameList": [
+            "office365-connector-trigger-typescript"
+          ],
+          "Description": "Create TypeScript Azure Functions apps that poll Office 365 and SharePoint.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        },
+        {
+          "Identity": "Azure.Functions.Templates.PollingConnectorsTypeScript.sharepoint-connector-trigger-typescript",
+          "Name": "Azure Functions SharePoint Polling Connector (TypeScript)",
+          "ShortNameList": [
+            "sharepoint-connector-trigger-typescript"
+          ],
+          "Description": "Create TypeScript Azure Functions apps that poll Office 365 and SharePoint.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.RemoteMcpApimPython",
+      "Version": "1.1.1",
+      "Description": "Create a Python Azure Functions app for Remote MCP Server with API Management, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.RemoteMcpApimPython.mcp-server-apim-python",
+          "Name": "Azure Functions Remote MCP Server with API Management (Python)",
+          "ShortNameList": [
+            "mcp-server-apim-python"
+          ],
+          "Description": "Create a Python Azure Functions app for Remote MCP Server with API Management, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.ServiceBusDotNet",
+      "Version": "1.1.1",
+      "Description": "Create a .NET isolated Azure Functions app that processes Service Bus queue messages, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.ServiceBusDotNet.functions-quickstart-dotnet-servicebus",
+          "Name": "Azure Functions Service Bus QuickStart (.NET)",
+          "ShortNameList": [
+            "functions-quickstart-dotnet-servicebus"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app that processes Service Bus queue messages, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.ServiceBusGo",
+      "Version": "1.1.1",
+      "Description": "Create a Go Azure Functions app for Service Bus Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.ServiceBusGo.functions-quickstart-go-servicebus",
+          "Name": "Azure Functions Service Bus Trigger (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-servicebus"
+          ],
+          "Description": "Create a Go Azure Functions app for Service Bus Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.ServiceBusPython",
+      "Version": "1.1.1",
+      "Description": "Create a Python Azure Functions app for Service Bus Trigger, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.ServiceBusPython.functions-quickstart-python-servicebus",
+          "Name": "Azure Functions Service Bus Trigger (Python)",
+          "ShortNameList": [
+            "functions-quickstart-python-servicebus"
+          ],
+          "Description": "Create a Python Azure Functions app for Service Bus Trigger, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.SimpleAgentDotNet",
+      "Version": "1.0.3",
+      "Description": "Create a .NET isolated Azure Functions app that hosts a simple agent, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.SimpleAgentDotNet.simple-agent-dotnet",
+          "Name": "Azure Functions Simple Agent (.NET)",
+          "ShortNameList": [
+            "simple-agent-dotnet"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app that hosts a simple agent, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.SimpleAgentJava",
+      "Version": "1.0.1",
+      "Description": "Create a Java Azure Functions app that hosts a simple agent, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.SimpleAgentJava.simple-agent-java",
+          "Name": "Azure Functions Simple Agent (Java)",
+          "ShortNameList": [
+            "simple-agent-java"
+          ],
+          "Description": "Create a Java Azure Functions app that hosts a simple agent, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Java",
+            "stack": "java",
+            "type": "project"
+          },
+          "Stacks": [
+            "java"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.SimpleAgentPython",
+      "Version": "1.0.3",
+      "Description": "Create a Python Azure Functions app that hosts a simple agent, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.SimpleAgentPython.simple-agent-python",
+          "Name": "Azure Functions Simple Agent (Python)",
+          "ShortNameList": [
+            "simple-agent-python"
+          ],
+          "Description": "Create a Python Azure Functions app that hosts a simple agent, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.SimpleAgentTypeScript",
+      "Version": "1.0.1",
+      "Description": "Create a TypeScript Azure Functions app that hosts a simple agent, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.SimpleAgentTypeScript.simple-agent-typescript",
+          "Name": "Azure Functions Simple Agent (TypeScript)",
+          "ShortNameList": [
+            "simple-agent-typescript"
+          ],
+          "Description": "Create a TypeScript Azure Functions app that hosts a simple agent, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.SqlDotNet",
+      "Version": "1.0.3",
+      "Description": "Create a .NET isolated Azure Functions app that works with Azure SQL Database, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.SqlDotNet.functions-quickstart-dotnet-sql",
+          "Name": "Azure Functions SQL QuickStart (.NET)",
+          "ShortNameList": [
+            "functions-quickstart-dotnet-sql"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app that works with Azure SQL Database, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.SqlGo",
+      "Version": "1.1.1",
+      "Description": "Create a Go Azure Functions app for SQL Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.SqlGo.functions-quickstart-go-sql",
+          "Name": "Azure Functions SQL Trigger (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-sql"
+          ],
+          "Description": "Create a Go Azure Functions app for SQL Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.SqlPython",
+      "Version": "1.0.1",
+      "Description": "Create a Python Azure Functions app that works with Azure SQL Database, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.SqlPython.functions-quickstart-python-sql",
+          "Name": "Azure Functions SQL QuickStart (Python)",
+          "ShortNameList": [
+            "functions-quickstart-python-sql"
+          ],
+          "Description": "Create a Python Azure Functions app that works with Azure SQL Database, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.SqlTypeScript",
+      "Version": "1.0.1",
+      "Description": "Create a TypeScript Azure Functions app that works with Azure SQL Database, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.SqlTypeScript.functions-quickstart-typescript-sql",
+          "Name": "Azure Functions SQL QuickStart (TypeScript)",
+          "ShortNameList": [
+            "functions-quickstart-typescript-sql"
+          ],
+          "Description": "Create a TypeScript Azure Functions app that works with Azure SQL Database, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.TimerDotNet",
+      "Version": "1.0.2",
+      "Description": "Create a .NET isolated Azure Functions app that runs on a configurable timer schedule, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.TimerDotNet.functions-quickstart-dotnet-timer",
+          "Name": "Azure Functions Timer Trigger QuickStart (.NET)",
+          "ShortNameList": [
+            "functions-quickstart-dotnet-timer"
+          ],
+          "Description": "Create a .NET isolated Azure Functions app that runs on a configurable timer schedule, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "C#",
+            "stack": "dotnet",
+            "type": "project"
+          },
+          "Stacks": [
+            "dotnet"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.TimerGo",
+      "Version": "1.1.1",
+      "Description": "Create a Go Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.TimerGo.functions-quickstart-go-timer",
+          "Name": "Azure Functions Timer Trigger (Go)",
+          "ShortNameList": [
+            "functions-quickstart-go-timer"
+          ],
+          "Description": "Create a Go Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Go",
+            "stack": "go",
+            "type": "project"
+          },
+          "Stacks": [
+            "go"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.TimerJava",
+      "Version": "1.1.1",
+      "Description": "Create a Java Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.TimerJava.functions-quickstart-java-timer",
+          "Name": "Azure Functions Timer Trigger (Java)",
+          "ShortNameList": [
+            "functions-quickstart-java-timer"
+          ],
+          "Description": "Create a Java Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "Java",
+            "stack": "java",
+            "type": "project"
+          },
+          "Stacks": [
+            "java"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.TimerJavaScript",
+      "Version": "1.1.1",
+      "Description": "Create a JavaScript Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.TimerJavaScript.functions-quickstart-javascript-timer",
+          "Name": "Azure Functions Timer Trigger (JavaScript)",
+          "ShortNameList": [
+            "functions-quickstart-javascript-timer"
+          ],
+          "Description": "Create a JavaScript Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "JavaScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.TimerPowerShell",
+      "Version": "1.0.2",
+      "Description": "Create a PowerShell Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.TimerPowerShell.functions-quickstart-powershell-timer",
+          "Name": "Azure Functions Timer Trigger (PowerShell)",
+          "ShortNameList": [
+            "functions-quickstart-powershell-timer"
+          ],
+          "Description": "Create a PowerShell Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "PowerShell",
+            "stack": "powershell",
+            "type": "project"
+          },
+          "Stacks": [
+            "powershell"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.TimerPython",
+      "Version": "1.1.1",
+      "Description": "Create a Python Azure Functions app for Timer Trigger, with deployment files for azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.TimerPython.functions-quickstart-python-timer",
+          "Name": "Azure Functions Timer Trigger (Python)",
+          "ShortNameList": [
+            "functions-quickstart-python-timer"
+          ],
+          "Description": "Create a Python Azure Functions app for Timer Trigger, with deployment files for azd.",
+          "TagsCollection": {
+            "language": "Python",
+            "stack": "python",
+            "type": "project"
+          },
+          "Stacks": [
+            "python"
+          ]
+        }
+      ]
+    },
+    {
+      "Name": "Azure.Functions.Templates.TimerTypeScript",
+      "Version": "1.0.1",
+      "Description": "Create a TypeScript Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Templates.TimerTypeScript.functions-quickstart-typescript-timer",
+          "Name": "Azure Functions Timer Trigger (TypeScript)",
+          "ShortNameList": [
+            "functions-quickstart-typescript-timer"
+          ],
+          "Description": "Create a TypeScript Azure Functions app for Timer Trigger, with Bicep infrastructure for deployment using azd.",
+          "TagsCollection": {
+            "language": "TypeScript",
+            "stack": "node",
+            "type": "project"
+          },
+          "Stacks": [
+            "node"
+          ]
+        }
+      ]
+    }
+  ]
+}
