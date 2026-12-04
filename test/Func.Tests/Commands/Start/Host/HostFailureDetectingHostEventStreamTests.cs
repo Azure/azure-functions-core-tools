@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Commands.Start.Host;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting.Events;
 using Microsoft.Extensions.Logging;
 
@@ -17,12 +18,27 @@ public class HostFailureDetectingHostEventStreamTests
         inner.Write(Entry("The host failed.", kind: CliEventKinds.HostFailed));
         inner.Complete();
 
-        await using var stream = new HostFailureDetectingHostEventStream(inner);
+        await using var stream = new HostFailureDetectingHostEventStream(inner, entry => entry.Message);
         List<HostLogEntry> observed = await DrainAsync(stream);
 
         observed.Should().HaveCount(2);
         stream.Failure.Should().NotBeNull();
         stream.Failure!.Message.Should().Be("The host failed.");
+    }
+
+    [Fact]
+    public async Task WaitForExitAsync_AfterAHostFailure_ThrowsGracefulExceptionWithBuiltMessage()
+    {
+        var inner = new InMemoryHostEventStream();
+        inner.Write(Entry("The host failed.", kind: CliEventKinds.HostFailed));
+        inner.Complete();
+
+        await using var stream = new HostFailureDetectingHostEventStream(inner, entry => $"Failed: {entry.Message}");
+        await DrainAsync(stream);
+
+        var ex = (await FluentActions.Awaiting(() => stream.WaitForExitAsync(CancellationToken.None))
+            .Should().ThrowAsync<GracefulException>()).Which;
+        ex.Message.Should().Be("Failed: The host failed.");
     }
 
     [Fact]
@@ -32,10 +48,11 @@ public class HostFailureDetectingHostEventStreamTests
         inner.Write(Entry("Exceeded language worker restart retry count for runtime:node.", kind: null));
         inner.Complete();
 
-        await using var stream = new HostFailureDetectingHostEventStream(inner);
+        await using var stream = new HostFailureDetectingHostEventStream(inner, entry => entry.Message);
         await DrainAsync(stream);
 
         stream.Failure.Should().BeNull();
+        (await stream.WaitForExitAsync(CancellationToken.None)).Should().Be(0);
     }
 
     private static async Task<List<HostLogEntry>> DrainAsync(IHostEventStream stream)
