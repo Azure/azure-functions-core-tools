@@ -26,8 +26,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
 
     private Option<ListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output format: table or json. Defaults to table.",
-        DefaultValueFactory = _ => ListFormat.Table,
+        Description = "Output mode: default or json. Default: default (table).",
     };
 
     public TemplatesListCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
@@ -35,15 +34,6 @@ internal sealed class TemplatesListCommand : FuncCliCommand
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
-        FormatOption.Validators.Add(result =>
-        {
-            if (result.Tokens.Count == 1
-                && !string.Equals(result.Tokens[0].Value, nameof(ListFormat.Table), StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(result.Tokens[0].Value, nameof(ListFormat.Json), StringComparison.OrdinalIgnoreCase))
-            {
-                result.AddError($"--format must be one of: table, json. Got '{result.Tokens[0].Value}'.");
-            }
-        });
         Arguments.Add(FilterArgument);
         Options.Add(FormatOption);
     }
@@ -124,7 +114,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
 
     private enum ListFormat
     {
-        Table,
+        Default,
         Json,
     }
 }

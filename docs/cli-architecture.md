@@ -87,7 +87,7 @@ adds a top-level group separate from function generation:
 ```text
 func templates
 ├── install <package-id>  Install a template NuGet package
-├── list [filter] [--format <table|json>]  List installed templates
+├── list [filter] [--format <default|json>]  List installed templates
 ├── uninstall <package-id>  Uninstall a managed template package
 └── update [<package-id>]  Update one or all managed template packages
 ```
@@ -108,8 +108,8 @@ fails. The engine records the package ID, version, and feed; matching ID/version
 is a no-op regardless of feed. List discovers individual visible templates from
 managed packages and active workloads, optionally filtering by name or short
 name, without contacting template package feeds. `--format json` emits an array
-(empty when no templates match), while `table` is the default. The normal CLI
-version advisory is separate and may contact GitHub for table output when its
+(empty when no templates match), while `default` is the table output. The normal CLI
+version advisory is separate and may contact GitHub for default output when its
 cache is absent or expired; JSON output suppresses it to keep standard output
 machine-readable. Update checks each managed NuGet package against
 its recorded feed and uses the managed provider's update path, reporting
