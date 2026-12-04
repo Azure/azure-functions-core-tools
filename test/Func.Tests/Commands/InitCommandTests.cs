@@ -3486,7 +3486,7 @@ public class InitCommandTests : IAsyncLifetime
     public async Task Init_AdoptionTemplateConstraint_UsesDetectedAttributes(bool complete, string model, int expectedExit)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string project = Path.Combine(root.Path, "app");
+        string project = Path.Combine(root.Path, "App");
         string home = Path.Combine(root.Path, "home");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "host.json"), "{}");
