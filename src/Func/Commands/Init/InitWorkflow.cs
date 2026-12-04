@@ -153,7 +153,7 @@ internal sealed class InitWorkflow(
     }
 
     /// <summary>
-    /// Creates the project folder and, with <c>--force</c>, clears it after confirmation.
+    /// Creates the project folder and confirms template-file replacement with <c>--force</c>.
     /// </summary>
     /// <returns>
     /// <see langword="true"/> when the folder is ready; otherwise <see langword="false"/> after an error or hint.
@@ -178,23 +178,9 @@ internal sealed class InitWorkflow(
             return true;
         }
 
-        if (!await ConfirmClearDirectoryAsync(directory, cancellationToken))
+        if (!await ConfirmOverwriteAsync(directory, cancellationToken))
         {
             _interaction.WriteHint("Init cancelled. The directory was not modified.");
-            return false;
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            ClearDirectory(directory);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _interaction.WriteError($"Couldn't clear the project folder '{directory.FullName}': {ex.Message}");
-            _interaction.WriteHint(
-                "Some files may already be deleted. Fix the problem (for example, close programs that use files in "
-                + "the folder), then run the same command again.");
             return false;
         }
 
@@ -220,6 +206,10 @@ internal sealed class InitWorkflow(
             {
                 await Configuration.AddMissingLanguageAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
             }
+            else if (request.Force)
+            {
+                await Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, overwrite: true, cancellationToken);
+            }
             else
             {
                 await Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
@@ -236,9 +226,6 @@ internal sealed class InitWorkflow(
                 $"Couldn't save '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}': {reason.TrimEnd('.')}.");
             _interaction.WriteHint(resolution.Mode != InitMode.Create
                 ? "No template files were created. Fix the problem, then run the same command again."
-                : request.Force
-                ? "The folder was cleared, but no project files were created. Fix the problem, then run the same "
-                    + "command again."
                 : "No project files were created. Fix the problem, then run the same command again.");
             return false;
         }
@@ -274,10 +261,9 @@ internal sealed class InitWorkflow(
         // input in both cmd and PowerShell.
         _interaction.WriteRawLine(
             $"The project folder may now hold a partly created project: {request.WorkingDirectory.Info.FullName}");
-        string rerun = request.Force
-            ? "run your original func init command again"
-            : "run your original func init command again with --force added";
-        _interaction.WriteHint($"To start over, {rerun}. --force deletes everything in the folder except .git.");
+        _interaction.WriteHint(
+            "Close any programs using the failed file and fix the reported problem, then run func init --force again "
+            + "with your original path and options. Template files may be partly replaced; other files are left alone.");
         return 1;
     }
 
@@ -474,9 +460,9 @@ internal sealed class InitWorkflow(
             + "Find one with: func workload search bundles --prerelease");
     }
 
-    // --force authorizes deletion when input is unavailable, but a prompt
+    // --force authorizes replacement when input is unavailable, but a prompt
     // still defaults to No whenever confirmation can read an answer.
-    private async Task<bool> ConfirmClearDirectoryAsync(DirectoryInfo workingDirectory,
+    private async Task<bool> ConfirmOverwriteAsync(DirectoryInfo workingDirectory,
         CancellationToken cancellationToken)
     {
         if (!DirectoryGuard.HasNonGitContent(workingDirectory))
@@ -485,19 +471,11 @@ internal sealed class InitWorkflow(
         }
 
         _interaction.WriteWarning(
-            $"--force will delete all files in '{workingDirectory.FullName}' (except a .git file or directory) "
-            + "before initializing.");
+            $"--force will replace files written by the template and CLI configuration in '{workingDirectory.FullName}', "
+            + "leaving other files alone. If creation fails, template files may be partly replaced. "
+            + "Close any programs using the failed file and run func init --force again with your original path and options.");
 
         return await _interaction.ConfirmAsync(
             "Continue?", defaultValue: false, whenInputUnavailable: true, cancellationToken);
-    }
-
-    // Wipes everything in the working directory before a --force re-init so
-    // leftover files from the prior stack (node_modules, requirements.txt,
-    // etc.) don't pollute the new project. Preserve the .git entry by name so
-    // Git metadata and worktree or submodule pointers survive.
-    private static void ClearDirectory(DirectoryInfo workingDirectory)
-    {
-        DirectoryGuard.ClearExceptGit(workingDirectory);
     }
 }

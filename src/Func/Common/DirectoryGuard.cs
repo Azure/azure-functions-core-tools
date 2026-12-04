@@ -24,37 +24,6 @@ internal static class DirectoryGuard
     }
 
     /// <summary>
-    /// Deletes all files and subdirectories in <paramref name="directory"/>
-    /// except a <c>.git</c> file or directory. Clears read-only attributes before deletion.
-    /// </summary>
-    internal static void ClearExceptGit(DirectoryInfo directory)
-    {
-        ArgumentNullException.ThrowIfNull(directory);
-
-        foreach (FileInfo file in directory.EnumerateFiles())
-        {
-            if (string.Equals(file.Name, ".git", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            file.Attributes = FileAttributes.Normal;
-            file.Delete();
-        }
-
-        foreach (DirectoryInfo dir in directory.EnumerateDirectories())
-        {
-            if (string.Equals(dir.Name, ".git", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            ClearReadOnlyRecursive(dir);
-            dir.Delete(recursive: true);
-        }
-    }
-
-    /// <summary>
     /// Clears read-only attributes from all files in a directory tree so
     /// the directory can be deleted. Useful for git clone artifacts.
     /// </summary>

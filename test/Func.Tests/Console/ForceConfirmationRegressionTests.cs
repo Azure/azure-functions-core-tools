@@ -42,7 +42,7 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
 
     [Theory]
     [MemberData(nameof(Profiles))]
-    public async Task Init_Force_OnlyClearsWhenConfirmedOrInputUnavailable(
+    public async Task Init_Force_OnlyOverwritesTemplateFilesWhenConfirmedOrInputUnavailable(
         bool stdoutInput, bool stdoutAnsi, bool stderrInput, bool stderrAnsi, Response response)
     {
         IProjectStack stack = new TestProjectStack("python", "Python", languages: [new("python", "Python")]);
@@ -100,11 +100,13 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
         var command = createCommand(service);
         string directory = Path.Combine(Path.GetTempPath(), $"func-force-review-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
-        string sentinel = Path.Combine(directory, "keep.txt");
+        string sentinel = Path.Combine(directory, "Http.txt");
+        string unrelated = Path.Combine(directory, "keep.txt");
         string gitDirectory = Path.Combine(directory, ".git");
         Directory.CreateDirectory(gitDirectory);
         string gitSentinel = Path.Combine(gitDirectory, "keep.txt");
         await File.WriteAllTextAsync(sentinel, "original content", cancellationToken);
+        await File.WriteAllTextAsync(unrelated, "unrelated content", cancellationToken);
         await File.WriteAllTextAsync(gitSentinel, "git content", cancellationToken);
 
         try
@@ -115,14 +117,16 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
                 result = await command.Parse([directory, "--stack", "python", "--language", "python", "--force"])
                     .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellationToken);
             });
-            bool shouldClear = !stdoutInput || response == Response.Yes;
+            bool shouldCreate = !stdoutInput || response == Response.Yes;
 
             _output.WriteLine(
                 $"command={command.Name}, stdoutInput={stdoutInput}, stdoutAnsi={stdoutAnsi}, " +
                 $"stderrInput={stderrInput}, stderrAnsi={stderrAnsi}, response={response}, IsInteractive={service.IsInteractive}, " +
                 $"exit={result}, stdoutReads={stdout.Reads}, stderrReads={stderr.Reads}, " +
                 $"sentinelExists={File.Exists(sentinel)}, gitSentinelExists={File.Exists(gitSentinel)}");
-            File.Exists(sentinel).Should().Be(!shouldClear, "only confirmation or unavailable input authorizes --force deletion");
+            (await File.ReadAllTextAsync(sentinel, cancellationToken)).Should()
+                .Be(shouldCreate ? "HTTP function" : "original content");
+            (await File.ReadAllTextAsync(unrelated, cancellationToken)).Should().Be("unrelated content");
             if (stdoutInput && response == Response.Cancel)
             {
                 exception.Should().BeAssignableTo<OperationCanceledException>();
@@ -136,15 +140,15 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
             else
             {
                 exception.Should().BeNull();
-                result.Should().Be(shouldClear ? 0 : 1);
+                result.Should().Be(shouldCreate ? 0 : 1);
             }
             stdout.Reads.Should().Be(stdoutInput ? response is Response.No or Response.Yes ? 2 : 1 : 0);
             stderr.Reads.Should().Be(0);
             (await File.ReadAllTextAsync(gitSentinel, cancellationToken)).Should().Be("git content");
-            if (!shouldClear)
+            if (!shouldCreate)
             {
                 (await File.ReadAllTextAsync(sentinel, cancellationToken)).Should().Be("original content");
-                Directory.GetFileSystemEntries(directory).Should().HaveCount(2);
+                Directory.GetFileSystemEntries(directory).Should().HaveCount(3);
             }
             if (stdoutInput)
             {

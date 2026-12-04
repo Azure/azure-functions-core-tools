@@ -37,7 +37,11 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
             Language: GetString(stack, CliConfigurationNames.StackLanguageKey));
     }
 
-    public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
+    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
+        CancellationToken cancellationToken)
+        => CreateAsync(projectDirectory, stack, language, overwrite: false, cancellationToken);
+
+    public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, bool overwrite,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
@@ -55,12 +59,12 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
 
         JsonObject root = new() { [CliConfigurationNames.StackSectionName] = section };
 
-        // Never replace a config created by another invocation after our initial read.
+        // Without force, never replace a config created by another invocation after our initial read.
         string staging = $"{path}.{Guid.NewGuid():N}";
         try
         {
             await _fileSystem.WriteAllTextAsync(staging, root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
-            _fileSystem.MoveFile(staging, path);
+            _fileSystem.MoveFile(staging, path, overwrite);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -274,7 +274,7 @@ not a short name; the CLI resolves it among installed project templates for the 
 Creation requires an identity. Adoption may return null for configuration-only adoption,
 or an operation-specific identity to add missing files. Adoption templates cannot overwrite
 or delete existing files. Invalid identities, unavailable templates, and preflight conflicts
-fail before configuration changes or force cleanup.
+fail before configuration changes or template writes.
 
 Project files, parameter definitions, aliases, and setup belong to templates and native
 post-actions. There is no stack option registry, handwritten scaffolding fallback, or

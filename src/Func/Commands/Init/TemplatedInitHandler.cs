@@ -256,7 +256,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
                 + (resolution.Mode == InitMode.Create
-                    ? "Use --force to replace the directory contents."
+                    ? "Use --force to replace only the files written by the template and CLI configuration."
                     : "Choose an adoption template that only adds new files; existing project files must be preserved.");
         }
 

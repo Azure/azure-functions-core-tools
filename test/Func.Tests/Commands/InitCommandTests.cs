@@ -1458,7 +1458,7 @@ public class InitCommandTests : IAsyncLifetime
             AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
             _interaction.Lines.Should().Contain(
                 "ERROR: Cannot initialize the project because these files already exist: ./Http.txt. "
-                + "Use --force to replace the directory contents.");
+                + "Use --force to replace only the files written by the template and CLI configuration.");
             // Call 1 is the preflight dry run; the sentinel appears during call 2, before creation writes files.
             source.CallCount.Should().Be(2);
         }
@@ -1468,9 +1468,12 @@ public class InitCommandTests : IAsyncLifetime
         }
     }
 
-    [Fact]
-    public async Task InitCommand_TemplateCreation_ForceReplacesExistingFiles()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InitCommand_TemplateCreation_ForcePreservesNonTemplateFilesEvenOnFailure(bool lockTemplateFile)
     {
+        Assert.SkipUnless(!lockTemplateFile || OperatingSystem.IsWindows(), "Only Windows enforces this file sharing lock.");
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
         string output = Path.Combine(root, "App");
@@ -1479,23 +1482,55 @@ public class InitCommandTests : IAsyncLifetime
             string package = TemplateFixtures.WriteInitProjectPackage(root);
             await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
             Directory.CreateDirectory(output);
-            File.WriteAllText(Path.Combine(output, "Http.txt"), "user content");
-            File.WriteAllText(Path.Combine(output, "leftover.txt"), "user content");
+            string templateFile = Path.Combine(output, "Http.txt");
+            File.WriteAllText(templateFile, "user content");
+            string[] preservedPaths =
+            [
+                "leftover.txt", "uv.lock", "pyproject.toml", "package-lock.json", "Existing.csproj",
+                Path.Combine(".venv", "pyvenv.cfg"), Path.Combine(".venv", "Scripts", "python.exe"),
+                Path.Combine("node_modules", "marker"), Path.Combine(".func", "profiles.json"),
+            ];
+            foreach (string relativePath in preservedPaths)
+            {
+                string path = Path.Combine(output, relativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, $"original {relativePath}");
+            }
+            File.WriteAllText(Path.Combine(output, ".func", "config.json"), """{"stack":{"runtime":"old"}}""");
+            Dictionary<string, byte[]> before = SnapshotTree(output);
             FakeProjectStack selectedStack = new("python", [_python]);
 
-            int exitCode = await RunInitAsync(
-                output,
-                selectedStack,
-                language: "python",
-                stack: "python",
-                force: true,
-                templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+            int exitCode;
+            using (FileStream? locked = lockTemplateFile
+                ? File.Open(templateFile, FileMode.Open, FileAccess.Read, FileShare.Read)
+                : null)
+            {
+                exitCode = await RunInitAsync(
+                    output, selectedStack, language: "python", stack: "python", force: true,
+                    templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+            }
 
-            exitCode.Should().Be(0);
-            File.ReadAllText(Path.Combine(output, "Http.txt")).Should().Be("HTTP function");
+            exitCode.Should().Be(lockTemplateFile ? 1 : 0, _interaction.AllOutput);
+            foreach (string relativePath in preservedPaths)
+            {
+                File.ReadAllBytes(Path.Combine(output, relativePath)).Should().Equal(
+                    before[relativePath], $"{relativePath} is not written by the template");
+            }
+            AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
+            if (lockTemplateFile)
+            {
+                _interaction.AllOutput.Should().Contain(templateFile);
+                _interaction.AllOutput.Should().Contain("Close any programs using the failed file");
+                _interaction.AllOutput.Should().Contain("run func init --force again");
+                _interaction.AllOutput.Should().NotContain("Project initialized for");
+
+                int retryExitCode = await RunInitAsync(
+                    output, selectedStack, language: "python", stack: "python", force: true,
+                    templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+                retryExitCode.Should().Be(0, _interaction.AllOutput);
+            }
+            File.ReadAllText(templateFile).Should().Be("HTTP function");
             File.ReadAllText(Path.Combine(output, "App.txt")).Should().Be("net10.0");
-            File.Exists(Path.Combine(output, "leftover.txt")).Should().BeFalse();
-            File.Exists(Path.Combine(output, ".func", "config.json")).Should().BeTrue();
         }
         finally
         {
@@ -1543,7 +1578,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InitCommand_ProjectFolderCannotBeCleared_SameCommandSucceedsOnceFixed(bool useTemplate)
+    public async Task InitCommand_ForceWithLockedUnrelatedFile_SucceedsWithoutTouchingIt(bool useTemplate)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows blocks deleting a file that is open.");
         string root = Path.Combine(Path.GetTempPath(), $"func-init-locked-{Guid.NewGuid():N}");
@@ -1563,19 +1598,8 @@ public class InitCommandTests : IAsyncLifetime
                     project, python, language: "python", stack: "python", force: true, templaterFactory: factory);
             }
 
-            exitCode.Should().Be(1);
-            Directory.Exists(Path.Combine(project, ".func")).Should().BeFalse();
-            AssertFolderFailureReported(
-                $"ERROR: Couldn't clear the project folder '{project}': ",
-                "HINT: Some files may already be deleted. Fix the problem (for example, close programs that use "
-                + "files in the folder), then run the same command again.");
-
-            // The same command succeeds once the file is released.
-            int retryExitCode = await RunInitAsync(
-                project, python, language: "python", stack: "python", force: true, templaterFactory: factory);
-
-            retryExitCode.Should().Be(0, _interaction.AllOutput);
-            File.Exists(locked).Should().BeFalse();
+            exitCode.Should().Be(0, _interaction.AllOutput);
+            File.ReadAllText(locked).Should().Be("in use");
             AssertConfigJsonHasShape(project, expectedStack: "python", expectedLanguage: null);
         }
         finally
@@ -1660,8 +1684,7 @@ public class InitCommandTests : IAsyncLifetime
             AssertStartOverReported(
                 "ERROR: Couldn't create the python project from template "
                 + $"'{TemplateFixtures.InitProjectTemplateIdentity}': ",
-                output,
-                force: false);
+                output);
 
             // The same command stops at the kept config instead of adopting the partly created project.
             int callsBeforeRetry = source.CallCount;
@@ -1673,7 +1696,8 @@ public class InitCommandTests : IAsyncLifetime
             source.CallCount.Should().Be(callsBeforeRetry);
             AssertExistingProjectRefused(firstRetryLine);
 
-            // The original command with --force added.
+            // Fix the reported blocker before retrying; --force never removes unrelated directories.
+            Directory.Delete(Path.Combine(output, "App.txt"));
             int retryExitCode = await RunInitAsync(
                 output, selectedStack, language: "python", stack: "python", force: true, templaterFactory: factory);
 
@@ -1710,7 +1734,7 @@ public class InitCommandTests : IAsyncLifetime
             exitCode.Should().Be(1, _interaction.AllOutput);
             Directory.GetFileSystemEntries(project).Should().Equal(blocker);
             File.ReadAllText(blocker).Should().Be("user content");
-            AssertConfigSaveFailureReported(force: false);
+            AssertConfigSaveFailureReported();
 
             // Fixing the problem lets the same command succeed.
             File.Delete(blocker);
@@ -1731,7 +1755,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InitCommand_ConfigCannotBeSavedWithForce_SaysFolderWasCleared(bool useTemplate)
+    public async Task InitCommand_ConfigCannotBeSavedWithForce_PreservesExistingFiles(bool useTemplate)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-config-{Guid.NewGuid():N}");
         string project = Path.Combine(root, "App");
@@ -1747,6 +1771,7 @@ public class InitCommandTests : IAsyncLifetime
                     Arg.Any<DirectoryInfo>(),
                     Arg.Any<IProjectStack>(),
                     Arg.Any<LanguageDescriptor?>(),
+                    true,
                     Arg.Any<CancellationToken>())
                 .Returns(
                     _ => Task.FromException(new ProjectStackConfigurationException(
@@ -1761,10 +1786,11 @@ public class InitCommandTests : IAsyncLifetime
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(1, _interaction.AllOutput);
-            Directory.GetFileSystemEntries(project).Should().BeEmpty();
+            Directory.GetFileSystemEntries(project).Should().Equal(Path.Combine(project, "keep.txt"));
+            File.ReadAllText(Path.Combine(project, "keep.txt")).Should().Be("old");
             _interaction.Lines.Should().Contain(
                 $"ERROR: Couldn't save '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}': The disk is full.");
-            AssertConfigSaveFailureReported(force: true);
+            AssertConfigSaveFailureReported();
 
             int retryExitCode = await rootCommand
                 .Parse(["init", project, "--stack", "python", "--force"])
@@ -2375,13 +2401,12 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InitCommand_Force_ClearsDirectoryButPreservesDotGit(bool gitIsFile)
+    public async Task InitCommand_Force_PreservesExistingFilesAndDotGit(bool gitIsFile)
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
         {
             Directory.CreateDirectory(newDir);
-            // Pre-existing junk from a prior stack.
             File.WriteAllText(Path.Combine(newDir, "package.json"), "{}");
             File.WriteAllText(Path.Combine(newDir, "requirements.txt"), "azure-functions");
             Directory.CreateDirectory(Path.Combine(newDir, "node_modules"));
@@ -2400,9 +2425,9 @@ public class InitCommandTests : IAsyncLifetime
             int exitCode = await RunInitAsync(newDir, selectedStack, language: null, stack: "python", force: true);
 
             exitCode.Should().Be(0);
-            File.Exists(Path.Combine(newDir, "package.json")).Should().BeFalse();
-            File.Exists(Path.Combine(newDir, "requirements.txt")).Should().BeFalse();
-            Directory.Exists(Path.Combine(newDir, "node_modules")).Should().BeFalse();
+            File.ReadAllText(Path.Combine(newDir, "package.json")).Should().Be("{}");
+            File.ReadAllText(Path.Combine(newDir, "requirements.txt")).Should().Be("azure-functions");
+            File.ReadAllText(Path.Combine(newDir, "node_modules", "marker")).Should().Be("x");
             File.ReadAllText(gitContentPath).Should().Be(gitContent);
         }
         finally
@@ -2412,7 +2437,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Force_WritesWarningBeforeClearing()
+    public async Task InitCommand_Force_WarnsAboutSelectiveReplacementAndPartialFailure()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2424,7 +2449,11 @@ public class InitCommandTests : IAsyncLifetime
             int exitCode = await RunInitAsync(newDir, selectedStack, language: null, stack: "python", force: true);
 
             exitCode.Should().Be(0);
-            _interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:") && l.Contains("--force will delete"));
+            _interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:")
+                && l.Contains("--force will replace files written by the template and CLI configuration")
+                && l.Contains("leaving other files alone")
+                && l.Contains("template files may be partly replaced")
+                && l.Contains("run func init --force again"));
         }
         finally
         {
@@ -2787,19 +2816,17 @@ public class InitCommandTests : IAsyncLifetime
         }
     }
 
-    private string AssertStartOverReported(string errorPrefix, string projectFolder, bool force)
+    private string AssertStartOverReported(string errorPrefix, string projectFolder)
     {
         List<string> lines = [.. _interaction.Lines];
         int index = lines.FindIndex(line => line.StartsWith(errorPrefix, StringComparison.Ordinal));
         index.Should().BeGreaterThanOrEqualTo(0, _interaction.AllOutput);
         lines.Should().HaveCountGreaterThan(index + 2);
-        string rerun = force
-            ? "run your original func init command again"
-            : "run your original func init command again with --force added";
         lines[index + 1].Should().Be(
             $"The project folder may now hold a partly created project: {Path.GetFullPath(projectFolder)}");
         lines[index + 2].Should().Be(
-            $"HINT: To start over, {rerun}. --force deletes everything in the folder except .git.");
+            "HINT: Close any programs using the failed file and fix the reported problem, then run func init --force again "
+            + "with your original path and options. Template files may be partly replaced; other files are left alone.");
         lines.Should().NotContain(line => line.Contains("unexpected error", StringComparison.OrdinalIgnoreCase));
         lines.Should().NotContain(line => line.TrimStart().StartsWith("func init", StringComparison.Ordinal));
         return lines[index];
@@ -2844,7 +2871,7 @@ public class InitCommandTests : IAsyncLifetime
         lines.Should().NotContain(line => line.Contains("Project initialized for"));
     }
 
-    private void AssertConfigSaveFailureReported(bool force)
+    private void AssertConfigSaveFailureReported()
     {
         string prefix = $"ERROR: Couldn't save '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}': ";
         List<string> lines = [.. _interaction.Lines];
@@ -2853,10 +2880,7 @@ public class InitCommandTests : IAsyncLifetime
         lines[index].Should().EndWith(".").And.NotEndWith("..").And.NotContain("Could not create");
         lines[index].Length.Should().BeGreaterThan(prefix.Length + 1);
         lines.Should().HaveCountGreaterThan(index + 1);
-        lines[index + 1].Should().Be(force
-            ? "HINT: The folder was cleared, but no project files were created. Fix the problem, then run the same " +
-                "command again."
-            : "HINT: No project files were created. Fix the problem, then run the same command again.");
+        lines[index + 1].Should().Be("HINT: No project files were created. Fix the problem, then run the same command again.");
         lines.Should().NotContain(line => line.Contains("unexpected error", StringComparison.OrdinalIgnoreCase));
         lines.Should().NotContain(line => line.Contains("partly created"));
         lines.Should().NotContain(line => line.Contains("Wrote"));

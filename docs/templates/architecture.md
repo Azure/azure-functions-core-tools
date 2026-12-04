@@ -311,13 +311,13 @@ The grammar is `func init <path> [template options]`: an explicit path precedes 
 Templates own parameter definitions, aliases, defaults, and native post-actions:
 
 - Aliases in `func.host.json` bind to native parameters. Unknown arguments and duplicate assignments are rejected before writes.
-- Creation must select a nonempty identity. Missing/incompatible templates fail before configuration changes or force cleanup.
+- Creation must select a nonempty identity. Missing/incompatible templates fail before configuration changes or template writes.
 - Adoption may return null for configuration-only work. Unused template arguments are then rejected after stack/language resolution.
 - A returned adoption template is preflighted and executed without force, allowing new files only. Existing files are never replaced by template generation, and the directory is never cleared.
 
 Execution proceeds through selection, live attribute detection, constraint evaluation, argument binding, dry run, destination preparation (creation only), CLI stack/language configuration persistence, native generation, post-action dispatch, cancellation checking, and success. After the dry run, init rejects planned output under `.func/` or outside the project folder, even with `--force`, before changing the destination or writing configuration. This check resolves `.` and `..` segments but does not follow links or junctions or resolve Windows short names. Preflight never runs post-actions. Null adoption selections skip the engine entirely. A failed or unsupported action exits 1 with diagnostics/manual instructions and leaves generated content in place; a declined script alone does not fail init. Unexpected exceptions and cancellation propagate. No stack configuration callback, option registration, or handwritten scaffolding remains.
 
-Only `IProjectStackConfiguration` writes `.func/config.json`, preserving unrelated keys when completing a missing language. A configuration failure prevents template generation. A later template failure can leave configuration and partial additions behind. New-project failures retain existing `--force` restart guidance; adoption failures direct manual review, not destructive reinitialization. A file appearing after preflight is still protected during non-force generation. #6022 tracks transactional replacement of newly created projects; this migration does not add rollback. PowerShell's shipped template package is currently a placeholder, so its creation fails until a compatible project template is installed. Workloads must rebuild against the changed stack contract.
+Only `IProjectStackConfiguration` writes `.func/config.json`, preserving unrelated keys when completing a missing language. Forced creation replaces this CLI-owned file without removing any other `.func` files. A configuration failure prevents template generation. A later template failure can leave configuration and partially generated or replaced template files behind. The engine's error identifies the failed file; new-project recovery guidance says to close programs using it, fix the reported problem, and rerun `func init --force` with the original path and options. Adoption failures direct manual review. A file appearing after preflight is still protected during non-force generation. Staged generation and rollback are separate follow-up work, not guarantees of selective overwrite. PowerShell's shipped template package is currently a placeholder, so its creation fails until a compatible project template is installed. Workloads must rebuild against the changed stack contract.
 
 The proposed template-based path for creating a project for a selected Stack and language is:
 
@@ -333,7 +333,7 @@ Without `--force`, an occupied directory that is **not** already a Functions pro
 
 Diagnose readable malformed CLI configuration without force. Explicit force may authorize regeneration only after the remaining validation succeeds. Unreadable or unsafe configuration is not treated as replaceable malformed content, and force does not bypass that distinction.
 
-`--force` authorizes only the specified operation after validation and the existing confirmation policy. Cleanup preserves the `.git` entry by name, whether it is a directory or a pointer file for a Git worktree or submodule, without reading or following that entry. A failed required configuration write must return failure rather than report success.
+`--force` authorizes native template-file overwrite after validation and the existing confirmation policy; init never clears the directory. Files not written by the template, including unrelated project files, lock files, `.venv`, `node_modules`, and `.git`, are left alone even when generation fails. Files that the selected template actually writes can be replaced. The warning explicitly discloses that template files may be partly replaced on failure and gives the close-and-retry guidance above. This is not a transaction, and native post-actions remain separate effects that are not sandboxed. A failed required configuration write must return failure rather than report success.
 
 ## `func new`
 
@@ -359,9 +359,9 @@ Listing is not proof that generation works. An exact-ID failure cannot fall back
 
 The following describes the proposed guarded-write flow, not guarantees of the current engine integration.
 
-The CLI owns destination safety. Before writing generated files, it validates relative paths, path aliases, ancestor links, collisions, originals, and the exact authorized force-deletion scope. A replace or append operation must check that its original has not changed, even when force was requested. Verify these write and overwrite checks on each supported operating system; an ordinary move operation is not automatically a safe guarded replacement.
+The CLI owns destination safety. Before writing generated files, it validates relative paths, path aliases, ancestor links, collisions, originals, and the exact authorized overwrite scope. A replace or append operation must check that its original has not changed, even when force was requested. Verify these write and overwrite checks on each supported operating system; an ordinary move operation is not automatically a safe guarded replacement.
 
-Parsing and validation do not create the destination or perform force cleanup. Immediately before each filesystem effect, recheck the relevant permissions, protected ancestry and expected originals; changed originals fail even with force. Run required Stack follow-up only after its prerequisites succeed, and include follow-up failures in the command outcome and actual-effect report.
+Parsing and validation do not create the destination or overwrite existing files. Immediately before each filesystem effect, recheck the relevant permissions, protected ancestry and expected originals; changed originals fail even with force. Run required Stack follow-up only after its prerequisites succeed, and include follow-up failures in the command outcome and actual-effect report.
 
 Check cancellation before irreversible work and between effects. If writing generated files, saving configuration, running setup, or cleaning up fails after some changes, report the completed and remaining or uncertain effects. Do not claim all-or-nothing rollback. Distinguish cleanup failures from successful generation.
 

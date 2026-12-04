@@ -41,8 +41,8 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     public Option<bool> ForceOption { get; } = new("--force")
     {
-        Description = "Re-initialize the directory: deletes its contents (except a .git file or directory) " +
-            "before scaffolding the new project."
+        Description = "Replace template files and CLI configuration, leaving other files alone. " +
+            "A failed creation may leave template files partly replaced."
     };
 
     public Option<AllowRunScripts?> AllowScriptsOption { get; } = new("--allow-scripts")
