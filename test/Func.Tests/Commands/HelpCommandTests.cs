@@ -234,32 +234,12 @@ public class HelpCommandTests
     [InlineData("init --help")]
     [InlineData("init -h")]
     [InlineData("help init")]
-    public async Task InitHelp_GroupsStackOptionsAlphabeticallyAndKeepsSharedOptionsGeneral(string commandLine)
+    public async Task InitHelp_ListsInstalledStacksWithoutLegacyOptions(string commandLine)
     {
-        var first = CreateInitializer("first", "first stack", registry =>
-        [
-            registry.GetOrAdd(new Option<bool>("--first-only", "-f")),
-            registry.GetOrAdd(CommonInitOptions.NoBundle()),
-            registry.GetOrAdd(CommonInitOptions.BundlesChannel()),
-            registry.GetOrAdd(new Option<bool>("--shared")),
-        ]);
-        var second = CreateInitializer("second", "Second stack", registry =>
-        [
-            registry.GetOrAdd(new Option<bool>("--second-only")),
-            registry.GetOrAdd(CommonInitOptions.NoBundle()),
-            registry.GetOrAdd(new Option<bool>("--shared")),
-        ]);
-        var hidden = CreateInitializer("hidden", "Hidden stack", registry =>
-        [
-            registry.GetOrAdd(CommonInitOptions.NoBundle()),
-            registry.GetOrAdd(new Option<bool>("--shared")),
-            registry.GetOrAdd(new Option<bool>("--hidden") { Hidden = true }),
-        ]);
         var provider = TestParser.BuildServiceProviderWith(_interaction, services =>
         {
-            services.AddSingleton(second);
-            services.AddSingleton(first);
-            services.AddSingleton(hidden);
+            services.AddSingleton<IProjectStack>(new TestProjectStack("second", "Second stack", languages: [new("second", "Second")]));
+            services.AddSingleton<IProjectStack>(new TestProjectStack("first", "First stack", languages: [new("first", "First")]));
         });
         var root = Parser.CreateCommand(provider);
 
@@ -267,17 +247,9 @@ public class HelpCommandTests
             cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
-        _interaction.Lines.Should().ContainInOrder("RULE: Options", "RULE: first stack", "RULE: Second stack");
-        GetHelpSection("Options").Should().Contain("--stack").And.Contain("--no-bundles")
-            .And.Contain("--bundles-channel, -c").And.Contain("--shared")
-            .And.NotContain("--first-only").And.NotContain("--second-only");
-        GetHelpSection("first stack").Should().Contain("--first-only, -f").And.NotContain("--shared")
-            .And.NotContain("--second-only");
-        GetHelpSection("Second stack").Should().Contain("--second-only").And.NotContain("--shared")
-            .And.NotContain("--first-only");
-        _interaction.Lines.Count(line => line.StartsWith("  --no-bundles", StringComparison.Ordinal)).Should().Be(1);
-        _interaction.Lines.Count(line => line.StartsWith("  --shared", StringComparison.Ordinal)).Should().Be(1);
-        _interaction.AllOutput.Should().NotContain("RULE: Hidden stack").And.NotContain("--hidden");
+        GetHelpSection("Options").Should().Contain("--stack").And.Contain("first, second")
+            .And.NotContain("--no-bundles").And.NotContain("--bundles-channel");
+        _interaction.AllOutput.Should().NotContain("RULE: First stack").And.NotContain("RULE: Second stack");
     }
 
     [Theory]
@@ -285,26 +257,18 @@ public class HelpCommandTests
     [InlineData("node", "Node.js")]
     [InlineData("go", "Go")]
     [InlineData("powershell", "PowerShell")]
-    public async Task InitHelp_WithOneStack_UsesDisplayNameAndKeepsBundleOptionsGeneral(string stackId, string displayName)
+    public async Task InitHelp_WithOneStack_ListsItsCanonicalId(string stackId, string displayName)
     {
-        var initializer = CreateInitializer(stackId, displayName, registry =>
-        [
-            registry.GetOrAdd(CommonInitOptions.NoBundle()),
-            registry.GetOrAdd(CommonInitOptions.BundlesChannel()),
-            registry.GetOrAdd(new Option<bool>("--stack-specific")),
-        ]);
-        var provider = TestParser.BuildServiceProviderWith(_interaction, services => services.AddSingleton(initializer));
+        var provider = TestParser.BuildServiceProviderWith(_interaction, services =>
+            services.AddSingleton<IProjectStack>(new TestProjectStack(stackId, displayName, languages: [new(stackId, displayName)])));
         var root = Parser.CreateCommand(provider);
 
         var exitCode = await root.Parse("init --help").InvokeAsync(
             cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
-        _interaction.Lines.Should().ContainInOrder("RULE: Options", $"RULE: {displayName}");
-        GetHelpSection("Options").Should().Contain("--no-bundles").And.Contain("--bundles-channel, -c")
-            .And.NotContain("--stack-specific");
-        GetHelpSection(displayName).Should().Contain("--stack-specific").And.NotContain("--no-bundles")
-            .And.NotContain("--bundles-channel");
+        GetHelpSection("Options").Should().Contain($"Supported values: {stackId}.")
+            .And.NotContain("--no-bundles").And.NotContain("--bundles-channel");
     }
 
     [Theory]
@@ -373,16 +337,6 @@ public class HelpCommandTests
         .SkipWhile(line => line != $"RULE: {heading}")
         .Skip(1)
         .TakeWhile(line => !line.StartsWith("RULE: ", StringComparison.Ordinal)));
-
-    private static IProjectInitializer CreateInitializer(
-        string stack, string displayName, Func<IInitOptionRegistry, IReadOnlyList<Option>> options)
-    {
-        var initializer = Substitute.For<IProjectInitializer>();
-        initializer.Stack.Returns(new TestProjectStack(stack, displayName));
-        initializer.GetInitOptions(Arg.Any<IInitOptionRegistry>())
-            .Returns(call => options(call.Arg<IInitOptionRegistry>()));
-        return initializer;
-    }
 
     private static IStartHostOptionContributor CreateStartContributor(
         string stack, string displayName, Func<StartOptionRegistry, IReadOnlyList<Option>> options)

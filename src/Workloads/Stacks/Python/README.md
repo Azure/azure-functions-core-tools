@@ -1,7 +1,7 @@
 # Azure Functions CLI – Python workload
 
 This workload extends the Azure Functions CLI (`func`) with Python project
-support: `func init --stack python` scaffolding, language-specific options,
+support: `func init --stack python` template selection, template-owned options,
 and (via the workload model) any future Python-only commands.
 
 ## Install
@@ -14,8 +14,8 @@ func workload install python
 
 ## Status
 
-Preview. The project initializer is currently a stub; full scaffolding lands
-in a follow-up release.
+Preview. Creation selects `Azure.Functions.Cli.Python.Project.Python` from
+installed project templates. Adoption only persists CLI configuration.
 
 ## Links
 

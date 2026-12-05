@@ -2,7 +2,7 @@
 
 CLI v5 Templates Architecture describes the Template Engine for creating Functions projects with `func init` and adding functions with `func new`.
 
-`func init` filters installed project templates by type and language, selects the unique `func-{stack}` short name, and binds template options from `func.host.json` to native Template Engine parameters. It uses Template Engine dry-run results to validate parameters and detect overwrites before changing the target. If no applicable project templates are installed, it falls back to the existing Stack initializer; if templates exist without a unique default, it fails rather than silently falling back.
+`func init` asks the selected `IProjectStack` for an exact template identity, resolves it among installed project templates for the language, and binds `func.host.json` options to native parameters. Dry runs validate parameters and conflicts before writes. Creation requires a template with no legacy fallback. Adoption and missing-language completion may select no template for configuration-only work, or run an adoption template that adds files without overwriting existing ones. Explicit init template selection is deferred. PowerShell creation requires a compatible template that is not yet shipped.
 
 Template-driven project initialization is not release-qualified, and `func new` still reports that function generation and template listing are temporarily unavailable.
 

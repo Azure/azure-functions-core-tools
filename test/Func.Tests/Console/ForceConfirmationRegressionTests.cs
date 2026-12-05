@@ -45,9 +45,11 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
     public async Task Init_Force_OnlyClearsWhenConfirmedOrInputUnavailable(
         bool stdoutInput, bool stdoutAnsi, bool stderrInput, bool stderrAnsi, Response response)
     {
-        var initializer = Substitute.For<IProjectInitializer>();
-        initializer.Stack.Returns(new TestProjectStack("python", "Python", languages: [new("python", "Python")]));
-        initializer.GetInitOptions(Arg.Any<IInitOptionRegistry>()).Returns([]);
+        IProjectStack stack = new TestProjectStack("python", "Python", languages: [new("python", "Python")]);
+        using TempDirectory templates = new PhysicalFileSystem().CreateTempDirectory();
+        string package = TemplateFixtures.WriteInitProjectPackage(templates.Path);
+        string home = Path.Combine(templates.Path, "home");
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var localSettings = Substitute.For<ILocalSettingsProvider>();
         localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
         var bundles = Substitute.For<IInstalledBundleWorkloads>();
@@ -56,12 +58,10 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
         await AssertForceConfirmationAsync(
             service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
                 Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
-                new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([initializer.Stack]),
-                TemplateFixtures.CreateEmptyTemplaterFactory(), [initializer]),
+                new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([stack]),
+                TemplateFixtures.CreateTemplaterFactory(home), [stack]),
             stdoutInput, stdoutAnsi, stderrInput, stderrAnsi, response, CancellationToken.None);
 
-        await initializer.Received(!stdoutInput || response == Response.Yes ? 1 : 0).InitializeAsync(
-            Arg.Any<InitContext>(), Arg.Any<ParseResult>(), Arg.Any<CancellationToken>());
     }
 
     private async Task AssertForceConfirmationAsync(

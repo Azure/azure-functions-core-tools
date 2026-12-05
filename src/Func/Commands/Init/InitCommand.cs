@@ -16,17 +16,12 @@ using Azure.Functions.Cli.Workloads;
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// Initializes an Azure Functions project. Routes to <see cref="TemplatedInitHandler"/>, which creates projects from
-/// installed project templates and adopts or completes existing projects, or to <see cref="LegacyInitCommand"/>,
-/// which runs the stack's existing scaffolding when no project template is installed for the language and the stack
-/// supports legacy scaffolding. Registered initializers may also contribute options shown in help.
+/// Initializes or adopts an Azure Functions project using stack-selected templates.
 /// </summary>
 /// <remarks>
 /// <para>
-/// Parsing is route-neutral: the command line is parsed only for the built-in init options and the
-/// project path. Tokens after them are interpreted by the selected route: the template flow binds them
-/// against the selected template, and the legacy flow parses them against the typed stack options. The
-/// project path is therefore given before template and stack options: <c>func init &lt;path&gt; [options]</c>.
+/// The command parses built-in options and the project path, then binds remaining tokens against the selected
+/// template. The project path precedes template options: <c>func init &lt;path&gt; [options]</c>.
 /// </para>
 /// <para>
 /// <c>init</c> adopts a project with <c>host.json</c> but no CLI config, or fills in a missing language for a
@@ -57,13 +52,8 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         HelpName = "yes|no|prompt",
     };
 
-    // Stack options are kept off this command so their typed validation cannot reject a template invocation before
-    // routing; only the routes that consume them parse against this command.
-    private readonly Command _stackOptionsCommand = new("init");
-    private readonly IReadOnlyList<IProjectInitializer> _initializers;
     private readonly InitWorkflow _workflow;
     private readonly TemplatedInitHandler _templatedInit;
-    private readonly LegacyInitCommand _legacyInit;
 
     public InitCommand(
         IInteractionService interaction,
@@ -74,7 +64,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         InstalledBundleScanner bundleScanner,
         InstalledProjectStackCatalog catalog,
         ITemplaterFactory templaterFactory,
-        IEnumerable<IProjectInitializer> initializers)
+        IEnumerable<IProjectStack> stacks)
         : base("init", "Initialize a new Azure Functions project.")
     {
         ArgumentNullException.ThrowIfNull(interaction);
@@ -85,9 +75,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         ArgumentNullException.ThrowIfNull(bundleScanner);
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(templaterFactory);
-        ArgumentNullException.ThrowIfNull(initializers);
-
-        _initializers = initializers.ToList();
+        ArgumentNullException.ThrowIfNull(stacks);
         _workflow = new InitWorkflow(
             interaction,
             hintRenderer,
@@ -95,16 +83,15 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             catalog,
             projectResolver,
             bundleSectionReader,
-            bundleScanner,
-            _initializers);
+            bundleScanner);
         _templatedInit = new TemplatedInitHandler(_workflow, templaterFactory);
-        _legacyInit = new LegacyInitCommand(_workflow);
 
+        IReadOnlyList<IProjectStack> installed = stacks.ToList();
         StackOption.Description = BuildOptionDescription(
-            "The stack to use", _initializers.Select(i => i.Stack.Descriptor.Identifier));
+            "The stack to use", installed.Select(stack => stack.Descriptor.Identifier));
         LanguageOption.Description = BuildOptionDescription(
             "The programming language",
-            _initializers.SelectMany(i => i.Stack.SupportedLanguages).Select(l => l.LanguageIdentifier));
+            installed.SelectMany(stack => stack.SupportedLanguages).Select(l => l.LanguageIdentifier));
 
         AddPathArgument();
         Options.Add(StackOption);
@@ -113,27 +100,11 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         Options.Add(ForceOption);
         AllowScriptsOption.AcceptOnlyFromAmong("yes", "no", "prompt");
         Options.Add(AllowScriptsOption);
-
-        // The registry shares canonical instances across workloads; help uses
-        // their ownership to distinguish shared options from stack-specific ones.
-        InitOptionRegistry registry = new(_stackOptionsCommand);
-        foreach (IProjectInitializer initializer in _initializers)
-        {
-            StackDescriptor descriptor = initializer.Stack.Descriptor;
-            registry.SetActiveStack(descriptor.Identifier);
-            IReadOnlyList<Option> options = initializer.GetInitOptions(registry);
-            // Bundle options stay general even when only one bundle-using stack is installed.
-            RegisterStackOptionHelp(descriptor,
-                options.Where(option => option.Name != CommonInitOptions.NoBundleOptionName
-                    && option.Name != CommonInitOptions.BundlesChannelOptionName));
-        }
     }
 
     protected override string HelpFooterHint =>
-        "Specify the project path before template or stack options: `func init <path> [template options]`. " +
+        "Specify the project path before template options: `func init <path> [template options]`. " +
         "Looking for more stacks? Run `func workload search --stack` to list installable stack workloads.";
-
-    internal override IEnumerable<Option> GetHelpOptions() => Options.Concat(_stackOptionsCommand.Options);
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
@@ -147,13 +118,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
                 return 1;
             }
 
-            if (resolution.Mode != InitMode.Create)
-            {
-                return await _templatedInit.ReconcileExistingAsync(request, resolution, cancellationToken);
-            }
-
-            return await _templatedInit.TryCreateAsync(request, resolution, cancellationToken)
-                ?? await _legacyInit.CreateAsync(request, resolution, cancellationToken);
+            return await _templatedInit.ExecuteAsync(request, resolution, cancellationToken);
         }
         catch (Exception ex) when (ex is ProjectStackResolutionException or ProjectStackConfigurationException)
         {
@@ -170,7 +135,6 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             parseResult.GetValue(LanguageOption),
             parseResult.GetValue(ForceOption),
             parseResult.GetValue(AllowScriptsOption),
-            _stackOptionsCommand,
             GetReservedOptions([]),
             GetTemplateTokens(parseResult, []));
 

@@ -4,7 +4,7 @@
 namespace Azure.Functions.Cli.Projects;
 
 /// <summary>
-/// Describes an installed stack without project generation behavior.
+/// Describes an installed stack and selects templates without generating project content.
 /// This public contract is implemented by independently shipped workload assemblies.
 /// </summary>
 public interface IProjectStack
@@ -12,4 +12,30 @@ public interface IProjectStack
     public StackDescriptor Descriptor { get; }
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; }
+
+    /// <summary>
+    /// Selects the exact installed template identity for an init operation without modifying the project.
+    /// </summary>
+    /// <returns>The template identity, or null when adoption needs no template. Creation requires an identity.</returns>
+    /// <exception cref="ArgumentNullException">The context is null.</exception>
+    /// <exception cref="ArgumentException">The context specifies an unsupported language or operation.</exception>
+    public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Detects current project attributes for a template run. Omit facts that cannot be established from the project.
+    /// The CLI does not persist these values and requests them again for each template run.
+    /// </summary>
+    /// <param name="projectDirectory">The target directory, which may not exist when creating a project.</param>
+    /// <param name="cancellationToken">A token to cancel detection.</param>
+    /// <exception cref="ArgumentNullException">The project directory is null.</exception>
+    /// <exception cref="IOException">Project files cannot be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to project files is denied.</exception>
+    /// <exception cref="System.Text.Json.JsonException">Project JSON metadata is malformed.</exception>
+    public ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
+        DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(projectDirectory);
+        cancellationToken.ThrowIfCancellationRequested();
+        return new([]);
+    }
 }

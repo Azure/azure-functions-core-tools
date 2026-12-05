@@ -11,7 +11,7 @@ namespace Azure.Functions.Cli.Workloads.Go;
 
 /// <summary>
 /// Entry-point for the Go workload. Registers Go-specific
-/// services (project initializer today; project factory / commands later).
+/// stack metadata and project factory.
 /// </summary>
 public sealed class GoWorkload(StackDescriptor descriptor) : Workload
 {
@@ -22,7 +22,6 @@ public sealed class GoWorkload(StackDescriptor descriptor) : Workload
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
-        builder.Services.AddSingleton<IProjectInitializer, GoProjectInitializer>();
         builder.AddProjectFactory(new GoProjectFactory(_stack));
     }
 }

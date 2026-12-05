@@ -140,19 +140,6 @@ Azure.Functions.Cli.Commands.FuncCommandOption<T>.DefaultValue.get -> T
 Azure.Functions.Cli.Commands.FuncCommandOption<T>.FuncCommandOption(string! name, string? shortName, string! description) -> void
 Azure.Functions.Cli.Commands.FuncCommandOption<T>.FuncCommandOption(string! name, string? shortName, string! description, T defaultValue) -> void
 Azure.Functions.Cli.Commands.FuncCommandOption<T>.HasDefaultValue.get -> bool
-Azure.Functions.Cli.Commands.InitContext
-Azure.Functions.Cli.Commands.InitContext.<Clone>$() -> Azure.Functions.Cli.Commands.InitContext!
-Azure.Functions.Cli.Commands.InitContext.Deconstruct(out Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory, out string? ProjectName, out Azure.Functions.Cli.Projects.LanguageDescriptor? Language, out bool Force) -> void
-Azure.Functions.Cli.Commands.InitContext.Equals(Azure.Functions.Cli.Commands.InitContext? other) -> bool
-Azure.Functions.Cli.Commands.InitContext.Force.get -> bool
-Azure.Functions.Cli.Commands.InitContext.Force.init -> void
-Azure.Functions.Cli.Commands.InitContext.InitContext(Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory, string? ProjectName, Azure.Functions.Cli.Projects.LanguageDescriptor? Language, bool Force) -> void
-Azure.Functions.Cli.Commands.InitContext.Language.get -> Azure.Functions.Cli.Projects.LanguageDescriptor?
-Azure.Functions.Cli.Commands.InitContext.Language.init -> void
-Azure.Functions.Cli.Commands.InitContext.ProjectName.get -> string?
-Azure.Functions.Cli.Commands.InitContext.ProjectName.init -> void
-Azure.Functions.Cli.Commands.InitContext.WorkingDirectory.get -> Azure.Functions.Cli.Common.WorkingDirectory!
-Azure.Functions.Cli.Commands.InitContext.WorkingDirectory.init -> void
 Azure.Functions.Cli.Common.CommandParsingException
 Azure.Functions.Cli.Common.CommandParsingException.CommandParsingException(string! message) -> void
 Azure.Functions.Cli.Common.CommandUnknownException
@@ -192,7 +179,6 @@ Azure.Functions.Cli.Projects.BundleChannel.Experimental = 3 -> Azure.Functions.C
 Azure.Functions.Cli.Projects.BundleChannel.Preview = 2 -> Azure.Functions.Cli.Projects.BundleChannel
 Azure.Functions.Cli.Projects.BundleChannel.Stable = 1 -> Azure.Functions.Cli.Projects.BundleChannel
 Azure.Functions.Cli.Projects.BundleChannel.Unknown = 0 -> Azure.Functions.Cli.Projects.BundleChannel
-Azure.Functions.Cli.Projects.CommonInitOptions
 Azure.Functions.Cli.Projects.ExtensionBundle
 Azure.Functions.Cli.Projects.FunctionsProject
 Azure.Functions.Cli.Projects.FunctionsProject.FunctionsProject() -> void
@@ -256,22 +242,10 @@ Azure.Functions.Cli.Projects.IFunctionsProjectFactory
 Azure.Functions.Cli.Projects.IFunctionsProjectFactory.TryCreateProjectAsync(Azure.Functions.Cli.Projects.ProjectCreationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Azure.Functions.Cli.Projects.ProjectCreationResult!>!
 Azure.Functions.Cli.Projects.IHostOutputInterceptor
 Azure.Functions.Cli.Projects.IHostOutputInterceptor.TryIntercept(string! line) -> bool
-Azure.Functions.Cli.Projects.IInitOptionRegistry
-Azure.Functions.Cli.Projects.IInitOptionRegistry.GetOrAdd<T>(System.CommandLine.Option<T>! option) -> System.CommandLine.Option<T>!
-Azure.Functions.Cli.Projects.InitOptionRegistry
-Azure.Functions.Cli.Projects.InitOptionRegistry.GetOrAdd<T>(System.CommandLine.Option<T>! option) -> System.CommandLine.Option<T>!
-Azure.Functions.Cli.Projects.InitOptionRegistry.InitOptionRegistry(System.CommandLine.Command! command) -> void
-Azure.Functions.Cli.Projects.InitOptionRegistry.SetActiveStack(string! stack) -> void
-Azure.Functions.Cli.Projects.IProjectInitializer
-Azure.Functions.Cli.Projects.IProjectInitializer.ConfigureProjectAsync(Azure.Functions.Cli.Commands.InitContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Azure.Functions.Cli.Projects.IProjectInitializer.DefaultFunctionNameValidator.get -> System.Text.RegularExpressions.Regex?
-Azure.Functions.Cli.Projects.IProjectInitializer.GetInitOptions(Azure.Functions.Cli.Projects.IInitOptionRegistry! registry) -> System.Collections.Generic.IReadOnlyList<System.CommandLine.Option!>!
-Azure.Functions.Cli.Projects.IProjectInitializer.GetNewProjectAttributesAsync(Azure.Functions.Cli.Commands.InitContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
-Azure.Functions.Cli.Projects.IProjectInitializer.InitializeAsync(Azure.Functions.Cli.Commands.InitContext! context, System.CommandLine.ParseResult! parseResult, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-Azure.Functions.Cli.Projects.IProjectInitializer.RequiresProjectTemplate.get -> bool
-Azure.Functions.Cli.Projects.IProjectInitializer.Stack.get -> Azure.Functions.Cli.Projects.IProjectStack!
 Azure.Functions.Cli.Projects.IProjectStack
 Azure.Functions.Cli.Projects.IProjectStack.Descriptor.get -> Azure.Functions.Cli.Projects.StackDescriptor!
+Azure.Functions.Cli.Projects.IProjectStack.GetInitTemplateAsync(Azure.Functions.Cli.Projects.ProjectInitContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+Azure.Functions.Cli.Projects.IProjectStack.GetProjectAttributesAsync(System.IO.DirectoryInfo! projectDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>!>
 Azure.Functions.Cli.Projects.IProjectStack.SupportedLanguages.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Projects.LanguageDescriptor!>!
 Azure.Functions.Cli.Projects.IStartHostOptionContributor
 Azure.Functions.Cli.Projects.IStartHostOptionContributor.Configure(System.CommandLine.ParseResult! parseResult) -> Azure.Functions.Cli.Projects.StartHostConfiguration!
@@ -325,7 +299,22 @@ Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.Reason.get -> stri
 Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.Reason.init -> void
 Azure.Functions.Cli.Projects.ProjectCreationResult.ProjectCreationResult(Azure.Functions.Cli.Projects.ProjectCreationResult! original) -> void
 Azure.Functions.Cli.Projects.ProjectCreationResults
-Azure.Functions.Cli.Projects.ProjectFiles
+Azure.Functions.Cli.Projects.ProjectInitContext
+Azure.Functions.Cli.Projects.ProjectInitContext.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectInitContext!
+Azure.Functions.Cli.Projects.ProjectInitContext.Deconstruct(out Azure.Functions.Cli.Projects.ProjectInitOperation Operation, out Azure.Functions.Cli.Projects.LanguageDescriptor! Language, out Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory, out string? ProjectName) -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.Equals(Azure.Functions.Cli.Projects.ProjectInitContext? other) -> bool
+Azure.Functions.Cli.Projects.ProjectInitContext.Language.get -> Azure.Functions.Cli.Projects.LanguageDescriptor!
+Azure.Functions.Cli.Projects.ProjectInitContext.Language.init -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.Operation.get -> Azure.Functions.Cli.Projects.ProjectInitOperation
+Azure.Functions.Cli.Projects.ProjectInitContext.Operation.init -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.ProjectInitContext(Azure.Functions.Cli.Projects.ProjectInitOperation Operation, Azure.Functions.Cli.Projects.LanguageDescriptor! Language, Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory, string? ProjectName) -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.ProjectName.get -> string?
+Azure.Functions.Cli.Projects.ProjectInitContext.ProjectName.init -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.WorkingDirectory.get -> Azure.Functions.Cli.Common.WorkingDirectory!
+Azure.Functions.Cli.Projects.ProjectInitContext.WorkingDirectory.init -> void
+Azure.Functions.Cli.Projects.ProjectInitOperation
+Azure.Functions.Cli.Projects.ProjectInitOperation.Adopt = 1 -> Azure.Functions.Cli.Projects.ProjectInitOperation
+Azure.Functions.Cli.Projects.ProjectInitOperation.Create = 0 -> Azure.Functions.Cli.Projects.ProjectInitOperation
 Azure.Functions.Cli.Projects.StackDescriptor
 Azure.Functions.Cli.Projects.StackDescriptor.<Clone>$() -> Azure.Functions.Cli.Projects.StackDescriptor!
 Azure.Functions.Cli.Projects.StackDescriptor.Description.get -> string?
@@ -481,11 +470,8 @@ Azure.Functions.Cli.Workloads.Workload.Workload() -> void
 const Azure.Functions.Cli.Abstractions.Common.Constants.FuncHomeDirectoryName = ".azure-functions" -> string!
 const Azure.Functions.Cli.Abstractions.Common.Constants.FuncHomeEnvironmentVariable = "FUNC_CLI_HOME" -> string!
 const Azure.Functions.Cli.Bundles.IInstalledBundleWorkloads.BundleWorkloadPackageId = "Azure.Functions.Cli.Workloads.ExtensionBundles" -> string!
-const Azure.Functions.Cli.Projects.CommonInitOptions.BundlesChannelOptionName = "--bundles-channel" -> string!
-const Azure.Functions.Cli.Projects.CommonInitOptions.NoBundleOptionName = "--no-bundles" -> string!
 const Azure.Functions.Cli.Projects.ExtensionBundle.DefaultVersionRange = "[4.*, 5.0.0)" -> string!
 const Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable = "FUNCTIONS_WORKER_RUNTIME" -> string!
-const Azure.Functions.Cli.Projects.ProjectFiles.MinimalHostJson = "{\n  \"version\": \"2.0\"\n}\n" -> string!
 const Azure.Functions.Cli.Projects.StartHostConfiguration.DeferredWorkerEnvironmentPrefix = "FUNCTIONS_CORETOOLS_DEFER_ENV__" -> string!
 override Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.Equals(object? obj) -> bool
 override Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.GetHashCode() -> int
@@ -521,9 +507,6 @@ override Azure.Functions.Cli.Bundles.InstalledBundleWorkload.GetHashCode() -> in
 override Azure.Functions.Cli.Bundles.InstalledBundleWorkload.ToString() -> string!
 override Azure.Functions.Cli.Commands.FuncCommandArgument<T>.ValueType.get -> System.Type!
 override Azure.Functions.Cli.Commands.FuncCommandOption<T>.ValueType.get -> System.Type!
-override Azure.Functions.Cli.Commands.InitContext.Equals(object? obj) -> bool
-override Azure.Functions.Cli.Commands.InitContext.GetHashCode() -> int
-override Azure.Functions.Cli.Commands.InitContext.ToString() -> string!
 override Azure.Functions.Cli.Common.WorkingDirectory.Equals(object? obj) -> bool
 override Azure.Functions.Cli.Common.WorkingDirectory.GetHashCode() -> int
 override Azure.Functions.Cli.Common.WorkingDirectory.ToString() -> string!
@@ -573,6 +556,9 @@ override Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.Equals(ob
 override Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.GetHashCode() -> int
 override Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.ToString() -> string!
 override Azure.Functions.Cli.Projects.ProjectCreationResult.ToString() -> string!
+override Azure.Functions.Cli.Projects.ProjectInitContext.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.ProjectInitContext.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.ProjectInitContext.ToString() -> string!
 override Azure.Functions.Cli.Projects.StackDescriptor.Equals(object? obj) -> bool
 override Azure.Functions.Cli.Projects.StackDescriptor.GetHashCode() -> int
 override Azure.Functions.Cli.Projects.StackDescriptor.ToString() -> string!
@@ -653,15 +639,11 @@ static Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.operat
 static Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.operator ==(Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? left, Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? right) -> bool
 static Azure.Functions.Cli.Bundles.InstalledBundleWorkload.operator !=(Azure.Functions.Cli.Bundles.InstalledBundleWorkload? left, Azure.Functions.Cli.Bundles.InstalledBundleWorkload? right) -> bool
 static Azure.Functions.Cli.Bundles.InstalledBundleWorkload.operator ==(Azure.Functions.Cli.Bundles.InstalledBundleWorkload? left, Azure.Functions.Cli.Bundles.InstalledBundleWorkload? right) -> bool
-static Azure.Functions.Cli.Commands.InitContext.operator !=(Azure.Functions.Cli.Commands.InitContext? left, Azure.Functions.Cli.Commands.InitContext? right) -> bool
-static Azure.Functions.Cli.Commands.InitContext.operator ==(Azure.Functions.Cli.Commands.InitContext? left, Azure.Functions.Cli.Commands.InitContext? right) -> bool
 static Azure.Functions.Cli.Common.NullFunctionsReporter.Instance.get -> Azure.Functions.Cli.Common.NullFunctionsReporter!
 static Azure.Functions.Cli.Common.WorkingDirectory.FromCwd() -> Azure.Functions.Cli.Common.WorkingDirectory!
 static Azure.Functions.Cli.Common.WorkingDirectory.FromExplicit(string! path) -> Azure.Functions.Cli.Common.WorkingDirectory!
 static Azure.Functions.Cli.Common.WorkingDirectory.operator !=(Azure.Functions.Cli.Common.WorkingDirectory? left, Azure.Functions.Cli.Common.WorkingDirectory? right) -> bool
 static Azure.Functions.Cli.Common.WorkingDirectory.operator ==(Azure.Functions.Cli.Common.WorkingDirectory? left, Azure.Functions.Cli.Common.WorkingDirectory? right) -> bool
-static Azure.Functions.Cli.Projects.CommonInitOptions.BundlesChannel() -> System.CommandLine.Option<Azure.Functions.Cli.Projects.BundleChannel>!
-static Azure.Functions.Cli.Projects.CommonInitOptions.NoBundle() -> System.CommandLine.Option<bool>!
 static Azure.Functions.Cli.Projects.ExtensionBundle.IdFor(Azure.Functions.Cli.Projects.BundleChannel channel) -> string!
 static Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.operator !=(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? right) -> bool
 static Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.operator ==(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? right) -> bool
@@ -696,10 +678,8 @@ static Azure.Functions.Cli.Projects.ProjectCreationResult.operator ==(Azure.Func
 static Azure.Functions.Cli.Projects.ProjectCreationResults.Created(Azure.Functions.Cli.Projects.FunctionsProject! project, string! reason) -> Azure.Functions.Cli.Projects.ProjectCreationResult!
 static Azure.Functions.Cli.Projects.ProjectCreationResults.Failed(Azure.Functions.Cli.Projects.ProjectCreationFailure! failure) -> Azure.Functions.Cli.Projects.ProjectCreationResult!
 static Azure.Functions.Cli.Projects.ProjectCreationResults.NotCreated(string! reason) -> Azure.Functions.Cli.Projects.ProjectCreationResult!
-static Azure.Functions.Cli.Projects.ProjectFiles.MergeHostJson(string! hostJsonPath, System.Action<System.Text.Json.Nodes.JsonObject!>! mutate) -> void
-static Azure.Functions.Cli.Projects.ProjectFiles.ReadLocalSettingsTemplate(System.Reflection.Assembly! assembly, Azure.Functions.Cli.Projects.StackDescriptor! stack) -> string!
-static Azure.Functions.Cli.Projects.ProjectFiles.ReadTemplate(System.Reflection.Assembly! assembly, string! relativePath) -> string!
-static Azure.Functions.Cli.Projects.ProjectFiles.WriteIfMissing(string! absolutePath, string! contents, bool force) -> bool
+static Azure.Functions.Cli.Projects.ProjectInitContext.operator !=(Azure.Functions.Cli.Projects.ProjectInitContext? left, Azure.Functions.Cli.Projects.ProjectInitContext? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectInitContext.operator ==(Azure.Functions.Cli.Projects.ProjectInitContext? left, Azure.Functions.Cli.Projects.ProjectInitContext? right) -> bool
 static Azure.Functions.Cli.Projects.StackDescriptor.operator !=(Azure.Functions.Cli.Projects.StackDescriptor? left, Azure.Functions.Cli.Projects.StackDescriptor? right) -> bool
 static Azure.Functions.Cli.Projects.StackDescriptor.operator ==(Azure.Functions.Cli.Projects.StackDescriptor? left, Azure.Functions.Cli.Projects.StackDescriptor? right) -> bool
 static Azure.Functions.Cli.Projects.StartHostConfiguration.Empty.get -> Azure.Functions.Cli.Projects.StartHostConfiguration!
@@ -750,7 +730,6 @@ virtual Azure.Functions.Cli.Commands.FuncCommand.Arguments.get -> System.Collect
 virtual Azure.Functions.Cli.Commands.FuncCommand.Options.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Commands.FuncCommandOption!>!
 virtual Azure.Functions.Cli.Commands.FuncCommand.Subcommands.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Commands.FuncCommand!>!
 virtual Azure.Functions.Cli.Projects.FunctionsProject.CompleteHostRunAsync(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
-virtual Azure.Functions.Cli.Projects.FunctionsProject.DetectAttributesAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyDictionary<string!, string!>!>!
 virtual Azure.Functions.Cli.Projects.FunctionsProject.Language.get -> Azure.Functions.Cli.Projects.LanguageDescriptor?
 virtual Azure.Functions.Cli.Projects.FunctionsProject.PrepareForHostRunAsync(Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 virtual Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.EqualityContract.get -> System.Type!
