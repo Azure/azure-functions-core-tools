@@ -28,6 +28,7 @@ using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Components;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using NSubstitute;
+using CliIO = Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -116,7 +117,7 @@ public class InitCommandTests : IAsyncLifetime
         return new(
             interaction ?? _interaction,
             _hintRenderer,
-            configuration ?? new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings ?? _localSettings),
+            configuration ?? new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings ?? _localSettings),
             projectResolver ?? _projectResolver,
             _bundleReader,
             new InstalledBundleScanner(_installedBundles),
@@ -3205,7 +3206,7 @@ public class InitCommandTests : IAsyncLifetime
         var owner = TestWorkloads.CreateInfo("Contoso.DevKit") with { Stack = go.Descriptor };
         var catalog = new InstalledProjectStackCatalog([other, go], [owner]);
         var local = new LocalSettingsProvider();
-        var resolver = new FunctionsProjectResolver([new(owner, factory)], catalog, new ProjectStackConfiguration(new PhysicalFileSystem(), local));
+        var resolver = new FunctionsProjectResolver([new(owner, factory)], catalog, new ProjectStackConfiguration(new CliIO.SystemFileSystem(), local));
         var root = new RootCommand { CreateCommand([other, go], localSettings: local, projectResolver: resolver) };
 
         int adopted = await root.Parse(["init", "--output", directory.Path]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);

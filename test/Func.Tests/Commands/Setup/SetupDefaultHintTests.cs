@@ -156,7 +156,7 @@ public sealed class SetupDefaultHintTests
             {
                 Values = new Dictionary<string, string> { [CliConfigurationNames.WorkerRuntimeSettingName] = runtime },
             });
-            ProjectStackConfiguration configuration = new(Substitute.For<IFileSystem>(), localSettings);
+            ProjectStackConfiguration configuration = new(new Azure.Functions.Cli.IO.SystemFileSystem(), localSettings);
             Fixture fixture = new(configuration: configuration);
 
             SetupRunResult result = await fixture.Runner.RunAsync(

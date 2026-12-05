@@ -5,16 +5,18 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
+using IO = Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Configuration;
 
-internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSettingsProvider localSettings) : IProjectStackConfiguration
+internal sealed class ProjectStackConfiguration(IO.IFileSystem fileSystem, ILocalSettingsProvider localSettings) : IProjectStackConfiguration
 {
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
     private static readonly JsonNodeOptions _nodeOptions = new() { PropertyNameCaseInsensitive = false };
     private static readonly JsonDocumentOptions _documentOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private readonly IO.IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly ILocalSettingsProvider _localSettings = localSettings ?? throw new ArgumentNullException(nameof(localSettings));
 
     public ProjectStackSettings Read(DirectoryInfo projectDirectory)
@@ -28,7 +30,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
                 throw new ProjectStackConfigurationException(error);
             }
             return new(WorkerRuntime: local.WorkerRuntime,
-                IsAdoptable: _fileSystem.FileExists(Path.Combine(projectDirectory.FullName, "host.json")));
+                IsAdoptable: _fileSystem.GetFile(Path.Combine(projectDirectory.FullName, "host.json")).Exists);
         }
 
         JsonObject? stack = GetStack(root);
@@ -59,8 +61,8 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         string staging = $"{path}.{Guid.NewGuid():N}";
         try
         {
-            await _fileSystem.WriteAllTextAsync(staging, root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
-            _fileSystem.MoveFile(staging, path);
+            await _fileSystem.GetFile(staging).EnsureDirectory().WriteAllTextAsync(root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
+            _fileSystem.GetFile(staging).MoveTo(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -68,7 +70,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         }
         finally
         {
-            await _fileSystem.DeleteFileIfExistsAsync(staging);
+            _fileSystem.GetFile(staging).Delete();
         }
     }
 
@@ -105,7 +107,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
     {
         try
         {
-            await _fileSystem.WriteAllTextAsync(path, root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
+            await _fileSystem.GetFile(path).EnsureDirectory().WriteAllTextAsync(root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -119,7 +121,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
         try
         {
-            using Stream? stream = _fileSystem.OpenReadIfExists(path);
+            using Stream? stream = _fileSystem.GetFile(path).OpenReadIfExists();
             if (stream is null)
             {
                 return null;

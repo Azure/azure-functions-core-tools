@@ -5,13 +5,14 @@ using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
+using CliIO = Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Configuration;
 
 public sealed class ProjectStackConfigurationTests : IDisposable
 {
     private readonly TempDirectory _directory = new PhysicalFileSystem().CreateTempDirectory();
-    private readonly ProjectStackConfiguration _config = new(new PhysicalFileSystem(), new LocalSettingsProvider());
+    private readonly ProjectStackConfiguration _config = new(new CliIO.SystemFileSystem(), new LocalSettingsProvider());
     private readonly IProjectStack _stack = new TestProjectStack("go", "Go", "native", new LanguageDescriptor("go", "Go"));
     private DirectoryInfo Directory => new(_directory.Path);
     public void Dispose() => _directory.Dispose();

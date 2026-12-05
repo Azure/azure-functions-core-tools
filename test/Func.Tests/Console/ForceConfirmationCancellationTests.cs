@@ -11,6 +11,7 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
+using CliIO = Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Console;
 
@@ -66,7 +67,7 @@ public class ForceConfirmationCancellationTests
         InitCommand command = new(
             interaction,
             Substitute.For<IWorkloadHintRenderer>(),
-            new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
+            new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
             Substitute.For<IFunctionsProjectResolver>(),
             Substitute.For<IHostJsonBundleSectionReader>(),
             new InstalledBundleScanner(bundles),

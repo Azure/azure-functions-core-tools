@@ -14,6 +14,7 @@ using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
+using CliIO = Azure.Functions.Cli.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Console;
@@ -45,7 +46,7 @@ public class PromptCapabilityConsumerTests
         localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
         var installed = Substitute.For<IInstalledBundleWorkloads>();
         installed.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
-        var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
+        var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
             Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
             new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([stack]),
             TemplateFixtures.CreateTemplaterFactory(home), [stack]);

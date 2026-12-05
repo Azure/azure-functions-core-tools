@@ -11,6 +11,7 @@ using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
+using CliIO = Azure.Functions.Cli.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Console;
@@ -56,7 +57,7 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
         bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
 
         await AssertForceConfirmationAsync(
-            service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
+            service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
                 Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
                 new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([stack]),
                 TemplateFixtures.CreateTemplaterFactory(home), [stack]),
