@@ -908,7 +908,7 @@ public class InitCommandTests : IAsyncLifetime
         RootCommand root = [CreateCommand([stack],
             TemplateFixtures.CreateTemplaterFactory(home, [component], interaction), interaction)];
         string[] policyArgs = policy is null ? [] : ["--allow-scripts", policy];
-        string[] args = ["init", output, "--stack", "python", "--language", "python", .. policyArgs];
+        string[] args = ["init", "--output", output, "--stack", "python", "--language", "python", .. policyArgs];
 
         int exitCode = await root.Parse(args).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
@@ -1334,7 +1334,7 @@ public class InitCommandTests : IAsyncLifetime
             builder.Services.AddTemplating();
             builder.Services.AddSingleton<ITemplaterFactory, TemplaterFactory>();
         });
-        List<string> args = ["init", output, "--stack", "powershell"];
+        List<string> args = ["init", "--output", output, "--stack", "powershell"];
         if (scenario == "options")
         {
             args.AddRange(["--no-http", "--managed-dependencies", "--bundles-channel", "Preview"]);
