@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Logging;
@@ -13,14 +14,13 @@ namespace Azure.Functions.Cli.Workers;
 /// Default worker resolver for content workload payloads.
 /// </summary>
 internal sealed class DefaultFunctionsWorkerContentResolver(
-    IWorkerConfigFileSystem workerConfigFileSystem,
+    IFileSystem fileSystem,
     IOptions<WorkloadCatalogOptions> catalogOptions,
     ILogger<DefaultFunctionsWorkerContentResolver> logger) : IFunctionsWorkerContentResolver
 {
     private const string WorkerConfigFileName = "worker.config.json";
 
-    private readonly IWorkerConfigFileSystem _workerConfigFileSystem = workerConfigFileSystem
-        ?? throw new ArgumentNullException(nameof(workerConfigFileSystem));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     private readonly WorkloadCatalogOptions _catalogOptions = catalogOptions?.Value
         ?? throw new ArgumentNullException(nameof(catalogOptions));
@@ -78,7 +78,7 @@ internal sealed class DefaultFunctionsWorkerContentResolver(
             .First();
 
         string workerConfigPath = Path.Combine(selected.Workload.ContentRoot, WorkerConfigFileName);
-        if (!_workerConfigFileSystem.FileExists(workerConfigPath))
+        if (!_fileSystem.GetFile(workerConfigPath).Exists)
         {
             Log.MissingWorkerConfig(_logger, selected.Workload.PackageId, selected.Version.ToNormalizedString(), workerConfigPath);
             return InvalidInstallation(workerId, selected, workerConfigPath);

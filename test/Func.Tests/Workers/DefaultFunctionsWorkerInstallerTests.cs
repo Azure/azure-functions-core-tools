@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -22,12 +23,7 @@ public class DefaultFunctionsWorkerInstallerTests
 
     private readonly IWorkloadCatalog _workloadCatalog = Substitute.For<IWorkloadCatalog>();
     private readonly IWorkloadInstaller _workloadInstaller = Substitute.For<IWorkloadInstaller>();
-    private readonly IWorkerConfigFileSystem _fileSystem = Substitute.For<IWorkerConfigFileSystem>();
-
-    public DefaultFunctionsWorkerInstallerTests()
-    {
-        _fileSystem.FileExists(Arg.Any<string>()).Returns(true);
-    }
+    private readonly InMemoryFileSystem _fileSystem = new();
 
     [Fact]
     public async Task InstallAsync_ProfileRangeInstallsResolvedVersionAndReturnsWorker()
@@ -128,6 +124,7 @@ public class DefaultFunctionsWorkerInstallerTests
                 PackageVersion = "3.14.0",
             },
         };
+        AddWorkerConfig(entry.PackageRoot);
         _workloadInstaller.InstallFromCatalogAsync(
                 Arg.Any<string>(),
                 Arg.Any<NuGetVersion?>(),
@@ -228,20 +225,27 @@ public class DefaultFunctionsWorkerInstallerTests
         return new DefaultFunctionsWorkerInstaller(_workloadCatalog, _workloadInstaller, contentResolver);
     }
 
-    private static WorkloadEntry CreateWorkerEntry(
+    private WorkloadEntry CreateWorkerEntry(
         string packageVersion,
         WorkloadKind kind = WorkloadKind.Content,
         string packageId = WorkerPackageId)
-        => new()
+    {
+        string packageRoot = GetInstallDirectory(packageVersion, packageId);
+        AddWorkerConfig(packageRoot);
+        return new()
         {
             PackageId = packageId,
             PackageVersion = packageVersion,
-            PackageRoot = GetInstallDirectory(packageVersion, packageId),
+            PackageRoot = packageRoot,
             Kind = kind,
             Aliases = ["node-worker"],
             DisplayName = WorkerPackageId,
             Description = string.Empty,
         };
+    }
+
+    private void AddWorkerConfig(string packageRoot)
+        => _fileSystem.AddFile(Path.Combine(packageRoot, "tools", "any", "worker.config.json"), "{}");
 
     private static string GetInstallDirectory(string packageVersion, string packageId = WorkerPackageId)
         => Path.Combine(Path.GetTempPath(), "workloads", packageId, packageVersion);

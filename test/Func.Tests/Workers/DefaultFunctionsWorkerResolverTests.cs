@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -18,13 +19,12 @@ public class DefaultFunctionsWorkerResolverTests
     private const string GoWorkerPackageId = "Azure.Functions.Cli.Workloads.Workers.Go";
 
     private readonly IWorkloadProvider _workloads = Substitute.For<IWorkloadProvider>();
-    private readonly IWorkerConfigFileSystem _fileSystem = Substitute.For<IWorkerConfigFileSystem>();
+    private readonly InMemoryFileSystem _fileSystem = new();
 
     public DefaultFunctionsWorkerResolverTests()
     {
         _workloads.GetContentWorkloads().Returns([]);
         _workloads.GetContentWorkloadsByPackageId(Arg.Any<string>()).Returns([]);
-        _fileSystem.FileExists(Arg.Any<string>()).Returns(true);
     }
 
     [Fact]
@@ -146,7 +146,6 @@ public class DefaultFunctionsWorkerResolverTests
         failure.WorkerId.Value.Should().Be("node");
         failure.VersionConstraint.Should().BeNull();
         failure.Message.Should().Contain("func workload install Azure.Functions.Cli.Workloads.Workers.node --exact --force");
-        _fileSystem.DidNotReceive().FileExists(Arg.Any<string>());
     }
 
     [Fact]
@@ -212,7 +211,7 @@ public class DefaultFunctionsWorkerResolverTests
         ContentWorkloadInfo workload = CreateContentWorkload(PythonWorkerPackageId, "4.43.0");
         string workerConfigPath = Path.Combine(workload.ContentRoot, "worker.config.json");
         UseContentWorkloads(workload);
-        _fileSystem.FileExists(workerConfigPath).Returns(false);
+        _fileSystem.GetFile(workerConfigPath).Delete();
         DefaultFunctionsWorkerResolver resolver = CreateResolver();
 
         FunctionsWorkerResolutionResult result = await resolver.ResolveWorkerAsync(
@@ -261,7 +260,7 @@ public class DefaultFunctionsWorkerResolverTests
     }
 
     [Fact]
-    public void ContentResolverCtor_NullWorkerConfigFileSystem_Throws()
+    public void ContentResolverCtor_NullFileSystem_Throws()
     {
         FluentActions.Invoking(() => new DefaultFunctionsWorkerContentResolver(null!, Options.Create(new WorkloadCatalogOptions()), NullLogger<DefaultFunctionsWorkerContentResolver>.Instance)).Should().ThrowExactly<ArgumentNullException>();
     }
@@ -331,15 +330,17 @@ public class DefaultFunctionsWorkerResolverTests
     private DefaultFunctionsWorkerContentResolver CreateContentResolver(bool includePrerelease = false)
         => new(_fileSystem, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }), NullLogger<DefaultFunctionsWorkerContentResolver>.Instance);
 
-    private static ContentWorkloadInfo CreateContentWorkload(string packageId, string packageVersion, IReadOnlyList<string>? aliases = null)
+    private ContentWorkloadInfo CreateContentWorkload(string packageId, string packageVersion, IReadOnlyList<string>? aliases = null)
     {
         string installDirectory = Path.Combine(Path.GetTempPath(), "workloads", packageId, packageVersion);
+        string contentRoot = Path.Combine(installDirectory, "tools", "any");
+        _fileSystem.AddFile(Path.Combine(contentRoot, "worker.config.json"), "{}");
         return new ContentWorkloadInfo(
             packageId,
             packageVersion,
             aliases ?? [],
             installDirectory,
-            Path.Combine(installDirectory, "tools", "any"),
+            contentRoot,
             packageId,
             string.Empty);
     }
