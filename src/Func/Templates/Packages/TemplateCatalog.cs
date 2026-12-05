@@ -1,11 +1,11 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 using NuGet.Protocol.Core.Types;
 using NuGet.Versioning;
+using static Azure.Functions.Cli.Templates.Packages.UrlRedaction;
 using PackageSource = NuGet.Configuration.PackageSource;
 
 namespace Azure.Functions.Cli.Templates.Packages;
@@ -168,44 +168,4 @@ internal class TemplateCatalog(
                 $"Template feed '{safeSource}' does not provide the required V3 service. Check --source.", RedactException(ex));
         }
     }
-
-    private static string RedactUrls(string value)
-        => Regex.Replace(value, """[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+""", match =>
-        {
-            string candidate = match.Value;
-            int end = candidate.Length;
-            while (end > 0 && candidate[end - 1] is '.' or ',' or ';' or ':' or ')' or ']' or '}')
-            {
-                end--;
-            }
-
-            string url = candidate[..end];
-            int queryOrFragment = url.IndexOfAny(['?', '#']);
-            if (queryOrFragment >= 0)
-            {
-                url = url[..queryOrFragment];
-            }
-
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
-            {
-                return url;
-            }
-
-            var builder = new UriBuilder(uri)
-            {
-                UserName = string.Empty,
-                Password = string.Empty,
-                Query = string.Empty,
-                Fragment = string.Empty,
-            };
-            return builder.Uri.GetLeftPart(UriPartial.Path) + (queryOrFragment < 0 ? candidate[end..] : string.Empty);
-        });
-
-    private static Exception RedactException(Exception exception)
-    {
-        string details = RedactUrls(exception.ToString());
-        return details == exception.ToString() ? exception : new RedactedException(details);
-    }
-
-    private sealed class RedactedException(string message) : Exception(message);
 }

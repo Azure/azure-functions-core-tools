@@ -1,19 +1,20 @@
 # Template Package Management
 
-**Status:** Install, uninstall, list, and update are implemented in CLI v5. Search is not yet
-available; it requires the CDN-backed template index and its client.
-Acceptance criteria describe behavior to validate, not a claim of release
-qualification on every platform.
+**Status:** Search, install, uninstall, list, and update are implemented in CLI v5. Search
+needs an explicitly configured index URL until the Functions template index is
+published. Acceptance criteria describe behavior to validate, not a claim of
+release qualification on every platform.
 
-`func templates` lists installed templates and manages template NuGet packages
-independently of function generation. `func new` remains the command for adding
-a function, and `func init` remains the command for initializing a project.
-These commands do not require an initialized project, resolve project
-compatibility, or acquire workloads automatically.
+`func templates` searches a remote index, lists installed templates, and manages
+template NuGet packages independently of function generation. `func new`
+remains the command for adding a function, and `func init` remains the command
+for initializing a project. These commands do not require an initialized project,
+resolve project compatibility, or acquire workloads automatically.
 
 ## Command surface
 
 ```text
+func templates search <name> [--format table|json]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 func templates list [filter] [--format <table|default|json>]
@@ -23,9 +24,6 @@ func templates update [<package-id>]
 The initial surface excludes folder and local archive installation, batch
 install/uninstall operations, package aliases, and advanced search. Package IDs identify
 NuGet packages, not individual template identities or short names.
-
-The future `func templates search [query]` command's options and output contracts
-will be defined with the CDN manifest; it is not enabled yet.
 
 ## Feed configuration
 
@@ -52,31 +50,136 @@ workload catalog's configuration values; the template and workload feed
 variables are independent. Do not add an application configuration file or a
 layered configuration pipeline.
 
-Search uses the published CDN index, not this NuGet feed. Neither `--source`
-nor `FUNC_CLI_TEMPLATES_SOURCE` selects a search endpoint.
-
 Uninstall uses installed package identity and recorded state; it does not
 contact or resolve a feed.
 
 ## Search
 
-`func templates search` will fetch a JSON manifest published to our CDN. A
-separate producer scans NuGet template packages and indexes the individual
-templates inside them. Users search by template; matching entries identify the
-owning NuGet package so users know what to install.
+`func templates search` downloads a JSON index published to a CDN. A separate
+producer scans NuGet template packages and indexes the individual templates
+inside them. Users search individual templates; each result names the owning
+NuGet package ID and indexed version so users know what to install.
 
 The CLI does not query a NuGet `SearchQueryService` or scan packages during
-search, and does not fall back to NuGet search if the CDN is unavailable.
-Installation by known package ID does not depend on the CDN index, and always
+index lookup, and does not fall back to NuGet search if the index is unavailable.
+Installation by known package ID does not depend on the index, and always
 validates the acquired package rather than trusting search metadata.
 
-This layer only registers a substitutable `TemplateSearch` stub, separate from
-`TemplateCatalog`. It honors cancellation and otherwise fails explicitly with
-`NotSupportedException`; it does not contact a CDN or return empty successful
-results. Its placeholder method deliberately has no result contract yet.
-The CDN URL, manifest schema, template result model, filtering, pagination,
-output formatting, and caching/failure policy belong to the search/index
-workstream. The stub must be implemented before enabling the search command.
+### Index endpoint
+
+There is no built-in index URL yet. Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
+to an absolute HTTP(S) URL; this variable is independent of the install feed.
+Without it, search fails with configuration guidance instead of returning an
+empty result. URLs with userinfo or a fragment are rejected without echoing the
+value. Query strings, such as SAS tokens, are sent but omitted from messages.
+The index is downloaded on every search, with no local cache.
+
+### Index format
+
+The index uses the version `2.0` search cache format that `dotnet new search`
+reads (`Microsoft.TemplateSearch.Common` in the .NET SDK, matching the pinned
+Microsoft.TemplateEngine 11.0.100), plus a Functions-specific template `Stacks`
+list. The CLI reads it with `System.Text.Json` because the SDK's reader is
+internal and tied to its own providers. Compatibility is provisional until the
+Functions index producer is published. Expected shape:
+
+```json
+{
+  "TemplatePackages": [
+    {
+      "Name": "Azure.Functions.Templates.Core",
+      "Version": "2.0.1",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Template.Timer",
+          "Name": "Timer trigger",
+          "ShortNameList": ["timer"],
+          "Author": "Microsoft",
+          "Description": "A function that runs on a schedule."
+        }
+      ]
+    },
+    {
+      "Name": "Contoso.Templates.Web",
+      "Version": "1.2.0",
+      "Description": "Web templates for Contoso",
+      "Templates": [
+        {
+          "Identity": "Azure.Functions.Template.Http",
+          "Name": "HTTP trigger",
+          "ShortNameList": ["http", "http-trigger"],
+          "GroupIdentity": "Azure.Functions.Template.Http.Group",
+          "Precedence": 100,
+          "Author": "Microsoft",
+          "Description": "A function that runs when it receives an HTTP request.",
+          "Classifications": ["Azure Functions", "HTTP"],
+          "TagsCollection": { "language": "C#", "type": "item" },
+          "Parameters": [
+            {
+              "Name": "authLevel",
+              "DataType": "choice",
+              "Description": "The authorization level.",
+              "Choices": {
+                "anonymous": { "Description": "No key required", "DisplayName": "Anonymous" },
+                "function": { "Description": "Function key required", "DisplayName": "Function" }
+              }
+            }
+          ],
+          "Stacks": ["dotnet"]
+        }
+      ]
+    }
+  ],
+  "Version": "2.0"
+}
+```
+
+- Property names are case-insensitive, so properties whose names differ only
+  by case are duplicates and reject the index. Property order does not matter.
+  Unknown properties, such as the SDK's `TotalDownloads`, `Owners`,
+  `Reserved`, `IconUrl`, `ThirdPartyNotices`, `BaselineInfo`, and
+  `PostActions`, are ignored.
+- `Version` must be exactly `2.0`. Legacy `1.0.0.x` caches, a non-object root,
+  invalid JSON, or a missing `TemplatePackages` array are rejected.
+- A package needs `Name` (its NuGet package ID) and a `Templates` array;
+  `Version` and `Description` are optional. A template needs `Identity`,
+  `Name`, and at least one `ShortNameList` entry. Matching the SDK reader, a
+  bare-string `ShortNameList` is also accepted. Search skips malformed package
+  or template entries, as the SDK reader does, and logs the skipped count at
+  debug level.
+- Optional template properties are `GroupIdentity`, `Precedence` (an integer,
+  default `0`), `Author`, `Description`, `Classifications` (string array),
+  `TagsCollection` (object of string values), `Parameters`, and `Stacks`
+  (string array of Functions stack IDs). A parameter needs `Name`, and may have
+  `DataType`, `Description`, and `Choices` (an object keyed by choice value,
+  each with optional `DisplayName` and `Description`). Optional values with the
+  wrong JSON type are ignored rather than rejecting the template.
+
+### Matching and output
+
+The required name is trimmed and matched as a case-insensitive substring of
+the template name or any short name. Missing, empty, or whitespace-only names
+are rejected before downloading the index. Matching does not consider package
+IDs, classifications, languages, stacks, authors, or other metadata; additional
+filters are deferred.
+Results are one row per template, sorted by template name and then package ID,
+and show the template, short names, language, stacks, package ID, and version
+with an install hint. No matches produce a warning and exit code 0.
+`--format json` writes an array of objects with `name`, `identity`,
+`precedence`, `shortNames`, `classifications`, `tags`, `stacks`, `parameters`
+(each with `name` and `choices`, plus `dataType` and `description`), and
+`packageId`, plus `groupIdentity`, `author`, `description`, `packageVersion`,
+and `packageDescription` when the index provides them (null values are
+omitted); it is `[]` when nothing matches. `--format table` is the default; any
+other value is rejected by the parser. JSON output suppresses CLI version and
+alias advisories. Search does not check project compatibility, filter by stack,
+or install packages.
+
+Missing or invalid configuration, HTTP failures, network failures, timeouts,
+and unsupported index content are user errors with guidance. URLs in the error
+and its inner diagnostics, including redirect targets, drop user information,
+query strings, and fragments. Ctrl+C cancels
+the download without being reported as an index failure.
 
 ## Install
 
@@ -263,10 +366,10 @@ Focused coverage must establish:
   name/short-name filtering, stable ordering, and table and JSON output
   (including an empty array).
 - Dedicated template feed precedence and unchanged workload configuration.
-- Explicit unavailable-search and cancellation behavior for the CDN stub.
-  The search/index workstream must separately qualify CDN manifest retrieval,
-  template-level matching and package-ID mapping, its finalized output contract,
-  empty results, and failures without NuGet fallback.
+- Template search over a representative `2.0` index: package-ID mapping,
+  matching, empty results, missing or invalid endpoint configuration,
+  unsupported or malformed indexes, HTTP and network failures, credential
+  redaction, and cancellation, without NuGet fallback.
 - Exact-version and latest-version resolution, invalid package rejection, and
   same-version no-op behavior.
 - Install visibility through the existing discovery path and removal after

@@ -88,6 +88,7 @@ The workload provider does not watch for mutations during an existing command. I
 | Project/Stack context, supported command behavior, prompts, errors, destination permissions, and explicitly supported follow-up work | CLI commands and services |
 | Standalone NuGet template acquisition, managed-package state, install/uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by `func templates install/uninstall` |
 | Constraint eligibility | Native constraint manager and `func-stack` component |
+| Remote template index client and `func templates search` UX | CLI `TemplateSearch`, reading a configured CDN index; index production is separate |
 
 The engine's native scanner validates its template format and filters invalid templates while reporting diagnostics;
 cached listing is not a fail-closed package-validation API. `WorkloadTemplateSource` checks declared directories, not
@@ -443,7 +444,8 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 [`func templates install/uninstall/update`](package-management.md) manages independently
 packaged templates rather than using the historical `func new` package-management
 commands. `func templates list` shows discovered individual templates from those
-packages and active workloads.
+packages and active workloads. `func templates search` reads a configured remote
+index in the `dotnet new search` cache format.
 
 `TemplateCatalog.ResolvePackageAsync` validates the package ID and feed and
 resolves an exact version. `Templater.InstallPackageAsync` takes that resolved
@@ -497,8 +499,7 @@ For a known NuGet package ID, the CLI command delegates acquisition and lifecycl
 
 Managed-provider changes raise `TemplatePackagesChanged`; the engine refreshes its source list and checks/rebuilds the cache on subsequent discovery. A package can contain multiple templates; one package per authoring repository is the default publishing model, not an engine restriction.
 
-The package-management documentation describes Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
-
+Remote template search reads a CDN-published JSON manifest built by scanning NuGet template packages and indexing individual templates. A required name matches template names or short names, ignoring case, and each result identifies its owning package ID; additional filters are deferred. The CLI does not query NuGet SearchQueryService. This index is separate from the local cache and is not required for installation by known package ID. `func templates search` reads it from `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` in the `dotnet new search` cache format (version `2.0`); there is no default URL until the Functions index is published. The package-management documentation describes Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
 <a id="normative-authority"></a>
 
 ## Scope and compatibility
@@ -511,7 +512,7 @@ This document defines the proposed initial contract. Archived task lists are not
 | `func init` | Explicit short-name or stack-owned exact identity selection; template-only generation; optional additive adoption templates; CLI-owned configuration. New noninteractive/dry-run options and a general action framework remain deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Native `func-stack` evaluation and shape validation protect init; item filtering is separate. |
-| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall/list/update` commands are shipped. |
+| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall/list/update` commands are shipped. `func templates search` reads a separately configured CDN index, with no default URL yet. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |
 
