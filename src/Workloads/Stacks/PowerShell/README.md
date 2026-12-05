@@ -12,12 +12,42 @@ func workload install Azure.Functions.Cli.Workloads.PowerShell
 func workload install powershell
 ```
 
+## Templates
+
+The workload includes TemplateEngine templates for a PowerShell project
+(`func-powershell`), HTTP trigger (`httptrigger`), and timer trigger
+(`timertrigger`). `func init` selects the project template; `func new` is not
+yet available.
+
+Projects include `host.json`, `local.settings.json`, `profile.ps1`, `.funcignore`,
+and a sample `HelloWorld` HTTP function. Each function has its own directory
+containing `run.ps1` and `function.json`; use a unique name for each function.
+
+Project options include `no-http`, `runtime-version` (7.6, the default and only
+supported version; 7.4 reached end of life), `managed-dependencies` (disabled by
+default), `managed-identity` (disabled by default), `enable-azurerm-alias`
+(disabled by default), `no-bundles`, and `bundles-channel` (Stable, Preview, or
+Experimental).
+Enabling managed dependencies adds `requirements.psd1`, which lists the `Az`
+module, and enables them in `host.json`; add any other modules your app needs
+to that file. No PowerShell Gallery lookup or module installation runs
+during generation.
+
+`managed-identity` signs in to Azure PowerShell with the app's managed identity
+at startup, and `enable-azurerm-alias` lets scripts written for AzureRm run
+against the Az modules. Both run only when the required Az module is available.
+
+HTTP triggers support `auth-level` (`function` by default, `anonymous`, or
+`admin`). Timer triggers use `0 */5 * * * *`; edit the generated `function.json`
+to change the schedule. The default local storage setting uses Azurite, which
+must be running when testing timer triggers locally.
+
+Packaged script templates use a `.ps1.txt` suffix to avoid NuGet installation
+script handling. TemplateEngine renames them to `.ps1` during generation.
+
 ## Status
 
-Preview. Creation requires an installed project template with identity
-`Azure.Functions.Cli.PowerShell.Project`. The shipped template content is
-currently a placeholder, so creation fails with installation guidance until
-compatible content is supplied. Adoption only persists CLI configuration.
+Preview. Adoption only persists CLI configuration.
 
 ## Links
 

@@ -21,6 +21,7 @@ using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.DotNet;
+using Azure.Functions.Cli.Workloads.PowerShell;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Components;
@@ -1299,6 +1300,61 @@ public class InitCommandTests : IAsyncLifetime
         {
             CleanupDirectory(root);
         }
+    }
+
+    [Theory]
+    [InlineData("default")]
+    [InlineData("options")]
+    [InlineData("invalid-runtime")]
+    public async Task InitCommand_PowerShellStack_UsesShippedProjectTemplate(string scenario)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        RuntimeWorkloadInfo powershell = TestWorkloads.CreateInfo("Azure.Functions.Cli.Workloads.PowerShell") with
+        {
+            Instance = new PowerShellWorkload(new StackDescriptor("powershell", "powershell", "PowerShell")),
+            TemplateRoot = Path.Combine(AppContext.BaseDirectory, "content", "templates"),
+        };
+        IWorkloadProvider workloads = Substitute.For<IWorkloadProvider>();
+        workloads.GetRuntimeWorkloads().Returns([powershell]);
+        FuncRootCommand root = TestParser.CreateRootWithWorkload(_interaction, powershell, builder =>
+        {
+            powershell.Instance.Configure(builder);
+            builder.Services.AddSingleton(workloads);
+            builder.Services.AddSingleton(_projectResolver);
+            builder.Services.AddSingleton(new CliConfigurationPathsOptions(Path.Combine(directory.Path, "home")));
+            builder.Services.AddTemplating();
+            builder.Services.AddSingleton<ITemplaterFactory, TemplaterFactory>();
+        });
+        List<string> args = ["init", output, "--stack", "powershell"];
+        if (scenario == "options")
+        {
+            args.AddRange(["--no-http", "--managed-dependencies", "--bundles-channel", "Preview"]);
+        }
+        else if (scenario == "invalid-runtime")
+        {
+            args.AddRange(["--runtime-version", "7.4"]);
+        }
+
+        int exitCode = await root.Parse(args.ToArray()).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        if (scenario == "invalid-runtime")
+        {
+            exitCode.Should().Be(1);
+            _interaction.AllOutput.Should().Contain("--runtime-version").And.Contain("7.4");
+            Directory.Exists(output).Should().BeFalse();
+            return;
+        }
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        AssertConfigJsonHasShape(output, "powershell", null);
+        using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "local.settings.json")));
+        settings.RootElement.GetProperty("Values").GetProperty("FUNCTIONS_WORKER_RUNTIME_VERSION").GetString().Should().Be("7.6");
+        using var host = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, "host.json")));
+        host.RootElement.GetProperty("extensionBundle").GetProperty("id").GetString().Should().Be(
+            scenario == "options" ? "Microsoft.Azure.Functions.ExtensionBundle.Preview" : "Microsoft.Azure.Functions.ExtensionBundle");
+        File.Exists(Path.Combine(output, "HelloWorld", "run.ps1")).Should().Be(scenario == "default");
+        File.Exists(Path.Combine(output, "requirements.psd1")).Should().Be(scenario == "options");
     }
 
     [Fact]
