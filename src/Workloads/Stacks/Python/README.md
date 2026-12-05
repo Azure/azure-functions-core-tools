@@ -45,6 +45,14 @@ Non-root uv workspace members and unreadable manifests fail before host
 startup. Shared uv configuration such as `[[tool.uv.index]]` currently selects
 uv even for a requirements-managed project.
 
+The stack's `GetProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
+when project manifests or lock files establish the manager, and `uvWorkspace`
+as `member` for a non-root workspace app. Empty or nonexistent directories
+have no detected attributes; runtime preparation still defaults to pip.
+Template restore and host startup use the internal typed `PythonProjectAttributes`
+variant of this same live detection method. Its `ToEnumerable()` adapter supplies
+the template-facing attribute pairs through `IProjectStack`.
+
 `func run --offline` stops before uv sync or pip dependency installation.
 `func init --offline` controls workload resolution, not uv networking.
 Full pip template restore is tracked in [#6074](https://github.com/Azure/azure-functions-core-tools/issues/6074).

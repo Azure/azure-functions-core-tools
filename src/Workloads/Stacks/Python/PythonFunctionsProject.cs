@@ -12,7 +12,7 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// <summary>
 /// Python Functions project. Before the host runs, prepares the project's
 /// environment and points the worker at its interpreter so the user's deps are
-/// resolvable. uv-managed projects (see <see cref="PythonPackageManagerDetector"/>)
+/// resolvable. uv-managed projects (see <see cref="PythonProjectStack.GetProjectAttributesAsync"/>)
 /// are synced with <c>uv sync</c>; other projects resolve a virtual environment
 /// (honoring <c>$VIRTUAL_ENV</c> or a pre-existing <c>.venv</c> / <c>venv</c> /
 /// <c>env</c> folder, otherwise creating <c>.venv</c>) and install
@@ -85,8 +85,6 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
     internal Func<string> GetRuntimeIdentifier { get; set; }
 
-    internal Func<string, TextReader> OpenManifest { get; set; } = File.OpenText;
-
     internal Func<string, IEnumerable<string>> EnumerateWorkerVersionDirectories { get; set; } = Directory.EnumerateDirectories;
 
     internal Func<string, FileAttributes> ReadWorkerPayloadAttributes { get; set; } = File.GetAttributes;
@@ -99,7 +97,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
     public override WorkingDirectory WorkingDirectory => _workingDirectory;
 
-    public override IProjectStack Stack { get; }
+    public override PythonProjectStack Stack { get; }
 
     public override bool SupportsExtensionBundles => true;
 
@@ -114,28 +112,27 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         // here: environment sync and package install are restore, not build.
         string root = _workingDirectory.Info.FullName;
 
-        PythonPackageManagerDetector detector = new(OpenManifest);
-        PythonPackageManager manager;
-        string? workspaceRoot;
+        PythonProjectAttributes attributes;
         try
         {
-            (manager, workspaceRoot) = detector.Inspect(_workingDirectory.Info);
+            attributes = await Stack.GetProjectAttributesAsync(_workingDirectory.Info, cancellationToken);
         }
         catch (PythonManifestReadException ex)
         {
             throw new GracefulException(ex.Message, ex.InnerException, isUserError: true);
         }
 
-        if (workspaceRoot is not null)
+        cancellationToken.ThrowIfCancellationRequested();
+        if (attributes.IsUvWorkspaceMember)
         {
             throw new GracefulException(
-                $"The Functions app '{root}' is a non-root member of the uv workspace '{workspaceRoot}'. "
+                $"The Functions app '{root}' is a non-root member of a uv workspace. "
                 + "Workspace-member apps are not supported. Use an independent uv project outside the workspace "
                 + "or explicitly exclude the app in [tool.uv.workspace].",
                 isUserError: true);
         }
 
-        bool usePipFallback = manager == PythonPackageManager.Uv;
+        bool usePipFallback = attributes.PackageManager == PythonPackageManager.Uv;
         if (usePipFallback)
         {
             string? uv = FindUv();

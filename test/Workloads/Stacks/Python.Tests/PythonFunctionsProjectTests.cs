@@ -1127,10 +1127,11 @@ public class PythonFunctionsProjectTests : IDisposable
         Exception failure = failsAfterReading
             ? new FileNotFoundException("Manifest disappeared during read", manifest)
             : new UnauthorizedAccessException("Manifest is inaccessible");
-        PythonFunctionsProject project = CreatePreflightOnlyProject(_projectDir);
-        project.OpenManifest = _ => failsAfterReading
+        var detector = new PythonPackageManagerDetector(_ => failsAfterReading
             ? new FailingManifestReader(failure, "[tool.uv]", "managed = false")
-            : throw failure;
+            : throw failure);
+        var stack = new PythonProjectStack(PythonWorkloadTests.Stack.Descriptor, detector);
+        PythonFunctionsProject project = CreatePreflightOnlyProject(_projectDir, stack);
         FunctionsProjectHostRunContext context = CreateContext();
 
         GracefulException error = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
@@ -1150,12 +1151,13 @@ public class PythonFunctionsProjectTests : IDisposable
         DirectoryInfo app = CreateWorkspaceApp("apps/function-app", "members = ['apps/*']");
         string manifest = Path.Combine(_projectDir.FullName, "pyproject.toml");
         var failure = new IOException("Workspace manifest could not be read");
-        PythonFunctionsProject project = CreatePreflightOnlyProject(app);
-        project.OpenManifest = path => path == manifest
+        var detector = new PythonPackageManagerDetector(path => path == manifest
             ? failsAfterReading
                 ? new FailingManifestReader(failure, "[tool.uv.workspace]", "members = ['apps/*']")
                 : throw failure
-            : File.OpenText(path);
+            : File.OpenText(path));
+        var stack = new PythonProjectStack(PythonWorkloadTests.Stack.Descriptor, detector);
+        PythonFunctionsProject project = CreatePreflightOnlyProject(app, stack);
         FunctionsProjectHostRunContext context = CreateContext(app);
 
         GracefulException error = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
@@ -1165,6 +1167,47 @@ public class PythonFunctionsProjectTests : IDisposable
         error.InnerException.Should().BeSameAs(failure);
         error.Message.Should().Contain(manifest).And.Contain("Restore access").And.Contain("retry");
         context.EnvironmentVariables.Keys.Should().Equal("FUNCTIONS_WORKER_RUNTIME");
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_queries_stack_attributes_for_each_run()
+    {
+        PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
+        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<PythonProjectAttributes>(new PythonProjectAttributes(PythonPackageManager.Uv, false)));
+        CreateInterpreter(DefaultEnvPath);
+        PythonFunctionsProject project = CreateUvProject(stack: stack);
+        using CancellationTokenSource cancellation = new();
+        int syncs = 0;
+        project.RunUvSync = (_, _, _, _, token) =>
+        {
+            token.Should().Be(cancellation.Token);
+            syncs++;
+            return Task.FromResult(0);
+        };
+
+        await project.PrepareForHostRunAsync(CreateContext(), cancellation.Token);
+        await project.PrepareForHostRunAsync(CreateContext(), cancellation.Token);
+
+        syncs.Should().Be(2);
+        await stack.Received(2).GetProjectAttributesAsync(
+            Arg.Is<DirectoryInfo>(directory => directory.FullName == _projectDir.FullName), cancellation.Token);
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_rejects_workspace_members_from_stack_attributes()
+    {
+        PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
+        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<PythonProjectAttributes>(new PythonProjectAttributes(null, true)));
+        PythonFunctionsProject project = CreatePreflightOnlyProject(_projectDir, stack);
+
+        GracefulException error = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Contain("non-root member").And.Contain(_projectDir.FullName);
     }
 
     private const string FakeUvPath = "/fake/uv";
@@ -1192,8 +1235,8 @@ public class PythonFunctionsProjectTests : IDisposable
         return app;
     }
 
-    private static PythonFunctionsProject CreatePreflightOnlyProject(DirectoryInfo directory)
-        => new(WorkingDirectory.FromExplicit(directory.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+    private static PythonFunctionsProject CreatePreflightOnlyProject(DirectoryInfo directory, PythonProjectStack? stack = null)
+        => new(WorkingDirectory.FromExplicit(directory.FullName), stack ?? PythonWorkloadTests.Stack, new(), new(), new())
         {
             FindUv = () => throw new InvalidOperationException("Preparation must stop before looking up uv"),
             RunCreateVenv = (_, _, _, _, _) => throw new InvalidOperationException("Preparation must not create a venv"),
@@ -1244,8 +1287,8 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     // uv-mode project whose pip/venv seams fail the test if invoked.
-    private PythonFunctionsProject CreateUvProject(string exportOutput = "", DirectoryInfo? directory = null)
-        => new(WorkingDirectory.FromExplicit((directory ?? _projectDir).FullName), PythonWorkloadTests.Stack, new(), new(), new())
+    private PythonFunctionsProject CreateUvProject(string exportOutput = "", DirectoryInfo? directory = null, PythonProjectStack? stack = null)
+        => new(WorkingDirectory.FromExplicit((directory ?? _projectDir).FullName), stack ?? PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             FindUv = () => FakeUvPath,

@@ -108,7 +108,7 @@ public class PythonProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile(fileName, string.Empty);
 
-        var stack = new PythonProjectStack(new("comet", "comet-host", "Comet"));
+        var stack = new PythonProjectStack(new("comet", "comet-host", "Comet"), new());
         ProjectCreationResult result = await new PythonProjectFactory(stack, new(), new(), new()).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 

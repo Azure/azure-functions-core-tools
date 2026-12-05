@@ -25,16 +25,22 @@ internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonP
     {
         StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         string directory = Path.GetDirectoryName(targetPath)!;
-        bool isUvManifest;
-        try
+        bool isUvManifest = false;
+        if (string.Equals(Path.GetFileName(targetPath), PythonPackageManagerDetector.PyProjectFileName, comparison))
         {
-            isUvManifest = string.Equals(Path.GetFileName(targetPath), PythonPackageManagerDetector.PyProjectFileName, comparison)
-                && new PythonPackageManagerDetector().IsUvProjectManifest(directory);
-        }
-        catch (PythonManifestReadException ex)
-        {
-            context.Reporter.WriteLog(ex.Message, FunctionsReportSeverity.Error);
-            return false;
+            PythonProjectAttributes attributes;
+            try
+            {
+                attributes = await _stack.GetProjectAttributesAsync(new DirectoryInfo(directory), cancellationToken);
+            }
+            catch (PythonManifestReadException ex)
+            {
+                context.Reporter.WriteLog(ex.Message, FunctionsReportSeverity.Error);
+                return false;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            isUvManifest = File.Exists(targetPath) && attributes.PackageManager == PythonPackageManager.Uv;
         }
 
         if (!isUvManifest)

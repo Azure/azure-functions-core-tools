@@ -32,7 +32,7 @@ public sealed class PythonTemplateInitTests
         RuntimeWorkloadInfo python = TestWorkloads.CreateInfo("Azure.Functions.Cli.Workloads.Python") with
         {
             Instance = new PythonWorkload(new StackDescriptor("python", "python", "Python")),
-            TemplateRoot = Path.Combine(AppContext.BaseDirectory, "content", "templates"),
+            TemplateRoot = Path.Combine(AppContext.BaseDirectory, "test-templates", "python"),
         };
         IWorkloadProvider workloads = Substitute.For<IWorkloadProvider>();
         workloads.GetRuntimeWorkloads().Returns([python]);
