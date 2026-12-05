@@ -51,7 +51,9 @@ public sealed class NodeTimerTemplateTests : IAsyncDisposable
 
         var result = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
 
-        result.Should().ContainSingle().Which.EvaluationStatus.Should().Be(expected);
+        var constraint = result.Should().ContainSingle().Subject;
+        constraint.EvaluationStatus.Should().Be(expected);
+        $"{constraint.LocalizedErrorMessage} {constraint.CallToAction}".Should().NotContainEquivalentOf("func init");
     }
 
     [Theory]
