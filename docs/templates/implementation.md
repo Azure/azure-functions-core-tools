@@ -52,10 +52,9 @@ are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of 
 `IProjectStack.GetProjectAttributesAsync` detects current facts from the target working directory, which may not
 exist yet. The default is empty. `TemplatedInitHandler` invokes it for every template run, including explicit
 templates and adoption, validates the result, and captures an immutable snapshot before constraints or destination
-changes. Configuration-only adoption and forced creation skip detection; forced creation would otherwise read
-content that cleanup is about to delete. Only `ProjectAttributeResolutionException` is reported as a user-facing
-detection failure. Each future project template action must likewise refresh
-attributes; package install/update/uninstall actions have no project context.
+changes. Forced creation detects current attributes before cleanup. Configuration-only adoption skips detection.
+Only `ProjectAttributeResolutionException` is reported as a user-facing detection failure. Each future project
+template action must likewise refresh attributes; package install/update/uninstall actions have no project context.
 
 `IProjectStackConfiguration` reads and writes stack identity and language, not attributes.
 `TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` adds `func:stack:attribute:<name>` to its

@@ -186,7 +186,7 @@ for every template run and are never persisted by the CLI:
 and actual values. `NotEvaluated` with **"Run 'func init' first."** means there is no project context.
 A new `func init` has that context: before its first configuration write, it evaluates project templates with the
 selected stack, language, and detected attributes, so a matching constraint is `Allowed` with no `.func/config.json`
-yet. Forced creation replaces the destination, so it skips detection and evaluates constraints with no attributes.
+yet. Forced creation also detects the current attributes before evaluating constraints and replacing the destination.
 A missing attribute produces `NotEvaluated` with the guidance
 **`Verify the project files and installed stack workload, or choose a compatible template.`**
 Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
@@ -195,7 +195,8 @@ Init prints the template identity, constraint type, native status, reason, and a
 `IProjectStack.GetProjectAttributesAsync` receives the target working directory and detects current project facts.
 Its default implementation returns no attributes. Each project template action calls it again, including explicit
 template selection and adoption templates, then validates and snapshots the result before evaluating constraints
-or changing the destination. Configuration-only adoption and forced creation do not detect attributes.
+or changing the destination. Forced creation detects attributes before cleanup, so templates can make decisions from
+the current project state. Configuration-only adoption does not run a template and needs no attribute detection.
 Empty or nonexistent directories have no established facts; stacks must not substitute creation defaults.
 A stack reports an expected detection failure, such as unreadable or malformed project files, by throwing
 `ProjectAttributeResolutionException`; init shows its message and stops before changing the destination.
