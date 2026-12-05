@@ -29,20 +29,21 @@ internal abstract class TemplateCommand : FuncCliCommand
     public OutputOption OutputOption { get; } = new();
 
     /// <summary>
-    /// Creates the command. A command that declares its own template and directory arguments passes
-    /// <see langword="false"/> for <paramref name="addTemplateNameAndOutput"/>, so it has neither
-    /// <see cref="TemplateArgument"/> nor <see cref="OutputOption"/>.
+    /// Creates the command with <see cref="OutputOption"/>. A command that declares its own template argument passes
+    /// <see langword="false"/> for <paramref name="addTemplateNameArgument"/>, so it has no
+    /// <see cref="TemplateArgument"/>.
     /// </summary>
-    protected TemplateCommand(string name, string description, bool addTemplateNameAndOutput = true)
+    protected TemplateCommand(string name, string description, bool addTemplateNameArgument = true)
         : base(name, description)
     {
         TreatUnmatchedTokensAsErrors = false;
-        if (addTemplateNameAndOutput)
+        if (addTemplateNameArgument)
         {
             TemplateArgument.Validators.Add(ValidateTemplateArgument);
             Arguments.Add(TemplateArgument);
-            Options.Add(OutputOption);
         }
+
+        Options.Add(OutputOption);
     }
 
     /// <summary>

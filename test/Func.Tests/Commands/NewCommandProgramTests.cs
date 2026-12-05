@@ -55,7 +55,9 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             Dictionary<string, byte[]> filesBefore = exists
                 ? Directory.GetFiles(project, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes)
                 : [];
-            List<string> args = list ? ["new", project, "--non-interactive"] : ["new", "HttpTrigger", project, "--non-interactive"];
+            List<string> args = list
+                ? ["new", "--output", project, "--non-interactive"]
+                : ["new", "HttpTrigger", "--output", project, "--non-interactive"];
             if (force)
             {
                 args.Add("--force");

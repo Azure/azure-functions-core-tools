@@ -146,7 +146,7 @@ public sealed class FirstRunCoordinatorTests
         {
             string file = Path.Combine(directory.FullName, "App.csproj");
             File.WriteAllText(file, "<Project />");
-            ParseResult parseResult = root.Parse(["new", directory.FullName, .. args]);
+            ParseResult parseResult = root.Parse(["new", "--output", directory.FullName, .. args]);
             parseResult.Errors.Should().BeEmpty();
             string commandName = CommandNameResolver.ResolveCommandName(parseResult, root);
             commandName.Should().Be("new");

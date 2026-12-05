@@ -30,9 +30,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new "
             + "templating engine.";
 
-    // The template never takes a '-'-prefixed token, which may be a template option, or a token that looks like a
-    // path ('.', '..', rooted, or containing a separator), so 'func new ./app' still sets only the project path.
-    // Like the path, it accepts the whole run of argument tokens and passes the rest on in their original order.
+    // As with func init's template name, a '-'-prefixed token, which may be a template option, is never the template.
+    // The argument accepts the whole run of argument tokens and passes the rest on in their original order.
     public new Argument<string?> TemplateArgument { get; } = new("template")
     {
         Description = "Template identity or short name, such as httptrigger.",
@@ -82,7 +81,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         IFunctionsProjectResolver projectResolver,
         ITemplaterFactory templaterFactory,
         IProjectStackConfiguration configuration)
-        : base("new", "Create a new function from a template.", addTemplateNameAndOutput: false)
+        : base("new", "Create a new function from a template.", addTemplateNameArgument: false)
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _projectResolver = projectResolver ?? throw new ArgumentNullException(nameof(projectResolver));
@@ -90,7 +89,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
 
         Arguments.Add(TemplateArgument);
-        AddPathArgument();
         Options.Add(NameOption);
         Options.Add(ForceOption);
         Options.Add(NonInteractiveOption);
@@ -118,7 +116,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         bool json = outputMode == "json";
         string? reference = parseResult.GetValue(TemplateArgument)?.Trim();
-        WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
+        WorkingDirectory workingDirectory = parseResult.GetValue(OutputOption)!;
         if (!workingDirectory.Exists)
         {
             string path = workingDirectory.OriginalPath ?? workingDirectory.Info.FullName;
@@ -329,11 +327,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     };
 
     private static bool IsMissingTemplateToken(ArgumentResult result)
-    {
-        string? token = result.Tokens.Count == 0 ? null : result.Tokens[0].Value;
-        return token is null or "." or ".." || token.StartsWith('-') || Path.IsPathRooted(token)
-            || token.Contains('/') || token.Contains('\\');
-    }
+        => result.Tokens.Count == 0 || result.Tokens[0].Value.StartsWith('-');
 
     private void WriteError(string message)
     {
@@ -472,7 +466,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         string token = tokens[0];
         if (!token.StartsWith('-'))
         {
-            WriteError($"Unrecognized argument '{token}'. Specify the project path before template options.");
+            WriteError($"Unrecognized argument '{token}'. Specify the template before template options.");
             return 1;
         }
 

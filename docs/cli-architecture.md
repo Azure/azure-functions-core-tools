@@ -58,7 +58,7 @@ Program.cs
 ```
 func
 ├── init [template-name]  Initialize a new Functions project
-├── new [path]            Create a new function from a template
+├── new [template]        Create a new function from a template
 ├── start [path]          Start the Functions host (placeholder)
 ├── update                Update in-place installations; show owner guidance for externally managed installations
 ├── profile
@@ -138,7 +138,7 @@ All commands extend `FuncCliCommand` → `System.CommandLine.Command`.
 
 Provides shared infrastructure:
 - **`SetAction`** wiring — connects `ExecuteAsync` to the command
-- **`[path]` argument** — available to commands that use `AddPathArgument()`. Read the resolved value with `parseResult.GetValue(PathArgument!)`, which returns a `WorkingDirectory` the command must thread through its work explicitly. `func init` uses `--output` instead. The CLI never mutates `Directory.SetCurrentDirectory`.
+- **`[path]` argument** — available to commands that use `AddPathArgument()`. Read the resolved value with `parseResult.GetValue(PathArgument!)`, which returns a `WorkingDirectory` the command must thread through its work explicitly. `func init` and `func new` use `--output` instead. The CLI never mutates `Directory.SetCurrentDirectory`.
 - **Parse result access** — commands read option values via `parseResult.GetValue(MyOption)`
 
 ### Command Lifecycle

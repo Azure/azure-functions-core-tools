@@ -60,16 +60,16 @@ public sealed class NewCommandTests : IDisposable
         NewCommand command = CreateCommand();
 
         command.Options.Select(option => option.Name).Should()
-            .Contain(["--name", "--force", "--non-interactive", "--list", "--format"])
-            .And.NotContain(["--output", "--template"]);
+            .Contain(["--output", "--name", "--force", "--non-interactive", "--list", "--format"])
+            .And.NotContain("--template");
     }
 
     [Fact]
-    public void NewCommand_HasTemplateAndPathArguments()
+    public void NewCommand_HasTemplateArgument()
     {
         NewCommand command = CreateCommand();
 
-        command.Arguments.Select(argument => argument.Name).Should().Equal("template", "path");
+        command.Arguments.Select(argument => argument.Name).Should().Equal("template");
     }
 
     [Fact]
@@ -112,23 +112,60 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, "--output", "json")]
-    [InlineData(false, "--output=json")]
-    [InlineData(false, "--output:json")]
-    [InlineData(true, "--output", "json")]
-    [InlineData(true, "--output=json")]
-    [InlineData(true, "--output:json")]
-    public async Task List_RemovedOutputOption_ReportsUnrecognizedOption(bool explicitPath, params string[] args)
+    [InlineData(false, "--output")]
+    [InlineData(false, "-o")]
+    [InlineData(true, "--output")]
+    public async Task Output_SelectsProjectDirectory(bool beforeTemplate, string option)
     {
-        WriteProjectConfig();
-        NewCommand command = CreateCommand();
-        command.PathArgument!.DefaultValueFactory = _ => WorkingDirectory.FromExplicit(_project);
-        string[] tokens = explicitPath ? [_project, "--list", .. args] : ["--list", .. args];
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string[] args = beforeTemplate
+            ? [option, _project, "http", "--name", "Orders"]
+            : ["http", option, _project, "--name", "Orders"];
 
-        int exitCode = await InvokeAsync(command, tokens);
+        int exitCode = await InvokeAsync(CreateCommand(), args);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        await _projectResolver.Received(1).ResolveProjectAsync(
+            Arg.Is<ProjectResolutionContext>(context => context.WorkingDirectory.Info.FullName == _project),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PositionalPath_IsRejectedWithoutWriting()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        NewCommand command = CreateCommand();
+        command.OutputOption.DefaultValueFactory = _ => WorkingDirectory.FromExplicit(_project);
+
+        int exitCode = await InvokeAsync(command, ["http", _project, "--name", "Orders"]);
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR: Unrecognized option '--output");
+        _interaction.Lines.Should().Equal(
+            $"ERROR: Unrecognized argument '{_project}'. Specify the template before template options.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("./app")]
+    public async Task PathLikeFirstToken_IsReadAsTemplate(string reference)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: No function item template '{reference}' is available for this dotnet (C#) project. "
+                + $"Available templates: {CSharpHttp}.");
+        AssertOnlyProjectConfig();
     }
 
     [Fact]
@@ -148,7 +185,7 @@ public sealed class NewCommandTests : IDisposable
     {
         string missing = Path.Combine(_root, "missing");
 
-        int exitCode = await InvokeAsync(CreateCommand(), ["http", missing, "--name", "Orders"]);
+        int exitCode = await InvokeAsync(CreateCommand(), ["http", "--output", missing, "--name", "Orders"]);
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal($"ERROR: The specified path does not exist: '{missing}'");
@@ -610,7 +647,7 @@ public sealed class NewCommandTests : IDisposable
         "Unrecognized option '--does-not-exist'. Options for template 'Func.Tests.Http.CSharp': --auth-level (-a).",
         "--does-not-exist", "value")]
     [InlineData("Unrecognized option '-name'. Options for template 'Func.Tests.Http.CSharp': --auth-level (-a).", "-name", "ttpt")]
-    [InlineData("Unrecognized argument 'extra'. Specify the project path before template options.", "extra")]
+    [InlineData("Unrecognized argument 'extra'. Specify the template before template options.", "extra")]
     public async Task UnrecognizedToken_FailsWithoutWriting(string expectedError, params string[] args)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
@@ -919,7 +956,7 @@ public sealed class NewCommandTests : IDisposable
         NewCommand command = CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor));
 
         Func<Task> invoke = () => command
-            .Parse(["http", _project, "--name", "Orders"], _parserConfiguration)
+            .Parse(["http", "--output", _project, "--name", "Orders"], _parserConfiguration)
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
         await invoke.Should().ThrowAsync<OperationCanceledException>();
@@ -1023,7 +1060,7 @@ public sealed class NewCommandTests : IDisposable
         await InstallAsync();
         ResolveProject();
         NewCommand command = CreateCommand();
-        ParseResult result = command.Parse(["http", _project, "--name", "Orders", option], _parserConfiguration);
+        ParseResult result = command.Parse(["http", "--output", _project, "--name", "Orders", option], _parserConfiguration);
 
         int exitCode = await result.InvokeAsync(
             new InvocationConfiguration { EnableDefaultExceptionHandler = false },
@@ -1077,10 +1114,11 @@ public sealed class NewCommandTests : IDisposable
         => Directory.EnumerateFiles(_project, "*", SearchOption.AllDirectories)
             .Should().Equal(Path.Combine(_project, ".func", "config.json"));
 
-    private Task<int> RunAsync(NewCommand command, params string[] args) => InvokeAsync(command, [_project, .. args]);
+    private Task<int> RunAsync(NewCommand command, params string[] args)
+        => InvokeAsync(command, ["--output", _project, .. args]);
 
     private Task<int> RunTemplateAsync(NewCommand command, string template, params string[] args)
-        => InvokeAsync(command, [template, _project, .. args]);
+        => InvokeAsync(command, [template, "--output", _project, .. args]);
 
     private static Task<int> InvokeAsync(NewCommand command, string[] args)
         => command.Parse(args, _parserConfiguration).InvokeAsync(

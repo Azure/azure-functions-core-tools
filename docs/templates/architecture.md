@@ -238,14 +238,14 @@ Template-specific options vary by candidate. After selecting the template, `func
 bind against the options that template authors in `func.host.json` `symbolInfo` (`TemplateArgumentBinder`) and passes
 the bound values to the Template Engine. An unrecognized option exits 1 and lists the selected template's options (or
 states that it has none). A template option cannot redefine a `func new` option; such a template fails before writing.
-The explicit project path belongs before template-specific options. The broader design for candidate-specific
+The template belongs before template-specific options. The broader design for candidate-specific
 validation before choosing a variant remains proposed work.
 
 The CLI preserves template-specific arguments as an immutable sequence for each command invocation. It retains their original aliases, token positions, and whether values were explicitly supplied. This information is used for candidate parsing and diagnostics; it must not be reconstructed from normalized parameter names.
 
 Before selecting a final variant, the CLI checks the arguments against each eligible candidate. It retains the reason when a candidate is rejected. Candidates with missing values that can be supplied through prompting remain eligible for interactive selection.
 
-The existing `func new` grammar remains unchanged. Unsupported `--path`, `--output`, `--dry-run`, and `-name` options retain their current diagnostics for that command, including existing help and `--` behavior. Template aliases must not reinterpret reserved CLI options.
+The existing `func new` grammar remains unchanged. Unsupported `--path`, `--dry-run`, and `-name` options retain their current diagnostics for that command, including existing help and `--` behavior. Template aliases must not reinterpret reserved CLI options.
 
 After selection, Microsoft.TemplateEngine evaluates authored parameter semantics, including conditional requirements, enabled or disabled parameters, and dependent defaults. The CLI owns input provenance and prompting, not a second expression evaluator. Preserve the distinction between omitted, explicitly empty, repeated, and explicitly supplied default-equal values. Reject conflicting explicit assignments. Prompt only for active required inputs that remain unresolved; noninteractive calls fail with actionable missing-input diagnostics.
 
@@ -360,11 +360,11 @@ The implemented `func new` path adds a function to an existing, initialized Func
 `project.Language`, or the stack's language when the project language is null and that stack declares exactly one
 supported language. If no effective language is known, it fails without selecting a template.
 
-The command surface is `func new [template] [path]` with `--name`, `--force`, `--non-interactive`, `--allow-scripts`,
-`--list`, and `--format`; it has no `--template`/`-t`, `--path`, `--output`, or public dry-run. The template is named only by the
-positional argument, which leaves `--template` and `-t` free for template-defined options. A token that looks like a
-path (`.`, `..`, rooted, or containing a separator) or starts with `-` is never read as the template, so
-`func new ./app` still sets only the path; a bare project name must follow a template (`func new httptrigger app`). It
+The command surface is `func new [template]` with `--output`/`-o`, `--name`, `--force`, `--non-interactive`,
+`--allow-scripts`, `--list`, and `--format`; it has no `--template`/`-t`, `--path`, positional path, or public dry-run.
+`--output` is the same option `func init` uses; for `func new` it names the existing project directory and defaults to
+the current directory. The template is named only by the positional argument, which leaves `--template` and `-t` free
+for template-defined options. A token that starts with `-` is never read as the template. It
 validates `--format` before discovery or writes. Supported formats are `plain` and `json`; listing remains unavailable.
 
 Creation proceeds as follows:
@@ -507,7 +507,7 @@ This document defines the proposed initial contract. Archived task lists are not
 
 | Historical area | Proposed disposition |
 | --- | --- |
-| `func new` | Retain item-only scope, candidate-specific validation and noninteractive failure; the template is selected only positionally, and `--template`/`-t` are removed so templates can define them. `--path`, `--output`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
+| `func new` | Retain item-only scope, candidate-specific validation and noninteractive failure; the template is selected only positionally, `--template`/`-t` are removed so templates can define them, and `--output`/`-o` selects the project directory as in `func init`. `--path`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
 | `func init` | Explicit short-name or stack-owned exact identity selection; template-only generation; optional additive adoption templates; CLI-owned configuration. New noninteractive/dry-run options and a general action framework remain deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Native `func-stack` evaluation and shape validation protect init; item filtering is separate. |

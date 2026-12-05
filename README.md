@@ -77,7 +77,7 @@ func <command> [arguments] [options]
 | Command | Description |
 |---------|-------------|
 | `func init [template-name] [--output <path>]` | Initialize a new Azure Functions project |
-| `func new [path]` | Add a function to an existing Functions project |
+| `func new [template] [--output <path>]` | Add a function to an existing Functions project |
 | `func run [path]` | Start the Functions host locally (alias: `func start`) |
 | `func workload install <id>` | Install a language workload |
 | `func workload list` | List installed workloads |
