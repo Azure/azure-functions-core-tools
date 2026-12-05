@@ -11,6 +11,8 @@ using Microsoft.TemplateEngine.Abstractions.TemplateFiltering;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Edge.Settings;
 using NSubstitute;
+using CreationResultStatus = Microsoft.TemplateEngine.Edge.Template.CreationResultStatus;
+using ITemplateCreationResult = Microsoft.TemplateEngine.Edge.Template.ITemplateCreationResult;
 
 namespace Azure.Functions.Cli.Tests.Templates.Engine;
 
@@ -76,6 +78,60 @@ public sealed class TemplaterTests : IDisposable
         TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
 
         result.Templates.Select(template => template.Identity).Should().Equal(TemplateFixtures.ProjectTemplateIdentity);
+    }
+
+    [Fact]
+    public async Task ListItemTemplatesAsync_UsesEngineTypeAndLanguageFilters()
+    {
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteBasicPackage(_root), _hive);
+        string functions = Path.Combine(_root, "functions");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.Tests.Http.CSharp", "C#");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.Tests.Http.FSharp", "F#");
+        await TemplateFixtures.InstallAsync(functions, _hive);
+        using Templater templater = CreateTemplater();
+
+        TemplateResolutionResult result = await templater.ListItemTemplatesAsync("C#", CancellationToken.None);
+
+        result.Templates.Select(template => template.Identity).Should().Equal("Func.Tests.Http.CSharp");
+        result.Matches[result.Templates[0]].MatchDisposition.Should()
+            .Contain(info => info.Name == MatchInfo.BuiltIn.Type && info.Kind == MatchKind.Exact)
+            .And.Contain(info => info.Name == MatchInfo.BuiltIn.Language && info.Kind == MatchKind.Exact);
+    }
+
+    [Fact]
+    public async Task MatchItemTemplatesAsync_IdentityWinsOverAmbiguousShortName()
+    {
+        string functions = Path.Combine(_root, "functions");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.A", "C#", name: "shared", shortName: "shared");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.B", "C#", shortName: "shared");
+        TemplateFixtures.WriteFunctionTemplate(functions, "shared", "C#", shortName: "third");
+        await TemplateFixtures.InstallAsync(functions, _hive);
+        using Templater templater = CreateTemplater();
+
+        TemplateResolutionResult result = await templater.MatchItemTemplatesAsync("C#", "SHARED", TestContext.Current.CancellationToken);
+
+        FuncTemplateInfo winner = result.Templates.Should().ContainSingle().Subject;
+        winner.Identity.Should().Be("shared");
+        result.Matches[winner].MatchDisposition.Should().Contain(
+            info => info.Name == nameof(ITemplateInfo.Identity) && info.Kind == MatchKind.Exact);
+    }
+
+    [Fact]
+    public async Task MatchItemTemplatesAsync_ReturnsBothExactShortNamesWithNativeMatchDetails()
+    {
+        string functions = Path.Combine(_root, "functions");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.A", "C#", name: "http");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.B", "C#");
+        await TemplateFixtures.InstallAsync(functions, _hive);
+        using Templater templater = CreateTemplater();
+
+        TemplateResolutionResult result = await templater.MatchItemTemplatesAsync("C#", "HTTP", TestContext.Current.CancellationToken);
+
+        result.Templates.Select(template => template.Identity).Should().BeEquivalentTo(["Func.A", "Func.B"]);
+        result.Templates.Should().AllSatisfy(template => result.Matches[template].MatchDisposition.Should()
+            .Contain(info => info.Name == MatchInfo.BuiltIn.ShortName && info.Kind == MatchKind.Exact)
+            .And.Contain(info => info.Name == MatchInfo.BuiltIn.Type && info.Kind == MatchKind.Exact)
+            .And.Contain(info => info.Name == MatchInfo.BuiltIn.Language && info.Kind == MatchKind.Exact));
     }
 
     [Fact]
@@ -147,6 +203,49 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
+    public async Task InstantiateAsync_EmptyChoiceValue_IsAcceptedByTheTemplateEngine()
+    {
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(_root), _hive);
+        using Templater templater = CreateTemplater();
+        FuncTemplateInfo template = await GetInitProjectTemplateAsync(templater);
+        string output = Path.Combine(_root, "output");
+
+        ITemplateCreationResult result = await template.InstantiateAsync(
+            "App",
+            output,
+            new Dictionary<string, string> { ["TargetFramework"] = string.Empty },
+            force: false,
+            dryRun: false,
+            TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(Path.Combine(output, "App.txt")).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("bogus")]
+    [InlineData("  ")]
+    public async Task InstantiateAsync_UnknownChoiceValue_ReportsOnlyTheParameterName(string value)
+    {
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(_root), _hive);
+        using Templater templater = CreateTemplater();
+        FuncTemplateInfo template = await GetInitProjectTemplateAsync(templater);
+        string output = Path.Combine(_root, "output");
+
+        ITemplateCreationResult result = await template.InstantiateAsync(
+            "App",
+            output,
+            new Dictionary<string, string> { ["TargetFramework"] = value },
+            force: false,
+            dryRun: true,
+            TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.InvalidParamValues);
+        result.ErrorMessage.Should().Be("TargetFramework");
+        Directory.Exists(output).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task ListAsync_UnfilteredCandidatesHaveNoMatchDetails()
     {
         string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
@@ -171,12 +270,14 @@ public sealed class TemplaterTests : IDisposable
 
         using (Templater first = CreateWorkloadTemplater(provider))
         {
-            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle().Which.Identity.Should().Be("First.Item");
+            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle()
+                .Which.Identity.Should().Be("First.Item");
             string cachePath = Path.Combine(first.Settings.Paths.HostVersionSettingsDir, "templatecache.json");
             File.Exists(cachePath).Should().BeTrue();
 
             provider.GetRuntimeWorkloads().Returns([firstWorkload, secondWorkload]);
-            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle().Which.Identity.Should().Be("First.Item");
+            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle()
+                .Which.Identity.Should().Be("First.Item");
         }
 
         using Templater next = CreateWorkloadTemplater(provider);
@@ -229,7 +330,8 @@ public sealed class TemplaterTests : IDisposable
         provider.GetRuntimeWorkloads().Returns([CreateWorkload(root)]);
         using (Templater first = CreateWorkloadTemplater(provider))
         {
-            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle().Which.Name.Should().Be("Original");
+            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle()
+                .Which.Name.Should().Be("Original");
         }
 
         TemplateFixtures.WriteItemPackage(_root, "Test.Item", "Updated");
@@ -250,7 +352,8 @@ public sealed class TemplaterTests : IDisposable
         provider.GetRuntimeWorkloads().Returns([CreateWorkload(oldRoot)]);
         using (Templater first = CreateWorkloadTemplater(provider))
         {
-            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle().Which.Name.Should().Be("Old");
+            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle()
+                .Which.Name.Should().Be("Old");
         }
 
         provider.GetRuntimeWorkloads().Returns([CreateWorkload(newRoot, version: "2.0.0")]);
@@ -292,7 +395,8 @@ public sealed class TemplaterTests : IDisposable
         provider.GetRuntimeWorkloads().Returns([CreateWorkload(root)]);
         using (Templater first = CreateWorkloadTemplater(provider))
         {
-            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle().Which.Name.Should().Be("Workload item");
+            (await first.ListAsync(CancellationToken.None)).Templates.Should().ContainSingle()
+                .Which.Name.Should().Be("Workload item");
         }
 
         string managedRoot = TemplateFixtures.WriteBasicPackage(Path.Combine(_root, "managed"));
@@ -340,7 +444,8 @@ public sealed class TemplaterTests : IDisposable
 
         Func<Task> act = () => templater.ListAsync(CancellationToken.None);
 
-        await act.Should().ThrowAsync<JsonException>().WithMessage($"*{TemplateFixtures.ItemTemplateIdentity}*func.host.json*");
+        await act.Should().ThrowAsync<JsonException>()
+            .WithMessage($"*{TemplateFixtures.ItemTemplateIdentity}*func.host.json*");
     }
 
     [Fact]
@@ -429,7 +534,8 @@ public sealed class TemplaterTests : IDisposable
         registration.Instance.Returns(component);
         using Templater templater = new(Context(), _hive, [registration]);
 
-        templater.Settings.Components.OfType<ITestComponent>().Should().ContainSingle().Which.Should().BeSameAs(component);
+        templater.Settings.Components.OfType<ITestComponent>().Should().ContainSingle()
+            .Which.Should().BeSameAs(component);
     }
 
     [Fact]
@@ -445,15 +551,23 @@ public sealed class TemplaterTests : IDisposable
 
     private TemplateEngineContext Context() => new(WorkingDirectory.FromExplicit(_root));
 
+    private async Task<FuncTemplateInfo> GetInitProjectTemplateAsync(Templater templater)
+    {
+        TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
+        return result.Templates.Single(template => template.Identity == TemplateFixtures.InitProjectTemplateIdentity);
+    }
+
     private Templater CreateTemplater()
-        => new(Context(), _hive, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
+        => new(Context(), _hive,
+            new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
 
     private Templater CreateWorkloadTemplater(IWorkloadProvider provider)
     {
         WorkloadTemplateSource source = new(provider, new PhysicalFileSystem());
         WorkloadTemplatePackageProviderFactory factory = new(source);
         IReadOnlyList<ICoreTemplateComponent> components = new FuncTemplateComponentsProvider(
-            [new TestTemplateComponent<ITemplatePackageProviderFactory>(factory)], [], Substitute.For<IInteractionService>()).Get();
+            [new TestTemplateComponent<ITemplatePackageProviderFactory>(factory)], [],
+            Substitute.For<IInteractionService>()).Get();
         return new(Context(), _hive, components);
     }
 
