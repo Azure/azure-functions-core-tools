@@ -259,10 +259,14 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 
 ## Step 3: Select init templates on IProjectStack
 
-Override `IProjectStack.GetProjectAttributesAsync` to detect attributes from the current project directory.
+Override `IProjectStack.ReadProjectAttributesAsync` to read attributes from the existing project files in the directory.
+Don't infer values from CLI options, defaults, or the selected language, and don't modify the directory.
 The CLI validates and snapshots them for constraints and bindings on every project template run, including
 explicit templates and adoption. The default returns no attributes. Omit uncertain facts, including those not
-yet established in an empty directory. The CLI never persists attributes in `.func/config.json`; prefer
+yet established in an empty directory. Detection runs before forced cleanup, so templates can use facts from the
+current project when evaluating constraints.
+Throw `ProjectAttributeResolutionException` when the project's current state prevents detection (for example,
+an unreadable or malformed project file); the CLI shows its message and stops. The CLI never persists attributes in `.func/config.json`; prefer
 deriving facts from project files so manual project changes are reflected on the next run.
 
 Implement `GetInitTemplateAsync` as shown above. `ProjectInitContext` contains the operation

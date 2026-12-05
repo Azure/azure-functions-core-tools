@@ -197,22 +197,28 @@ for every template run and are never persisted by the CLI:
 and actual values. `NotEvaluated` with **"Run 'func init' first."** means there is no project context.
 A new `func init` has that context: before its first configuration write, it evaluates project templates with the
 selected stack, language, and detected attributes, so a matching constraint is `Allowed` with no `.func/config.json`
-yet. A missing attribute produces `NotEvaluated` with the guidance
+yet. Forced creation also detects the current attributes before evaluating constraints and replacing the destination.
+A missing attribute produces `NotEvaluated` with the guidance
 **`Verify the project files and installed stack workload, or choose a compatible template.`**
 Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
 **`--force` never bypasses a constraint.**
 
-`IProjectStack.GetProjectAttributesAsync` receives the target working directory and detects current project facts.
+`IProjectStack.ReadProjectAttributesAsync` receives the target working directory and reads facts only from its existing
+project files, without side effects. It never infers values from CLI options, defaults, or the selected language.
 Its default implementation returns no attributes. Each project template action calls it again, including explicit
 template selection and adoption templates, then validates and snapshots the result before evaluating constraints
-or changing the destination. Configuration-only adoption does not run a template and needs no attribute detection.
+or changing the destination. Forced creation detects attributes before cleanup, so templates can make decisions from
+the current project state. Configuration-only adoption does not run a template and needs no attribute detection.
 Empty or nonexistent directories have no established facts; stacks must not substitute creation defaults.
+A stack reports an expected detection failure, such as unreadable or malformed project files, by throwing
+`ProjectAttributeResolutionException`; init shows its message and stops before changing the destination.
+Other exceptions are treated as unexpected failures.
 
 The Node stack detects `programmingModel` as `v3` or `v4` from an unambiguous `@azure/functions` major version
 in `package.json` `dependencies`, `devDependencies`, or `optionalDependencies`. Missing metadata, complex ranges,
 unsupported versions, or conflicting declarations omit the attribute, including when an optional dependency overrides
-a conflicting dependency. Malformed JSON fails detection. Detection is not cached, so a manual dependency change is
-reflected on the next template run.
+a conflicting dependency. An unreadable or malformed `package.json` fails detection. Detection is not cached, so a
+manual dependency change is reflected on the next template run.
 
 Templates bind facts using native `host:` binding, for example:
 
@@ -229,7 +235,7 @@ Templates bind facts using native `host:` binding, for example:
 ```
 
 Host parameter names that start with `func:` match ignoring case, so a binding can name an attribute in any case.
-Java, Go, or PowerShell can opt in by implementing `GetProjectAttributesAsync` and adding template
+Java, Go, or PowerShell can opt in by implementing `ReadProjectAttributesAsync` and adding template
 constraints/bindings. No CLI stack table or new CLI code is required. Model selection is not introduced here:
 workload facts use canonical lowercase values such as `v4` and `v2`. Stacks should derive attributes from project
 files instead of persisting duplicate metadata that can become stale; a stack owns any persistence it chooses.

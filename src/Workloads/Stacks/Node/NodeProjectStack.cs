@@ -17,56 +17,75 @@ internal partial class NodeProjectStack(StackDescriptor descriptor) : IProjectSt
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [JavaScript, TypeScript];
 
-    public virtual async ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
+    public virtual async ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(
         DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();
+        string packagePath = Path.Combine(projectDirectory.FullName, "package.json");
         FileStream stream;
         try
         {
-            stream = File.OpenRead(Path.Combine(projectDirectory.FullName, "package.json"));
+            stream = File.OpenRead(packagePath);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // A new project or a project without package metadata has no detectable model yet.
+            // A project without package metadata has no detectable model yet.
             return ReadOnlyDictionary<string, string>.Empty;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw ReadFailure(packagePath, ex);
         }
 
         await using (stream)
         {
-            using JsonDocument document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            JsonDocument document;
+            try
             {
-                throw new JsonException("The project's package.json must contain an object.");
+                document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            }
+            catch (Exception ex) when (ex is IOException or JsonException)
+            {
+                throw ReadFailure(packagePath, ex);
             }
 
-            string? model = null;
-            string[] sections = ["dependencies", "devDependencies", "optionalDependencies"];
-            foreach (string section in sections)
+            using (document)
             {
-                if (!document.RootElement.TryGetProperty(section, out JsonElement dependencies)
-                    || dependencies.ValueKind != JsonValueKind.Object
-                    || !dependencies.TryGetProperty("@azure/functions", out JsonElement dependency))
+                if (document.RootElement.ValueKind != JsonValueKind.Object)
                 {
-                    continue;
+                    throw ReadFailure(packagePath, new JsonException("The project's package.json must contain an object."));
                 }
 
-                Match match = dependency.ValueKind == JsonValueKind.String
-                    ? ModelVersion().Match(dependency.GetString()!.Trim()) : Match.Empty;
-                if (!match.Success || (model is not null && model != match.Groups["model"].Value))
+                string? model = null;
+                string[] sections = ["dependencies", "devDependencies", "optionalDependencies"];
+                foreach (string section in sections)
                 {
-                    return ReadOnlyDictionary<string, string>.Empty;
+                    if (!document.RootElement.TryGetProperty(section, out JsonElement dependencies)
+                        || dependencies.ValueKind != JsonValueKind.Object
+                        || !dependencies.TryGetProperty("@azure/functions", out JsonElement dependency))
+                    {
+                        continue;
+                    }
+
+                    Match match = dependency.ValueKind == JsonValueKind.String
+                        ? ModelVersion().Match(dependency.GetString()!.Trim()) : Match.Empty;
+                    if (!match.Success || (model is not null && model != match.Groups["model"].Value))
+                    {
+                        return ReadOnlyDictionary<string, string>.Empty;
+                    }
+
+                    model = match.Groups["model"].Value;
                 }
 
-                model = match.Groups["model"].Value;
+                return model is null ? ReadOnlyDictionary<string, string>.Empty
+                    : new ReadOnlyDictionary<string, string>(new Dictionary<string, string> { ["programmingModel"] = $"v{model}" });
             }
-
-            return model is null ? ReadOnlyDictionary<string, string>.Empty
-                : new ReadOnlyDictionary<string, string>(new Dictionary<string, string> { ["programmingModel"] = $"v{model}" });
         }
-    }
 
+        static ProjectAttributeResolutionException ReadFailure(string path, Exception ex)
+            => new($"Couldn't read '{path}': {ex.Message}", ex);
+    }
     // Complex ranges and non-registry references cannot establish a single programming model.
     [GeneratedRegex(@"^[~^]?v?(?<model>[34])(?:\.(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*|[xX*]))?|\.[xX*])?$",
         RegexOptions.CultureInvariant)]

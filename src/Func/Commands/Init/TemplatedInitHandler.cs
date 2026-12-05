@@ -68,9 +68,9 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         IEnumerable<KeyValuePair<string, string>> attributes;
         try
         {
-            attributes = await resolution.Stack.GetProjectAttributesAsync(request.WorkingDirectory.Info, cancellationToken);
+            attributes = await resolution.Stack.ReadProjectAttributesAsync(request.WorkingDirectory.Info, cancellationToken);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (ProjectAttributeResolutionException ex)
         {
             _workflow.Interaction.WriteError(
                 $"Could not detect project attributes in '{request.WorkingDirectory.Info.FullName}': {ex.Message}");
