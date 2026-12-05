@@ -271,4 +271,168 @@ public sealed class FileSystemExtensionsTests : IDisposable
         ((Func<IFile?>)(() => leaf.FindFileUpward(root.GetFile("marker.txt").FullName))).Should().Throw<ArgumentException>();
         ((Func<IFile?>)(() => leaf.FindFileUpward(" "))).Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public void Glob_ReturnsFilesMatchingIncludesAndNotExcludes()
+    {
+        IDirectory root = _fileSystem.GetDirectory(_root.FullName);
+        root.GetDirectory(Path.Combine("src", "bin")).Create();
+        File.WriteAllText(root.GetFile("host.json").FullName, "{}");
+        File.WriteAllText(root.GetFile("readme.md").FullName, "x");
+        File.WriteAllText(root.GetFile(Path.Combine("src", "app.json")).FullName, "{}");
+        File.WriteAllText(root.GetFile(Path.Combine("src", "bin", "out.json")).FullName, "{}");
+
+        root.Glob("*.json").Select(f => f.FullName).Should().Equal(root.GetFile("host.json").FullName);
+        root.Glob(["**/*.json"], ["**/bin/**"]).Select(root.GetRelativePath).Should()
+            .BeEquivalentTo("host.json", Path.Combine("src", "app.json"));
+        root.Glob("**/*.json").Should().OnlyContain(f => ReferenceEquals(f.FileSystem, _fileSystem));
+        ((Func<IEnumerable<IFile>>)(() => root.Glob(" "))).Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Glob_TopLevelPattern_DoesNotEnumerateDescendants()
+    {
+        IDirectory root = Substitute.For<IDirectory>();
+        IDirectory child = Substitute.For<IDirectory>();
+        IFile file = Substitute.For<IFile>();
+        root.FullName.Returns(_root.FullName);
+        root.Name.Returns(_root.Name);
+        child.Name.Returns("child");
+        file.Name.Returns("host.json");
+        file.FullName.Returns(Path.Combine(_root.FullName, "host.json"));
+        root.EnumerateFiles("*", SearchOption.TopDirectoryOnly).Returns([file]);
+        root.EnumerateDirectories("*", SearchOption.TopDirectoryOnly).Returns([child]);
+        root.GetFile("host.json").Returns(file);
+
+        IEnumerable<IFile> matches = root.Glob("*.json");
+
+        matches.Should().Equal(file);
+        root.Received(1).EnumerateFiles("*", SearchOption.TopDirectoryOnly);
+        root.Received(1).EnumerateDirectories("*", SearchOption.TopDirectoryOnly);
+        root.DidNotReceive().EnumerateFiles("*", SearchOption.AllDirectories);
+        child.DidNotReceiveWithAnyArgs().EnumerateFiles(default!, default);
+        child.DidNotReceiveWithAnyArgs().EnumerateDirectories(default!, default);
+    }
+
+    [Fact]
+    public void Glob_RecursivePattern_SkipsUnrelatedAndExcludedDirectories()
+    {
+        IDirectory root = Substitute.For<IDirectory>();
+        IDirectory source = Substitute.For<IDirectory>();
+        IDirectory nested = Substitute.For<IDirectory>();
+        IDirectory excluded = Substitute.For<IDirectory>();
+        IDirectory unrelated = Substitute.For<IDirectory>();
+        IFile directFile = Substitute.For<IFile>();
+        IFile nestedFile = Substitute.For<IFile>();
+        root.FullName.Returns(_root.FullName);
+        root.Name.Returns(_root.Name);
+        source.Name.Returns("src");
+        source.Parent.Returns(root);
+        nested.Name.Returns("nested");
+        nested.Parent.Returns(source);
+        excluded.Name.Returns("bin");
+        excluded.Parent.Returns(source);
+        unrelated.Name.Returns("other");
+        unrelated.Parent.Returns(root);
+        directFile.Name.Returns("app.json");
+        nestedFile.Name.Returns("nested.json");
+        root.EnumerateDirectories("*", SearchOption.TopDirectoryOnly).Returns([source, unrelated]);
+        source.EnumerateFiles("*", SearchOption.TopDirectoryOnly).Returns([directFile]);
+        source.EnumerateDirectories("*", SearchOption.TopDirectoryOnly).Returns([nested, excluded]);
+        nested.EnumerateFiles("*", SearchOption.TopDirectoryOnly).Returns([nestedFile]);
+        root.GetFile("src/app.json").Returns(directFile);
+        root.GetFile("src/nested/nested.json").Returns(nestedFile);
+
+        IEnumerable<IFile> matches = root.Glob(["src/**/*.json"], ["**/bin/**"]);
+
+        matches.Select(f => f.Name).Should().BeEquivalentTo("app.json", "nested.json");
+        source.Received(1).EnumerateFiles("*", SearchOption.TopDirectoryOnly);
+        nested.Received(1).EnumerateFiles("*", SearchOption.TopDirectoryOnly);
+        root.DidNotReceive().EnumerateFiles("*", SearchOption.AllDirectories);
+        unrelated.DidNotReceiveWithAnyArgs().EnumerateFiles(default!, default);
+        unrelated.DidNotReceiveWithAnyArgs().EnumerateDirectories(default!, default);
+        excluded.DidNotReceiveWithAnyArgs().EnumerateFiles(default!, default);
+        excluded.DidNotReceiveWithAnyArgs().EnumerateDirectories(default!, default);
+    }
+
+    [Fact]
+    public void Glob_RecursivePatterns_MatchNestedSegmentsWithMultipleIncludesAndExcludes()
+    {
+        IDirectory root = _fileSystem.GetDirectory(_root.FullName);
+        IDirectory templates = root.GetDirectory(Path.Combine("src", "templates", "worker"));
+        IDirectory excluded = root.GetDirectory(Path.Combine("src", "bin", "templates", "worker"));
+        IDirectory docs = root.GetDirectory("docs");
+        templates.Create();
+        excluded.Create();
+        docs.Create();
+        IFile function = templates.GetFile("function.json");
+        IFile excludedFunction = excluded.GetFile("function.json");
+        IFile readme = docs.GetFile("readme.md");
+        File.WriteAllText(function.FullName, "{}");
+        File.WriteAllText(excludedFunction.FullName, "{}");
+        File.WriteAllText(readme.FullName, "x");
+
+        IEnumerable<IFile> matches = root.Glob(["**/templates/worker/*.json", "docs/*.md"], ["**/bin/**"]);
+
+        matches.Select(f => f.FullName).Should().BeEquivalentTo(function.FullName, readme.FullName);
+    }
+
+    [Fact]
+    public void Glob_ParentPatterns_MatchFilesOutsideTheRoot()
+    {
+        IDirectory parent = _fileSystem.GetDirectory(_root.FullName);
+        IDirectory root = parent.GetDirectory("scope");
+        IDirectory sibling = parent.GetDirectory("sibling");
+        root.Create();
+        sibling.Create();
+        IFile inside = root.GetFile("inside.json");
+        IFile outside = sibling.GetFile("outside.json");
+        File.WriteAllText(inside.FullName, "{}");
+        File.WriteAllText(outside.FullName, "{}");
+
+        root.Glob("../scope/*.json").Select(f => f.FullName).Should().Equal(inside.FullName);
+        root.Glob($"../../{_root.Name}/scope/*.json").Select(f => f.FullName).Should().Equal(inside.FullName);
+        root.Glob("../sibling/*.json").Select(f => f.FullName).Should().Equal(outside.FullName);
+        root.Glob("../**/*.json").Select(f => f.FullName).Should().BeEquivalentTo(inside.FullName, outside.FullName);
+    }
+
+    [Theory]
+    [InlineData("../*.json")]
+    [InlineData("../../*.json")]
+    [InlineData("../../**/*.json")]
+    public void Glob_ParentPatternsAtFileSystemRoot_MatchFilesInRoot(string pattern)
+    {
+        IDirectory root = Substitute.For<IDirectory>();
+        IFile file = Substitute.For<IFile>();
+        root.FullName.Returns(Path.GetPathRoot(_root.FullName)!);
+        root.Name.Returns(new DirectoryInfo(root.FullName).Name);
+        root.Parent.Returns((IDirectory?)null);
+        file.Name.Returns("inside.json");
+        root.EnumerateFiles("*", SearchOption.TopDirectoryOnly).Returns([file]);
+        root.GetFile(Arg.Any<string>()).Returns(file);
+
+        IEnumerable<IFile> matches = root.Glob(pattern);
+
+        matches.Should().Equal(file);
+    }
+
+    [Fact]
+    public void Glob_MatchesPathAndFileNamesCaseInsensitively()
+    {
+        IDirectory root = _fileSystem.GetDirectory(_root.FullName);
+        IDirectory source = root.GetDirectory("SRC");
+        source.Create();
+        IFile file = source.GetFile("app.JSON");
+        File.WriteAllText(file.FullName, "{}");
+
+        root.Glob("src/*.json").Select(f => f.FullName).Should().Equal(file.FullName);
+    }
+
+    [Fact]
+    public void Glob_MissingDirectory_Throws()
+    {
+        IDirectory missing = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "missing"));
+
+        ((Action)(() => missing.Glob("*.json").Count())).Should().Throw<DirectoryNotFoundException>();
+    }
 }

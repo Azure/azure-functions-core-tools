@@ -797,6 +797,8 @@ Azure.Functions.Cli.IO.FileSystemExtensions
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!)
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).CopyTo(string! destinationPath, bool overwrite = false) -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).FindFileUpward(string! relativePath) -> Azure.Functions.Cli.IO.IFile?
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).Glob(System.Collections.Generic.IEnumerable<string!>! include, System.Collections.Generic.IEnumerable<string!>? exclude = null) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).Glob(string! pattern) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).GetRelativePath(Azure.Functions.Cli.IO.IFileSystemEntry! entry) -> string!
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).IsEmpty() -> bool
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystemEntry!)
@@ -816,6 +818,8 @@ Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFi
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 static Azure.Functions.Cli.IO.FileSystemExtensions.CopyTo(this Azure.Functions.Cli.IO.IDirectory! directory, string! destinationPath, bool overwrite = false) -> Azure.Functions.Cli.IO.IDirectory!
 static Azure.Functions.Cli.IO.FileSystemExtensions.FindFileUpward(this Azure.Functions.Cli.IO.IDirectory! directory, string! relativePath) -> Azure.Functions.Cli.IO.IFile?
+static Azure.Functions.Cli.IO.FileSystemExtensions.Glob(this Azure.Functions.Cli.IO.IDirectory! directory, System.Collections.Generic.IEnumerable<string!>! include, System.Collections.Generic.IEnumerable<string!>? exclude = null) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
+static Azure.Functions.Cli.IO.FileSystemExtensions.Glob(this Azure.Functions.Cli.IO.IDirectory! directory, string! pattern) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
 static Azure.Functions.Cli.IO.FileSystemExtensions.GetRelativePath(this Azure.Functions.Cli.IO.IDirectory! directory, Azure.Functions.Cli.IO.IFileSystemEntry! entry) -> string!
 static Azure.Functions.Cli.IO.FileSystemExtensions.IsEmpty(this Azure.Functions.Cli.IO.IDirectory! directory) -> bool
 static Azure.Functions.Cli.IO.FileSystemExtensions.IsWithin(this Azure.Functions.Cli.IO.IFileSystemEntry! entry, Azure.Functions.Cli.IO.IDirectory! directory) -> bool

@@ -93,6 +93,7 @@ public sealed class SystemFileSystemTests : IDisposable
         sub.Name.Should().Be("sub");
         sub.Parent!.FullName.Should().Be(root.FullName);
         sub.Parent.FileSystem.Should().BeSameAs(_fileSystem);
+        sub.EnumerateFiles().Select(f => f.Name).Should().BeEquivalentTo("a.json", "b.txt");
         sub.EnumerateFiles("*.json").Select(f => f.Name).Should().Equal("a.json");
         root.EnumerateFiles("*", SearchOption.AllDirectories).Should().HaveCount(2)
             .And.OnlyContain(f => ReferenceEquals(f.FileSystem, _fileSystem));
@@ -105,6 +106,29 @@ public sealed class SystemFileSystemTests : IDisposable
 
         sub.Exists.Should().BeFalse();
         sub.Delete();
+    }
+
+    [Fact]
+    public void EnumerateFilesAndDirectories_FilterNamesWithOptionalRecursion()
+    {
+        IDirectory parent = _fileSystem.GetDirectory(_root.FullName);
+        using TempDirectory root = parent.CreateTempSubDirectory("enumerate-");
+        IDirectory directMatch = root.GetDirectory("a-cache");
+        IDirectory nestedMatch = root.GetDirectory(Path.Combine("other", "b-cache"));
+        directMatch.Create();
+        nestedMatch.Create();
+        IFile directFile = root.GetFile("first.json");
+        IFile nestedFile = nestedMatch.GetFile("nested.json");
+        File.WriteAllText(directFile.FullName, "{}");
+        File.WriteAllText(root.GetFile("notes.txt").FullName, "x");
+        File.WriteAllText(nestedFile.FullName, "{}");
+
+        root.EnumerateFiles("*.json").Select(f => f.FullName).Should().Equal(directFile.FullName);
+        root.EnumerateFiles("*.json", SearchOption.AllDirectories).Select(f => f.FullName).Should()
+            .BeEquivalentTo(directFile.FullName, nestedFile.FullName);
+        root.EnumerateDirectories("*-cache").Select(d => d.FullName).Should().Equal(directMatch.FullName);
+        root.EnumerateDirectories("*-cache", SearchOption.AllDirectories).Select(d => d.FullName).Should()
+            .BeEquivalentTo(directMatch.FullName, nestedMatch.FullName);
     }
 
     [Fact]

@@ -8,7 +8,7 @@ namespace Azure.Functions.Cli.IO;
 /// <summary>
 /// Extension methods for <see cref="IFile"/> and <see cref="IDirectory"/>.
 /// </summary>
-public static class FileSystemExtensions
+public static partial class FileSystemExtensions
 {
     extension(IFile file)
     {

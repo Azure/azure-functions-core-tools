@@ -14,18 +14,20 @@ public interface IDirectory : IFileSystemEntry
     public IDirectory? Parent { get; }
 
     /// <summary>
-    /// Gets the file at <paramref name="relativePath"/> under this directory. The file does not need to exist.
+    /// Gets the file at <paramref name="relativePath"/> resolved from this directory. The file does not need to exist.
+    /// Parent segments can resolve outside this directory, and rooted paths are resolved independently of it.
     /// </summary>
-    /// <param name="relativePath">A path relative to this directory.</param>
-    /// <returns>The file at the combined path.</returns>
+    /// <param name="relativePath">A path to combine with this directory.</param>
+    /// <returns>The file at the resolved path.</returns>
     /// <exception cref="ArgumentException"><paramref name="relativePath"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public IFile GetFile(string relativePath);
 
     /// <summary>
-    /// Gets the directory at <paramref name="relativePath"/> under this directory. The directory does not need to exist.
+    /// Gets the directory at <paramref name="relativePath"/> resolved from this directory. The directory does not need to exist.
+    /// Parent segments can resolve outside this directory, and rooted paths are resolved independently of it.
     /// </summary>
-    /// <param name="relativePath">A path relative to this directory.</param>
-    /// <returns>The directory at the combined path.</returns>
+    /// <param name="relativePath">A path to combine with this directory.</param>
+    /// <returns>The directory at the resolved path.</returns>
     /// <exception cref="ArgumentException"><paramref name="relativePath"/> is <see langword="null"/>, empty, or whitespace.</exception>
     public IDirectory GetDirectory(string relativePath);
 
@@ -66,7 +68,11 @@ public interface IDirectory : IFileSystemEntry
     /// <summary>
     /// Enumerates the files in the directory.
     /// </summary>
-    /// <param name="searchPattern">A wildcard pattern to match file names against.</param>
+    /// <remarks>
+    /// Uses .NET search patterns, with platform-dependent case sensitivity. Unlike glob patterns,
+    /// <c>**</c> does not enable recursive matching.
+    /// </remarks>
+    /// <param name="searchPattern">A search pattern using <c>*</c> and <c>?</c> to match file names.</param>
     /// <param name="searchOption">Whether to include subdirectories.</param>
     /// <returns>The matching files.</returns>
     /// <exception cref="DirectoryNotFoundException">The directory does not exist.</exception>
@@ -75,7 +81,11 @@ public interface IDirectory : IFileSystemEntry
     /// <summary>
     /// Enumerates the subdirectories of the directory.
     /// </summary>
-    /// <param name="searchPattern">A wildcard pattern to match directory names against.</param>
+    /// <remarks>
+    /// Uses .NET search patterns, with platform-dependent case sensitivity. Unlike glob patterns,
+    /// <c>**</c> does not enable recursive matching.
+    /// </remarks>
+    /// <param name="searchPattern">A search pattern using <c>*</c> and <c>?</c> to match directory names.</param>
     /// <param name="searchOption">Whether to include nested subdirectories.</param>
     /// <returns>The matching directories.</returns>
     /// <exception cref="DirectoryNotFoundException">The directory does not exist.</exception>
