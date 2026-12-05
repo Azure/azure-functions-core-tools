@@ -277,8 +277,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             cancellationToken.ThrowIfCancellationRequested();
             if (status != PostActionExecutionStatus.Success)
             {
-                WriteError(postActionError
-                    ?? $"Function '{name}' was created, but its post-creation actions did not complete.");
+                WriteError(postActionError ?? $"Function '{name}' was created, but its post-creation actions did not complete.");
                 if (postActionException is not null && IsVerbose(parseResult))
                 {
                     _interaction.WriteError(postActionException.ToString());
@@ -367,8 +366,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         if (matches is { Count: > 1 })
         {
             string ambiguous = string.Join(", ", matches.Select(template => template.Identity).Order(StringComparer.Ordinal));
-            WriteError($"Multiple function item templates match '{reference}': {ambiguous}. "
-                + "Specify a template identity instead.");
+            WriteError($"Multiple function item templates match '{reference}': {ambiguous}. " + "Specify a template identity instead.");
             return null;
         }
 
