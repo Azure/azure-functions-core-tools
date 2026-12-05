@@ -4082,7 +4082,7 @@ public class InitCommandTests : IAsyncLifetime
         public List<DirectoryInfo> AttributeRequests { get; } = [];
         public Func<CancellationToken, ValueTask<IReadOnlyDictionary<string, string>>>? AttributeSelector { get; set; }
 
-        public ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
+        public ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(
             DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();

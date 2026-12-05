@@ -49,8 +49,8 @@ In particular, `programmingModel`/`model2` are valid names and names differing o
 `2model`, `programming model`, `programming-model`, and `a:b` are invalid. String values `v4`, `3.11`, and `node-20`
 are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of `v4` restricts `V4`, showing both.
 
-`IProjectStack.GetProjectAttributesAsync` detects current facts from the target working directory, which may not
-exist yet. The default is empty. `TemplatedInitHandler` invokes it for every template run, including explicit
+`IProjectStack.ReadProjectAttributesAsync` reads facts only from existing project files in the target working
+directory, which may not exist yet. It has no side effects and never infers values from options, defaults, or language. The default is empty. `TemplatedInitHandler` invokes it for every template run, including explicit
 templates and adoption, validates the result, and captures an immutable snapshot before constraints or destination
 changes. Forced creation detects current attributes before cleanup. Configuration-only adoption skips detection.
 Only `ProjectAttributeResolutionException` is reported as a user-facing detection failure. Each future project

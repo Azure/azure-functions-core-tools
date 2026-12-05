@@ -259,7 +259,8 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 
 ## Step 3: Select init templates on IProjectStack
 
-Override `IProjectStack.GetProjectAttributesAsync` to detect attributes from the current project directory.
+Override `IProjectStack.ReadProjectAttributesAsync` to read attributes from the existing project files in the directory.
+Don't infer values from CLI options, defaults, or the selected language, and don't modify the directory.
 The CLI validates and snapshots them for constraints and bindings on every project template run, including
 explicit templates and adoption. The default returns no attributes. Omit uncertain facts, including those not
 yet established in an empty directory. Detection runs before forced cleanup, so templates can use facts from the

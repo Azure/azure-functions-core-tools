@@ -22,16 +22,20 @@ public interface IProjectStack
     public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Detects current project attributes for a template run. Omit facts that cannot be established from the project.
-    /// The CLI does not persist these values and requests them again for each template run.
+    /// Reads project attributes for a template run from the existing project files in the directory.
     /// </summary>
+    /// <remarks>
+    /// Implementations must not infer values from CLI options, defaults, or the selected language, must not modify
+    /// the directory, and must omit any attribute they cannot determine from the files. The CLI does not persist the
+    /// values and reads them again for each template run.
+    /// </remarks>
     /// <param name="projectDirectory">The target directory, which may not exist when creating a project.</param>
     /// <param name="cancellationToken">A token to cancel detection.</param>
     /// <exception cref="ArgumentNullException">The project directory is null.</exception>
     /// <exception cref="ProjectAttributeResolutionException">
     /// The project's current state prevents detection. The CLI shows the message to the user and stops the template run.
     /// </exception>
-    public ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
+    public ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(
         DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);

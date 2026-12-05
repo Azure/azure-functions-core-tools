@@ -17,7 +17,7 @@ internal partial class NodeProjectStack(StackDescriptor descriptor) : IProjectSt
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [JavaScript, TypeScript];
 
-    public virtual async ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
+    public virtual async ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(
         DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);

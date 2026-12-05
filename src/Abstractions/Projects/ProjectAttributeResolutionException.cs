@@ -7,7 +7,7 @@ namespace Azure.Functions.Cli.Projects;
 /// Reports an expected failure to detect project attributes, such as unreadable or malformed project files.
 /// </summary>
 /// <remarks>
-/// Workloads throw this from <see cref="IProjectStack.GetProjectAttributesAsync"/> so the CLI can report the failure
+/// Workloads throw this from <see cref="IProjectStack.ReadProjectAttributesAsync"/> so the CLI can report the failure
 /// without treating other exceptions as user errors.
 /// </remarks>
 public sealed class ProjectAttributeResolutionException : Exception

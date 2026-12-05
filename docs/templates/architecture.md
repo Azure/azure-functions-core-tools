@@ -192,7 +192,8 @@ A missing attribute produces `NotEvaluated` with the guidance
 Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
 **`--force` never bypasses a constraint.**
 
-`IProjectStack.GetProjectAttributesAsync` receives the target working directory and detects current project facts.
+`IProjectStack.ReadProjectAttributesAsync` receives the target working directory and reads facts only from its existing
+project files, without side effects. It never infers values from CLI options, defaults, or the selected language.
 Its default implementation returns no attributes. Each project template action calls it again, including explicit
 template selection and adoption templates, then validates and snapshots the result before evaluating constraints
 or changing the destination. Forced creation detects attributes before cleanup, so templates can make decisions from
@@ -223,7 +224,7 @@ Templates bind facts using native `host:` binding, for example:
 ```
 
 Host parameter names that start with `func:` match ignoring case, so a binding can name an attribute in any case.
-Java, Go, or PowerShell can opt in by implementing `GetProjectAttributesAsync` and adding template
+Java, Go, or PowerShell can opt in by implementing `ReadProjectAttributesAsync` and adding template
 constraints/bindings. No CLI stack table or new CLI code is required. Model selection is not introduced here:
 workload facts use canonical lowercase values such as `v4` and `v2`. Stacks should derive attributes from project
 files instead of persisting duplicate metadata that can become stale; a stack owns any persistence it chooses.
