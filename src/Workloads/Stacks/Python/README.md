@@ -17,6 +17,46 @@ func workload install python
 Preview. Creation selects `Azure.Functions.Cli.Python.Project.Python` from
 installed project templates. Adoption only persists CLI configuration.
 
+## Package managers
+
+`func init --stack python` creates a pip project by default. Pass
+`--package-manager uv` to generate `pyproject.toml` and `.python-version`
+and restore dependencies with `uv sync`. uv must already be installed.
+The template pins Python 3.13 by default; pass `--python-version 3.15` on
+Windows ARM64. These are template-owned options, not initializer options.
+
+`func run` (or `func start`) detects uv projects from `uv.lock` or `[tool.uv]`
+tables and syncs them before starting the host. `[tool.uv] managed = false`
+opts out; `poetry.lock` selects pip unless `uv.lock` also exists, and
+`[tool.uv.pip]` alone does not select uv. `uv run func run` is also supported.
+uv configuration and `UV_*` environment variables are honored, including
+`UV_PROJECT_ENVIRONMENT`; an unrelated activated environment is not used.
+
+After sync, func exports `requirements.txt` for pip-based builds without
+overwriting user-authored files. The export omits hashes and index URLs;
+configure trusted feeds and authentication separately for pip-based builds.
+If uv is unavailable, an existing `requirements.txt` permits a warned pip
+fallback; a failed sync never falls back. Missing pip can be bootstrapped only
+in a verified, non-symlink project-local `.venv`.
+
+Python versions are checked against the installed worker payload for the
+current platform, with a built-in fallback when the payload is unavailable.
+Non-root uv workspace members and unreadable manifests fail before host
+startup. Shared uv configuration such as `[[tool.uv.index]]` currently selects
+uv even for a requirements-managed project.
+
+The stack's `GetProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
+when project manifests or lock files establish the manager, and `uvWorkspace`
+as `member` for a non-root workspace app. Empty or nonexistent directories
+have no detected attributes; runtime preparation still defaults to pip.
+Template restore and host startup use the internal typed `PythonProjectAttributes`
+variant of this same live detection method. Its `ToEnumerable()` adapter supplies
+the template-facing attribute pairs through `IProjectStack`.
+
+`func run --offline` stops before uv sync or pip dependency installation.
+`func init --offline` controls workload resolution, not uv networking.
+Full pip template restore is tracked in [#6074](https://github.com/Azure/azure-functions-core-tools/issues/6074).
+
 ## Links
 
 - [Azure Functions CLI](https://github.com/Azure/azure-functions-core-tools)

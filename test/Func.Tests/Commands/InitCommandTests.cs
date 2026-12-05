@@ -1321,7 +1321,7 @@ public class InitCommandTests : IAsyncLifetime
         RuntimeWorkloadInfo powershell = TestWorkloads.CreateInfo("Azure.Functions.Cli.Workloads.PowerShell") with
         {
             Instance = new PowerShellWorkload(new StackDescriptor("powershell", "powershell", "PowerShell")),
-            TemplateRoot = Path.Combine(AppContext.BaseDirectory, "content", "templates"),
+            TemplateRoot = Path.Combine(AppContext.BaseDirectory, "test-templates", "powershell"),
         };
         IWorkloadProvider workloads = Substitute.For<IWorkloadProvider>();
         workloads.GetRuntimeWorkloads().Returns([powershell]);
