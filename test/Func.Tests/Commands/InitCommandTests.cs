@@ -4254,7 +4254,7 @@ public class InitCommandTests : IAsyncLifetime
         };
         RootCommand command = [CreateCommand([initializer])];
 
-        Func<Task> invoke = () => command.Parse(["init", root.Path, "--stack", "python"])
+        Func<Task> invoke = () => command.Parse(["init", "--output", root.Path, "--stack", "python"])
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
 
         await invoke.Should().ThrowAsync<IOException>().WithMessage("project data unreadable");
