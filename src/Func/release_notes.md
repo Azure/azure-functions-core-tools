@@ -2,6 +2,7 @@
 
 #### Changes
 
+- Make `func init --force` overwrite only template outputs instead of clearing the folder. Preserve unrelated files, environments, and readable CLI settings other than stack identity/language. Failed generation may leave template files partly replaced; diagnostics identify the failed file and explain how to retry. (#6022)
 - Show workload post-action status and output during template-based project initialization.
 - Add `func templates list [filter]` to show individual installed and workload-provided templates, with name/short-name filtering and `--format table` (default, also available as `default`) or `--format json` output. (#6106)
 - Require Python 3.10 or later for local Python projects; Python 3.9 is no longer supported.
