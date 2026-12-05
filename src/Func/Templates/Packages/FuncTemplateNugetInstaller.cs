@@ -1,7 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
+using IO = Azure.Functions.Cli.IO;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using NuGet.Packaging;
@@ -13,12 +14,12 @@ namespace Azure.Functions.Cli.Templates.Packages;
 /// Installs remote FuncTemplate packages through the shared catalog while the engine owns registration.
 /// </summary>
 internal sealed class FuncTemplateNugetInstaller(
-    IInstallerFactory factory, TemplateCatalog catalog, TemplatePackageVerifier verifier, IFileSystem fileSystem, string installPath)
+    IInstallerFactory factory, TemplateCatalog catalog, TemplatePackageVerifier verifier, IO.IFileSystem fileSystem, string installPath)
     : IInstaller, ISerializableInstaller
 {
     private readonly TemplateCatalog _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     private readonly TemplatePackageVerifier _verifier = verifier ?? throw new ArgumentNullException(nameof(verifier));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private readonly IO.IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly string _installPath = !string.IsNullOrWhiteSpace(installPath)
         ? installPath : throw new ArgumentException("Supply the managed packages directory.", nameof(installPath));
 
@@ -66,15 +67,14 @@ internal sealed class FuncTemplateNugetInstaller(
             await using Stream archive = await DownloadAsync(installRequest.PackageIdentifier, version, source, cancellationToken);
             await _verifier.VerifyAsync(archive, installRequest.PackageIdentifier, version, cancellationToken);
 
-            _fileSystem.CreateDirectory(_installPath);
-            using TempDirectory staging = _fileSystem.CreateTempDirectory(_installPath);
-            string stagedPath = Path.Combine(staging.Path, $"{installRequest.PackageIdentifier}.{version}.nupkg");
-            await _fileSystem.SaveStreamToFileAsync(stagedPath, archive, cancellationToken);
+            using TempDirectory staging = _fileSystem.GetDirectory(_installPath).CreateTempSubDirectory();
+            string stagedPath = Path.Combine(staging.FullName, $"{installRequest.PackageIdentifier}.{version}.nupkg");
+            await _fileSystem.GetFile(stagedPath).WriteAsync(archive, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             string path = GetPackagePath(installRequest.PackageIdentifier, version);
             // Replace orphaned files from interrupted installs, not registered packages.
-            _fileSystem.MoveFile(stagedPath, path, overwrite: true);
-            TemplateNuGetPackage package = new(this, provider, _fileSystem.GetFileInfo(path),
+            _fileSystem.GetFile(stagedPath).MoveTo(path, overwrite: true);
+            TemplateNuGetPackage package = new(this, provider, _fileSystem.GetFile(path),
                 installRequest.PackageIdentifier, version.ToNormalizedString(), source);
             return InstallResult.CreateSuccess(installRequest, package, []);
         }
@@ -99,7 +99,12 @@ internal sealed class FuncTemplateNugetInstaller(
         TemplateNuGetPackage package = RequirePackage(templatePackage);
         try
         {
-            _fileSystem.DeleteFile(package.MountPointUri);
+            if (_fileSystem.GetDirectory(package.MountPointUri).Exists)
+            {
+                throw new IOException($"A directory exists at '{package.MountPointUri}'.");
+            }
+
+            _fileSystem.GetFile(package.MountPointUri).Delete();
             return Task.FromResult(UninstallResult.CreateSuccess(package));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -180,8 +185,8 @@ internal sealed class FuncTemplateNugetInstaller(
             throw new ArgumentException("The managed template package has invalid installer, identity, version, or source data.", nameof(data));
         }
 
-        return new TemplateNuGetPackage(this, provider, _fileSystem.GetFileInfo(data.MountPointUri),
-            id, parsed.ToNormalizedString(), source);
+        return new TemplateNuGetPackage(this, provider, _fileSystem.GetFile(data.MountPointUri),
+            id, parsed.ToNormalizedString(), source, data.MountPointUri);
     }
 
     internal static void ValidateSource(string source)

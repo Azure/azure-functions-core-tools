@@ -13,6 +13,7 @@ using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using NSubstitute;
 using NuGet.Versioning;
+using CliIO = Azure.Functions.Cli.IO;
 
 using static Azure.Functions.Cli.Tests.Templates.Packages.TemplatePackageArchives;
 
@@ -23,7 +24,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     private const string Feed = "https://templates.test/v3/index.json";
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-template-installer-" + Guid.NewGuid().ToString("N"));
     private readonly ArchiveCatalog _catalog = new();
-    private readonly PhysicalFileSystem _fileSystem = new();
+    private readonly CliIO.SystemFileSystem _fileSystem = new();
     private readonly IWorkloadTemplateSource _workloads = Substitute.For<IWorkloadTemplateSource>();
     private readonly ServiceProvider _services;
     private readonly ITemplaterFactory _factory;
@@ -730,7 +731,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
     private ServiceProvider CreateServices(string home)
         => new ServiceCollection()
-            .AddSingleton<IFileSystem>(_fileSystem)
+            .AddSingleton<CliIO.IFileSystem>(_fileSystem)
             .AddSingleton(_workloads)
             .AddSingleton(new CliConfigurationPathsOptions(home))
             .AddSingleton(Substitute.For<IInteractionService>())

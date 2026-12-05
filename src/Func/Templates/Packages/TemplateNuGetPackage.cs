@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Microsoft.Extensions.FileProviders;
+using Azure.Functions.Cli.IO;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 
@@ -16,20 +16,19 @@ internal sealed class TemplateNuGetPackage : IManagedTemplatePackage
     internal const string PackageIdKey = "PackageId";
     internal const string VersionKey = "Version";
 
-    private readonly IFileInfo _fileInfo;
+    private readonly IFile _file;
 
     public TemplateNuGetPackage(
-        IInstaller installer, IManagedTemplatePackageProvider provider, IFileInfo fileInfo,
-        string packageId, string version, string source)
+        IInstaller installer, IManagedTemplatePackageProvider provider, IFile file,
+        string packageId, string version, string source, string? mountPointUri = null)
     {
         Installer = installer ?? throw new ArgumentNullException(nameof(installer));
         ManagedProvider = provider ?? throw new ArgumentNullException(nameof(provider));
-        _fileInfo = fileInfo ?? throw new ArgumentNullException(nameof(fileInfo));
+        _file = file ?? throw new ArgumentNullException(nameof(file));
         TemplateCatalog.ValidatePackageId(packageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         FuncTemplateNugetInstaller.ValidateSource(source);
-        MountPointUri = _fileInfo.PhysicalPath
-            ?? throw new ArgumentException("The template package must have a physical path.", nameof(fileInfo));
+        MountPointUri = mountPointUri ?? _file.FullName;
         ArgumentException.ThrowIfNullOrWhiteSpace(MountPointUri);
         Identifier = packageId;
         Version = version;
@@ -49,7 +48,7 @@ internal sealed class TemplateNuGetPackage : IManagedTemplatePackage
     public string MountPointUri { get; }
 
     /// <inheritdoc />
-    public DateTime LastChangeTime => _fileInfo.LastModified.UtcDateTime;
+    public DateTime LastChangeTime => _file.LastWriteTimeUtc;
 
     /// <inheritdoc />
     public string Identifier { get; }
@@ -63,7 +62,7 @@ internal sealed class TemplateNuGetPackage : IManagedTemplatePackage
     /// <inheritdoc />
     public bool IsLocalPackage => false;
 
-    internal bool Exists => _fileInfo.Exists;
+    internal bool Exists => _file.Exists;
 
     internal string Source { get; }
 
