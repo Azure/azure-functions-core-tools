@@ -9,7 +9,7 @@ namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
 /// The shared <c>[path]</c> argument used by every command that operates on
-/// a project directory (<c>func init</c>, <c>func new</c>, <c>func start</c>).
+/// a project directory (such as <c>func new</c> or <c>func start</c>).
 /// Binds directly to <see cref="WorkingDirectory"/> so the parser hands callers
 /// the same domain type that flows through to workloads.
 ///

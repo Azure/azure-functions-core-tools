@@ -92,6 +92,36 @@ public sealed class TemplaterTests : IDisposable
             $"{TemplateFixtures.InitProjectTemplateIdentity}.Alternative");
     }
 
+    [Theory]
+    [InlineData("func-tests-project", true)]
+    [InlineData("FUNC-TESTS-PROJECT", true)]
+    [InlineData("func-tests", false)]
+    [InlineData("func-tests-item", false)]
+    public async Task ListProjectTemplatesByNameAsync_MatchesExactShortNameAndProjectType(string name, bool matches)
+    {
+        string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
+        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        using Templater templater = CreateTemplater();
+
+        TemplateResolutionResult result = await templater.ListProjectTemplatesByNameAsync(name, CancellationToken.None);
+
+        string[] expected = matches ? [TemplateFixtures.ProjectTemplateIdentity] : [];
+        result.Templates.Select(template => template.Identity).Should().BeEquivalentTo(expected);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task ListProjectTemplatesByNameAsync_InvalidNameThrows(string? name)
+    {
+        using Templater templater = CreateTemplater();
+
+        Func<Task> act = () => templater.ListProjectTemplatesByNameAsync(name!, CancellationToken.None);
+
+        await act.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
+    }
+
     [Fact]
     public async Task ListProjectTemplatesAsync_KeepsEachCandidatesNativeMatchDetails()
     {

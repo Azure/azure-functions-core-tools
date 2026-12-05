@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using System.CommandLine.Parsing;
+using Azure.Functions.Cli.Common;
 
 namespace Azure.Functions.Cli.Commands.Templating;
 
@@ -10,15 +11,29 @@ namespace Azure.Functions.Cli.Commands.Templating;
 /// Base class for commands that accept options authored by an installed template.
 /// </summary>
 /// <remarks>
+/// The optional template name precedes template-authored options. The output directory defaults to the current directory.
 /// Template-authored options are only known after a template is selected, so unmatched tokens are not parse errors
 /// for these commands. The command binds the remaining tokens against the selected template and rejects leftovers.
 /// </remarks>
 internal abstract class TemplateCommand : FuncCliCommand
 {
+    public Argument<string?> TemplateArgument { get; } = new("template-name")
+    {
+        Description = "The short name of the template to use.",
+        // Keep unknown template options and their values together for the selected template.
+        Arity = ArgumentArity.ZeroOrMore,
+        CustomParser = ParseTemplateName,
+    };
+
+    public OutputOption OutputOption { get; } = new();
+
     protected TemplateCommand(string name, string description)
         : base(name, description)
     {
         TreatUnmatchedTokensAsErrors = false;
+        TemplateArgument.Validators.Add(ValidateTemplateArgument);
+        Arguments.Add(TemplateArgument);
+        Options.Add(OutputOption);
     }
 
     /// <summary>
@@ -80,6 +95,51 @@ internal abstract class TemplateCommand : FuncCliCommand
         return isBooleanOption
             ? $"Invalid value '{value.Value}' for option '{previous.Value}'. Expected 'true' or 'false'."
             : null;
+    }
+
+    internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
+    {
+        IReadOnlyList<Option> options = GetReservedOptions([]);
+        foreach (string token in originalTokens)
+        {
+            if (token == "--")
+            {
+                break;
+            }
+
+            int separator = token.IndexOfAny(['=', ':']);
+            if (separator < 0)
+            {
+                continue;
+            }
+
+            string name = token[..separator];
+            Option? option = options.FirstOrDefault(candidate => candidate.ValueType == typeof(bool)
+                && (candidate.Name == name || candidate.Aliases.Contains(name)));
+            if (option is not null && parseResult.GetResult(option) is not null
+                && !bool.TryParse(token.AsSpan(separator + 1), out _))
+            {
+                throw new CommandParsingException(
+                    $"Invalid value '{token[(separator + 1)..]}' for option '{name}'. Expected 'true' or 'false'.");
+            }
+        }
+    }
+
+    private static string? ParseTemplateName(ArgumentResult result)
+        => result.Tokens.Count == 0 || result.Tokens[0].Value.StartsWith('-')
+            ? null
+            : result.Tokens[0].Value;
+
+    private static void ValidateTemplateArgument(ArgumentResult result)
+    {
+        if (result.Tokens.Count > 0)
+        {
+            result.OnlyTake(result.Tokens[0].Value.StartsWith('-') ? 0 : 1);
+            if (result.Tokens.Count > 0 && string.IsNullOrWhiteSpace(result.Tokens[0].Value))
+            {
+                result.AddError("The template name cannot be empty.");
+            }
+        }
     }
 
     // Indexes into ParseResult.Tokens, in command-line order, of the tokens after this command that no option,

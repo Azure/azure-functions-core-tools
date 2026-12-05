@@ -16,12 +16,12 @@ using Azure.Functions.Cli.Workloads;
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// Initializes or adopts an Azure Functions project using stack-selected templates.
+/// Initializes or adopts an Azure Functions project using installed templates.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The command parses built-in options and the project path, then binds remaining tokens against the selected
-/// template. The project path precedes template options: <c>func init &lt;path&gt; [options]</c>.
+/// The command parses built-in options and an optional template name, then binds remaining tokens against the
+/// selected template. The template name precedes template options.
 /// </para>
 /// <para>
 /// <c>init</c> adopts a project with <c>host.json</c> but no CLI config, or fills in a missing language for a
@@ -83,7 +83,8 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             catalog,
             projectResolver,
             bundleSectionReader,
-            bundleScanner);
+            bundleScanner,
+            templaterFactory);
         _templatedInit = new TemplatedInitHandler(_workflow, templaterFactory);
 
         IReadOnlyList<IProjectStack> installed = stacks.ToList();
@@ -93,7 +94,6 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             "The programming language",
             installed.SelectMany(stack => stack.SupportedLanguages).Select(l => l.LanguageIdentifier));
 
-        AddPathArgument();
         Options.Add(StackOption);
         Options.Add(NameOption);
         Options.Add(LanguageOption);
@@ -103,7 +103,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
     }
 
     protected override string HelpFooterHint =>
-        "Specify the project path before template options: `func init <path> [template options]`. " +
+        "Specify the template name before template options: `func init [template-name] [template options]`. " +
         "Looking for more stacks? Run `func workload search --stack` to list installable stack workloads.";
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
@@ -129,7 +129,8 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     private InitRequest CreateRequest(ParseResult parseResult)
         => new(
-            parseResult.GetValue(PathArgument!)!,
+            parseResult.GetValue(OutputOption)!,
+            parseResult.GetValue(TemplateArgument),
             parseResult.GetValue(NameOption),
             parseResult.GetValue(StackOption),
             parseResult.GetValue(LanguageOption),

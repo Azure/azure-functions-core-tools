@@ -14,10 +14,10 @@ using Microsoft.TemplateEngine.Edge.Template;
 namespace Azure.Functions.Cli.Commands.Init;
 
 /// <summary>
-/// Executes stack-selected templates for project creation and adoption.
+/// Executes selected templates for project creation and adoption.
 /// </summary>
 /// <remarks>
-/// Project content and options after the project path are owned by the template.
+/// Project content and template-specific options are owned by the template.
 /// The stack and language are validated by <see cref="InitWorkflow.ResolveAsync"/> before this handler runs.
 /// </remarks>
 internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory)
@@ -36,7 +36,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         ArgumentNullException.ThrowIfNull(resolution);
 
         bool creating = resolution.Mode == InitMode.Create;
-        string? identity = await resolution.Stack.GetInitTemplateAsync(
+        string? identity = resolution.TemplateIdentity ?? await resolution.Stack.GetInitTemplateAsync(
             new ProjectInitContext(creating ? ProjectInitOperation.Create : ProjectInitOperation.Adopt,
                 resolution.Language, request.WorkingDirectory, request.ProjectName), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -117,6 +117,16 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         }
 
         FuncTemplateInfo template = matches[0];
+        if (request.TemplateName is { } templateName
+            && (!template.ShortNameList.Contains(templateName, StringComparer.OrdinalIgnoreCase)
+                || (template.TagsCollection.TryGetValue("stack", out string? templateStack)
+                    && !string.Equals(templateStack?.Trim(), stackId, StringComparison.OrdinalIgnoreCase))))
+        {
+            _workflow.Interaction.WriteError(
+                $"Project template '{templateName}' changed or is no longer compatible with stack '{stackId}'. Re-run 'func init'.");
+            return 1;
+        }
+
         IReadOnlyList<TemplateConstraintResult> results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
         TemplateConstraintResult[] failures = [.. results
             .Where(result => result.EvaluationStatus != TemplateConstraintResult.Status.Allowed)];

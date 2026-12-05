@@ -73,7 +73,7 @@ public class ForceConfirmationCancellationTests
             new InstalledProjectStackCatalog([stack]),
             TemplateFixtures.CreateTemplaterFactory(home),
             [stack]);
-        ParseResult parsed = command.Parse([directory, "--stack", "python", "--language", "python", "--force"]);
+        ParseResult parsed = command.Parse(["--output", directory, "--stack", "python", "--language", "python", "--force"]);
 
         await FluentActions.Awaiting(() => parsed.InvokeAsync(
                 new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token))

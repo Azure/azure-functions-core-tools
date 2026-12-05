@@ -4,14 +4,14 @@
 namespace Azure.Functions.Cli.Common;
 
 /// <summary>
-/// The directory a command operates from. Bound from the shared <c>[path]</c>
-/// argument so commands receive a directory explicitly, instead of reading
-/// <see cref="Directory.GetCurrentDirectory"/> after a hidden cwd mutation.
+/// The directory a command operates from, selected by its path argument or output option.
+/// Commands receive the directory explicitly instead of reading <see cref="Directory.GetCurrentDirectory"/>
+/// after a hidden cwd mutation.
 /// Stack-specific concepts (e.g. dotnet's <c>.csproj</c>) are
 /// not modelled here — workloads add their own options for those.
 /// </summary>
 /// <param name="Info">The directory.</param>
-/// <param name="WasExplicit">True when the user passed <c>[path]</c> on the command line; false when defaulted to the process cwd.</param>
+/// <param name="WasExplicit">True when the user supplied a directory on the command line; false when defaulted to the process cwd.</param>
 /// <param name="OriginalPath">The path string the user typed when <see cref="WasExplicit"/> is true; <c>null</c> when defaulted to cwd. Prefer this over <see cref="DirectoryInfo.FullName"/> in user-facing messages so errors echo what the user typed.</param>
 public sealed record WorkingDirectory(DirectoryInfo Info, bool WasExplicit, string? OriginalPath = null)
 {

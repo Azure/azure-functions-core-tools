@@ -78,9 +78,7 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         rootCommand = Parser.CreateCommand(host.Services);
         string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
 
-        // Disable POSIX bundling so single-dash typos like `-name` surface as unrecognized options.
-        var parserConfiguration = new ParserConfiguration { EnablePosixBundling = false };
-        commandParseResult = rootCommand.Parse(normalizedArgs, parserConfiguration);
+        commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
         allowAdvisories = !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
             && !SetupCommand.ShouldSuppressAdvisories(commandParseResult)
