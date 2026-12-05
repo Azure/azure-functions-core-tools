@@ -5,13 +5,15 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Text;
 using Azure.Functions.Cli.IO;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.IO;
 
 public sealed class ArchiveExtensionsTests : IDisposable
 {
-    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("func-archive-extensions-");
+    private readonly string _rootPath = Path.Combine(Path.GetTempPath(), $"func-archive-extensions-{Guid.NewGuid():N}");
+    private IDirectory? _physicalRoot;
 
     public enum ArchiveKind
     {
@@ -30,38 +32,38 @@ public sealed class ArchiveExtensionsTests : IDisposable
         { ArchiveKind.TarGz, false },
     };
 
-    public void Dispose() => _root.Delete(recursive: true);
+    public void Dispose() => _physicalRoot?.Delete(recursive: true);
 
     [Theory]
     [MemberData(nameof(AllArchives))]
-    public void ExtractToDirectory_ExtractsEntriesAndCreatesDestination(ArchiveKind kind, bool physical)
+    public async Task ExtractToDirectory_ExtractsEntriesAndCreatesDestination(ArchiveKind kind, bool physical)
     {
         IFileSystem fileSystem = CreateFileSystem(physical);
         IFile archive = WriteArchive(fileSystem, kind, ("empty/", null), ("nested/content.txt", "archive contents"));
-        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_root.FullName, "output"));
+        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_rootPath, "output"));
 
         Extract(kind, archive, directory);
 
         directory.GetDirectory("empty").Exists.Should().BeTrue();
-        File.ReadAllText(directory.GetFile("nested/content.txt").FullName).Should().Be("archive contents");
+        (await directory.GetFile("nested/content.txt").ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be("archive contents");
     }
 
     [Theory]
     [MemberData(nameof(AllArchives))]
-    public void ExtractToDirectory_OverwriteIsOptIn(ArchiveKind kind, bool physical)
+    public async Task ExtractToDirectory_OverwriteIsOptIn(ArchiveKind kind, bool physical)
     {
         IFileSystem fileSystem = CreateFileSystem(physical);
         IFile archive = WriteArchive(fileSystem, kind, ("nested/content.txt", "archive contents"));
-        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_root.FullName, "output"));
+        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_rootPath, "output"));
         IFile existing = directory.GetFile("nested/content.txt").EnsureDirectory();
-        File.WriteAllText(existing.FullName, "original");
+        await existing.WriteAllTextAsync("original", TestContext.Current.CancellationToken);
 
         ((Action)(() => Extract(kind, archive, directory))).Should().Throw<IOException>();
-        File.ReadAllText(existing.FullName).Should().Be("original");
+        (await existing.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be("original");
 
         Extract(kind, archive, directory, overwriteFiles: true);
 
-        File.ReadAllText(existing.FullName).Should().Be("archive contents");
+        (await existing.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be("archive contents");
     }
 
     [Theory]
@@ -70,17 +72,17 @@ public sealed class ArchiveExtensionsTests : IDisposable
     {
         IFileSystem fileSystem = CreateFileSystem(physical);
         IFile archive = WriteArchive(fileSystem, kind, ("../escaped.txt", "escaped"));
-        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_root.FullName, "output"));
+        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_rootPath, "output"));
 
         ((Action)(() => Extract(kind, archive, directory))).Should().Throw<IOException>();
 
-        File.Exists(Path.Combine(_root.FullName, "escaped.txt")).Should().BeFalse();
+        fileSystem.GetFile(Path.Combine(_rootPath, "escaped.txt")).Exists.Should().BeFalse();
     }
 
     [Theory]
     [InlineData(ArchiveKind.Tar)]
     [InlineData(ArchiveKind.TarGz)]
-    public void ExtractToDirectory_NonPhysicalTar_CopiesLinkTargets(ArchiveKind kind)
+    public async Task ExtractToDirectory_NonPhysicalTar_CopiesLinkTargets(ArchiveKind kind)
     {
         IFileSystem fileSystem = CreateFileSystem(physical: false);
         IFile archive = WriteTar(
@@ -91,31 +93,32 @@ public sealed class ArchiveExtensionsTests : IDisposable
             new PaxTarEntry(TarEntryType.SymbolicLink, "links/data") { LinkName = "../data" },
             CreateFileEntry("data/file.txt", "linked contents"),
             new PaxTarEntry(TarEntryType.HardLink, "data/hard.txt") { LinkName = "data/file.txt" });
-        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_root.FullName, "output"));
+        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_rootPath, "output"));
 
         TarFile.ExtractToDirectory(archive, directory);
 
-        File.ReadAllText(directory.GetFile("data/hard.txt").FullName).Should().Be("linked contents");
-        File.ReadAllText(directory.GetFile("links/forward.txt").FullName).Should().Be("linked contents");
-        File.ReadAllText(directory.GetFile("links/chained.txt").FullName).Should().Be("linked contents");
-        File.ReadAllText(directory.GetFile("links/data/file.txt").FullName).Should().Be("linked contents");
-        File.GetAttributes(directory.GetFile("links/forward.txt").FullName).Should().NotHaveFlag(FileAttributes.ReparsePoint);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        (await directory.GetFile("data/hard.txt").ReadAllTextAsync(cancellationToken)).Should().Be("linked contents");
+        (await directory.GetFile("links/forward.txt").ReadAllTextAsync(cancellationToken)).Should().Be("linked contents");
+        (await directory.GetFile("links/chained.txt").ReadAllTextAsync(cancellationToken)).Should().Be("linked contents");
+        (await directory.GetFile("links/data/file.txt").ReadAllTextAsync(cancellationToken)).Should().Be("linked contents");
+        directory.GetFile("links/forward.txt").Attributes.Should().NotHaveFlag(FileAttributes.ReparsePoint);
     }
 
     [Theory]
     [InlineData("../outside.txt")]
     [InlineData("missing.txt")]
     [InlineData("loop.txt")]
-    public void ExtractToDirectory_NonPhysicalTar_InvalidSymbolicLinkTarget_Throws(string target)
+    public async Task ExtractToDirectory_NonPhysicalTar_InvalidSymbolicLinkTarget_Throws(string target)
     {
         IFileSystem fileSystem = CreateFileSystem(physical: false);
-        File.WriteAllText(Path.Combine(_root.FullName, "outside.txt"), "outside");
+        await fileSystem.GetFile(Path.Combine(_rootPath, "outside.txt")).WriteAllTextAsync("outside", TestContext.Current.CancellationToken);
         IFile archive = WriteTar(
             fileSystem,
             ArchiveKind.Tar,
             new PaxTarEntry(TarEntryType.SymbolicLink, "link.txt") { LinkName = target },
             new PaxTarEntry(TarEntryType.SymbolicLink, "loop.txt") { LinkName = "link.txt" });
-        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_root.FullName, "output"));
+        IDirectory directory = fileSystem.GetDirectory(Path.Combine(_rootPath, "output"));
 
         ((Action)(() => TarFile.ExtractToDirectory(archive, directory))).Should().Throw<IOException>();
 
@@ -151,7 +154,18 @@ public sealed class ArchiveExtensionsTests : IDisposable
         directory.DidNotReceive().Create();
     }
 
-    private static IFileSystem CreateFileSystem(bool physical) => physical ? new SystemFileSystem() : new ForwardingFileSystem();
+    private IFileSystem CreateFileSystem(bool physical)
+    {
+        IFileSystem fileSystem = physical ? new SystemFileSystem() : new InMemoryFileSystem();
+        IDirectory root = fileSystem.GetDirectory(_rootPath);
+        root.Create();
+        if (physical)
+        {
+            _physicalRoot = root;
+        }
+
+        return fileSystem;
+    }
 
     private static void Extract(ArchiveKind kind, IFile file, IDirectory directory, bool overwriteFiles = false)
     {
@@ -180,7 +194,7 @@ public sealed class ArchiveExtensionsTests : IDisposable
                     : CreateFileEntry(entry.Name, entry.Contents))]);
         }
 
-        IFile file = fileSystem.GetFile(Path.Combine(_root.FullName, "archive.zip"));
+        IFile file = fileSystem.GetFile(Path.Combine(_rootPath, "archive.zip"));
         using Stream output = file.Create();
         using ZipArchive archive = new(output, ZipArchiveMode.Create);
         foreach ((string name, string? contents) in entries)
@@ -198,7 +212,7 @@ public sealed class ArchiveExtensionsTests : IDisposable
 
     private IFile WriteTar(IFileSystem fileSystem, ArchiveKind kind, params TarEntry[] entries)
     {
-        IFile file = fileSystem.GetFile(Path.Combine(_root.FullName, kind == ArchiveKind.TarGz ? "archive.tar.gz" : "archive.tar"));
+        IFile file = fileSystem.GetFile(Path.Combine(_rootPath, kind == ArchiveKind.TarGz ? "archive.tar.gz" : "archive.tar"));
         using Stream output = file.Create();
         using Stream compressed = kind == ArchiveKind.TarGz ? new GZipStream(output, CompressionLevel.Fastest) : output;
         using TarWriter writer = new(compressed);

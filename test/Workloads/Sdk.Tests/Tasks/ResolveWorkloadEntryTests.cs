@@ -1,9 +1,9 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Workloads.Sdk.Tests;
 using Microsoft.Build.Framework;
 using NSubstitute;
+using SdkTestHelpers = Azure.Functions.Cli.Workloads.Sdk.Tests.TestHelpers;
 
 namespace Azure.Functions.Cli.Workloads.Sdk.Tasks.Tests;
 
@@ -12,7 +12,7 @@ public class ResolveWorkloadEntryTests
     [Fact]
     public void ScanWorkloadEntry_Success()
     {
-        string assemblyPath = TestHelpers.GetProjectAssemblyPath("Workloads.DotNet");
+        string assemblyPath = SdkTestHelpers.GetProjectAssemblyPath("Workloads.DotNet");
         ResolveWorkloadEntry resolveWorkloadEntry = new()
         {
             BuildEngine = Substitute.For<IBuildEngine>(),
