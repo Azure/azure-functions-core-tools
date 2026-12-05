@@ -77,7 +77,7 @@ func <command> [arguments] [options]
 | Command | Description |
 |---------|-------------|
 | `func init [template-name] [--output <path>]` | Initialize a new Azure Functions project |
-| `func new [path]` | Function scaffolding is temporarily unavailable |
+| `func new [template] [--output <path>]` | Add a function to an existing Functions project |
 | `func run [path]` | Start the Functions host locally (alias: `func start`) |
 | `func workload install <id>` | Install a language workload |
 | `func workload list` | List installed workloads |
@@ -98,9 +98,12 @@ clipboard behavior, and terminal compatibility.
 
 ## Architecture
 
-The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`. Command integration for `func new` is still in progress.
+The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`.
+`func new` filters installed item templates by the project's effective language, binds template options, and uses native
+preflight before adding files.
 
-Currently, `func new` reports scaffolding and `--list` temporarily unavailable and returns exit code 1 without modifying the target directory. The command skips first-run setup, so this error is returned without running setup.
+`func new --list` remains unavailable. `func new` skips first-run setup and fails without modifying a directory that is
+not a recognized Functions project.
 
 `func init`, setup, and Functions runtime execution remain available.
 

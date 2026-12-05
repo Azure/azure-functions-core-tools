@@ -4,6 +4,7 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Commands.Templating;
 
@@ -27,12 +28,21 @@ internal abstract class TemplateCommand : FuncCliCommand
 
     public OutputOption OutputOption { get; } = new();
 
-    protected TemplateCommand(string name, string description)
+    /// <summary>
+    /// Creates the command with <see cref="OutputOption"/>. A command that declares its own template argument passes
+    /// <see langword="false"/> for <paramref name="addTemplateNameArgument"/>, so it has no
+    /// <see cref="TemplateArgument"/>.
+    /// </summary>
+    protected TemplateCommand(string name, string description, bool addTemplateNameArgument = true)
         : base(name, description)
     {
         TreatUnmatchedTokensAsErrors = false;
-        TemplateArgument.Validators.Add(ValidateTemplateArgument);
-        Arguments.Add(TemplateArgument);
+        if (addTemplateNameArgument)
+        {
+            TemplateArgument.Validators.Add(ValidateTemplateArgument);
+            Arguments.Add(TemplateArgument);
+        }
+
         Options.Add(OutputOption);
     }
 
@@ -65,7 +75,7 @@ internal abstract class TemplateCommand : FuncCliCommand
     }
 
     /// <summary>
-    /// Returns a diagnostic when the first token the parse left unconsumed is a value System.CommandLine rejected for
+    /// Returns a diagnostic when a token the parse left unconsumed is a value System.CommandLine rejected for
     /// the Boolean option immediately before it, such as <c>--flag=value</c>; otherwise <see langword="null"/>.
     /// </summary>
     /// <param name="parseResult">The parse result for a command whose options include the Boolean option.</param>
@@ -73,28 +83,25 @@ internal abstract class TemplateCommand : FuncCliCommand
     {
         ArgumentNullException.ThrowIfNull(parseResult);
 
-        // A Boolean option consumes the following argument token only when it parses as a Boolean, so a rejected
-        // value is the first unconsumed token and directly follows the option's identifier token.
-        int index = GetUnconsumedTokenIndexes(parseResult, []).FirstOrDefault(-1);
-        if (index <= 0)
+        // Template-owned tokens can precede the rejected value; inspect it before stripping built-in options.
+        foreach (int index in GetUnconsumedTokenIndexes(parseResult, []))
         {
-            return null;
+            if (index == 0)
+            {
+                continue;
+            }
+
+            Token value = parseResult.Tokens[index];
+            Token previous = parseResult.Tokens[index - 1];
+            if (value.Type == TokenType.Argument && !value.Value.StartsWith('-') && previous.Type == TokenType.Option
+                && parseResult.CommandResult.Command.Options.Any(option => option.ValueType == typeof(bool)
+                    && (option.Name == previous.Value || option.Aliases.Contains(previous.Value))))
+            {
+                return $"Invalid value '{value.Value}' for option '{previous.Value}'. Expected 'true' or 'false'.";
+            }
         }
 
-        Token value = parseResult.Tokens[index];
-        Token previous = parseResult.Tokens[index - 1];
-        if (value.Type != TokenType.Argument || value.Value.StartsWith('-') || previous.Type != TokenType.Option)
-        {
-            return null;
-        }
-
-        bool isBooleanOption = parseResult.CommandResult.Command.Options.Any(option =>
-            option.ValueType == typeof(bool)
-            && (string.Equals(option.Name, previous.Value, StringComparison.Ordinal)
-                || option.Aliases.Contains(previous.Value)));
-        return isBooleanOption
-            ? $"Invalid value '{value.Value}' for option '{previous.Value}'. Expected 'true' or 'false'."
-            : null;
+        return null;
     }
 
     internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
@@ -190,6 +197,21 @@ internal abstract class TemplateCommand : FuncCliCommand
             .Where(index => parseResult.Tokens[index] is var token
                 && !consumed.Contains(token)
                 && !(token.Type == TokenType.Option && consumedOptionNames.Contains(token.Value)));
+    }
+
+    /// <summary>
+    /// Creates the <c>--allow-scripts</c> option that sets the consent policy for template 'Run script' post actions.
+    /// </summary>
+    protected static Option<AllowRunScripts?> CreateAllowScriptsOption()
+    {
+        Option<AllowRunScripts?> option = new("--allow-scripts")
+        {
+            Description = "Allow template scripts: yes runs without asking, no skips, prompt asks before each script. " +
+                "Defaults to prompt on interactive consoles and no otherwise.",
+            HelpName = "yes|no|prompt",
+        };
+        option.AcceptOnlyFromAmong("yes", "no", "prompt");
+        return option;
     }
 
     /// <summary>

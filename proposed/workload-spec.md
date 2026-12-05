@@ -279,7 +279,7 @@ have left old versions on disk.
   If no stack can be resolved, `func new` lists templates from every
   installed workload and prompts the user (or errors in non-interactive
   mode) to disambiguate via `--stack`.
-- `func new --template <name> --name <fn>` materializes the template
+- `func new <name> --name <fn>` materializes the template
   identified by name. If multiple workloads expose the same template name,
   the Func CLI disambiguates by `--stack` or via an error listing the
   conflicts.

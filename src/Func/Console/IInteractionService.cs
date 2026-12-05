@@ -33,6 +33,11 @@ internal interface IInteractionService
     public bool IsInteractive { get; }
 
     /// <summary>
+    /// True when stdout is reserved for a machine-readable result, so text output goes to stderr.
+    /// </summary>
+    public bool IsStandardOutputReserved => false;
+
+    /// <summary>
     /// Checks full-screen capability without acquiring terminal ownership.
     /// </summary>
     public bool CanUseFullScreen(ITerminalSessionFactory factory) => false;
