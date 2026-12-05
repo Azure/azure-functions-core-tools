@@ -29,7 +29,6 @@ internal sealed class DemoStartInitializationRunner(
     IFunctionsWorkerResolverFactory workerResolverFactory,
     IFunctionsWorkerInstaller workerInstaller,
     IWorkloadInstaller workloadInstaller,
-    IInteractionService interaction,
     ILocalSettingsProvider localSettingsProvider,
     IHostProcessRunner hostProcessRunner,
     IProcessEnvironment processEnvironment,
@@ -60,8 +59,6 @@ internal sealed class DemoStartInitializationRunner(
 
     private readonly IWorkloadInstaller _workloadInstaller = workloadInstaller
         ?? throw new ArgumentNullException(nameof(workloadInstaller));
-
-    private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
 
     private readonly ILocalSettingsProvider _localSettingsProvider = localSettingsProvider
         ?? throw new ArgumentNullException(nameof(localSettingsProvider));
@@ -131,7 +128,7 @@ internal sealed class DemoStartInitializationRunner(
                 _bundleResolver,
                 _bundleSectionReader,
                 _loggerFactory.CreateLogger<ValidateExtensionBundleInitializationStep>()),
-            new PrepareProjectHostRunInitializationStep(_localSettingsProvider, _processEnvironment, _interaction),
+            new PrepareProjectHostRunInitializationStep(_localSettingsProvider, _processEnvironment),
             new EnsureAzuriteInitializationStep(_managedAzuriteOrchestrator, _processEnvironment),
             new StartHostInitializationStep(_hostProcessRunner, _time),
         ];
