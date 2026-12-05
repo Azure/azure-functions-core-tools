@@ -1,7 +1,7 @@
 # Template Package Management
 
 **Status:** Search, install, uninstall, list, and update are implemented in CLI v5. Search
-needs an explicitly configured index URL until the Functions template index is
+uses a temporary repository-hosted index until the Functions template index is
 published. Acceptance criteria describe behavior to validate, not a claim of
 release qualification on every platform.
 
@@ -67,12 +67,31 @@ validates the acquired package rather than trusting search metadata.
 
 ### Index endpoint
 
-There is no built-in index URL yet. Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
-to an absolute HTTP(S) URL; this variable is independent of the install feed.
-Without it, search fails with configuration guidance instead of returning an
-empty result. URLs with userinfo or a fragment are rejected without echoing the
-value. Query strings, such as SAS tokens, are sent but omitted from messages.
-The index is downloaded on every search, with no local cache.
+Until the Functions template index is published to the CDN, search defaults to a
+temporary index checked into this repository,
+`https://raw.githubusercontent.com/Azure/azure-functions-core-tools/vnext/eng/templates/search-index.json`.
+Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` to an absolute HTTP(S) URL to use a
+different index; this variable is independent of the install feed. A blank
+value uses the default. URLs with userinfo or a fragment are rejected without
+echoing the value. Query strings, such as SAS tokens, are sent but omitted from
+messages. The index is downloaded on every search, with no local cache; GitHub
+may serve the raw file up to a few minutes stale.
+
+The temporary index lists the FuncTemplate packages on the public pre-release
+feed, `https://pkgs.dev.azure.com/azfunc/public/_packaging/pre-release/nuget/v3/index.json`,
+which is not the default install feed. Install them with
+`--source <feed>` or `FUNC_CLI_TEMPLATES_SOURCE`. Regenerate the index after
+packages are published:
+
+```bash
+pwsh ./eng/scripts/generate-template-search-index.ps1 [-Source <v3-feed-url>]
+```
+
+The script keeps the latest listed stable version of each package whose nuspec
+package types are exactly `FuncTemplate`, the rule install enforces, and writes
+one entry per template that is not hidden by `func.host.json`. It fills
+`Stacks` from the template's `tags.stack`; the CDN index producer is expected
+to do the same, because search does not read stacks from tags.
 
 ### Index format
 

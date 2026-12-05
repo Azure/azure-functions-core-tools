@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Text;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Tests.Update;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -242,6 +243,21 @@ public sealed class TemplateSearchTests
 
         await act.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
         handler.LastRequest.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(null, TemplateSearchOptionsSetup.DefaultIndexUrl)]
+    [InlineData("  ", TemplateSearchOptionsSetup.DefaultIndexUrl)]
+    [InlineData(IndexUrl, IndexUrl)]
+    public void Options_UseEnvironmentIndexUrlOrDefault(string? configured, string expected)
+    {
+        var environment = Substitute.For<IProcessEnvironment>();
+        environment.Get(TemplateSearchOptionsSetup.IndexUrlEnvironmentVariable).Returns(configured);
+        var options = new TemplateSearchOptions();
+
+        new TemplateSearchOptionsSetup(environment).Configure(options);
+
+        options.IndexUrl.Should().Be(expected);
     }
 
     [Theory]
