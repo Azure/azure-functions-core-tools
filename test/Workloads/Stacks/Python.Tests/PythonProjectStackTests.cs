@@ -9,20 +9,20 @@ namespace Azure.Functions.Cli.Workloads.Python.Tests;
 public class PythonProjectStackTests
 {
     [Fact]
-    public async Task GetProjectAttributesAsync_DefaultReturnsNoFactsAndValidatesInputs()
+    public async Task ReadProjectAttributesAsync_DefaultReturnsNoFactsAndValidatesInputs()
     {
         IProjectStack stack = PythonWorkloadTests.Stack;
         DirectoryInfo directory = new(Path.Combine(Path.GetTempPath(), "unused-project"));
 
-        IEnumerable<KeyValuePair<string, string>> attributes = await stack.GetProjectAttributesAsync(
+        IEnumerable<KeyValuePair<string, string>> attributes = await stack.ReadProjectAttributesAsync(
             directory, TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
-        await Assert.ThrowsAsync<ArgumentNullException>(() => stack.GetProjectAttributesAsync(
+        await Assert.ThrowsAsync<ArgumentNullException>(() => stack.ReadProjectAttributesAsync(
             null!, TestContext.Current.CancellationToken).AsTask());
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
-        await Assert.ThrowsAsync<OperationCanceledException>(() => stack.GetProjectAttributesAsync(directory, cancellation.Token).AsTask());
+        await Assert.ThrowsAsync<OperationCanceledException>(() => stack.ReadProjectAttributesAsync(directory, cancellation.Token).AsTask());
     }
 
     [Fact]

@@ -245,7 +245,7 @@ Azure.Functions.Cli.Projects.IHostOutputInterceptor.TryIntercept(string! line) -
 Azure.Functions.Cli.Projects.IProjectStack
 Azure.Functions.Cli.Projects.IProjectStack.Descriptor.get -> Azure.Functions.Cli.Projects.StackDescriptor!
 Azure.Functions.Cli.Projects.IProjectStack.GetInitTemplateAsync(Azure.Functions.Cli.Projects.ProjectInitContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
-Azure.Functions.Cli.Projects.IProjectStack.GetProjectAttributesAsync(System.IO.DirectoryInfo! projectDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>!>
+Azure.Functions.Cli.Projects.IProjectStack.ReadProjectAttributesAsync(System.IO.DirectoryInfo! projectDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>!>
 Azure.Functions.Cli.Projects.IProjectStack.SupportedLanguages.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Projects.LanguageDescriptor!>!
 Azure.Functions.Cli.Projects.IStartHostOptionContributor
 Azure.Functions.Cli.Projects.IStartHostOptionContributor.Configure(System.CommandLine.ParseResult! parseResult) -> Azure.Functions.Cli.Projects.StartHostConfiguration!
@@ -756,3 +756,6 @@ virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.EqualityCont
 virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult? other) -> bool
 virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
 Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.RegisterReferenceHandlers(params (string! ReferenceType, Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference!>.ReferenceHandler! Handler)[]! handlers) -> void
+Azure.Functions.Cli.Projects.ProjectAttributeResolutionException
+Azure.Functions.Cli.Projects.ProjectAttributeResolutionException.ProjectAttributeResolutionException(string! message) -> void
+Azure.Functions.Cli.Projects.ProjectAttributeResolutionException.ProjectAttributeResolutionException(string! message, System.Exception? innerException) -> void
