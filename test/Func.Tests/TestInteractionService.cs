@@ -148,7 +148,7 @@ internal class TestInteractionService : IInteractionService
         return Task.FromResult(choiceList.FirstOrDefault() ?? string.Empty);
     }
 
-    public Task<T> PromptForSelectionAsync<T>(string title, IEnumerable<T> choices, Func<T, string> display, CancellationToken cancellationToken = default) where T : notnull
+    public virtual Task<T> PromptForSelectionAsync<T>(string title, IEnumerable<T> choices, Func<T, string> display, CancellationToken cancellationToken = default) where T : notnull
     {
         cancellationToken.ThrowIfCancellationRequested();
         List<T> values = [.. choices];

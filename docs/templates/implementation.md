@@ -31,8 +31,9 @@ The current CLI includes:
   preflight, creates the item, and dispatches merged post actions in plain and JSON modes. It validates `--format`
   before writes. JSON includes `success`, `exit_code`, `error` on failure, template/name/language/output-path metadata,
   `files`, and one overall `post_action_status` (`success`, `failure`, or `cancelled`), using snake_case keys and
-  lowercase status values like `func setup`; failed, unsupported, or throwing actions retain the created files in the
-  result. `--list` reports unavailable before the initialization check. The first-run coordinator skips `func new`.
+  lowercase status values like `func setup`; failed or unsupported actions retain the created files in the result, a
+  declined script does not fail the command (as in `func init`), and unexpected exceptions propagate. `--list` reports
+  unavailable before the initialization check. The first-run coordinator skips `func new`.
 - `FirstRunCoordinator`: for eligible commands, setup can complete before the handler and ask the user to rerun. `func new` skips first-run setup.
 - Workload template roots: a workload can declare an optional `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, the loader resolves it for active runtime workloads, and `WorkloadTemplatePackageProviderFactory` exposes the roots to the engine as read-only template packages. The .NET, Go, Node.js, and Python workloads package their project, HTTP trigger, and Timer trigger templates under `content/templates` and declare that directory as `templateRoot`. The .NET workload includes C# and F# project and trigger templates. Both .NET HTTP trigger templates declare an `AuthorizationLevel` parameter (`Anonymous`, `Function`, or `Admin`; default `Function`) with `--auth-level` and `-a` host aliases. Installs that predate `templateRoot` persistence need a reinstall.
 - Test-only local template installation in isolated hives.
@@ -132,7 +133,7 @@ This order is a delivery plan, not a mandate for a large framework or a complete
 ### `func new` post-action follow-ups
 
 - **Per-action results (#6002/#6008):** once the dispatcher returns individual results, include each action's outcome
-  in JSON and identify the action that failed or threw.
+  in JSON and identify the action that failed.
 
 ## Stack template selection
 
