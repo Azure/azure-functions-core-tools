@@ -87,9 +87,10 @@ stack IDs or attribute meanings. `--model` is not added.
 Both Node Timer item templates require `programmingModel: "v4"`. Their constraints use the facts from
 `NodeProjectStack.ReadProjectAttributesAsync`.
 
-`PythonProjectStack.GetProjectAttributesAsync` detects `programmingModel: "v2"` for existing projects.
+`PythonProjectStack.ReadProjectAttributesAsync` detects `programmingModel: "v2"` for existing projects.
 Detection requires `function_app.py`, and no `function.json` in the project folder or its immediate subfolders; linked folders are skipped.
-Missing, unreadable or uncertain evidence leaves the attribute out. Facts are detected again for each template run
+Missing or uncertain evidence leaves the attribute out; expected read failures throw `ProjectAttributeResolutionException`.
+Facts are detected again for each template run
 and are never saved to `.func/config.json`. The Python Timer template requires v2 without an interpreter-version constraint.
 
 The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter;

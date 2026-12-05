@@ -15,20 +15,22 @@ internal class PythonProjectStack(StackDescriptor descriptor) : IProjectStack
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("python", "Python", "py")];
 
-    public ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
-        DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
+    public ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            return new(HasV2EntryPoint(projectDirectory, cancellationToken)
-                ? _v2Attributes : ReadOnlyDictionary<string, string>.Empty);
+            return new(HasV2EntryPoint(projectDirectory, cancellationToken) ? _v2Attributes : ReadOnlyDictionary<string, string>.Empty);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // A missing entry point or project directory cannot establish the programming model.
+            return new(ReadOnlyDictionary<string, string>.Empty);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Unreadable evidence cannot establish a model; constraints must treat it as unknown.
-            return new(ReadOnlyDictionary<string, string>.Empty);
+            throw new ProjectAttributeResolutionException($"Couldn't read Python project attributes in '{projectDirectory.FullName}': {ex.Message}", ex);
         }
     }
 
