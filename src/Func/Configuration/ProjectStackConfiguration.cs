@@ -39,25 +39,63 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
 
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
         CancellationToken cancellationToken)
-        => CreateAsync(projectDirectory, stack, language, overwrite: false, cancellationToken);
+        => WriteAsync(projectDirectory, stack, language, overwrite: false, cancellationToken);
 
-    public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, bool overwrite,
+    public Task<string?> UpdateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
+        CancellationToken cancellationToken)
+        => WriteAsync(projectDirectory, stack, language, overwrite: true, cancellationToken);
+
+    private async Task<string?> WriteAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, bool overwrite,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
         cancellationToken.ThrowIfCancellationRequested();
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
-        JsonObject section = new() { [CliConfigurationNames.StackRuntimeKey] = stack.Descriptor.Identifier };
+        string? languageIdentifier = null;
         if (language is not null)
         {
             LanguageDescriptor supported = GetDeclaredLanguage(stack, language);
             if (stack.SupportedLanguages.Count > 1)
             {
-                section[CliConfigurationNames.StackLanguageKey] = supported.LanguageIdentifier;
+                languageIdentifier = supported.LanguageIdentifier;
             }
         }
 
-        JsonObject root = new() { [CliConfigurationNames.StackSectionName] = section };
+        JsonObject root = [];
+        JsonObject section = [];
+        string? readFailure = null;
+        if (overwrite)
+        {
+            try
+            {
+                root = ReadRoot(projectDirectory) ?? [];
+                section = TryGetProperty(root, CliConfigurationNames.StackSectionName, out JsonNode? node)
+                    && node is JsonObject existing ? existing : [];
+            }
+            catch (ProjectStackConfigurationException ex)
+            {
+                // Forced recovery is explicit; return the reason so the command reports the replacement.
+                readFailure = ex.InnerException?.Message ?? ex.Message;
+                root = [];
+                section = [];
+            }
+        }
+
+        SetProperty(section, CliConfigurationNames.StackRuntimeKey, JsonValue.Create(stack.Descriptor.Identifier));
+        if (languageIdentifier is not null)
+        {
+            SetProperty(section, CliConfigurationNames.StackLanguageKey, JsonValue.Create(languageIdentifier));
+        }
+        else
+        {
+            string? languageKey = section.Select(property => property.Key)
+                .FirstOrDefault(key => key.Equals(CliConfigurationNames.StackLanguageKey, StringComparison.OrdinalIgnoreCase));
+            if (languageKey is not null)
+            {
+                section.Remove(languageKey);
+            }
+        }
+        SetProperty(root, CliConfigurationNames.StackSectionName, section);
 
         // Without force, never replace a config created by another invocation after our initial read.
         string staging = $"{path}.{Guid.NewGuid():N}";
@@ -74,6 +112,8 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
         {
             await _fileSystem.DeleteFileIfExistsAsync(staging);
         }
+
+        return readFailure;
     }
 
     public async Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,

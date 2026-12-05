@@ -1458,7 +1458,7 @@ public class InitCommandTests : IAsyncLifetime
             AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
             _interaction.Lines.Should().Contain(
                 "ERROR: Cannot initialize the project because these files already exist: ./Http.txt. "
-                + "Use --force to replace only the files written by the template and CLI configuration.");
+                + "Use --force to replace the files this template creates and the stack settings in CLI configuration.");
             // Call 1 is the preflight dry run; the sentinel appears during call 2, before creation writes files.
             source.CallCount.Should().Be(2);
         }
@@ -1496,7 +1496,10 @@ public class InitCommandTests : IAsyncLifetime
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, $"original {relativePath}");
             }
-            File.WriteAllText(Path.Combine(output, ".func", "config.json"), """{"stack":{"runtime":"old"}}""");
+            string configPath = Path.Combine(output, ".func", "config.json");
+            File.WriteAllText(configPath, """
+                {"stack":{"runtime":"old","Language":"old-language","custom":"keep"},"profiles":["dev"],"defaultProfile":"dev","custom":{"keep":true}}
+                """);
             Dictionary<string, byte[]> before = SnapshotTree(output);
             FakeProjectStack selectedStack = new("python", [_python]);
 
@@ -1517,6 +1520,12 @@ public class InitCommandTests : IAsyncLifetime
                     before[relativePath], $"{relativePath} is not written by the template");
             }
             AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
+            using var config = JsonDocument.Parse(File.ReadAllText(configPath));
+            config.RootElement.GetProperty("profiles")[0].GetString().Should().Be("dev");
+            config.RootElement.GetProperty("defaultProfile").GetString().Should().Be("dev");
+            config.RootElement.GetProperty("custom").GetProperty("keep").GetBoolean().Should().BeTrue();
+            config.RootElement.GetProperty("stack").GetProperty("custom").GetString().Should().Be("keep");
+            config.RootElement.GetProperty("stack").TryGetProperty("Language", out _).Should().BeFalse();
             if (lockTemplateFile)
             {
                 _interaction.AllOutput.Should().Contain(templateFile);
@@ -1653,6 +1662,11 @@ public class InitCommandTests : IAsyncLifetime
 
         forceExitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
         AssertConfigJsonHasShape(directory.Path, expectedStack: "python", expectedLanguage: null);
+        if (!isValidJson)
+        {
+            _interaction.Lines.Should().Contain(line => line.StartsWith("WARNING: Couldn't read")
+                && line.Contains("Replaced it with new stack configuration."));
+        }
     }
 
     [Fact]
@@ -1767,16 +1781,15 @@ public class InitCommandTests : IAsyncLifetime
             IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
             configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings());
             configuration
-                .CreateAsync(
+                .UpdateAsync(
                     Arg.Any<DirectoryInfo>(),
                     Arg.Any<IProjectStack>(),
                     Arg.Any<LanguageDescriptor?>(),
-                    true,
                     Arg.Any<CancellationToken>())
                 .Returns(
-                    _ => Task.FromException(new ProjectStackConfigurationException(
+                    _ => Task.FromException<string?>(new ProjectStackConfigurationException(
                         "Could not create 'x': The disk is full.", new IOException("The disk is full."))),
-                    _ => Task.CompletedTask);
+                    _ => Task.FromResult<string?>(null));
             FakeProjectStack python = new("python", [_python]);
             RootCommand rootCommand =
                 [CreateCommand([python], templaterFactory: factory, configuration: configuration)];
@@ -2450,9 +2463,9 @@ public class InitCommandTests : IAsyncLifetime
 
             exitCode.Should().Be(0);
             _interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:")
-                && l.Contains("--force will replace files written by the template and CLI configuration")
-                && l.Contains("leaving other files alone")
-                && l.Contains("template files may be partly replaced")
+                && l.Contains("--force replaces the files this template creates and the stack settings")
+                && l.Contains("Other files are not changed or deleted")
+                && l.Contains("If init fails partway, some template files may already be replaced")
                 && l.Contains("run func init --force again"));
         }
         finally
@@ -3644,7 +3657,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(null, false, 1)]
     [InlineData("v3", true, 1)]
     [InlineData(null, true, 1)]
-    public async Task Init_ProjectConstraint_IsCheckedBeforeCreationAndForceCleanup(string? value, bool force, int expectedExit)
+    public async Task Init_ProjectConstraint_IsCheckedBeforeCreationAndForceWrites(string? value, bool force, int expectedExit)
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string home = Path.Combine(root.Path, "home");

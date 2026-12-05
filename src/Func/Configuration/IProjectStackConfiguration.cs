@@ -15,9 +15,10 @@ internal interface IProjectStackConfiguration
     public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Writes stack configuration, optionally replacing an existing config for forced initialization.
+    /// Updates stack identity and language, preserving unrelated settings when the config can be read.
     /// </summary>
-    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, bool overwrite,
+    /// <returns>The read failure reason if unreadable configuration was replaced; otherwise <see langword="null"/>.</returns>
+    public Task<string?> UpdateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
         CancellationToken cancellationToken);
 
     public Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,

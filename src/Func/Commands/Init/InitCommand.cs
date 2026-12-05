@@ -41,7 +41,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     public Option<bool> ForceOption { get; } = new("--force")
     {
-        Description = "Replace template files and CLI configuration, leaving other files alone. " +
+        Description = "Replace template files and stack settings, preserving other settings in readable CLI configuration. " +
             "A failed creation may leave template files partly replaced."
     };
 

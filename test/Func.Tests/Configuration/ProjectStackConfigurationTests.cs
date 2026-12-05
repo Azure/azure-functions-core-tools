@@ -5,6 +5,7 @@ using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Configuration;
 
@@ -63,6 +64,58 @@ public sealed class ProjectStackConfigurationTests : IDisposable
 
         await write.Should().ThrowAsync<ProjectStackConfigurationException>();
         File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(Directory)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Update_UnreadableAndLockedConfig_FailsWithoutChangingIt()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows enforces this file sharing lock.");
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
+        System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        const string original = """{"stack":{"runtime":"old"},"profiles":["dev"]}""";
+        File.WriteAllText(path, original);
+        using (FileStream locked = File.Open(path, FileMode.Open, FileAccess.Write, FileShare.Write | FileShare.Delete))
+        {
+            var write = () => _config.UpdateAsync(Directory, _stack, null, TestContext.Current.CancellationToken);
+            await write.Should().ThrowAsync<ProjectStackConfigurationException>();
+        }
+
+        File.ReadAllText(path).Should().Be(original);
+        System.IO.Directory.GetFiles(Path.GetDirectoryName(path)!).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Update_ReadFailsButWriteSucceeds_ReturnsReplacementReason()
+    {
+        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
+        fileSystem.OpenReadIfExists(path).Returns(_ => throw new IOException("Cannot read existing configuration."));
+        ProjectStackConfiguration config = new(fileSystem, new LocalSettingsProvider());
+
+        string? reason = await config.UpdateAsync(Directory, _stack, null, TestContext.Current.CancellationToken);
+
+        reason.Should().Be("Cannot read existing configuration.");
+        fileSystem.Received().MoveFile(Arg.Any<string>(), path, overwrite: true);
+        await fileSystem.Received().WriteAllTextAsync(
+            Arg.Any<string>(), Arg.Is<string>(content => content.Contains("\"runtime\": \"go\"")), TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("42")]
+    public async Task Update_InvalidStackSection_PreservesOtherReadableSettings(string section)
+    {
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
+        System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, $$"""{"stack":{{section}},"profiles":["dev"],"defaultProfile":"dev"}""");
+
+        string? reason = await _config.UpdateAsync(Directory, _stack, null, TestContext.Current.CancellationToken);
+
+        reason.Should().BeNull();
+        _config.Read(Directory).StackIdentifier.Should().Be("go");
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        document.RootElement.GetProperty("profiles")[0].GetString().Should().Be("dev");
+        document.RootElement.GetProperty("defaultProfile").GetString().Should().Be("dev");
     }
 
     [Fact]

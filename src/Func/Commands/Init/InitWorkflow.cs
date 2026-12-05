@@ -208,7 +208,13 @@ internal sealed class InitWorkflow(
             }
             else if (request.Force)
             {
-                await Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, overwrite: true, cancellationToken);
+                string? readFailure = await Configuration.UpdateAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+                if (readFailure is not null)
+                {
+                    _interaction.WriteWarning(
+                        $"Couldn't read '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}': {readFailure.TrimEnd('.')}. "
+                        + "Replaced it with new stack configuration.");
+                }
             }
             else
             {
@@ -471,9 +477,11 @@ internal sealed class InitWorkflow(
         }
 
         _interaction.WriteWarning(
-            $"--force will replace files written by the template and CLI configuration in '{workingDirectory.FullName}', "
-            + "leaving other files alone. If creation fails, template files may be partly replaced. "
-            + "Close any programs using the failed file and run func init --force again with your original path and options.");
+            $"--force replaces the files this template creates and the stack settings in "
+            + $"'{CliConfigurationPathsOptions.ProjectConfigDisplayPath}' in '{workingDirectory.FullName}'. "
+            + "Unreadable configuration is replaced entirely. Other files are not changed or deleted. "
+            + "If init fails partway, some template files may already be replaced; close programs using the failed file, "
+            + "fix the problem, and run func init --force again with your original path and options.");
 
         return await _interaction.ConfirmAsync(
             "Continue?", defaultValue: false, whenInputUnavailable: true, cancellationToken);
