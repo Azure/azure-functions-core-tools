@@ -11,6 +11,7 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// </summary>
 internal sealed class PythonTomlStatements(TextReader reader)
 {
+    // TODO: Explore using a TOML parser package instead of the custom manifest parsing.
     private readonly TextReader _reader = reader ?? throw new ArgumentNullException(nameof(reader));
 
     internal IEnumerable<IReadOnlyList<Token>> Read()

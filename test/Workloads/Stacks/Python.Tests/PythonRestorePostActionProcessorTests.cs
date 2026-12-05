@@ -91,11 +91,56 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
         await _runner.DidNotReceiveWithAnyArgs().RunAsync(default!, default!, default!, TestContext.Current.CancellationToken);
     }
 
-    [Fact]
-    public async Task ProcessAsync_MissingManifestIsRejected()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessAsync_MissingManifestIsRejectedEvenWithUvLock(bool hasUvLock)
     {
+        if (hasUvLock)
+        {
+            File.WriteAllText(Path.Combine(_root, "uv.lock"), "version = 1");
+        }
+
         (await Processor().ProcessAsync(Context(["pyproject.toml"]), TestContext.Current.CancellationToken))
             .Should().BeFalse();
+        await _runner.DidNotReceiveWithAnyArgs().RunAsync(default!, default!, default!, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("uv", true)]
+    [InlineData("pip", false)]
+    public async Task ProcessAsync_UsesStackAttributesForTheTarget(string manager, bool expected)
+    {
+        string directory = Directory.CreateDirectory(Path.Combine(_root, "nested")).FullName;
+        File.WriteAllText(Path.Combine(directory, "pyproject.toml"), "[project]\nname = 'app'");
+        PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
+        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<PythonProjectAttributes>(new PythonProjectAttributes(
+                manager == "uv" ? PythonPackageManager.Uv : PythonPackageManager.Pip, false)));
+        _runner.RunAsync(Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult((0, true)));
+        using CancellationTokenSource cancellation = new();
+
+        bool success = await Processor(stack).ProcessAsync(Context(["nested/pyproject.toml"]), cancellation.Token);
+
+        success.Should().Be(expected);
+        await stack.Received(1).GetProjectAttributesAsync(
+            Arg.Is<DirectoryInfo>(working => working.FullName == directory), cancellation.Token);
+        await _runner.Received(expected ? 1 : 0).RunAsync(
+            directory, Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), cancellation.Token);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ReportsAttributeDetectionFailuresWithoutRunningUv()
+    {
+        File.WriteAllText(Path.Combine(_root, "pyproject.toml"), "[tool.uv]");
+        var stack = new PythonProjectStack(PythonWorkloadTests.Stack.Descriptor,
+            new(_ => throw new UnauthorizedAccessException("Manifest is inaccessible")));
+
+        bool success = await Processor(stack).ProcessAsync(Context(["pyproject.toml"]), TestContext.Current.CancellationToken);
+
+        success.Should().BeFalse();
+        _reporter.Received().WriteLog(Arg.Is<string>(message => message.Contains("Restore access")), FunctionsReportSeverity.Error);
         await _runner.DidNotReceiveWithAnyArgs().RunAsync(default!, default!, default!, TestContext.Current.CancellationToken);
     }
 
@@ -110,7 +155,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
             .Should().ThrowAsync<OperationCanceledException>();
     }
 
-    private PythonRestorePostActionProcessor Processor() => new(_runner, PythonWorkloadTests.Stack);
+    private PythonRestorePostActionProcessor Processor(PythonProjectStack? stack = null) => new(_runner, stack ?? PythonWorkloadTests.Stack);
 
     private PostActionContext Context(string[] primaryOutputs, IPostActionFileMatcher? matcher = null)
         => new(Processor().Id,

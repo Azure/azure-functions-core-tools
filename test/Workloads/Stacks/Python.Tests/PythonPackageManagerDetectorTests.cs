@@ -131,9 +131,9 @@ public class PythonPackageManagerDetectorTests : IDisposable
     }
 
     [Fact]
-    public void No_manifests_is_pip()
+    public void No_manifests_has_no_detected_package_manager()
     {
-        Detect().Should().Be(PythonPackageManager.Pip);
+        Detect().Should().BeNull();
     }
 
     [Theory]
@@ -204,7 +204,7 @@ public class PythonPackageManagerDetectorTests : IDisposable
         Detect().Should().Be(PythonPackageManager.Uv);
     }
 
-    private PythonPackageManager Detect() => new PythonPackageManagerDetector().Detect(_dir.FullName);
+    private PythonPackageManager? Detect() => new PythonPackageManagerDetector().Inspect(_dir).Manager;
 
     private void Write(string name, string content) => File.WriteAllText(Path.Combine(_dir.FullName, name), content);
 }

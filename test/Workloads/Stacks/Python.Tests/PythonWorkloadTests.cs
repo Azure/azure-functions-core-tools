@@ -9,7 +9,7 @@ namespace Azure.Functions.Cli.Workloads.Python.Tests;
 
 public class PythonWorkloadTests
 {
-    internal static PythonProjectStack Stack { get; } = new(new("python", "python", "Python"));
+    internal static PythonProjectStack Stack { get; } = new(new("python", "python", "Python"), new());
 
     [Fact]
     public void Configure_RegistersProjectStack()

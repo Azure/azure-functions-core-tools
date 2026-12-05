@@ -32,31 +32,17 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
     }
 
     /// <summary>
-    /// Selects pip for <c>managed = false</c> under <c>[tool.uv]</c>, then checks
-    /// <c>uv.lock</c>, <c>poetry.lock</c>, and uv tables other than <c>[tool.uv.pip]</c> in order.
-    /// </summary>
-    /// <exception cref="PythonManifestReadException">An existing manifest could not be read.</exception>
-    public PythonPackageManager Detect(string projectRoot)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(projectRoot);
-        return Classify(projectRoot, ReadManifest(projectRoot));
-    }
-
-    internal bool IsUvProjectManifest(string projectRoot)
-        => ReadManifest(projectRoot) is { } manifest && Classify(projectRoot, manifest) == PythonPackageManager.Uv;
-
-    /// <summary>
-    /// Determines the package manager and whether uv would use a parent workspace for the app.
+    /// Determines the package manager, when project files establish one, and whether the app belongs to a parent uv workspace.
     /// </summary>
     /// <exception cref="PythonManifestReadException">A project or required ancestor manifest could not be read.</exception>
-    internal (PythonPackageManager Manager, string? WorkspaceRoot) Inspect(DirectoryInfo projectDirectory)
+    internal (PythonPackageManager? Manager, bool WorkspaceMember) Inspect(DirectoryInfo projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         ManifestSettings? project = ReadManifest(projectDirectory.FullName);
-        return (Classify(projectDirectory.FullName, project), FindWorkspaceRoot(projectDirectory, project));
+        return (Classify(projectDirectory.FullName, project), IsWorkspaceMember(projectDirectory, project));
     }
 
-    private static PythonPackageManager Classify(string projectRoot, ManifestSettings? project)
+    private static PythonPackageManager? Classify(string projectRoot, ManifestSettings? project)
     {
         // `managed = false` opts out of uv's project locking and syncing; `uv sync` rejects such projects.
         if (project?.IsUnmanaged == true)
@@ -74,14 +60,19 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
             return PythonPackageManager.Pip;
         }
 
-        return project?.HasUvProjectTable == true ? PythonPackageManager.Uv : PythonPackageManager.Pip;
+        if (project?.HasUvProjectTable == true)
+        {
+            return PythonPackageManager.Uv;
+        }
+
+        return project is not null || File.Exists(Path.Combine(projectRoot, RequirementsFileName)) ? PythonPackageManager.Pip : null;
     }
 
-    private string? FindWorkspaceRoot(DirectoryInfo projectDirectory, ManifestSettings? project)
+    private bool IsWorkspaceMember(DirectoryInfo projectDirectory, ManifestSettings? project)
     {
         if (project is not { HasProject: true, IsWorkspaceUnmanaged: false, HasWorkspace: false })
         {
-            return null;
+            return false;
         }
 
         for (DirectoryInfo? ancestor = projectDirectory.Parent; ancestor is not null; ancestor = ancestor.Parent)
@@ -95,12 +86,10 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
             // uv stops at the nearest parent manifest, even if it is not a workspace or does not include the app.
             return manifest.HasWorkspace
                 && manifest.Members.Any(pattern => UvWorkspaceGlob.Matches(ancestor.FullName, projectDirectory.FullName, pattern, isExclusion: false))
-                && !manifest.Exclusions.Any(pattern => UvWorkspaceGlob.Matches(ancestor.FullName, projectDirectory.FullName, pattern, isExclusion: true))
-                    ? ancestor.FullName
-                    : null;
+                && !manifest.Exclusions.Any(pattern => UvWorkspaceGlob.Matches(ancestor.FullName, projectDirectory.FullName, pattern, isExclusion: true));
         }
 
-        return null;
+        return false;
     }
 
     private ManifestSettings? ReadManifest(string directory)
@@ -113,7 +102,7 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
             {
                 reader = _openManifest(path);
             }
-            catch (FileNotFoundException)
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
                 // Only absence at open time may select the lockfile/default rules.
                 return null;

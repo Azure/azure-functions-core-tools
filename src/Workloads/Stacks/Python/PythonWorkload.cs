@@ -15,7 +15,7 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// </summary>
 public sealed class PythonWorkload(StackDescriptor descriptor) : Workload
 {
-    private readonly PythonProjectStack _stack = new(descriptor);
+    private readonly PythonProjectStack _stack = new(descriptor, new());
 
     public override void Configure(FunctionsCliBuilder builder)
     {
