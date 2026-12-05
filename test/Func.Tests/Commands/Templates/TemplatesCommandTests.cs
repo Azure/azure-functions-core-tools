@@ -44,7 +44,6 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Returns(_ => new MemoryStream(archive));
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
         _services = new ServiceCollection()
-            .AddSingleton<IFileSystem>(new PhysicalFileSystem())
             .AddSingleton(_workloads)
             .AddSingleton(new CliConfigurationPathsOptions(_root))
             .AddSingleton(Substitute.For<IInteractionService>())

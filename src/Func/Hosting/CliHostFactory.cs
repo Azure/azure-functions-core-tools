@@ -99,7 +99,6 @@ internal static class CliHostFactory
         }
 
         builder.Services.AddSingleton<IProcessEnvironment, ProcessEnvironment>();
-        builder.Services.AddSingleton<IFileSystem, PhysicalFileSystem>();
         builder.Services.AddSingleton<IO.IFileSystem, IO.SystemFileSystem>();
         builder.Services.AddSingleton<IProjectStackConfiguration, ProjectStackConfiguration>();
         builder.Services.AddSingleton<IInstallationMetadataReader, InstallationMetadataReader>();

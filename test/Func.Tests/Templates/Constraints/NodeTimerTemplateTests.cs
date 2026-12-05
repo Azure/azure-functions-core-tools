@@ -5,17 +5,19 @@ using System.Collections.ObjectModel;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
+using CliIO = Azure.Functions.Cli.IO;
 using Status = Microsoft.TemplateEngine.Abstractions.Constraints.TemplateConstraintResult.Status;
 
 namespace Azure.Functions.Cli.Tests.Templates.Constraints;
 
 public sealed class NodeTimerTemplateTests : IAsyncDisposable
 {
-    private readonly TempDirectory _root = new PhysicalFileSystem().CreateTempDirectory();
+    private readonly CliIO.TempDirectory _root = new CliIO.SystemFileSystem().CreateTempDirectory();
     private readonly ServiceProvider _services;
 
     public NodeTimerTemplateTests()
@@ -23,7 +25,7 @@ public sealed class NodeTimerTemplateTests : IAsyncDisposable
         WorkloadTemplateRoot root = new(Path.Combine(AppContext.BaseDirectory, "node-templates"),
             "Func.Tests.NodeTemplates", "1.0.0", DateTime.UtcNow);
         _services = new ServiceCollection()
-            .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.Path, "home")))
+            .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.FullName, "home")))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
             .AddTemplating()
@@ -64,7 +66,7 @@ public sealed class NodeTimerTemplateTests : IAsyncDisposable
         using Templater templater = CreateTemplater(language, "v4");
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates
             .Single(value => value.Identity == $"Azure.Functions.Cli.Node.TimerTrigger.{language}");
-        string output = Path.Combine(_root.Path, "output");
+        string output = Path.Combine(_root.FullName, "output");
 
         var result = await template.InstantiateAsync("NightlyTimer", output,
             ReadOnlyDictionary<string, string>.Empty, force: false, dryRun: false,
@@ -79,7 +81,7 @@ public sealed class NodeTimerTemplateTests : IAsyncDisposable
 
     private Templater CreateTemplater(string language, string? model)
     {
-        var directory = WorkingDirectory.FromExplicit(Path.Combine(_root.Path, "project"));
+        var directory = WorkingDirectory.FromExplicit(Path.Combine(_root.FullName, "project"));
         IReadOnlyDictionary<string, string> attributes = model is null
             ? ReadOnlyDictionary<string, string>.Empty
             : new Dictionary<string, string> { ["programmingModel"] = model };

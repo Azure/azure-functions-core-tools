@@ -6,8 +6,10 @@ using System.Text;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
+using CliIO = global::Azure.Functions.Cli.IO;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
@@ -22,7 +24,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     private const string NodeV4 = """
         {"stack":{"type":"func-stack","args":{"name":"node","attributes":{"programmingModel":"v4"}}}}
         """;
-    private readonly TempDirectory _root = new PhysicalFileSystem().CreateTempDirectory();
+    private readonly CliIO.TempDirectory _root = new CliIO.SystemFileSystem().CreateTempDirectory();
     private readonly ServiceProvider _services;
 
     public FuncStackConstraintTests()
@@ -30,14 +32,14 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         Directory.CreateDirectory(TemplatesDirectory);
         WorkloadTemplateRoot root = new(TemplatesDirectory, "Func.Tests.StackTemplates", "1.0.0", DateTime.UtcNow);
         _services = new ServiceCollection()
-            .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.Path, "home")))
+            .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.FullName, "home")))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
             .AddTemplating()
             .BuildServiceProvider();
     }
 
-    private string TemplatesDirectory => Path.Combine(_root.Path, "templates");
+    private string TemplatesDirectory => Path.Combine(_root.FullName, "templates");
 
     public async ValueTask DisposeAsync()
     {
@@ -145,7 +147,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         WriteTemplate(NodeV4, $$$"""{"Model":{"type":"bind","binding":"host:func:stack:attribute:{{{key}}}","replaces":"__MODEL__"}}""");
         using Templater templater = CreateTemplater("node", new Dictionary<string, string> { ["programmingModel"] = "v4" });
         var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
-        string output = Path.Combine(_root.Path, "output");
+        string output = Path.Combine(_root.FullName, "output");
 
         ITemplateCreationResult result = await template.InstantiateAsync(
             "Bound", output, ReadOnlyDictionary<string, string>.Empty, force: false, dryRun: false,
@@ -216,7 +218,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
 
     private Templater CreateTemplater(string? stack, IReadOnlyDictionary<string, string>? attributes = null)
     {
-        var directory = WorkingDirectory.FromExplicit(Path.Combine(_root.Path, "project"));
+        var directory = WorkingDirectory.FromExplicit(Path.Combine(_root.FullName, "project"));
         TemplateEngineProjectContext? project = stack is null ? null : new(directory, stack, attributes: attributes);
         return _services.GetRequiredService<ITemplaterFactory>().Create(new(directory, project));
     }

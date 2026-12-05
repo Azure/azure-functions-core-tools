@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Console;
 using Azure.Functions.Cli.Tests.Templates;
@@ -161,8 +162,8 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("--allow-scripts yes,no")]
     public async Task InitCommand_InvalidAllowScripts_RejectsBeforeCreatingProject(string option)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         FakeProjectStack stack = new("python", [_python]);
         RootCommand root = [CreateCommand([stack])];
         ParseResult result = root.Parse($"init \"{output}\" --stack python {option}");
@@ -875,9 +876,9 @@ public class InitCommandTests : IAsyncLifetime
     public async Task InitCommand_AllowScripts_AppliesConsentPolicy(
         string mode, string? policy, bool interactive, bool consent, bool shouldRun, bool shouldPrompt)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(directory.Path, "home");
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(directory.FullName, "home");
+        string output = Path.Combine(directory.FullName, "App");
         if (mode != "create")
         {
             Directory.CreateDirectory(output);
@@ -890,7 +891,7 @@ public class InitCommandTests : IAsyncLifetime
         }
 
         string package = TemplateFixtures.WriteInitProjectPackage(
-            directory.Path, postActionId: PostActionDispatcher.RunScriptActionId);
+            directory.FullName, postActionId: PostActionDispatcher.RunScriptActionId);
         string templatePath = Path.Combine(package, "project", ".template.config", "template.json");
         JsonNode template = JsonNode.Parse(File.ReadAllText(templatePath))!;
         template["postActions"]![0]!["args"] = new JsonObject { ["executable"] = "setup", ["args"] = "--restore" };
@@ -937,10 +938,10 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task InitCommand_AllowScripts_TemplateCannotRedefineOption()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(directory.Path, "home");
-        string output = Path.Combine(directory.Path, "App");
-        string package = TemplateFixtures.WriteInitProjectPackage(directory.Path, targetFrameworkAlias: "allow-scripts");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(directory.FullName, "home");
+        string output = Path.Combine(directory.FullName, "App");
+        string package = TemplateFixtures.WriteInitProjectPackage(directory.FullName, targetFrameworkAlias: "allow-scripts");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack stack = new("python", [_python]);
 
@@ -1197,13 +1198,13 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task InitCommand_NodeStack_ForceDoesNotClearBeforeMalformedPackageDetectionFailure()
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string output = Path.Combine(root.Path, "MyFunctions");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string output = Path.Combine(root.FullName, "MyFunctions");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "package.json"), "not json");
         string package = TemplateFixtures.WriteInitProjectPackage(
-            root.Path, shortName: "func-node", language: TemplateLanguage.ToTemplateTag(_javascript));
+            root.FullName, shortName: "func-node", language: TemplateLanguage.ToTemplateTag(_javascript));
         string templatePath = Path.Combine(package, "project", ".template.config", "template.json");
         JsonNode template = JsonNode.Parse(File.ReadAllText(templatePath))!;
         template["identity"] = "Azure.Functions.Cli.Node.Project.JavaScript";
@@ -1353,8 +1354,8 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("invalid-runtime")]
     public async Task InitCommand_PowerShellStack_UsesShippedProjectTemplate(string scenario)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         RuntimeWorkloadInfo powershell = TestWorkloads.CreateInfo("Azure.Functions.Cli.Workloads.PowerShell") with
         {
             Instance = new PowerShellWorkload(new StackDescriptor("powershell", "powershell", "PowerShell")),
@@ -1367,7 +1368,7 @@ public class InitCommandTests : IAsyncLifetime
             powershell.Instance.Configure(builder);
             builder.Services.AddSingleton(workloads);
             builder.Services.AddSingleton(_projectResolver);
-            builder.Services.AddSingleton(new CliConfigurationPathsOptions(Path.Combine(directory.Path, "home")));
+            builder.Services.AddSingleton(new CliConfigurationPathsOptions(Path.Combine(directory.FullName, "home")));
             builder.Services.AddTemplating();
             builder.Services.AddSingleton<ITemplaterFactory, TemplaterFactory>();
         });
@@ -1636,15 +1637,15 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("""{"stack":null}""")]
     public async Task InitCommand_MalformedProjectConfig_FailsWithoutChanges(string content)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        Directory.CreateDirectory(Path.Combine(directory.Path, ".func"));
-        DirectoryInfo projectDirectory = new(directory.Path);
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        Directory.CreateDirectory(Path.Combine(directory.FullName, ".func"));
+        DirectoryInfo projectDirectory = new(directory.FullName);
         string configPath = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
         File.WriteAllText(configPath, content);
         FakeProjectStack python = new("python", [_python]);
         bool isValidJson = content.StartsWith("{\"stack\"", StringComparison.Ordinal);
 
-        int exitCode = await RunInitAsync(directory.Path, python, language: null, stack: "python");
+        int exitCode = await RunInitAsync(directory.FullName, python, language: null, stack: "python");
 
         exitCode.Should().Be(1);
         File.ReadAllText(configPath).Should().Be(content);
@@ -1657,7 +1658,7 @@ public class InitCommandTests : IAsyncLifetime
         // Today the CLI's startup configuration loader rejects invalid JSON before init runs, so even
         // func init --force can't recover it: https://github.com/Azure/azure-functions-core-tools/issues/6024
         Action loadStartupConfiguration = () => new CliConfigurationProvider(
-            new LocalSettingsProvider(), new DirectoryInfo(Path.Combine(directory.Path, "user")))
+            new LocalSettingsProvider(), new DirectoryInfo(Path.Combine(directory.FullName, "user")))
             .GetProjectConfiguration(projectDirectory);
         if (isValidJson)
         {
@@ -1670,10 +1671,10 @@ public class InitCommandTests : IAsyncLifetime
         }
 
         // Past the startup loader, init --force doesn't read the old config and replaces it.
-        int forceExitCode = await RunInitAsync(directory.Path, python, language: null, stack: "python", force: true);
+        int forceExitCode = await RunInitAsync(directory.FullName, python, language: null, stack: "python", force: true);
 
         forceExitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
-        AssertConfigJsonHasShape(directory.Path, expectedStack: "python", expectedLanguage: null);
+        AssertConfigJsonHasShape(directory.FullName, expectedStack: "python", expectedLanguage: null);
     }
 
     [Fact]
@@ -3002,23 +3003,23 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task InitCommand_Adopt_NoLanguageNonInteractive_RequiresLanguageBeforeWriting()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "host.json"), "{}");
         StubLocalSettingsRuntime("node");
         var node = new FakeProjectStack("node", [_javascript, _typescript]);
 
-        int exitCode = await RunInitAsync(directory.Path, node, language: null);
+        int exitCode = await RunInitAsync(directory.FullName, node, language: null);
 
         exitCode.Should().Be(1);
         _interaction.AllOutput.Should().Contain("--language <javascript|typescript>");
-        Directory.Exists(Path.Combine(directory.Path, ".func")).Should().BeFalse();
+        Directory.Exists(Path.Combine(directory.FullName, ".func")).Should().BeFalse();
     }
 
     [Fact]
     public async Task InitCommand_Adopt_CancelLanguagePicker_DoesNotWriteOrScaffold()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "host.json"), "{}");
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         var node = new FakeProjectStack("node", [_javascript, _typescript]);
         var interaction = Substitute.For<IInteractionService>();
@@ -3030,11 +3031,11 @@ public class InitCommandTests : IAsyncLifetime
                 return Task.FromCanceled<LanguageDescriptor>(call.Arg<CancellationToken>());
             });
         var root = new RootCommand { CreateCommand([node], interaction) };
-        var result = root.Parse(["init", "--output", directory.Path, "--stack", "node"]);
+        var result = root.Parse(["init", "--output", directory.FullName, "--stack", "node"]);
 
         await FluentActions.Awaiting(() => result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token))
             .Should().ThrowAsync<OperationCanceledException>();
-        Directory.Exists(Path.Combine(directory.Path, ".func")).Should().BeFalse();
+        Directory.Exists(Path.Combine(directory.FullName, ".func")).Should().BeFalse();
     }
 
     [Fact]
@@ -3193,9 +3194,9 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Adopt_NativeFromDisk_PersistsGoAndLaterLocalChangesDoNotReadopt()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
-        string settings = Path.Combine(directory.Path, "local.settings.json");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "host.json"), "{}");
+        string settings = Path.Combine(directory.FullName, "local.settings.json");
         File.WriteAllText(settings, """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"native"}}""");
         var go = new FakeProjectStack("go", workerRuntime: "native");
         var other = new FakeProjectStack("native", workerRuntime: "other-host");
@@ -3209,16 +3210,16 @@ public class InitCommandTests : IAsyncLifetime
         var resolver = new FunctionsProjectResolver([new(owner, factory)], catalog, new ProjectStackConfiguration(new CliIO.SystemFileSystem(), local));
         var root = new RootCommand { CreateCommand([other, go], localSettings: local, projectResolver: resolver) };
 
-        int adopted = await root.Parse(["init", "--output", directory.Path]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int adopted = await root.Parse(["init", "--output", directory.FullName]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         adopted.Should().Be(0);
-        AssertConfigJsonHasShape(directory.Path, "go", null);
-        string configPath = Path.Combine(directory.Path, ".func", "config.json");
+        AssertConfigJsonHasShape(directory.FullName, "go", null);
+        string configPath = Path.Combine(directory.FullName, ".func", "config.json");
         byte[] original = File.ReadAllBytes(configPath);
         File.WriteAllText(settings, """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"other-host"}}""");
-        ProjectResolutionResult subsequentResolution = await resolver.ResolveProjectAsync(new(WorkingDirectory.FromExplicit(directory.Path)), TestContext.Current.CancellationToken);
+        ProjectResolutionResult subsequentResolution = await resolver.ResolveProjectAsync(new(WorkingDirectory.FromExplicit(directory.FullName)), TestContext.Current.CancellationToken);
         var subsequent = new RootCommand { CreateCommand([other, go], localSettings: new LocalSettingsProvider()) };
-        int conflict = await subsequent.Parse(["init", "--output", directory.Path, "--stack", "native"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int conflict = await subsequent.Parse(["init", "--output", directory.FullName, "--stack", "native"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         subsequentResolution.Should().BeOfType<ProjectResolutionResult.Resolved>().Which.Project.Should().BeSameAs(project);
         conflict.Should().Be(1);
@@ -3235,13 +3236,13 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(" ", "go", "FUNCTIONS_WORKER_RUNTIME")]
     public async Task Adopt_InvalidOrAmbiguousSignals_DoNotCreateConfig(string runtime, string? requested, string expectedMessage)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "host.json"), "{}");
         StubLocalSettingsRuntime(runtime);
         var go = new FakeProjectStack("go", workerRuntime: "native");
         var comet = new FakeProjectStack("comet", workerRuntime: "native");
 
-        int exitCode = await RunInitAsync(directory.Path, [go, comet], stack: requested);
+        int exitCode = await RunInitAsync(directory.FullName, [go, comet], stack: requested);
 
         exitCode.Should().Be(1);
         if (expectedMessage == "--stack")
@@ -3254,22 +3255,22 @@ public class InitCommandTests : IAsyncLifetime
         {
             _interaction.AllOutput.Should().Contain(expectedMessage);
         }
-        Directory.Exists(Path.Combine(directory.Path, ".func")).Should().BeFalse();
+        Directory.Exists(Path.Combine(directory.FullName, ".func")).Should().BeFalse();
     }
 
     [Fact]
     public async Task Adopt_ExplicitIdDisambiguatesSharedRuntime_PersistsCanonicalLanguage()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "host.json"), "{}");
         StubLocalSettingsRuntime("native");
         var go = new FakeProjectStack("go", workerRuntime: "native");
         var comet = new FakeProjectStack("comet", [_javascript, _typescript], workerRuntime: "native");
 
-        int exitCode = await RunInitAsync(directory.Path, [go, comet], language: " TS ", stack: "COMET");
+        int exitCode = await RunInitAsync(directory.FullName, [go, comet], language: " TS ", stack: "COMET");
 
         exitCode.Should().Be(0);
-        AssertConfigJsonHasShape(directory.Path, "comet", "typescript");
+        AssertConfigJsonHasShape(directory.FullName, "comet", "typescript");
     }
 
     [Theory]
@@ -3277,10 +3278,10 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("Adopt")]
     public async Task Picker_IdenticalLabels_ReturnsTheStackAndLanguageIdEvenIfLabelsAreNotAliases(string mode)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
         if (mode == "Adopt")
         {
-            File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
+            File.WriteAllText(Path.Combine(directory.FullName, "host.json"), "{}");
         }
 
         var left = new FakeProjectStack("left", displayName: "Comet");
@@ -3305,28 +3306,28 @@ public class InitCommandTests : IAsyncLifetime
             });
         var root = new RootCommand { CreateCommand([left, right], interaction) };
 
-        int result = await root.Parse(["init", "--output", directory.Path]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int result = await root.Parse(["init", "--output", directory.FullName]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         result.Should().Be(0);
         stackLabels.Should().Equal("Comet (left)", "Comet (right)");
         languageLabels.Should().Equal("Script (type-a)", "Script (type-b)");
-        AssertConfigJsonHasShape(directory.Path, "right", "type-b");
+        AssertConfigJsonHasShape(directory.FullName, "right", "type-b");
         right.Selections.Should().ContainSingle().Which.Language.Should().BeSameAs(right.SupportedLanguages[1]);
     }
 
     [Fact]
     public async Task Init_DuplicateStackRegistration_RefusesBeforeWriting()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
         var go = new FakeProjectStack("go", workerRuntime: "native");
         var other = new TestProjectStack("GO", "Renamed", "native", new LanguageDescriptor("go", "Go"));
         var root = new RootCommand { CreateCommand([go], stacks: [go, other]) };
 
-        int result = await root.Parse(["init", "--output", directory.Path, "--stack", "go"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int result = await root.Parse(["init", "--output", directory.FullName, "--stack", "go"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         result.Should().Be(1);
         _interaction.AllOutput.Should().Contain("Multiple installed workloads");
-        Directory.GetFileSystemEntries(directory.Path).Should().BeEmpty();
+        Directory.GetFileSystemEntries(directory.FullName).Should().BeEmpty();
     }
 
     [Theory]
@@ -3335,14 +3336,14 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(" ")]
     public async Task Init_ConflictingAliasesOrUnmatchedLanguage_ForceDoesNotModifyExistingConfig(string token)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string path = Path.Combine(directory.Path, ".func", "config.json");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string path = Path.Combine(directory.FullName, ".func", "config.json");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         const string original = """{"stack":{"runtime":"go"},"keep":true}""";
         File.WriteAllText(path, original);
         var comet = new FakeProjectStack("comet", [new("left", "Display Only", "script"), new("right", "Right", "SCRIPT")]);
 
-        int result = await RunInitAsync(directory.Path, comet, language: token, stack: "comet", force: true);
+        int result = await RunInitAsync(directory.FullName, comet, language: token, stack: "comet", force: true);
 
         result.Should().Be(1);
         File.ReadAllText(path).Should().Be(original);
@@ -3355,8 +3356,8 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("complete", false)]
     public async Task Init_SelectsOnceWithResolvedContextBeforeWrites(string mode, bool force)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         if (mode == "adopt")
         {
             Directory.CreateDirectory(output);
@@ -3404,15 +3405,15 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(" ")]
     public async Task Init_CreateWithoutValidIdentityPreservesForcedDestination(string? identity)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "keep.txt"), "keep");
-        Dictionary<string, byte[]> before = SnapshotTree(directory.Path);
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "keep.txt"), "keep");
+        Dictionary<string, byte[]> before = SnapshotTree(directory.FullName);
         FakeProjectStack stack = new("python", [_python]) { Selector = (_, _) => new(identity) };
 
-        int exitCode = await RunInitAsync(directory.Path, stack, "python", "python", force: true);
+        int exitCode = await RunInitAsync(directory.FullName, stack, "python", "python", force: true);
 
         exitCode.Should().Be(1);
-        SnapshotTree(directory.Path).Should().BeEquivalentTo(before);
+        SnapshotTree(directory.FullName).Should().BeEquivalentTo(before);
         stack.Selections.Should().ContainSingle();
         _interaction.AllOutput.Should().Contain("did not select a valid template identity");
     }
@@ -3422,9 +3423,9 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Init_SelectorCancellationPropagatesBeforeAnyWrites(bool throwOnCancellation)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "keep.txt"), "keep");
-        Dictionary<string, byte[]> before = SnapshotTree(directory.Path);
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "keep.txt"), "keep");
+        Dictionary<string, byte[]> before = SnapshotTree(directory.FullName);
         using CancellationTokenSource cancellation = new();
         FakeProjectStack stack = new("python", [_python])
         {
@@ -3441,11 +3442,11 @@ public class InitCommandTests : IAsyncLifetime
         };
         RootCommand root = [CreateCommand([stack])];
 
-        await FluentActions.Awaiting(() => root.Parse(["init", "--output", directory.Path, "--stack", "python", "--force"])
+        await FluentActions.Awaiting(() => root.Parse(["init", "--output", directory.FullName, "--stack", "python", "--force"])
                 .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token))
             .Should().ThrowAsync<OperationCanceledException>();
 
-        SnapshotTree(directory.Path).Should().BeEquivalentTo(before);
+        SnapshotTree(directory.FullName).Should().BeEquivalentTo(before);
         _interaction.AllOutput.Should().NotContain("Project initialized for");
     }
 
@@ -3454,26 +3455,26 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Init_AdoptionWithoutTemplateDoesNotCreateEngine(bool complete)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "host.json"), "{}");
         if (complete)
         {
-            Directory.CreateDirectory(Path.Combine(directory.Path, ".func"));
-            File.WriteAllText(Path.Combine(directory.Path, ".func", "config.json"),
+            Directory.CreateDirectory(Path.Combine(directory.FullName, ".func"));
+            File.WriteAllText(Path.Combine(directory.FullName, ".func", "config.json"),
                 """{"stack":{"runtime":"python"},"keep":true}""");
         }
 
         FakeProjectStack stack = new("python", [_python, _typescript]);
         var factory = Substitute.For<ITemplaterFactory>();
 
-        int exitCode = await RunInitAsync(directory.Path, stack, "python", "python", templaterFactory: factory);
+        int exitCode = await RunInitAsync(directory.FullName, stack, "python", "python", templaterFactory: factory);
 
         exitCode.Should().Be(0, _interaction.AllOutput);
         stack.Selections.Should().ContainSingle().Which.Operation.Should().Be(ProjectInitOperation.Adopt);
         stack.AttributeRequests.Should().BeEmpty();
         factory.DidNotReceiveWithAnyArgs().Create(default!);
-        File.ReadAllText(Path.Combine(directory.Path, "host.json")).Should().Be("{}");
-        AssertConfigJsonHasShape(directory.Path, "python", "python");
+        File.ReadAllText(Path.Combine(directory.FullName, "host.json")).Should().Be("{}");
+        AssertConfigJsonHasShape(directory.FullName, "python", "python");
     }
 
     [Theory]
@@ -3487,8 +3488,8 @@ public class InitCommandTests : IAsyncLifetime
     {
         bool conflict = outcome == "conflict";
         bool actionFailure = outcome == "post-action-failure";
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "host.json"), "{}");
         if (complete)
@@ -3504,9 +3505,9 @@ public class InitCommandTests : IAsyncLifetime
         }
 
         Dictionary<string, byte[]> before = SnapshotTree(output);
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         var actionId = Guid.NewGuid();
-        string package = TemplateFixtures.WriteInitProjectPackage(directory.Path, postActionId: actionId);
+        string package = TemplateFixtures.WriteInitProjectPackage(directory.FullName, postActionId: actionId);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var processor = Substitute.For<ICorePostActionProcessor>();
         processor.Id.Returns(actionId);
@@ -3556,15 +3557,15 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("not-installed")]
     public async Task Init_AdoptionWithInvalidOrMissingTemplatePreservesProject(string identity)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
-        Dictionary<string, byte[]> before = SnapshotTree(directory.Path);
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "host.json"), "{}");
+        Dictionary<string, byte[]> before = SnapshotTree(directory.FullName);
         FakeProjectStack stack = new("python", [_python]) { Selector = (_, _) => new(identity) };
 
-        int exitCode = await RunInitAsync(directory.Path, stack, "python", "python");
+        int exitCode = await RunInitAsync(directory.FullName, stack, "python", "python");
 
         exitCode.Should().Be(1);
-        SnapshotTree(directory.Path).Should().BeEquivalentTo(before);
+        SnapshotTree(directory.FullName).Should().BeEquivalentTo(before);
         stack.Selections.Should().ContainSingle().Which.Operation.Should().Be(ProjectInitOperation.Adopt);
         _interaction.AllOutput.Should().Contain("Install a compatible").And.NotContain("--force");
     }
@@ -3574,13 +3575,13 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("--target-framework=invalid", "Invalid value")]
     public async Task Init_AdoptionTemplateInvalidArgumentsLeaveProjectUntouched(string option, string error)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "host.json"), "{}");
         Dictionary<string, byte[]> before = SnapshotTree(output);
-        string home = Path.Combine(directory.Path, "home");
-        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(directory.Path), Path.Combine(home, "templates"));
+        string home = Path.Combine(directory.FullName, "home");
+        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(directory.FullName), Path.Combine(home, "templates"));
         FakeProjectStack stack = new("python", [_python]) { Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity) };
 
         int exitCode = await RunInitAsync(output, stack, "python", "python", extraArgs: [option],
@@ -3597,9 +3598,9 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("complete")]
     public async Task Init_TemplateAttributes_AreDetectedButNeverPersisted(string operation)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string project = Path.Combine(root.Path, "app");
-        string home = Path.Combine(root.Path, "home");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string project = Path.Combine(root.FullName, "app");
+        string home = Path.Combine(root.FullName, "home");
         if (operation != "create")
         {
             Directory.CreateDirectory(project);
@@ -3612,7 +3613,7 @@ public class InitCommandTests : IAsyncLifetime
             File.WriteAllText(Path.Combine(project, ".func", "config.json"), """{"stack":{"runtime":"python"}}""");
         }
 
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path,
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName,
             constraints: """{"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}""");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
@@ -3635,10 +3636,10 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_TemplateAttributes_AreRefreshedBetweenRuns()
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string project = Path.Combine(root.Path, "app");
-        string home = Path.Combine(root.Path, "home");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path,
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string project = Path.Combine(root.FullName, "app");
+        string home = Path.Combine(root.FullName, "home");
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName,
             constraints: """{"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}""");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
@@ -3668,16 +3669,16 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(null, true, 1)]
     public async Task Init_ProjectConstraint_IsCheckedBeforeCreationAndForceCleanup(string? value, bool force, int expectedExit)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string project = Path.Combine(root.Path, "app");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string project = Path.Combine(root.FullName, "app");
         Directory.CreateDirectory(project);
         string keep = Path.Combine(project, "keep.txt");
         File.WriteAllText(keep, "keep");
         const string constraint = """
             {"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}
             """;
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, constraints: constraint);
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName, constraints: constraint);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         Dictionary<string, string> attributes = value is null ? [] : new() { ["model"] = value };
         FakeProjectStack initializer = new("python", [_python], attributes: attributes);
@@ -3712,9 +3713,9 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(true, "v3", 1)]
     public async Task Init_AdoptionTemplateConstraint_UsesDetectedAttributes(bool complete, string model, int expectedExit)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string project = Path.Combine(root.Path, "App");
-        string home = Path.Combine(root.Path, "home");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string project = Path.Combine(root.FullName, "App");
+        string home = Path.Combine(root.FullName, "home");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "host.json"), "{}");
         if (complete)
@@ -3728,7 +3729,7 @@ public class InitCommandTests : IAsyncLifetime
         var detected = new Dictionary<string, string> { ["model"] = model };
         _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("python", _python), "test"));
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path,
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName,
             constraints: """{"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}""");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
@@ -3760,12 +3761,12 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("-o", true)]
     public async Task Init_NamedTemplateInfersStackAndUsesFinalContext(string outputOption, bool optionsFirst)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string packages = Path.Combine(directory.Path, "packages");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "func-python", "python", "Python");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
-        string output = Path.Combine(directory.Path, "App");
+        string output = Path.Combine(directory.FullName, "App");
         FakeProjectStack python = new("python", [_python]);
         FakeProjectStack node = new("node", [_typescript]);
         ITemplaterFactory actual = TemplateFixtures.CreateTemplaterFactory(home);
@@ -3856,14 +3857,14 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_InvalidForceValueDoesNotCreateNamedTemplateOrClearOutput()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
         Dictionary<string, byte[]> before = SnapshotTree(output);
-        string packages = Path.Combine(directory.Path, "packages");
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "invalid", "python", "Python");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         FakeProjectStack stack = new("python", [_python]);
         RootCommand root = [CreateCommand([stack], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
@@ -3884,13 +3885,13 @@ public class InitCommandTests : IAsyncLifetime
     public async Task Init_NamedVariantsRequireDisambiguationOrPrompt(
         string? language, bool interactive, int expectedExitCode, string? expectedLanguage)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string packages = Path.Combine(directory.Path, "packages");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.CSharp", "func-dotnet", "dotnet", "C#");
         AddNamedTemplate(packages, "Named.FSharp", "func-dotnet", "dotnet", "F#");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
-        string output = Path.Combine(directory.Path, "App");
+        string output = Path.Combine(directory.FullName, "App");
         FakeProjectStack stack = new("dotnet", [_csharp, _fsharp]);
         TestInteractionService interaction = interactive ? new InteractiveTestInteractionService() : _interaction;
         RootCommand root = [CreateCommand([stack], interaction: interaction,
@@ -3929,13 +3930,13 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_NamedTemplatesCanBeDisambiguatedByStack()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string packages = Path.Combine(directory.Path, "packages");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.First", "shared", "first", "Python");
         AddNamedTemplate(packages, "Named.Second", "shared", "second", "Python");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
-        string output = Path.Combine(directory.Path, "App");
+        string output = Path.Combine(directory.FullName, "App");
         FakeProjectStack first = new("first", [_python]);
         FakeProjectStack second = new("second", [_python]);
         RootCommand root = [CreateCommand([first, second], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
@@ -3954,12 +3955,12 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Init_NamedTemplateWithoutStackTagUsesNormalStackSelection(bool specifyStack)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string packages = Path.Combine(directory.Path, "packages");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "custom", null, "Python");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
-        string output = Path.Combine(directory.Path, "App");
+        string output = Path.Combine(directory.FullName, "App");
         FakeProjectStack python = new("python", [_python]);
         FakeProjectStack other = new("other", [_python]);
         FakeProjectStack node = new("node", [_typescript]);
@@ -3987,12 +3988,12 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_NamedTemplateWithoutStackTagAutoSelectsOnlyLanguageCompatibleStack()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string packages = Path.Combine(directory.Path, "packages");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "custom", null, "Python");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
-        string output = Path.Combine(directory.Path, "App");
+        string output = Path.Combine(directory.FullName, "App");
         FakeProjectStack python = new("python", [_python]);
         FakeProjectStack node = new("node", [_typescript]);
         RootCommand root = [CreateCommand([node, python], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
@@ -4012,8 +4013,8 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Init_InvalidDetectedAttributes_StopBeforeDestinationChanges(bool force)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string project = Path.Combine(root.Path, "app");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string project = Path.Combine(root.FullName, "app");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
         FakeProjectStack stack = new("python", [_python], attributes: new Dictionary<string, string> { ["2model"] = "v4" });
@@ -4031,12 +4032,12 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Init_NativeOsRestriction_DoesNotSuggestAnAuthoringProblem(bool force)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string project = Path.Combine(root.Path, "app");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string project = Path.Combine(root.FullName, "app");
         string otherOs = OperatingSystem.IsWindows() ? "Linux" : "Windows";
         string constraints = $$$"""{"platform":{"type":"os","args":"{{{otherOs}}}"}}""";
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, constraints: constraints);
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName, constraints: constraints);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack initializer = new("python", [_python]);
 
@@ -4054,10 +4055,10 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("""{"stack":{"type":"func-unknown","args":{"name":"python"}}}""", "(NotEvaluated)")]
     public async Task Init_MalformedProjectConstraint_BlocksWithoutLegacyFallback(string constraints, string expectedError)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string project = Path.Combine(root.Path, "app");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, constraints: constraints);
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string project = Path.Combine(root.FullName, "app");
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName, constraints: constraints);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack initializer = new("python", [_python]);
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
@@ -4078,12 +4079,12 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(".Func/notes.txt", true)]
     public async Task Init_TemplateOutputUnderCliFolder_BlocksBeforeAnyChange(string output, bool force)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string project = Path.Combine(root.Path, "app");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string project = Path.Combine(root.FullName, "app");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, extraOutput: output);
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName, extraOutput: output);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack initializer = new("python", [_python]);
 
@@ -4103,12 +4104,12 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(@"x\..\.FUNC", true)]
     public async Task Init_TemplateTargetResolvingUnderCliFolder_BlocksBeforeAnyChange(string target, bool force)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string project = Path.Combine(root.Path, "app");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string project = Path.Combine(root.FullName, "app");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, target: target);
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName, target: target);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack initializer = new("python", [_python]);
 
@@ -4126,12 +4127,12 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(true)]
     public async Task Init_TemplateTargetOutsideProject_BlocksBeforeAnyChange(bool force)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string project = Path.Combine(root.Path, "app");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string project = Path.Combine(root.FullName, "app");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, target: "../outside");
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName, target: "../outside");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack initializer = new("python", [_python]);
 
@@ -4140,7 +4141,7 @@ public class InitCommandTests : IAsyncLifetime
 
         result.Should().Be(1, _interaction.AllOutput);
         _interaction.AllOutput.Should().Contain("outside the project folder").And.Contain("Report this to the template author.");
-        Directory.Exists(Path.Combine(root.Path, "outside")).Should().BeFalse();
+        Directory.Exists(Path.Combine(root.FullName, "outside")).Should().BeFalse();
         Directory.EnumerateFileSystemEntries(project).Select(Path.GetFileName).Should().Equal("keep.txt");
     }
 
@@ -4149,12 +4150,12 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(false)]
     public async Task Init_FailedOrUnsupportedPostAction_ExitsOneAndPlainRerunIsRefused(bool supported)
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string project = Path.Combine(root.Path, "app");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string project = Path.Combine(root.FullName, "app");
         string config = Path.Combine(project, ".func", "config.json");
         var actionId = Guid.NewGuid();
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, postActionId: actionId);
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName, postActionId: actionId);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack initializer = new("python", [_python]);
         ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
@@ -4185,12 +4186,12 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_CancelledPostAction_PlainRerunIsRefused()
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string project = Path.Combine(root.Path, "app");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string project = Path.Combine(root.FullName, "app");
         string config = Path.Combine(project, ".func", "config.json");
         var actionId = Guid.NewGuid();
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path, postActionId: actionId);
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName, postActionId: actionId);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack initializer = new("python", [_python]);
         using CancellationTokenSource cancellation = new();
@@ -4227,27 +4228,27 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_AttributeDetectionReadFailure_ReportsAndDoesNotAdopt()
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(root.Path, "host.json"), """{"version":"2.0"}""");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(root.FullName, "host.json"), """{"version":"2.0"}""");
         FakeProjectStack initializer = new("python", [_python])
         {
             Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
             AttributeSelector = _ => throw new ProjectAttributeResolutionException("project data unreadable"),
         };
 
-        int result = await RunInitAsync(root.Path, [initializer], stack: "python");
+        int result = await RunInitAsync(root.FullName, [initializer], stack: "python");
 
         result.Should().Be(1);
         _interaction.AllOutput.Should().Contain("Could not detect project attributes")
-            .And.Contain(root.Path).And.Contain("project data unreadable");
-        File.Exists(Path.Combine(root.Path, ".func", "config.json")).Should().BeFalse();
+            .And.Contain(root.FullName).And.Contain("project data unreadable");
+        File.Exists(Path.Combine(root.FullName, ".func", "config.json")).Should().BeFalse();
     }
 
     [Fact]
     public async Task Init_UnexpectedAttributeDetectionFailure_IsNotReportedAsUserError()
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(root.Path, "host.json"), """{"version":"2.0"}""");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(root.FullName, "host.json"), """{"version":"2.0"}""");
         FakeProjectStack initializer = new("python", [_python])
         {
             Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
@@ -4255,22 +4256,22 @@ public class InitCommandTests : IAsyncLifetime
         };
         RootCommand command = [CreateCommand([initializer])];
 
-        Func<Task> invoke = () => command.Parse(["init", "--output", root.Path, "--stack", "python"])
+        Func<Task> invoke = () => command.Parse(["init", "--output", root.FullName, "--stack", "python"])
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
 
         await invoke.Should().ThrowAsync<IOException>().WithMessage("project data unreadable");
-        File.Exists(Path.Combine(root.Path, ".func", "config.json")).Should().BeFalse();
+        File.Exists(Path.Combine(root.FullName, ".func", "config.json")).Should().BeFalse();
     }
 
     [Fact]
     public async Task Init_ForcedCreation_DetectsAttributesBeforeReplacingContent()
     {
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string home = Path.Combine(root.Path, "home");
-        string project = Path.Combine(root.Path, "app");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.FullName, "home");
+        string project = Path.Combine(root.FullName, "app");
         Directory.CreateDirectory(project);
         File.WriteAllText(Path.Combine(project, "old.txt"), "old");
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path);
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack initializer = new("python", [_python])
         {
@@ -4289,9 +4290,9 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_CancellationDuringAttributeDetection_DoesNotChangeDestination()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
         using CancellationTokenSource cancellation = new();
-        string project = Path.Combine(directory.Path, "app");
+        string project = Path.Combine(directory.FullName, "app");
         FakeProjectStack stack = new("python", [_python])
         {
             AttributeSelector = token =>
@@ -4321,16 +4322,16 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("unknown-option")]
     public async Task Init_InvalidNamedTemplatePreservesForcedDestination(string failure)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
         Dictionary<string, byte[]> before = SnapshotTree(output);
-        string packages = Path.Combine(directory.Path, "packages");
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "custom",
             failure == "uninstalled-stack" ? "missing" : "python",
             failure == "missing-language" ? null : "Python");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         FakeProjectStack python = new("python", [_python]);
         FakeProjectStack node = new("node", [_typescript]);
@@ -4369,28 +4370,28 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("configured")]
     public async Task Init_NamedTemplateRejectsExistingProjectBeforeDiscovery(string mode)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.FullName, "host.json"), "{}");
         if (mode != "adopt")
         {
-            Directory.CreateDirectory(Path.Combine(directory.Path, ".func"));
+            Directory.CreateDirectory(Path.Combine(directory.FullName, ".func"));
             string config = mode == "complete"
                 ? """{"stack":{"runtime":"python"}}"""
                 : """{"stack":{"runtime":"python","language":"python"}}""";
-            File.WriteAllText(Path.Combine(directory.Path, ".func", "config.json"), config);
+            File.WriteAllText(Path.Combine(directory.FullName, ".func", "config.json"), config);
         }
 
-        Dictionary<string, byte[]> before = SnapshotTree(directory.Path);
+        Dictionary<string, byte[]> before = SnapshotTree(directory.FullName);
         FakeProjectStack stack = new("python", [_python, _typescript]);
         ITemplaterFactory factory = Substitute.For<ITemplaterFactory>();
         RootCommand root = [CreateCommand([stack], templaterFactory: factory)];
 
-        int exitCode = await root.Parse(["init", "custom", "--output", directory.Path])
+        int exitCode = await root.Parse(["init", "custom", "--output", directory.FullName])
             .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(1);
         _interaction.AllOutput.Should().Contain("named template").And.Contain("--force");
-        SnapshotTree(directory.Path).Should().BeEquivalentTo(before);
+        SnapshotTree(directory.FullName).Should().BeEquivalentTo(before);
         factory.DidNotReceiveWithAnyArgs().Create(default!);
         stack.Selections.Should().BeEmpty();
     }
@@ -4398,17 +4399,17 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_NamedTemplateWithForceReinitializesExistingProject()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(Path.Combine(output, ".func"));
         Directory.CreateDirectory(Path.Combine(output, ".git"));
         File.WriteAllText(Path.Combine(output, ".func", "config.json"), """{"stack":{"runtime":"python"}}""");
         File.WriteAllText(Path.Combine(output, "host.json"), "{}");
         File.WriteAllText(Path.Combine(output, "keep.txt"), "remove");
         File.WriteAllText(Path.Combine(output, ".git", "keep.txt"), "git");
-        string packages = Path.Combine(directory.Path, "packages");
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         FakeProjectStack stack = new("python", [_python, _typescript]);
         RootCommand root = [CreateCommand([stack], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
@@ -4428,15 +4429,15 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("v3", 1)]
     public async Task Init_NamedTemplateConstraint_IsCheckedBeforeForceCleanup(string model, int expectedExit)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(output);
         string sentinel = Path.Combine(output, "keep.txt");
         File.WriteAllText(sentinel, "keep");
-        string packages = Path.Combine(directory.Path, "packages");
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python",
             constraints: """{"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}""");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
@@ -4460,14 +4461,14 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("target-framework", "o")]
     public async Task Init_TemplateCannotShadowOutputAliasesBeforeForce(string longName, string shortName)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
         Dictionary<string, byte[]> before = SnapshotTree(output);
-        string packages = Path.Combine(directory.Path, "packages");
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python", longName, shortName);
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         FakeProjectStack stack = new("python", [_python]);
         RootCommand root = [CreateCommand([stack], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
@@ -4486,20 +4487,20 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("name")]
     public async Task Init_NamedTemplateRevalidatesSelectionBeforeForceCleanup(string change)
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
         Dictionary<string, byte[]> before = SnapshotTree(output);
-        string packages = Path.Combine(directory.Path, "packages");
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         ITemplaterFactory discovery = TemplateFixtures.CreateTemplaterFactory(home);
-        string secondHome = Path.Combine(directory.Path, "second-home");
+        string secondHome = Path.Combine(directory.FullName, "second-home");
         if (change != "missing")
         {
-            string secondPackages = Path.Combine(directory.Path, "second-packages");
+            string secondPackages = Path.Combine(directory.FullName, "second-packages");
             AddNamedTemplate(secondPackages, "Named.Python", change == "name" ? "renamed" : "custom",
                 change == "stack" ? "node" : "python", "Python");
             await TemplateFixtures.InstallAsync(secondPackages, Path.Combine(secondHome, "templates"));
@@ -4527,13 +4528,13 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_NamedTemplateDiscoveryCancellationPreservesDestination()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
         Dictionary<string, byte[]> before = SnapshotTree(output);
         using CancellationTokenSource cancellation = new();
-        ITemplaterFactory actual = TemplateFixtures.CreateTemplaterFactory(Path.Combine(directory.Path, "home"));
+        ITemplaterFactory actual = TemplateFixtures.CreateTemplaterFactory(Path.Combine(directory.FullName, "home"));
         ITemplaterFactory factory = Substitute.For<ITemplaterFactory>();
         factory.Create(Arg.Any<TemplateEngineContext>()).Returns(call =>
         {
@@ -4554,14 +4555,14 @@ public class InitCommandTests : IAsyncLifetime
     [Fact]
     public async Task Init_NamedTemplateRespectsExistingRuntimeSignal()
     {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
+        using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.FullName, "App");
         Directory.CreateDirectory(output);
         File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
         Dictionary<string, byte[]> before = SnapshotTree(output);
-        string packages = Path.Combine(directory.Path, "packages");
+        string packages = Path.Combine(directory.FullName, "packages");
         AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python");
-        string home = Path.Combine(directory.Path, "home");
+        string home = Path.Combine(directory.FullName, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
         configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(WorkerRuntime: "node"));

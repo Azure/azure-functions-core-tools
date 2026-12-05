@@ -8,6 +8,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
@@ -47,9 +48,9 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
         bool stdoutInput, bool stdoutAnsi, bool stderrInput, bool stderrAnsi, Response response)
     {
         IProjectStack stack = new TestProjectStack("python", "Python", languages: [new("python", "Python")]);
-        using TempDirectory templates = new PhysicalFileSystem().CreateTempDirectory();
-        string package = TemplateFixtures.WriteInitProjectPackage(templates.Path);
-        string home = Path.Combine(templates.Path, "home");
+        using CliIO.TempDirectory templates = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string package = TemplateFixtures.WriteInitProjectPackage(templates.FullName);
+        string home = Path.Combine(templates.FullName, "home");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var localSettings = Substitute.For<ILocalSettingsProvider>();
         localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);

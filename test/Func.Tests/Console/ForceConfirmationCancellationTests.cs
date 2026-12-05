@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
@@ -45,9 +46,9 @@ public class ForceConfirmationCancellationTests
 
             return new ValueTask<string?>(TemplateFixtures.InitProjectTemplateIdentity);
         });
-        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
-        string directory = Path.Combine(root.Path, "App");
-        string home = Path.Combine(root.Path, "home");
+        using CliIO.TempDirectory root = new CliIO.SystemFileSystem().CreateTempDirectory();
+        string directory = Path.Combine(root.FullName, "App");
+        string home = Path.Combine(root.FullName, "home");
         string git = Path.Combine(directory, ".git");
         Directory.CreateDirectory(git);
         string gitSentinel = Path.Combine(git, "keep.txt");
@@ -58,7 +59,7 @@ public class ForceConfirmationCancellationTests
             File.WriteAllText(sentinel, "original content");
         }
 
-        string package = TemplateFixtures.WriteInitProjectPackage(root.Path);
+        string package = TemplateFixtures.WriteInitProjectPackage(root.FullName);
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var bundles = Substitute.For<IInstalledBundleWorkloads>();
         bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);

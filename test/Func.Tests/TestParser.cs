@@ -70,7 +70,7 @@ internal static class TestParser
         services.AddSingleton(interaction);
         services.AddSingleton(Substitute.For<IPlatform>());
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
-        services.AddSingleton<IFileSystem, PhysicalFileSystem>();
+        services.AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>();
         services.AddSingleton(new CliConfigurationPathsOptions(
             Path.Combine(Path.GetTempPath(), "func-cli-tests", Guid.NewGuid().ToString("N"))));
         services.AddOptions<StackOptions>();
@@ -84,7 +84,6 @@ internal static class TestParser
         services.AddSingleton(Substitute.For<Cli.Projects.IFunctionsProjectResolver>());
         services.AddSingleton<Cli.Projects.InstalledProjectStackCatalog>();
         services.AddSingleton<IProjectStackConfiguration, ProjectStackConfiguration>();
-        services.AddSingleton<Cli.Common.IFileSystem, Cli.Common.PhysicalFileSystem>();
         services.AddSingleton(Substitute.For<Cli.Workloads.Storage.IWorkloadPaths>());
         services.AddSingleton(Substitute.For<Cli.Bundles.IHostJsonBundleSectionReader>());
         services.AddSingleton(Substitute.For<Cli.Bundles.IInstalledBundleWorkloads>());

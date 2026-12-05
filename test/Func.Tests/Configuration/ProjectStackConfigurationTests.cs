@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using CliIO = Azure.Functions.Cli.IO;
 
@@ -11,10 +12,10 @@ namespace Azure.Functions.Cli.Tests.Configuration;
 
 public sealed class ProjectStackConfigurationTests : IDisposable
 {
-    private readonly TempDirectory _directory = new PhysicalFileSystem().CreateTempDirectory();
+    private readonly CliIO.TempDirectory _directory = new CliIO.SystemFileSystem().CreateTempDirectory();
     private readonly ProjectStackConfiguration _config = new(new CliIO.SystemFileSystem(), new LocalSettingsProvider());
     private readonly IProjectStack _stack = new TestProjectStack("go", "Go", "native", new LanguageDescriptor("go", "Go"));
-    private DirectoryInfo Directory => new(_directory.Path);
+    private DirectoryInfo Directory => new(_directory.FullName);
     public void Dispose() => _directory.Dispose();
 
     [Theory]
@@ -23,7 +24,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     [InlineData("invalid json")]
     public void Read_MalformedHostRuntimeDoesNotBecomeAnAbsentSignal(string json)
     {
-        File.WriteAllText(Path.Combine(_directory.Path, "local.settings.json"), json);
+        File.WriteAllText(Path.Combine(_directory.FullName, "local.settings.json"), json);
 
         FluentActions.Invoking(() => _config.Read(Directory)).Should().Throw<ProjectStackConfigurationException>()
             .WithMessage("*FUNCTIONS_WORKER_RUNTIME in local.settings.json*");
@@ -33,7 +34,7 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     [Fact]
     public async Task Read_AfterCreateReturnsPersistedStackInsteadOfCachedLocalRuntime()
     {
-        File.WriteAllText(Path.Combine(_directory.Path, "local.settings.json"), """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"native"}}""");
+        File.WriteAllText(Path.Combine(_directory.FullName, "local.settings.json"), """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"native"}}""");
         _config.Read(Directory).Should().Be(new ProjectStackSettings(WorkerRuntime: "native"));
 
         await _config.CreateAsync(Directory, _stack, _stack.SupportedLanguages[0], TestContext.Current.CancellationToken);

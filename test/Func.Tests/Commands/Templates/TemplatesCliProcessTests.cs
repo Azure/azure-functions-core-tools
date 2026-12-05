@@ -246,7 +246,6 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         var workloads = Substitute.For<IWorkloadTemplateSource>();
         workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
         return new ServiceCollection()
-            .AddSingleton<IFileSystem>(new PhysicalFileSystem())
             .AddSingleton(workloads)
             .AddSingleton(new CliConfigurationPathsOptions(home))
             .AddSingleton(Substitute.For<IInteractionService>())
