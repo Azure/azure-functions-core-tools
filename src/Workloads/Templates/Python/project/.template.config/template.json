@@ -12,16 +12,95 @@
     "type": "project"
   },
   "preferNameDirectory": true,
+  "symbols": {
+    "HostIdentifier": {
+      "type": "bind",
+      "binding": "host:HostIdentifier"
+    },
+    "DetectedPackageManager": {
+      "type": "bind",
+      "binding": "host:func:stack:attribute:packageManager",
+      "defaultValue": "pip"
+    },
+    "PackageManager": {
+      "type": "parameter",
+      "datatype": "choice",
+      "description": "Python package manager (defaults to the detected manager or pip).",
+      "choices": [
+        { "choice": "pip", "description": "Use requirements.txt and pip." },
+        { "choice": "uv", "description": "Use a uv-managed project." }
+      ]
+    },
+    "ResolvedPackageManager": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "PackageManager",
+        "fallbackVariableName": "DetectedPackageManager"
+      }
+    },
+    "PythonVersion": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "3.13",
+      "description": "Python version to pin for uv. Use 3.15 on Windows ARM64.",
+      "replaces": "PythonVersionPlaceholder"
+    },
+    "LowerName": {
+      "type": "generated",
+      "generator": "casing",
+      "parameters": {
+        "source": "name",
+        "toLower": true
+      }
+    },
+    "ProjectName": {
+      "type": "generated",
+      "generator": "regex",
+      "replaces": "PythonProjectNamePlaceholder",
+      "parameters": {
+        "source": "LowerName",
+        "steps": [
+          { "regex": "[^a-z0-9._-]+", "replacement": "-" },
+          { "regex": "^[-_.]+|[-_.]+$", "replacement": "" },
+          { "regex": "^$", "replacement": "function-app" }
+        ]
+      }
+    }
+  },
   "sources": [
     {
       "source": "./",
       "target": "./",
       "rename": {
-        "funcignore.txt": ".funcignore"
-      }
+        "funcignore.txt": ".funcignore",
+        "python-version.txt": ".python-version"
+      },
+      "modifiers": [
+        {
+          "condition": "(ResolvedPackageManager == \"uv\")",
+          "exclude": [ "requirements.txt" ]
+        },
+        {
+          "condition": "(ResolvedPackageManager != \"uv\")",
+          "exclude": [ "pyproject.toml", "python-version.txt" ]
+        }
+      ]
     }
   ],
   "primaryOutputs": [
     { "path": "function_app.py" }
+  ],
+  "postActions": [
+    {
+      "condition": "(HostIdentifier == \"func\" && ResolvedPackageManager == \"uv\")",
+      "description": "Sync the Python project with uv.",
+      "actionId": "210D431B-A78B-4D2F-B762-4ED3E3EA9025",
+      "continueOnError": false,
+      "args": { "files": [ "pyproject.toml" ] },
+      "manualInstructions": [
+        { "text": "Install uv and run 'uv sync' in the generated project directory." }
+      ]
+    }
   ]
 }

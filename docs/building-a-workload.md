@@ -478,6 +478,20 @@ or blank, it selects `package.json` primary outputs; no such output is a failure
 Targets not named `package.json`, process-start failures, and non-zero exits are
 reported as restore failures so the template's manual instructions can be displayed.
 
+The Python workload supports this action for uv-managed `pyproject.toml`
+targets in Python templates. Set `files` to the generated `pyproject.toml`
+and provide manual `uv sync` instructions. It runs `uv sync` in the target
+directory, honoring uv configuration and `UV_PROJECT_ENVIRONMENT`. Missing uv
+and failed syncs report failure. Restore of `requirements.txt` is not
+implemented by this post-action.
+
+The Python project template selects uv when the destination is detected as
+uv-managed and defaults to pip otherwise. Pass `--package-manager uv` or
+`--package-manager pip` to override detection. `--python-version` controls the
+generated pin (3.13 by default; use 3.15 on Windows ARM64).
+These options and defaults belong entirely to the template, without an
+initializer or a shared template-defaults API.
+
 The .NET workload also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
 for the same templates, running `dotnet add <target> package <id> [--version <v>]`
 or `dotnet add <target> reference <project>`. When `targetFiles` is absent or

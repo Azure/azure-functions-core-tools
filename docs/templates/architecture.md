@@ -220,6 +220,12 @@ unsupported versions, or conflicting declarations omit the attribute, including 
 a conflicting dependency. An unreadable or malformed `package.json` fails detection. Detection is not cached, so a
 manual dependency change is reflected on the next template run.
 
+The Python stack detects `packageManager` as `pip` or `uv` from project manifests and lock files.
+It also reports `uvWorkspace` as `member` for a non-root uv workspace app.
+Empty or nonexistent directories return no attributes. Python host preparation and template restore
+use this same detection method. The Python project template selects the detected manager unless
+`--package-manager` is supplied; template creation and host preparation default to pip when no manager is established.
+
 Templates bind facts using native `host:` binding, for example:
 
 ```json
