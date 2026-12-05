@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Runtime.Versioning;
 using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.IO;
@@ -317,6 +318,33 @@ public sealed class SystemFileSystemTests : IDisposable
         ((Func<FileAttributes>)(() => missingFile.Attributes)).Should().Throw<FileNotFoundException>();
         ((Func<FileAttributes>)(() => missingDirectory.Attributes)).Should().Throw<DirectoryNotFoundException>();
         ((Action)(() => missingDirectory.Attributes = FileAttributes.Normal)).Should().Throw<DirectoryNotFoundException>();
+    }
+
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void UnixFileMode_GetAndSetOnFilesAndDirectories()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix file modes are not supported on Windows.");
+        }
+
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "script.sh"));
+        File.WriteAllText(file.FullName, "x");
+        IDirectory directory = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "dir"));
+        directory.Create();
+
+        file.UnixFileMode |= UnixFileMode.UserExecute;
+        directory.UnixFileMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+
+        File.GetUnixFileMode(file.FullName).Should().HaveFlag(UnixFileMode.UserExecute);
+        file.UnixFileMode.Should().HaveFlag(UnixFileMode.UserExecute);
+        directory.UnixFileMode.Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        IFile missingFile = _fileSystem.GetFile(Path.Combine(_root.FullName, "missing.sh"));
+        IDirectory missingDirectory = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "missing"));
+        ((Func<UnixFileMode>)(() => missingFile.UnixFileMode)).Should().Throw<FileNotFoundException>();
+        ((Func<UnixFileMode>)(() => missingDirectory.UnixFileMode)).Should().Throw<DirectoryNotFoundException>();
+        ((Action)(() => missingDirectory.UnixFileMode = UnixFileMode.UserRead)).Should().Throw<DirectoryNotFoundException>();
     }
 
     [Fact]

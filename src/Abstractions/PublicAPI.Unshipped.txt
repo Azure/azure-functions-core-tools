@@ -790,10 +790,17 @@ Azure.Functions.Cli.IO.IFileSystemEntry.FileSystem.get -> Azure.Functions.Cli.IO
 Azure.Functions.Cli.IO.IFileSystemEntry.FullName.get -> string!
 Azure.Functions.Cli.IO.IFileSystemEntry.LastWriteTimeUtc.get -> System.DateTime
 Azure.Functions.Cli.IO.IFileSystemEntry.Name.get -> string!
+Azure.Functions.Cli.IO.IFileSystemEntry.UnixFileMode.get -> System.IO.UnixFileMode
+Azure.Functions.Cli.IO.IFileSystemEntry.UnixFileMode.set -> void
 Azure.Functions.Cli.IO.IFile.Open(System.IO.FileStreamOptions! options) -> System.IO.Stream!
 Azure.Functions.Cli.IO.FileSystemExtensions
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!)
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).CopyTo(string! destinationPath, bool overwrite = false) -> Azure.Functions.Cli.IO.IDirectory!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).FindFileUpward(string! relativePath) -> Azure.Functions.Cli.IO.IFile?
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).GetRelativePath(Azure.Functions.Cli.IO.IFileSystemEntry! entry) -> string!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).IsEmpty() -> bool
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystemEntry!)
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystemEntry!).IsWithin(Azure.Functions.Cli.IO.IDirectory! directory) -> bool
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!)
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).Open(System.IO.FileMode mode) -> System.IO.Stream!
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).Open(System.IO.FileMode mode, System.IO.FileAccess access) -> System.IO.Stream!
@@ -808,6 +815,10 @@ Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFi
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content, bool overwrite, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 static Azure.Functions.Cli.IO.FileSystemExtensions.CopyTo(this Azure.Functions.Cli.IO.IDirectory! directory, string! destinationPath, bool overwrite = false) -> Azure.Functions.Cli.IO.IDirectory!
+static Azure.Functions.Cli.IO.FileSystemExtensions.FindFileUpward(this Azure.Functions.Cli.IO.IDirectory! directory, string! relativePath) -> Azure.Functions.Cli.IO.IFile?
+static Azure.Functions.Cli.IO.FileSystemExtensions.GetRelativePath(this Azure.Functions.Cli.IO.IDirectory! directory, Azure.Functions.Cli.IO.IFileSystemEntry! entry) -> string!
+static Azure.Functions.Cli.IO.FileSystemExtensions.IsEmpty(this Azure.Functions.Cli.IO.IDirectory! directory) -> bool
+static Azure.Functions.Cli.IO.FileSystemExtensions.IsWithin(this Azure.Functions.Cli.IO.IFileSystemEntry! entry, Azure.Functions.Cli.IO.IDirectory! directory) -> bool
 static Azure.Functions.Cli.IO.FileSystemExtensions.EnsureDirectory(this Azure.Functions.Cli.IO.IFile! file) -> Azure.Functions.Cli.IO.IFile!
 static Azure.Functions.Cli.IO.FileSystemExtensions.GetHashAsync(this Azure.Functions.Cli.IO.IFile! file, System.Security.Cryptography.HashAlgorithmName algorithm, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<byte[]!>!
 static Azure.Functions.Cli.IO.FileSystemExtensions.GetHashAsync(this Azure.Functions.Cli.IO.IFile! file, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<byte[]!>!

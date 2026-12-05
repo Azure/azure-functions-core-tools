@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Runtime.Versioning;
+
 namespace Azure.Functions.Cli.IO;
 
 internal sealed partial class SystemFileSystem
@@ -38,6 +40,23 @@ internal sealed partial class SystemFileSystem
             {
                 ThrowIfMissing();
                 File.SetAttributes(FullName, value);
+            }
+        }
+
+        /// <inheritdoc />
+        [UnsupportedOSPlatform("windows")]
+        public UnixFileMode UnixFileMode
+        {
+            get
+            {
+                ThrowIfMissing();
+                return File.GetUnixFileMode(FullName);
+            }
+
+            set
+            {
+                ThrowIfMissing();
+                File.SetUnixFileMode(FullName, value);
             }
         }
 

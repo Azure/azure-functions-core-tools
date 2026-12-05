@@ -209,6 +209,88 @@ public static class FileSystemExtensions
             CopyContents(directory, destination, overwrite);
             return destination;
         }
+
+        /// <summary>
+        /// Determines whether the directory contains no files or subdirectories.
+        /// </summary>
+        /// <returns><see langword="true"/> if the directory has no entries; otherwise <see langword="false"/>.</returns>
+        /// <exception cref="DirectoryNotFoundException">The directory does not exist.</exception>
+        public bool IsEmpty() => !directory.EnumerateFiles().Any() && !directory.EnumerateDirectories().Any();
+
+        /// <summary>
+        /// Finds the nearest existing file at <paramref name="relativePath"/>, searching this directory and then each ancestor.
+        /// </summary>
+        /// <param name="relativePath">The file path, relative to each searched directory.</param>
+        /// <returns>The closest matching file, or <see langword="null"/> if none exists up to the root.</returns>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="relativePath"/> is <see langword="null"/>, empty, whitespace, or rooted.
+        /// </exception>
+        public IFile? FindFileUpward(string relativePath)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
+            if (Path.IsPathRooted(relativePath))
+            {
+                throw new ArgumentException("The path must be relative.", nameof(relativePath));
+            }
+
+            for (IDirectory? current = directory; current is not null; current = current.Parent)
+            {
+                IFile file = current.GetFile(relativePath);
+                if (file.Exists)
+                {
+                    return file;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// Gets the path of <paramref name="entry"/> relative to this directory.
+        /// </summary>
+        /// <remarks>
+        /// The result starts with <c>..</c> when the entry is outside this directory, and is the entry's full path when
+        /// no relative path exists, such as on another drive. Use <see cref="IsWithin"/> to check containment.
+        /// </remarks>
+        /// <param name="entry">The entry to get a relative path for.</param>
+        /// <returns>The relative path, or <c>.</c> when <paramref name="entry"/> is this directory.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="entry"/> is <see langword="null"/>.</exception>
+        public string GetRelativePath(IFileSystemEntry entry)
+        {
+            ArgumentNullException.ThrowIfNull(entry);
+            return Path.GetRelativePath(directory.FullName, entry.FullName);
+        }
+    }
+
+    extension(IFileSystemEntry entry)
+    {
+        /// <summary>
+        /// Determines whether the entry is <paramref name="directory"/> or is located beneath it.
+        /// </summary>
+        /// <remarks>
+        /// The check compares paths only and does not resolve symbolic links. Use it to reject user- or
+        /// package-supplied paths, such as <c>../outside.txt</c>, that escape a root directory.
+        /// </remarks>
+        /// <param name="directory">The directory that should contain the entry.</param>
+        /// <returns>
+        /// <see langword="true"/> if both belong to the same file system and the entry is within
+        /// <paramref name="directory"/>; otherwise <see langword="false"/>.
+        /// </returns>
+        /// <exception cref="ArgumentNullException"><paramref name="directory"/> is <see langword="null"/>.</exception>
+        public bool IsWithin(IDirectory directory)
+        {
+            ArgumentNullException.ThrowIfNull(directory);
+            if (!ReferenceEquals(entry.FileSystem, directory.FileSystem))
+            {
+                return false;
+            }
+
+            string relative = directory.GetRelativePath(entry);
+            return !Path.IsPathRooted(relative)
+                && relative != ".."
+                && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
+        }
     }
 
     private static IDirectory GetTransferDestination(IDirectory source, string destinationPath)
@@ -220,11 +302,7 @@ public static class FileSystemExtensions
             throw new DirectoryNotFoundException($"Could not find directory '{source.FullName}'.");
         }
 
-        string relative = Path.GetRelativePath(source.FullName, destination.FullName);
-        bool isOutside = Path.IsPathRooted(relative)
-            || relative == ".."
-            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
-        if (!isOutside)
+        if (destination.IsWithin(source))
         {
             throw new IOException($"Cannot copy directory '{source.FullName}' into itself ('{destination.FullName}').");
         }

@@ -196,4 +196,79 @@ public sealed class FileSystemExtensionsTests : IDisposable
         source.EnumerateDirectories().Should().BeEmpty();
         _fileSystem.GetDirectory(missingDestination).Exists.Should().BeFalse();
     }
+
+    [Fact]
+    public void IsEmpty_ReflectsFilesAndSubdirectories()
+    {
+        IDirectory directory = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "dir"));
+
+        ((Func<bool>)(() => directory.IsEmpty())).Should().Throw<DirectoryNotFoundException>();
+        directory.Create();
+        directory.IsEmpty().Should().BeTrue();
+        directory.GetDirectory("child").Create();
+        directory.IsEmpty().Should().BeFalse();
+        directory.GetDirectory("child").Delete();
+        File.WriteAllText(directory.GetFile("a.txt").FullName, "a");
+        directory.IsEmpty().Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(".", true)]
+    [InlineData("a.txt", true)]
+    [InlineData("sub/a.txt", true)]
+    [InlineData("..foo", true)]
+    [InlineData("sub/../a.txt", true)]
+    [InlineData("..", false)]
+    [InlineData("../a.txt", false)]
+    [InlineData("sub/../../a.txt", false)]
+    [InlineData("../root-sibling/a.txt", false)]
+    public void IsWithin_ComparesNormalizedPaths(string relativePath, bool expected)
+    {
+        IDirectory root = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "root"));
+
+        root.GetFile(relativePath).IsWithin(root).Should().Be(expected);
+        root.GetDirectory(relativePath).IsWithin(root).Should().Be(expected);
+    }
+
+    [Fact]
+    public void IsWithin_RejectsPrefixSiblingsAndOtherFileSystems()
+    {
+        IDirectory root = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "root"));
+        IFile sibling = _fileSystem.GetFile(Path.Combine(_root.FullName, "root-other", "a.txt"));
+        IFile otherFileSystemFile = new SystemFileSystem().GetFile(root.GetFile("a.txt").FullName);
+
+        sibling.IsWithin(root).Should().BeFalse();
+        otherFileSystemFile.IsWithin(root).Should().BeFalse();
+    }
+
+    [Fact]
+    public void GetRelativePath_ReturnsPathFromDirectory()
+    {
+        IDirectory root = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "root"));
+
+        root.GetRelativePath(root).Should().Be(".");
+        root.GetRelativePath(root.GetFile(Path.Combine("sub", "a.txt"))).Should().Be(Path.Combine("sub", "a.txt"));
+        root.GetRelativePath(root.Parent!.GetFile("a.txt")).Should().Be(Path.Combine("..", "a.txt"));
+        ((Func<string>)(() => root.GetRelativePath(null!))).Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
+    public void FindFileUpward_ReturnsNearestMatchOrNull()
+    {
+        IDirectory root = _fileSystem.GetDirectory(_root.FullName);
+        IDirectory leaf = root.GetDirectory(Path.Combine("a", "b", "c"));
+        leaf.Create();
+        File.WriteAllText(root.GetFile("marker.txt").FullName, "root");
+        root.GetDirectory(Path.Combine("a", ".func")).Create();
+        File.WriteAllText(root.GetFile(Path.Combine("a", ".func", "config.json")).FullName, "{}");
+
+        leaf.FindFileUpward("marker.txt")!.FullName.Should().Be(root.GetFile("marker.txt").FullName);
+        leaf.FindFileUpward(Path.Combine(".func", "config.json"))!.Directory!.Parent!.Name.Should().Be("a");
+        leaf.FindFileUpward($"missing-{Guid.NewGuid():N}.txt").Should().BeNull();
+
+        File.WriteAllText(leaf.GetFile("marker.txt").FullName, "leaf");
+        leaf.FindFileUpward("marker.txt")!.FullName.Should().Be(leaf.GetFile("marker.txt").FullName);
+        ((Func<IFile?>)(() => leaf.FindFileUpward(root.GetFile("marker.txt").FullName))).Should().Throw<ArgumentException>();
+        ((Func<IFile?>)(() => leaf.FindFileUpward(" "))).Should().Throw<ArgumentException>();
+    }
 }

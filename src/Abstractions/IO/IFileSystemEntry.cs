@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Runtime.Versioning;
+
 namespace Azure.Functions.Cli.IO;
 
 /// <summary>
@@ -43,4 +45,13 @@ public interface IFileSystemEntry
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="DirectoryNotFoundException">The directory, or a file's parent directory, does not exist.</exception>
     public FileAttributes Attributes { get; set; }
+
+    /// <summary>
+    /// Gets or sets the entry's Unix permissions, such as the executable bit.
+    /// </summary>
+    /// <exception cref="PlatformNotSupportedException">The current platform is Windows.</exception>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="DirectoryNotFoundException">The directory, or a file's parent directory, does not exist.</exception>
+    [UnsupportedOSPlatform("windows")]
+    public UnixFileMode UnixFileMode { get; set; }
 }
