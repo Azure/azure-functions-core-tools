@@ -6,6 +6,8 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Update;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using CliIO = global::Azure.Functions.Cli.IO;
+using IFileSystem = global::Azure.Functions.Cli.IO.IFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Update;
 
@@ -45,7 +47,7 @@ public sealed class InstallationMetadataReaderTests
         await reader.ReadAsync(cancellationToken);
 
         // Assert
-        fileSystem.Received(1).OpenReadIfExists(_metadataPath);
+        fileSystem.GetFile(_metadataPath).Received(1).Open(Arg.Any<FileStreamOptions>());
     }
 
     [Fact]
@@ -57,8 +59,10 @@ public sealed class InstallationMetadataReaderTests
         string targetMetadataPath = Path.Combine(targetDirectory, InstallationMetadataReader.MetadataFileName);
         (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader(linkPath);
         string targetPath = Path.Combine(targetDirectory, "func.exe");
-        fileSystem.ResolveFinalLinkTarget(linkPath).Returns(targetPath);
-        fileSystem.OpenReadIfExists(targetMetadataPath)
+        CliIO.IFile target = Substitute.For<CliIO.IFile>();
+        target.FullName.Returns(targetPath);
+        fileSystem.GetFile(linkPath).ResolveFinalLinkTarget().Returns(target);
+        fileSystem.GetFile(targetMetadataPath).Open(Arg.Any<FileStreamOptions>())
             .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(ValidJson("external"))));
 
         // Act
@@ -67,8 +71,8 @@ public sealed class InstallationMetadataReaderTests
         // Assert
         metadata.UpdatePolicy.Should().Be(InstallationUpdatePolicy.External);
         metadata.ExecutablePath.Should().Be(targetPath);
-        fileSystem.Received(1).ResolveFinalLinkTarget(linkPath);
-        fileSystem.DidNotReceive().OpenReadIfExists(_metadataPath);
+        fileSystem.GetFile(linkPath).Received(1).ResolveFinalLinkTarget();
+        fileSystem.DidNotReceive().GetFile(_metadataPath);
     }
 
     [Fact]
@@ -77,14 +81,14 @@ public sealed class InstallationMetadataReaderTests
         // Arrange
         string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "func.exe"));
         (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader(linkPath);
-        fileSystem.ResolveFinalLinkTarget(linkPath).Returns<string?>(_ => throw new IOException("broken link"));
+        fileSystem.GetFile(linkPath).ResolveFinalLinkTarget().Returns<CliIO.IFile?>(_ => throw new IOException("broken link"));
 
         // Act
         Func<Task> act = () => reader.ReadAsync(CancellationToken.None);
 
         // Assert
         await act.Should().ThrowAsync<IOException>().WithMessage("*broken link*");
-        fileSystem.DidNotReceiveWithAnyArgs().OpenReadIfExists(default!);
+        fileSystem.GetFile(_metadataPath).DidNotReceive().Open(Arg.Any<FileStreamOptions>());
     }
 
     [Theory]
@@ -93,8 +97,8 @@ public sealed class InstallationMetadataReaderTests
     public async Task ReadAsync_ProcessPathNotFullyQualified_ReadsFromApplicationBaseDirectory(string processPath)
     {
         // Arrange
-        IFileSystem fileSystem = Substitute.For<IFileSystem>();
-        fileSystem.OpenReadIfExists(_metadataPath)
+        IFileSystem fileSystem = CreateFileSystem();
+        fileSystem.GetFile(_metadataPath).Open(Arg.Any<FileStreamOptions>())
             .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(ValidJson("in-place"))));
         InstallationMetadataReader reader = new(
             fileSystem,
@@ -104,8 +108,8 @@ public sealed class InstallationMetadataReaderTests
         InstallationMetadata metadata = await reader.ReadAsync(CancellationToken.None);
 
         // Assert
-        fileSystem.DidNotReceiveWithAnyArgs().ResolveFinalLinkTarget(default!);
-        fileSystem.Received(1).OpenReadIfExists(_metadataPath);
+        fileSystem.DidNotReceive().GetFile(processPath);
+        fileSystem.GetFile(_metadataPath).Received(1).Open(Arg.Any<FileStreamOptions>());
         metadata.ExecutablePath.Should().Be(processPath);
     }
 
@@ -113,10 +117,9 @@ public sealed class InstallationMetadataReaderTests
     public async Task ReadAsync_DefaultEnvironmentOptions_ReadsFromAppContextBaseDirectory()
     {
         // Arrange
-        IFileSystem fileSystem = Substitute.For<IFileSystem>();
-        fileSystem.ResolveFinalLinkTarget(Arg.Any<string>()).Returns((string?)null);
+        IFileSystem fileSystem = CreateFileSystem();
         string metadataPath = Path.Combine(AppContext.BaseDirectory, InstallationMetadataReader.MetadataFileName);
-        fileSystem.OpenReadIfExists(metadataPath)
+        fileSystem.GetFile(metadataPath).Open(Arg.Any<FileStreamOptions>())
             .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(ValidJson("in-place"))));
         InstallationMetadataReader reader = new(
             fileSystem,
@@ -126,7 +129,7 @@ public sealed class InstallationMetadataReaderTests
         await reader.ReadAsync(CancellationToken.None);
 
         // Assert
-        fileSystem.Received(1).OpenReadIfExists(metadataPath);
+        fileSystem.GetFile(metadataPath).Received(1).Open(Arg.Any<FileStreamOptions>());
     }
 
     [Fact]
@@ -167,7 +170,7 @@ public sealed class InstallationMetadataReaderTests
     {
         // Arrange
         (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader();
-        fileSystem.OpenReadIfExists(_metadataPath)
+        fileSystem.GetFile(_metadataPath).Open(Arg.Any<FileStreamOptions>())
             .Returns(new MemoryStream(new byte[InstallationMetadataReader.MaximumMetadataByteCount + 1]));
 
         // Act
@@ -185,7 +188,7 @@ public sealed class InstallationMetadataReaderTests
     {
         // Arrange
         (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader();
-        fileSystem.OpenReadIfExists(_metadataPath).Returns(new MemoryStream(payload));
+        fileSystem.GetFile(_metadataPath).Open(Arg.Any<FileStreamOptions>()).Returns(new MemoryStream(payload));
 
         // Act
         Func<Task> act = () => reader.ReadAsync(CancellationToken.None);
@@ -266,8 +269,7 @@ public sealed class InstallationMetadataReaderTests
     public async Task ReadAsync_InvalidApplicationBaseDirectory_ThrowsInvalidOperationException(string baseDirectory)
     {
         // Arrange
-        IFileSystem fileSystem = Substitute.For<IFileSystem>();
-        fileSystem.ResolveFinalLinkTarget(Arg.Any<string>()).Returns((string?)null);
+        IFileSystem fileSystem = CreateFileSystem();
         InstallationMetadataReader reader = new(
             fileSystem,
             Options.Create(new CliEnvironmentOptions { BaseDirectory = baseDirectory }));
@@ -277,7 +279,7 @@ public sealed class InstallationMetadataReaderTests
 
         // Assert
         await act.Should().ThrowAsync<InvalidOperationException>();
-        fileSystem.DidNotReceiveWithAnyArgs().OpenReadIfExists(default!);
+        fileSystem.GetFile(Arg.Any<string>()).DidNotReceiveWithAnyArgs().Open(Arg.Any<FileStreamOptions>());
     }
 
     [Fact]
@@ -285,7 +287,7 @@ public sealed class InstallationMetadataReaderTests
     {
         // Arrange
         (InstallationMetadataReader reader, IFileSystem fileSystem) = CreateReader();
-        fileSystem.OpenReadIfExists(_metadataPath)
+        fileSystem.GetFile(_metadataPath).Open(Arg.Any<FileStreamOptions>())
             .Returns<Stream?>(_ => throw new UnauthorizedAccessException("access denied"));
 
         // Act
@@ -308,7 +310,7 @@ public sealed class InstallationMetadataReaderTests
 
         // Assert
         await act.Should().ThrowAsync<OperationCanceledException>();
-        fileSystem.DidNotReceiveWithAnyArgs().OpenReadIfExists(default!);
+        fileSystem.DidNotReceive().GetFile(Arg.Any<string>());
     }
 
     [Fact]
@@ -337,9 +339,7 @@ public sealed class InstallationMetadataReaderTests
 
     private static (InstallationMetadataReader Reader, IFileSystem FileSystem) CreateReader(string? processPath = null)
     {
-        IFileSystem fileSystem = Substitute.For<IFileSystem>();
-        fileSystem.OpenReadIfExists(Arg.Any<string>()).Returns((Stream?)null);
-        fileSystem.ResolveFinalLinkTarget(Arg.Any<string>()).Returns((string?)null);
+        IFileSystem fileSystem = CreateFileSystem();
         InstallationMetadataReader reader = new(
             fileSystem,
             Options.Create(new CliEnvironmentOptions
@@ -352,8 +352,30 @@ public sealed class InstallationMetadataReaderTests
 
     private static void SetMetadata(IFileSystem fileSystem, string json)
     {
-        fileSystem.OpenReadIfExists(_metadataPath)
+        fileSystem.GetFile(_metadataPath).Open(Arg.Any<FileStreamOptions>())
             .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes(json)));
+    }
+
+    private static IFileSystem CreateFileSystem()
+    {
+        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        Dictionary<string, CliIO.IFile> files = [];
+        fileSystem.GetFile(Arg.Any<string>()).Returns(callInfo =>
+        {
+            string path = callInfo.Arg<string>();
+            if (!files.TryGetValue(path, out CliIO.IFile? file))
+            {
+                file = Substitute.For<CliIO.IFile>();
+                file.FullName.Returns(path);
+                file.Open(Arg.Any<FileStreamOptions>())
+                    .Returns<Stream>(_ => throw new FileNotFoundException());
+                file.ResolveFinalLinkTarget().Returns((CliIO.IFile?)null);
+                files.Add(path, file);
+            }
+
+            return file;
+        });
+        return fileSystem;
     }
 
     private static string ValidJson(string policy) =>

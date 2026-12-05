@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
-using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Update;
 
@@ -18,14 +17,7 @@ internal sealed class FailingHttpContent(Exception failure, bool failOnOpen, Act
             return Task.FromException<Stream>(_failure);
         }
 
-        Stream stream = Substitute.For<Stream>();
-        stream.CanRead.Returns(true);
-        stream.ReadAsync(Arg.Any<Memory<byte>>(), Arg.Any<CancellationToken>()).Returns(_ =>
-        {
-            beforeFailure?.Invoke();
-            return ValueTask.FromException<int>(_failure);
-        });
-        return Task.FromResult(stream);
+        return Task.FromResult<Stream>(new FailingReadStream(_failure, beforeFailure));
     }
 
     protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
@@ -35,5 +27,50 @@ internal sealed class FailingHttpContent(Exception failure, bool failOnOpen, Act
     {
         length = 0;
         return false;
+    }
+
+    private sealed class FailingReadStream(Exception failure, Action? beforeFailure) : Stream
+    {
+        private readonly Exception _failure = failure;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ThrowFailure();
+            return 0;
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            beforeFailure?.Invoke();
+            return ValueTask.FromException<int>(_failure);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        {
+            beforeFailure?.Invoke();
+            return Task.FromException<int>(_failure);
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        private void ThrowFailure()
+        {
+            beforeFailure?.Invoke();
+            throw _failure;
+        }
     }
 }

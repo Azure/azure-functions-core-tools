@@ -10,6 +10,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Tests.Console;
 using Azure.Functions.Cli.Update;
+using CliIO = global::Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using Semver;
@@ -99,9 +100,15 @@ public sealed class UpdateCommandTests
         string originalTarget = Path.GetFullPath(Path.Combine("fake", "install-a", "func"));
         string newTarget = Path.GetFullPath(Path.Combine("fake", "install-b", "func"));
         string metadataPath = Path.Combine(Path.GetDirectoryName(originalTarget)!, InstallationMetadataReader.MetadataFileName);
-        IFileSystem fileSystem = Substitute.For<IFileSystem>();
-        fileSystem.ResolveFinalLinkTarget(linkPath).Returns(originalTarget);
-        fileSystem.OpenReadIfExists(metadataPath)
+        CliIO.IFileSystem fileSystem = Substitute.For<CliIO.IFileSystem>();
+        CliIO.IFile link = Substitute.For<CliIO.IFile>();
+        CliIO.IFile originalTargetFile = Substitute.For<CliIO.IFile>();
+        originalTargetFile.FullName.Returns(originalTarget);
+        CliIO.IFile metadataFile = Substitute.For<CliIO.IFile>();
+        link.ResolveFinalLinkTarget().Returns(originalTargetFile);
+        fileSystem.GetFile(linkPath).Returns(link);
+        fileSystem.GetFile(metadataPath).Returns(metadataFile);
+        metadataFile.Open(Arg.Any<FileStreamOptions>())
             .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes("""{"schemaVersion":1,"updatePolicy":"in-place"}""")));
         var metadataReader = new InstallationMetadataReader(
             fileSystem,
@@ -109,7 +116,7 @@ public sealed class UpdateCommandTests
         var harness = new Harness();
         harness.ReleaseFeed.GetLatestAsync(false, Arg.Any<CancellationToken>()).Returns(_ =>
         {
-            fileSystem.ResolveFinalLinkTarget(linkPath).Returns(newTarget);
+            originalTargetFile.FullName.Returns(newTarget);
             return _newerRelease;
         });
         var command = new UpdateCommand(
@@ -122,8 +129,8 @@ public sealed class UpdateCommandTests
                 TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
-        fileSystem.Received(1).ResolveFinalLinkTarget(linkPath);
-        fileSystem.Received(1).OpenReadIfExists(metadataPath);
+        link.Received(1).ResolveFinalLinkTarget();
+        metadataFile.Received(1).Open(Arg.Any<FileStreamOptions>());
         await harness.Updater.Received(1)
             .UpdateAsync(_newerRelease, originalTarget, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
     }

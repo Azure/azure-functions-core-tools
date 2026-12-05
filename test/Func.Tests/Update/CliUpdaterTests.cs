@@ -2,9 +2,15 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
 using Azure.Functions.Cli.Update;
+using CliIO = global::Azure.Functions.Cli.IO;
+using IFileSystem = global::Azure.Functions.Cli.IO.IFileSystem;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -23,12 +29,13 @@ public sealed class CliUpdaterTests
     private static readonly string _fakeTempWorkDir = Path.GetFullPath(Path.Combine(_fakeInstallDir, ".func-update-work"));
     private static readonly string _fakeExtractDir = Path.GetFullPath(Path.Combine(_fakeInstallDir, ".func-update-extract"));
     private static readonly string _fakeExtractedBinary = Path.Combine(_fakeExtractDir, Path.GetFileName(_fakeProcessPath));
+    private static readonly byte[] _fakeArchiveBytes = CreateArchiveBytes();
 
     private static readonly Release _stableRelease = new(
         SemVersion.Parse("5.1.0", SemVersionStyles.Strict),
         new Uri("public/cli/v5/5.1.0/Azure.Functions.Cli.linux-x64.5.1.0.zip", UriKind.Relative))
     {
-        Sha256Checksum = new string('a', 64),
+        Sha256Checksum = Convert.ToHexStringLower(SHA256.HashData(_fakeArchiveBytes)),
     };
 
     [Fact]
@@ -41,15 +48,23 @@ public sealed class CliUpdaterTests
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
             .Returns(OkOutcome("5.0.0\n"), OkOutcome("5.1.0\n"));
 
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
+        string archivePath = Path.Combine(_fakeTempWorkDir, $"func-update.{Release.ArchiveExtension}");
+        CliIO.IFile downloadFile = fileSystem.GetFile(archivePath);
+        CliIO.IFile installedFile = fileSystem.GetFile(_fakeProcessPath);
+        CliIO.IFile extractedFile = fileSystem.GetFile(_fakeExtractedBinary);
+        fileSystem.ClearReceivedCalls();
+        downloadFile.ClearReceivedCalls();
+        installedFile.ClearReceivedCalls();
+        extractedFile.ClearReceivedCalls();
 
         // Act
         await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None);
 
         // Assert: binary renamed to .old, new binary copied in
-        fileSystem.Received(1).MoveFile(_fakeProcessPath, _fakeBackupPath, true);
-        fileSystem.Received(1).CopyFile(_fakeExtractedBinary, _fakeProcessPath);
+        fileSystem.GetFile(_fakeProcessPath).Received(1).MoveTo(_fakeBackupPath, true);
+        fileSystem.GetFile(_fakeExtractedBinary).Received(1).CopyTo(_fakeProcessPath, true);
 
         await processRunner.Received(2).RunAsync(
             Arg.Is<ProcessRunRequest>(request => request.FileName == _fakeProcessPath
@@ -60,12 +75,12 @@ public sealed class CliUpdaterTests
         Received.InOrder(() =>
         {
             _ = processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), CancellationToken.None);
-            _ = fileSystem.SaveStreamToFileAsync(Arg.Any<string>(), Arg.Any<Stream>(), CancellationToken.None);
-            fileSystem.MoveFile(_fakeProcessPath, _fakeBackupPath, true);
-            fileSystem.CopyFile(_fakeExtractedBinary, _fakeProcessPath);
+            _ = downloadFile.Create();
+            installedFile.MoveTo(_fakeBackupPath, true);
+            extractedFile.CopyTo(_fakeProcessPath, true);
             _ = processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), CancellationToken.None);
         });
-        await fileSystem.Received(1).ComputeSha256Async(Arg.Any<string>(), CancellationToken.None);
+        downloadFile.Received(2).Open(Arg.Any<FileStreamOptions>());
     }
 
     [Fact]
@@ -83,20 +98,17 @@ public sealed class CliUpdaterTests
             SuccessDownloadHandler(),
             updateLockProvider);
 
-        fileSystem.CreateTempDirectory(resolvedInstallDir)
-            .Returns(new TempDirectory(resolvedTempWorkDir, fileSystem), new TempDirectory(resolvedExtractDir, fileSystem));
-        fileSystem.GetFiles(resolvedExtractDir).Returns([extractedBinary]);
-        fileSystem.FileExists(resolvedProcessPath).Returns(true);
+        SetExtractedFiles(fileSystem, resolvedExtractDir, extractedBinary);
+        SetFileExists(fileSystem, resolvedProcessPath, true);
 
         await updater.UpdateAsync(_stableRelease, resolvedProcessPath, progress: null, CancellationToken.None);
 
         updateLockProvider.Received(1).Acquire(resolvedInstallDir);
-        fileSystem.Received(2).CreateTempDirectory(resolvedInstallDir);
-        fileSystem.Received(1).MoveFile(resolvedProcessPath, resolvedProcessPath + ".old", true);
-        fileSystem.Received(1).CopyFile(extractedBinary, resolvedProcessPath);
-        fileSystem.DidNotReceive().MoveFile(linkedProcessPath, Arg.Any<string>(), Arg.Any<bool>());
-        fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), linkedProcessPath);
-        fileSystem.DidNotReceiveWithAnyArgs().ResolveFinalLinkTarget(default!);
+        fileSystem.GetDirectory(resolvedInstallDir).Received(2).GetDirectory(Arg.Any<string>());
+        fileSystem.GetFile(resolvedProcessPath).Received(1).MoveTo(resolvedProcessPath + ".old", true);
+        fileSystem.GetFile(extractedBinary).Received(1).CopyTo(resolvedProcessPath, true);
+        fileSystem.GetFile(linkedProcessPath).DidNotReceive().MoveTo(Arg.Any<string>(), Arg.Any<bool>());
+        fileSystem.GetFile(Arg.Any<string>()).DidNotReceive().CopyTo(linkedProcessPath, Arg.Any<bool>());
         await processRunner.Received(2).RunAsync(
             Arg.Is<ProcessRunRequest>(request => request.FileName == resolvedProcessPath && request.WorkingDirectory == resolvedInstallDir),
             CancellationToken.None);
@@ -110,12 +122,12 @@ public sealed class CliUpdaterTests
 
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
             .Returns(OkOutcome("5.1.0+abc1234\n"));
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
 
         await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None);
 
-        fileSystem.Received(1).CopyFile(_fakeExtractedBinary, _fakeProcessPath);
+        fileSystem.GetFile(_fakeExtractedBinary).Received(1).CopyTo(_fakeProcessPath, true);
     }
 
     [Fact]
@@ -124,24 +136,11 @@ public sealed class CliUpdaterTests
         (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
         RecordingProgress progress = new();
-        List<int> downloadReadSizes = [];
 
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
             .Returns(OkOutcome("5.1.0\n"));
-        fileSystem.SaveStreamToFileAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
-            {
-                Stream content = call.ArgAt<Stream>(1);
-                CancellationToken cancellationToken = call.ArgAt<CancellationToken>(2);
-                byte[] buffer = new byte[5];
-                int bytesRead;
-                while ((bytesRead = await content.ReadAsync(buffer, cancellationToken)) > 0)
-                {
-                    downloadReadSizes.Add(bytesRead);
-                }
-            });
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
 
         await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress, CancellationToken.None);
 
@@ -152,16 +151,10 @@ public sealed class CliUpdaterTests
             value => Assert.Equal(UpdatePhase.Installing, value.Phase),
             value => Assert.Equal(UpdatePhase.Verifying, value.Phase));
         UpdateProgress[] downloadProgress = [.. progress.Values.Where(value => value.BytesRead is not null)];
-        Assert.Equal(downloadReadSizes.Count, downloadProgress.Length);
-
-        long cumulativeBytes = 0;
-        for (int i = 0; i < downloadReadSizes.Count; i++)
-        {
-            cumulativeBytes += downloadReadSizes[i];
-            Assert.Equal(UpdatePhase.Downloading, downloadProgress[i].Phase);
-            Assert.Equal(cumulativeBytes, downloadProgress[i].BytesRead);
-            Assert.Equal(downloadProgress[^1].BytesRead, downloadProgress[i].TotalBytes);
-        }
+        Assert.NotEmpty(downloadProgress);
+        Assert.All(downloadProgress, value => Assert.Equal(UpdatePhase.Downloading, value.Phase));
+        Assert.Equal(_fakeArchiveBytes.Length, downloadProgress[^1].BytesRead);
+        Assert.All(downloadProgress, value => Assert.Equal(_fakeArchiveBytes.Length, value.TotalBytes));
     }
 
     [Fact]
@@ -219,7 +212,7 @@ public sealed class CliUpdaterTests
             () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         Assert.Equal("another update", ex.Message);
-        fileSystem.DidNotReceive().CreateTempDirectory(Arg.Any<string>());
+        fileSystem.GetDirectory(_fakeInstallDir).DidNotReceive().GetDirectory(Arg.Any<string>());
     }
 
     [Theory]
@@ -236,7 +229,6 @@ public sealed class CliUpdaterTests
         IDisposable updateLock = Substitute.For<IDisposable>();
         lockProvider.Acquire(_fakeInstallDir).Returns(updateLock);
         (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(handler, lockProvider);
-        ReadDownloadBody(fileSystem);
 
         var ex = await Assert.ThrowsAsync<GracefulException>(
             () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
@@ -245,7 +237,7 @@ public sealed class CliUpdaterTests
         Assert.Contains("Timed out", ex.Message, StringComparison.Ordinal);
         Assert.Contains("run 'func update' again", ex.Message, StringComparison.Ordinal);
         Assert.Same(failure, ex.InnerException);
-        fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), Arg.Any<string>());
+        fileSystem.GetFile(_fakeExtractedBinary).DidNotReceive().CopyTo(Arg.Any<string>(), Arg.Any<bool>());
         updateLock.Received(1).Dispose();
     }
 
@@ -261,7 +253,6 @@ public sealed class CliUpdaterTests
             Content = new FailingHttpContent(failure, failOnOpen, cancellation.Cancel),
         });
         (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(handler);
-        ReadDownloadBody(fileSystem);
 
         var ex = await Assert.ThrowsAsync<OperationCanceledException>(
             () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, cancellation.Token));
@@ -275,8 +266,8 @@ public sealed class CliUpdaterTests
     {
         (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(SuccessDownloadHandler());
         var failure = new IOException("disk full");
-        fileSystem.SaveStreamToFileAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
-            .ThrowsAsync(failure);
+        string archivePath = Path.Combine(_fakeTempWorkDir, $"func-update.{Release.ArchiveExtension}");
+        fileSystem.GetFile(archivePath).Create(Arg.Any<bool>()).Returns<Stream>(_ => throw failure);
 
         var ex = await Assert.ThrowsAsync<IOException>(
             () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
@@ -294,9 +285,9 @@ public sealed class CliUpdaterTests
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
             .Returns(OkOutcome("4.0.0\n")); // wrong version
 
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
-        fileSystem.FileExists(_fakeBackupPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
+        SetFileExists(fileSystem, _fakeBackupPath, true);
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
@@ -304,10 +295,10 @@ public sealed class CliUpdaterTests
 
         Assert.Contains("Verification failed", ex.Message, StringComparison.OrdinalIgnoreCase);
 
-        fileSystem.Received(1).MoveFile(_fakeProcessPath, _fakeBackupPath, true);
-        fileSystem.Received(1).CopyFile(_fakeExtractedBinary, _fakeProcessPath);
-        fileSystem.Received(1).DeleteFile(_fakeProcessPath);
-        fileSystem.Received(1).MoveFile(_fakeBackupPath, _fakeProcessPath);
+        fileSystem.GetFile(_fakeProcessPath).Received(1).MoveTo(_fakeBackupPath, true);
+        fileSystem.GetFile(_fakeExtractedBinary).Received(1).CopyTo(_fakeProcessPath, true);
+        fileSystem.GetFile(_fakeProcessPath).Received(1).Delete();
+        fileSystem.GetFile(_fakeBackupPath).Received(1).MoveTo(_fakeProcessPath, false);
     }
 
     [Fact]
@@ -317,33 +308,30 @@ public sealed class CliUpdaterTests
         (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
 
         // The rename throws to simulate a locked file scenario
-        fileSystem.When(fs => fs.MoveFile(_fakeProcessPath, _fakeBackupPath, true))
-            .Throw(new IOException("access denied"));
+        fileSystem.GetFile(_fakeProcessPath).When(file => file.MoveTo(_fakeBackupPath, true))
+            .Do(_ => throw new IOException("access denied"));
 
         // Act + Assert
         await Assert.ThrowsAsync<IOException>(
             () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         // Swap never completed, so rollback should NOT attempt to restore backup
-        fileSystem.DidNotReceive().MoveFile(_fakeBackupPath, _fakeProcessPath);
+        fileSystem.GetFile(_fakeBackupPath).DidNotReceive().MoveTo(_fakeProcessPath, false);
     }
 
     [Fact]
     public async Task UpdateAsync_ChecksumMismatch_ThrowsGracefulBeforeExtract()
     {
         // Arrange — release carries an expected checksum that won't match
-        Release releaseWithChecksum = _stableRelease;
-        string actualChecksum = new('b', 64);
+        Release releaseWithChecksum = _stableRelease with { Sha256Checksum = new('b', 64) };
+        string actualChecksum = _stableRelease.Sha256Checksum;
 
         (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
-
-        fileSystem.ComputeSha256Async(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(actualChecksum);
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
@@ -353,10 +341,10 @@ public sealed class CliUpdaterTests
         Assert.Contains(releaseWithChecksum.Sha256Checksum, ex.Message, StringComparison.Ordinal);
         Assert.Contains(actualChecksum, ex.Message, StringComparison.Ordinal);
 
-        // Extract should never have been called
-        fileSystem.DidNotReceive().ExtractZip(Arg.Any<string>(), Arg.Any<string>());
-        fileSystem.DidNotReceive().ExtractTarGz(Arg.Any<string>(), Arg.Any<string>());
-        fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), Arg.Any<string>());
+        fileSystem.GetDirectory(_fakeExtractDir)
+            .DidNotReceive()
+            .EnumerateFiles(Arg.Any<string>(), Arg.Any<SearchOption>());
+        fileSystem.GetFile(_fakeExtractedBinary).DidNotReceive().CopyTo(Arg.Any<string>(), Arg.Any<bool>());
     }
 
     [Fact]
@@ -368,25 +356,24 @@ public sealed class CliUpdaterTests
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
             .Returns(OkOutcome("5.1.0\n"));
 
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
+        string archivePath = Path.Combine(_fakeTempWorkDir, $"func-update.{Release.ArchiveExtension}");
+        CliIO.IFile archiveFile = fileSystem.GetFile(archivePath);
+        CliIO.IDirectory extractedDirectory = fileSystem.GetDirectory(_fakeExtractDir);
+        fileSystem.ClearReceivedCalls();
+        archiveFile.ClearReceivedCalls();
+        extractedDirectory.ClearReceivedCalls();
 
         // Act
         await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None);
 
-        string archivePath = Path.Combine(_fakeTempWorkDir, $"func-update.{Release.ArchiveExtension}");
-        await fileSystem.Received(1).ComputeSha256Async(archivePath, CancellationToken.None);
+        archiveFile.Received(2).Open(Arg.Any<FileStreamOptions>());
         Received.InOrder(() =>
         {
-            _ = fileSystem.ComputeSha256Async(archivePath, CancellationToken.None);
-            if (Release.ArchiveExtension == "zip")
-            {
-                fileSystem.ExtractZip(Arg.Any<string>(), _fakeExtractDir);
-            }
-            else
-            {
-                fileSystem.ExtractTarGz(Arg.Any<string>(), _fakeExtractDir);
-            }
+            _ = archiveFile.Open(Arg.Any<FileStreamOptions>());
+            _ = archiveFile.Open(Arg.Any<FileStreamOptions>());
+            _ = extractedDirectory.EnumerateFiles(Arg.Any<string>(), Arg.Any<SearchOption>());
         });
     }
 
@@ -404,27 +391,27 @@ public sealed class CliUpdaterTests
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
             .Returns(OkOutcome("4.0.0\n"));
 
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary, fakeLib]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
-        fileSystem.FileExists(targetLib).Returns(true);
-        fileSystem.FileExists(_fakeBackupPath).Returns(true);
-        fileSystem.FileExists(backupLib).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary, fakeLib);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
+        SetFileExists(fileSystem, targetLib, true);
+        SetFileExists(fileSystem, _fakeBackupPath, true);
+        SetFileExists(fileSystem, backupLib, true);
 
         // Act + Assert
         await Assert.ThrowsAsync<GracefulException>(
             () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         // Both files were swapped
-        fileSystem.Received(1).MoveFile(_fakeProcessPath, _fakeBackupPath, true);
-        fileSystem.Received(1).CopyFile(_fakeExtractedBinary, _fakeProcessPath);
-        fileSystem.Received(1).MoveFile(targetLib, backupLib, true);
-        fileSystem.Received(1).CopyFile(fakeLib, targetLib);
+        fileSystem.GetFile(_fakeProcessPath).Received(1).MoveTo(_fakeBackupPath, true);
+        fileSystem.GetFile(_fakeExtractedBinary).Received(1).CopyTo(_fakeProcessPath, true);
+        fileSystem.GetFile(targetLib).Received(1).MoveTo(backupLib, true);
+        fileSystem.GetFile(fakeLib).Received(1).CopyTo(targetLib, true);
 
         // Both files were rolled back
-        fileSystem.Received(1).DeleteFile(_fakeProcessPath);
-        fileSystem.Received(1).MoveFile(_fakeBackupPath, _fakeProcessPath);
-        fileSystem.Received(1).DeleteFile(targetLib);
-        fileSystem.Received(1).MoveFile(backupLib, targetLib);
+        fileSystem.GetFile(_fakeProcessPath).Received(1).Delete();
+        fileSystem.GetFile(_fakeBackupPath).Received(1).MoveTo(_fakeProcessPath, false);
+        fileSystem.GetFile(targetLib).Received(1).Delete();
+        fileSystem.GetFile(backupLib).Received(1).MoveTo(targetLib, false);
         await processRunner.Received(2).RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>());
     }
 
@@ -437,23 +424,23 @@ public sealed class CliUpdaterTests
         (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
-        fileSystem.FileExists(_fakeBackupPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
+        SetFileExists(fileSystem, _fakeBackupPath, true);
 
-        fileSystem.When(fs => fs.CopyFile(_fakeExtractedBinary, _fakeProcessPath))
-            .Throw(new IOException("disk full"));
+        fileSystem.GetFile(_fakeExtractedBinary).When(file => file.CopyTo(_fakeProcessPath, true))
+            .Do(_ => throw new IOException("disk full"));
 
         // Act + Assert
         await Assert.ThrowsAsync<IOException>(
             () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None));
 
         // The original was renamed to .old successfully
-        fileSystem.Received(1).MoveFile(_fakeProcessPath, _fakeBackupPath, true);
+        fileSystem.GetFile(_fakeProcessPath).Received(1).MoveTo(_fakeBackupPath, true);
 
         // Rollback should restore it: delete the (non-existent) new file attempt,
         // then move .old back to the original path
-        fileSystem.Received(1).MoveFile(_fakeBackupPath, _fakeProcessPath);
+        fileSystem.GetFile(_fakeBackupPath).Received(1).MoveTo(_fakeProcessPath, false);
     }
 
     [Fact]
@@ -463,7 +450,7 @@ public sealed class CliUpdaterTests
         (CliUpdater updater, IFileSystem fileSystem, _) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
-        fileSystem.GetFiles(_fakeExtractDir).Returns([]);
+        SetExtractedFiles(fileSystem, _fakeExtractDir);
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
@@ -481,7 +468,7 @@ public sealed class CliUpdaterTests
         (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
-        fileSystem.GetFiles(_fakeExtractDir).Returns([maliciousPath]);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, maliciousPath);
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
@@ -490,8 +477,8 @@ public sealed class CliUpdaterTests
         Assert.Contains("escapes the install directory", ex.Message, StringComparison.OrdinalIgnoreCase);
 
         // No file operations should have been attempted
-        fileSystem.DidNotReceive().MoveFile(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>());
-        fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), Arg.Any<string>());
+        fileSystem.GetFile(Arg.Any<string>()).DidNotReceive().MoveTo(Arg.Any<string>(), Arg.Any<bool>());
+        fileSystem.GetFile(Arg.Any<string>()).DidNotReceive().CopyTo(Arg.Any<string>(), Arg.Any<bool>());
         await processRunner.Received(1).RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>());
     }
 
@@ -502,7 +489,7 @@ public sealed class CliUpdaterTests
     public async Task UpdateAsync_PreflightProcessFailure_DoesNotStageOrSwap(int? exitCode, bool timedOut, bool executableNotFound)
     {
         var (updater, fileSystem, processRunner) = CreateUpdater(SuccessDownloadHandler());
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
             .Returns(new ProcessOutcome(exitCode, "5.1.0", "failed", timedOut, executableNotFound));
 
@@ -510,10 +497,11 @@ public sealed class CliUpdaterTests
             () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, CancellationToken.None));
 
         Assert.Contains("before updating", exception.Message, StringComparison.Ordinal);
-        fileSystem.DidNotReceive().CreateTempDirectory(Arg.Any<string>());
-        await fileSystem.DidNotReceive().SaveStreamToFileAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>());
-        fileSystem.DidNotReceive().MoveFile(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>());
-        fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), Arg.Any<string>());
+        fileSystem.GetDirectory(_fakeInstallDir).DidNotReceive().GetDirectory(Arg.Any<string>());
+        string archivePath = Path.Combine(_fakeTempWorkDir, $"func-update.{Release.ArchiveExtension}");
+        fileSystem.GetFile(archivePath).DidNotReceive().Create(Arg.Any<bool>());
+        fileSystem.GetFile(Arg.Any<string>()).DidNotReceive().MoveTo(Arg.Any<string>(), Arg.Any<bool>());
+        fileSystem.GetFile(Arg.Any<string>()).DidNotReceive().CopyTo(Arg.Any<string>(), Arg.Any<bool>());
     }
 
     [Theory]
@@ -523,9 +511,9 @@ public sealed class CliUpdaterTests
     public async Task UpdateAsync_VerificationProcessFailure_RollsBack(int? exitCode, bool timedOut, bool executableNotFound)
     {
         var (updater, fileSystem, processRunner) = CreateUpdater(SuccessDownloadHandler());
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
-        fileSystem.FileExists(_fakeBackupPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
+        SetFileExists(fileSystem, _fakeBackupPath, true);
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
             .Returns(OkOutcome("5.0.0\n"), new ProcessOutcome(exitCode, "5.1.0", "failed", timedOut, executableNotFound));
 
@@ -533,8 +521,8 @@ public sealed class CliUpdaterTests
             () => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, CancellationToken.None));
 
         Assert.Contains("after installing", exception.Message, StringComparison.Ordinal);
-        fileSystem.Received(1).CopyFile(_fakeExtractedBinary, _fakeProcessPath);
-        fileSystem.Received(1).MoveFile(_fakeBackupPath, _fakeProcessPath);
+        fileSystem.GetFile(_fakeExtractedBinary).Received(1).CopyTo(_fakeProcessPath, true);
+        fileSystem.GetFile(_fakeBackupPath).Received(1).MoveTo(_fakeProcessPath, false);
     }
 
     [Fact]
@@ -544,7 +532,7 @@ public sealed class CliUpdaterTests
         var updateLock = Substitute.For<IDisposable>();
         lockProvider.Acquire(_fakeInstallDir).Returns(updateLock);
         var (updater, fileSystem, processRunner) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
         using var cancellation = new CancellationTokenSource();
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), cancellation.Token).Returns(_ =>
         {
@@ -554,9 +542,9 @@ public sealed class CliUpdaterTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, cancellation.Token));
 
-        fileSystem.DidNotReceive().CreateTempDirectory(Arg.Any<string>());
-        fileSystem.DidNotReceive().MoveFile(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>());
-        fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), Arg.Any<string>());
+        fileSystem.GetDirectory(_fakeInstallDir).DidNotReceive().GetDirectory(Arg.Any<string>());
+        fileSystem.GetFile(Arg.Any<string>()).DidNotReceive().MoveTo(Arg.Any<string>(), Arg.Any<bool>());
+        fileSystem.GetFile(Arg.Any<string>()).DidNotReceive().CopyTo(Arg.Any<string>(), Arg.Any<bool>());
         updateLock.Received(1).Dispose();
     }
 
@@ -569,9 +557,9 @@ public sealed class CliUpdaterTests
         var updateLock = Substitute.For<IDisposable>();
         lockProvider.Acquire(_fakeInstallDir).Returns(updateLock);
         var (updater, fileSystem, processRunner) = CreateUpdater(SuccessDownloadHandler(), lockProvider);
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
-        fileSystem.FileExists(_fakeBackupPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
+        SetFileExists(fileSystem, _fakeBackupPath, true);
         using var cancellation = new CancellationTokenSource();
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), cancellation.Token).Returns(
             _ => Task.FromResult(OkOutcome("5.0.0\n")),
@@ -591,7 +579,7 @@ public sealed class CliUpdaterTests
             await Assert.ThrowsAsync<IOException>(() => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, cancellation.Token));
         }
 
-        fileSystem.Received(1).MoveFile(_fakeBackupPath, _fakeProcessPath);
+        fileSystem.GetFile(_fakeBackupPath).Received(1).MoveTo(_fakeProcessPath, false);
         updateLock.Received(1).Dispose();
     }
 
@@ -600,16 +588,16 @@ public sealed class CliUpdaterTests
     {
         var (updater, fileSystem, _) = CreateUpdater(SuccessDownloadHandler());
         string secondFile = Path.Combine(_fakeExtractDir, "second-file");
-        fileSystem.GetFiles(_fakeExtractDir).Returns([_fakeExtractedBinary, secondFile]);
-        fileSystem.FileExists(_fakeProcessPath).Returns(true);
-        fileSystem.FileExists(_fakeBackupPath).Returns(true);
+        SetExtractedFiles(fileSystem, _fakeExtractDir, _fakeExtractedBinary, secondFile);
+        SetFileExists(fileSystem, _fakeProcessPath, true);
+        SetFileExists(fileSystem, _fakeBackupPath, true);
         using var cancellation = new CancellationTokenSource();
-        fileSystem.When(fs => fs.CopyFile(_fakeExtractedBinary, _fakeProcessPath)).Do(_ => cancellation.Cancel());
+        fileSystem.GetFile(_fakeExtractedBinary).When(file => file.CopyTo(_fakeProcessPath, true)).Do(_ => cancellation.Cancel());
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => updater.UpdateAsync(_stableRelease, _fakeProcessPath, null, cancellation.Token));
 
-        fileSystem.Received(1).MoveFile(_fakeBackupPath, _fakeProcessPath);
-        fileSystem.DidNotReceive().CopyFile(secondFile, Arg.Any<string>());
+        fileSystem.GetFile(_fakeBackupPath).Received(1).MoveTo(_fakeProcessPath, false);
+        fileSystem.GetFile(secondFile).DidNotReceive().CopyTo(Arg.Any<string>(), Arg.Any<bool>());
     }
 
     [Fact]
@@ -653,21 +641,14 @@ public sealed class CliUpdaterTests
     private static (CliUpdater Updater, IFileSystem FileSystem, IProcessRunner ProcessRunner)
         CreateUpdater(StubHttpMessageHandler httpHandler, IUpdateLockProvider? updateLockProvider = null)
     {
-        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        IFileSystem fileSystem = CreateFileSystem();
         IProcessRunner processRunner = Substitute.For<IProcessRunner>();
         processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>()).Returns(OkOutcome("5.1.0\n"));
-        fileSystem.ComputeSha256Async(Arg.Any<string>(), Arg.Any<CancellationToken>())
-            .Returns(_stableRelease.Sha256Checksum);
         if (updateLockProvider is null)
         {
             updateLockProvider = Substitute.For<IUpdateLockProvider>();
             updateLockProvider.Acquire(_fakeInstallDir).Returns(Substitute.For<IDisposable>());
         }
-
-        fileSystem.CreateTempDirectory(Arg.Any<string>())
-            .Returns(
-                new TempDirectory(_fakeTempWorkDir, fileSystem),
-                new TempDirectory(_fakeExtractDir, fileSystem));
 
         var client = new HttpClient(httpHandler, disposeHandler: false)
         {
@@ -685,16 +666,163 @@ public sealed class CliUpdaterTests
         return (updater, fileSystem, processRunner);
     }
 
-    private static void ReadDownloadBody(IFileSystem fileSystem)
+    private static IFileSystem CreateFileSystem()
     {
-        fileSystem.SaveStreamToFileAsync(Arg.Any<string>(), Arg.Any<Stream>(), Arg.Any<CancellationToken>())
-            .Returns(async call =>
+        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        Dictionary<string, CliIO.IFile> files = [];
+        Dictionary<string, CliIO.IDirectory> directories = [];
+        Dictionary<string, byte[]> contents = [];
+
+        CliIO.IFile GetFile(string path)
+        {
+            if (!files.TryGetValue(path, out CliIO.IFile? file))
             {
-                Stream content = call.ArgAt<Stream>(1);
-                CancellationToken cancellationToken = call.ArgAt<CancellationToken>(2);
-                byte[] buffer = new byte[1];
-                await content.ReadExactlyAsync(buffer.AsMemory(), cancellationToken);
-            });
+                file = Substitute.For<CliIO.IFile>();
+                file.FullName.Returns(path);
+                file.FileSystem.Returns(fileSystem);
+                file.Exists.Returns(false);
+                file.Open(Arg.Any<FileStreamOptions>()).Returns(callInfo =>
+                {
+                    if (!contents.TryGetValue(path, out byte[]? bytes))
+                    {
+                        throw new FileNotFoundException();
+                    }
+
+                    return new MemoryStream(bytes, writable: false);
+                });
+                file.Create(Arg.Any<bool>()).Returns(_ => new PersistedMemoryStream(bytes =>
+                {
+                    contents[path] = bytes;
+                    file.Exists.Returns(true);
+                }));
+                file.CopyTo(Arg.Any<string>(), Arg.Any<bool>()).Returns(callInfo =>
+                {
+                    string destinationPath = callInfo.ArgAt<string>(0);
+                    CliIO.IFile destination = GetFile(destinationPath);
+                    if (contents.TryGetValue(path, out byte[]? bytes))
+                    {
+                        contents[destinationPath] = bytes;
+                    }
+
+                    destination.Exists.Returns(true);
+                    return destination;
+                });
+                file.MoveTo(Arg.Any<string>(), Arg.Any<bool>()).Returns(callInfo =>
+                {
+                    string destinationPath = callInfo.ArgAt<string>(0);
+                    CliIO.IFile destination = GetFile(destinationPath);
+                    if (contents.Remove(path, out byte[]? bytes))
+                    {
+                        contents[destinationPath] = bytes;
+                    }
+
+                    file.Exists.Returns(false);
+                    destination.Exists.Returns(true);
+                    return destination;
+                });
+                file.When(item => item.Delete()).Do(_ =>
+                {
+                    contents.Remove(path);
+                    file.Exists.Returns(false);
+                });
+                files.Add(path, file);
+            }
+
+            return file;
+        }
+
+        CliIO.IDirectory GetDirectory(string path)
+        {
+            if (!directories.TryGetValue(path, out CliIO.IDirectory? directory))
+            {
+                directory = Substitute.For<CliIO.IDirectory>();
+                directory.FullName.Returns(path);
+                directory.Name.Returns(Path.GetFileName(path));
+                directory.FileSystem.Returns(fileSystem);
+                directory.Exists.Returns(false);
+                directory.GetFile(Arg.Any<string>()).Returns(callInfo =>
+                    GetFile(Path.Combine(path, callInfo.Arg<string>())));
+                int tempIndex = 0;
+                string[] tempPaths = [Path.Combine(path, ".func-update-work"), Path.Combine(path, ".func-update-extract")];
+                directory.GetDirectory(Arg.Any<string>()).Returns(_ =>
+                {
+                    string tempPath = tempPaths[Math.Min(tempIndex, tempPaths.Length - 1)];
+                    tempIndex++;
+                    return GetDirectory(tempPath);
+                });
+                directory.EnumerateFiles(Arg.Any<string>(), Arg.Any<SearchOption>()).Returns([]);
+                directory.EnumerateDirectories(Arg.Any<string>(), Arg.Any<SearchOption>()).Returns([]);
+                directories.Add(path, directory);
+            }
+
+            return directory;
+        }
+
+        fileSystem.GetFile(Arg.Any<string>()).Returns(callInfo => GetFile(callInfo.Arg<string>()));
+        fileSystem.GetDirectory(Arg.Any<string>()).Returns(callInfo => GetDirectory(callInfo.Arg<string>()));
+
+        return fileSystem;
+    }
+
+    private static void SetExtractedFiles(IFileSystem fileSystem, string directoryPath, params string[] paths)
+    {
+        CliIO.IFile[] files = [.. paths.Select(fileSystem.GetFile)];
+        foreach (CliIO.IFile file in files)
+        {
+            file.Exists.Returns(true);
+            file.Create().Dispose();
+        }
+
+        fileSystem.GetDirectory(directoryPath)
+            .EnumerateFiles(Arg.Any<string>(), Arg.Any<SearchOption>())
+            .Returns(files);
+    }
+
+    private static void SetFileExists(IFileSystem fileSystem, string path, bool exists) =>
+        fileSystem.GetFile(path).Exists.Returns(exists);
+
+    private static byte[] CreateArchiveBytes()
+    {
+        using MemoryStream stream = new();
+        if (Release.ArchiveExtension is "zip")
+        {
+            using ZipArchive archive = new(stream, ZipArchiveMode.Create, leaveOpen: true);
+        }
+        else
+        {
+            using GZipStream gzip = new(stream, CompressionLevel.Optimal, leaveOpen: true);
+            using TarWriter archive = new(gzip, leaveOpen: true);
+        }
+
+        return stream.ToArray();
+    }
+
+    private sealed class PersistedMemoryStream(Action<byte[]> save) : MemoryStream
+    {
+        private readonly Action<byte[]> _save = save;
+        private bool _saved;
+
+        protected override void Dispose(bool disposing)
+        {
+            Save();
+
+            base.Dispose(disposing);
+        }
+
+        public override ValueTask DisposeAsync()
+        {
+            Save();
+            return base.DisposeAsync();
+        }
+
+        private void Save()
+        {
+            if (!_saved)
+            {
+                _saved = true;
+                _save(ToArray());
+            }
+        }
     }
 
     private static StubHttpMessageHandler SuccessDownloadHandler()
@@ -702,7 +830,7 @@ public sealed class CliUpdaterTests
         byte[] fakeZipBytes = [0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; // empty zip end-of-central-dir
         return new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
         {
-            Content = new ByteArrayContent(fakeZipBytes),
+            Content = new ByteArrayContent(_fakeArchiveBytes),
         });
     }
 

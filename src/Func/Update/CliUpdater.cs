@@ -1,6 +1,10 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Formats.Tar;
+using System.IO.Compression;
+using Azure.Functions.Cli.IO;
+using IO = Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
 using Microsoft.Extensions.Logging;
@@ -11,7 +15,7 @@ namespace Azure.Functions.Cli.Update;
 /// <inheritdoc cref="ICliUpdater" />
 internal sealed partial class CliUpdater(
     IHttpClientFactory httpClientFactory,
-    IFileSystem fileSystem,
+    IO.IFileSystem fileSystem,
     IProcessRunner processRunner,
     IUpdateLockProvider updateLockProvider,
     ILogger<CliUpdater> logger) : ICliUpdater
@@ -19,7 +23,7 @@ internal sealed partial class CliUpdater(
     private const string OldFileSuffix = ".old";
 
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private readonly IO.IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly IProcessRunner _processRunner = processRunner ?? throw new ArgumentNullException(nameof(processRunner));
     private readonly IUpdateLockProvider _updateLockProvider = updateLockProvider ?? throw new ArgumentNullException(nameof(updateLockProvider));
     private readonly ILogger<CliUpdater> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -51,9 +55,9 @@ internal sealed partial class CliUpdater(
 
         // Stage the download on the same volume as the install directory so
         // File.Move never crosses volume boundaries.
-        using TempDirectory tempWorkDir = _fileSystem.CreateTempDirectory(installDir);
-        string archivePath = Path.Combine(tempWorkDir.Path, $"func-update.{Release.ArchiveExtension}");
-        using TempDirectory extractDir = _fileSystem.CreateTempDirectory(installDir);
+        using IO.TempDirectory tempWorkDir = _fileSystem.GetDirectory(installDir).CreateTempSubDirectory();
+        string archivePath = Path.Combine(tempWorkDir.FullName, $"func-update.{Release.ArchiveExtension}");
+        using IO.TempDirectory extractDir = _fileSystem.GetDirectory(installDir).CreateTempSubDirectory();
 
         // Tracks files that were successfully swapped so we can roll them back.
         List<(string TargetPath, string BackupPath)> swappedFiles = [];
@@ -70,7 +74,7 @@ internal sealed partial class CliUpdater(
             progress?.Report(new UpdateProgress(UpdatePhase.Extracting));
             try
             {
-                ExtractArchive(archivePath, extractDir.Path);
+                ExtractArchive(archivePath, extractDir.FullName);
             }
             catch (InvalidDataException ex)
             {
@@ -80,20 +84,20 @@ internal sealed partial class CliUpdater(
                     isUserError: true);
             }
 
-            IReadOnlyList<string> extractedFiles = _fileSystem.GetFiles(extractDir.Path);
-            if (extractedFiles.Count == 0)
+            IFile[] extractedFiles = [.. _fileSystem.GetDirectory(extractDir.FullName).EnumerateFiles(searchOption: SearchOption.AllDirectories)];
+            if (extractedFiles.Length == 0)
             {
                 throw new GracefulException(
                     $"The downloaded archive for func {release.Version} is empty.",
                     isUserError: true);
             }
 
-            Log.UpdatingFiles(_logger, extractedFiles.Count);
+            Log.UpdatingFiles(_logger, extractedFiles.Length);
             progress?.Report(new UpdateProgress(UpdatePhase.Installing));
 
-            foreach (string extractedPath in extractedFiles)
+            foreach (IFile extractedFile in extractedFiles)
             {
-                string relativePath = Path.GetRelativePath(extractDir.Path, extractedPath);
+                string relativePath = Path.GetRelativePath(extractDir.FullName, extractedFile.FullName);
 
                 // Defense-in-depth against zip-slip: reject any path that escapes
                 // the install directory. .NET's extraction APIs already prevent
@@ -111,21 +115,20 @@ internal sealed partial class CliUpdater(
                 string backupPath = targetPath + OldFileSuffix;
 
                 // Ensure the target subdirectory exists (archive may contain nested structure)
-                string? targetDir = Path.GetDirectoryName(targetPath);
-                if (targetDir is not null && !_fileSystem.DirectoryExists(targetDir))
+                if (Path.GetDirectoryName(targetPath) is { } targetDir)
                 {
-                    _fileSystem.CreateDirectory(targetDir);
+                    _fileSystem.GetDirectory(targetDir).Create();
                 }
 
-                if (_fileSystem.FileExists(targetPath))
+                if (_fileSystem.GetFile(targetPath).Exists)
                 {
-                    _fileSystem.MoveFile(targetPath, backupPath, overwrite: true);
+                    _fileSystem.GetFile(targetPath).MoveTo(backupPath, overwrite: true);
                 }
 
                 // Track before CopyFile so rollback can restore the backup even
                 // if the copy fails (e.g. disk full).
                 swappedFiles.Add((targetPath, backupPath));
-                _fileSystem.CopyFile(extractedPath, targetPath);
+                extractedFile.CopyTo(targetPath, overwrite: true);
             }
 
             progress?.Report(new UpdateProgress(UpdatePhase.Verifying));
@@ -160,15 +163,15 @@ internal sealed partial class CliUpdater(
             try
             {
                 // Remove the new file that was copied in
-                if (_fileSystem.FileExists(targetPath))
+                if (_fileSystem.GetFile(targetPath).Exists)
                 {
-                    _fileSystem.DeleteFile(targetPath);
+                    _fileSystem.GetFile(targetPath).Delete();
                 }
 
                 // Restore the backup if one was created
-                if (_fileSystem.FileExists(backupPath))
+                if (_fileSystem.GetFile(backupPath).Exists)
                 {
-                    _fileSystem.MoveFile(backupPath, targetPath);
+                    _fileSystem.GetFile(backupPath).MoveTo(targetPath);
                 }
             }
             catch (Exception ex)
@@ -211,7 +214,7 @@ internal sealed partial class CliUpdater(
                 ? content
                 : new ProgressReadStream(content, totalBytes, progress);
 
-            await _fileSystem.SaveStreamToFileAsync(zipPath, source, cancellationToken);
+            await _fileSystem.GetFile(zipPath).WriteAsync(source, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -231,7 +234,7 @@ internal sealed partial class CliUpdater(
 
     private async Task VerifyChecksumAsync(Release release, string filePath, CancellationToken cancellationToken)
     {
-        string actual = await _fileSystem.ComputeSha256Async(filePath, cancellationToken);
+        string actual = Convert.ToHexStringLower(await _fileSystem.GetFile(filePath).GetHashAsync(cancellationToken));
 
         if (!string.Equals(actual, release.Sha256Checksum, StringComparison.OrdinalIgnoreCase))
         {
@@ -278,11 +281,11 @@ internal sealed partial class CliUpdater(
     {
         if (archivePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
         {
-            _fileSystem.ExtractZip(archivePath, destinationDirectory);
+            ZipFile.ExtractToDirectory(_fileSystem.GetFile(archivePath), _fileSystem.GetDirectory(destinationDirectory), overwriteFiles: true);
         }
         else if (archivePath.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
         {
-            _fileSystem.ExtractTarGz(archivePath, destinationDirectory);
+            TarFile.ExtractToDirectory(_fileSystem.GetFile(archivePath), _fileSystem.GetDirectory(destinationDirectory), overwriteFiles: true);
         }
         else
         {
@@ -296,10 +299,7 @@ internal sealed partial class CliUpdater(
     {
         try
         {
-            if (_fileSystem.FileExists(path))
-            {
-                _fileSystem.DeleteFile(path);
-            }
+            _fileSystem.GetFile(path).Delete();
         }
         catch (Exception ex)
         {

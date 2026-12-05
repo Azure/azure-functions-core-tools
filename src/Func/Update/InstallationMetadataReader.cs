@@ -3,20 +3,22 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
+using IO = Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Options;
 
 namespace Azure.Functions.Cli.Update;
 
 /// <inheritdoc cref="IInstallationMetadataReader" />
 internal sealed class InstallationMetadataReader(
-    IFileSystem fileSystem,
+    IO.IFileSystem fileSystem,
     IOptions<CliEnvironmentOptions> environmentOptions) : IInstallationMetadataReader
 {
     internal const string MetadataFileName = "func.installation.json";
     internal const int MaximumMetadataByteCount = 4 * 1024;
     private const int SupportedSchemaVersion = 1;
 
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private readonly IO.IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly CliEnvironmentOptions _environment =
         (environmentOptions ?? throw new ArgumentNullException(nameof(environmentOptions))).Value;
 
@@ -26,9 +28,11 @@ internal sealed class InstallationMetadataReader(
         cancellationToken.ThrowIfCancellationRequested();
         string processPath = _environment.ProcessPath;
         // Windows apphosts don't resolve file symlinks, such as WinGet portable aliases.
-        string? linkTarget = Path.IsPathFullyQualified(processPath) ? _fileSystem.ResolveFinalLinkTarget(processPath) : null;
+        string? linkTarget = Path.IsPathFullyQualified(processPath)
+            ? _fileSystem.GetFile(processPath).ResolveFinalLinkTarget()?.FullName
+            : null;
         string metadataPath = GetMetadataPath(linkTarget);
-        Stream? source = _fileSystem.OpenReadIfExists(metadataPath);
+        Stream? source = _fileSystem.GetFile(metadataPath).OpenReadIfExists();
         if (source is null)
         {
             throw new FileNotFoundException(
