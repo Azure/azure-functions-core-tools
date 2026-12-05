@@ -67,6 +67,11 @@ stack IDs or attribute meanings. `--model` is not added.
 Both Node Timer item templates require `programmingModel: "v4"`. Their constraints use the facts from
 `NodeProjectStack.GetProjectAttributesAsync`.
 
+`PythonProjectStack.GetProjectAttributesAsync` detects `programmingModel: "v2"` for existing projects.
+Detection requires `function_app.py`, and no `function.json` in the project folder or its immediate subfolders; linked folders are skipped.
+Missing, unreadable or uncertain evidence leaves the attribute out. Facts are detected again for each template run
+and are never saved to `.func/config.json`. The Python Timer template requires v2 without an interpreter-version constraint.
+
 The Python HTTP trigger template declares `--auth-level` and `-a` host aliases for its `AuthorizationLevel` parameter; these require command integration before they can be used in `func new`.
 
 The Node.js workload also includes `blobtrigger`, `eventgridblobtrigger`, `queuetrigger`, `eventgridtrigger`, `eventhubtrigger`, `servicebusqueuetrigger`, `servicebustopictrigger`, and `cosmosdbtrigger` item templates for both JavaScript and TypeScript. These use the Node.js v4 programming model and extension bundle v4. Projects created with `NoBundle` need the corresponding binding extensions installed separately. Connection settings and binding resource names are template parameters with long aliases declared in `func.host.json`; Blob and Queue Storage default to `AzureWebJobsStorage`. The Event Grid blob template sets the Blob trigger's source to `EventGrid`; it is distinct from the Event Grid trigger. Cosmos DB uses the extension v4 container and connection options. These templates are covered by engine generation tests and an explicit npm-backed TypeScript build test; `func new` integration and actual Functions Host discovery remain unqualified.
