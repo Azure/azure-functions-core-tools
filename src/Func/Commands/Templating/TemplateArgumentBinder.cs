@@ -136,8 +136,7 @@ internal static class TemplateArgumentBinder
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(values);
 
-        string[] names = invalidParameterNames?.Split(
-            ',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
+        string[] names = invalidParameterNames?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
         List<string> descriptions = [];
         foreach (string name in names)
         {

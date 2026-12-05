@@ -202,8 +202,7 @@ public sealed class ProcessStartPostActionProcessorTests
             TestContext.Current.CancellationToken);
         if (reserved)
         {
-            _interaction.Lines.Should().ContainInOrder(
-                "Running command 'tool'...", "script output", "SUCCESS: Command succeeded.");
+            _interaction.Lines.Should().ContainInOrder("Running command 'tool'...", "script output", "SUCCESS: Command succeeded.");
         }
         else
         {

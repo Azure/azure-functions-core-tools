@@ -263,12 +263,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             Exception? postActionException = null;
             try
             {
-                status = await templater.ProcessPostActionsAsync(
-                    template,
-                    result,
-                    isDryRun: false,
-                    allowRunScripts,
-                    cancellationToken);
+                status = await templater.ProcessPostActionsAsync(template, result, isDryRun: false, allowRunScripts, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException
                 || !cancellationToken.IsCancellationRequested)

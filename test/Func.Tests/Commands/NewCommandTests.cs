@@ -145,8 +145,7 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await InvokeAsync(command, ["http", _project, "--name", "Orders"]);
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().Equal(
-            $"ERROR: Unrecognized argument '{_project}'. Specify the template before template options.");
+        _interaction.Lines.Should().Equal($"ERROR: Unrecognized argument '{_project}'. Specify the template before template options.");
         AssertOnlyProjectConfig();
     }
 
