@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using Azure.Functions.Cli.Projects;
+
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
 
 public sealed class NodeProjectStackAttributeTests : IDisposable
@@ -108,15 +110,20 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         attributes.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task GetProjectAttributesAsync_MalformedPackage_ReportsFailure()
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("[]")]
+    public async Task GetProjectAttributesAsync_MalformedPackage_ReportsResolutionFailure(string content)
     {
-        File.WriteAllText(Path.Combine(_directory, "package.json"), "not json");
+        string package = Path.Combine(_directory, "package.json");
+        File.WriteAllText(package, content);
 
         Func<Task> detect = () => _stack.GetProjectAttributesAsync(
             new DirectoryInfo(_directory), TestContext.Current.CancellationToken).AsTask();
 
-        await detect.Should().ThrowAsync<JsonException>();
+        (await detect.Should().ThrowAsync<ProjectAttributeResolutionException>())
+            .Which.Should().Match<ProjectAttributeResolutionException>(
+                ex => ex.Message.Contains(package) && ex.InnerException is JsonException);
     }
 
     [Fact]

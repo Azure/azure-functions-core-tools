@@ -65,16 +65,20 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         string stackId = resolution.Stack.Descriptor.Identifier;
         string language = TemplateLanguage.ToTemplateTag(resolution.Language);
-        IEnumerable<KeyValuePair<string, string>> attributes;
-        try
+        // Forced creation clears the destination, so its current content doesn't describe the new project.
+        IEnumerable<KeyValuePair<string, string>> attributes = [];
+        if (!(creating && request.Force))
         {
-            attributes = await resolution.Stack.GetProjectAttributesAsync(request.WorkingDirectory.Info, cancellationToken);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            _workflow.Interaction.WriteError(
-                $"Could not detect project attributes in '{request.WorkingDirectory.Info.FullName}': {ex.Message}");
-            return 1;
+            try
+            {
+                attributes = await resolution.Stack.GetProjectAttributesAsync(request.WorkingDirectory.Info, cancellationToken);
+            }
+            catch (ProjectAttributeResolutionException ex)
+            {
+                _workflow.Interaction.WriteError(
+                    $"Could not detect project attributes in '{request.WorkingDirectory.Info.FullName}': {ex.Message}");
+                return 1;
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();

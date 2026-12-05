@@ -22,14 +22,28 @@ internal partial class NodeProjectStack(StackDescriptor descriptor) : IProjectSt
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();
+        string packagePath = Path.Combine(projectDirectory.FullName, "package.json");
+        try
+        {
+            return await ReadAttributesAsync(packagePath, cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            throw new ProjectAttributeResolutionException($"Couldn't read '{packagePath}': {ex.Message}", ex);
+        }
+    }
+
+    private static async Task<IEnumerable<KeyValuePair<string, string>>> ReadAttributesAsync(
+        string packagePath, CancellationToken cancellationToken)
+    {
         FileStream stream;
         try
         {
-            stream = File.OpenRead(Path.Combine(projectDirectory.FullName, "package.json"));
+            stream = File.OpenRead(packagePath);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
-            // A new project or a project without package metadata has no detectable model yet.
+            // A project without package metadata has no detectable model yet.
             return ReadOnlyDictionary<string, string>.Empty;
         }
 

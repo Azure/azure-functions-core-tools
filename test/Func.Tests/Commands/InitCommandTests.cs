@@ -21,6 +21,7 @@ using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.DotNet;
+using Azure.Functions.Cli.Workloads.Node;
 using Azure.Functions.Cli.Workloads.PowerShell;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
@@ -1186,6 +1187,37 @@ public class InitCommandTests : IAsyncLifetime
         {
             CleanupDirectory(root);
         }
+    }
+
+    [Fact]
+    public async Task InitCommand_NodeStack_ForceReplacesMalformedPackageWithoutDetectingIt()
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.Path, "home");
+        string output = Path.Combine(root.Path, "MyFunctions");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "package.json"), "not json");
+        string package = TemplateFixtures.WriteInitProjectPackage(
+            root.Path, shortName: "func-node", language: TemplateLanguage.ToTemplateTag(_javascript));
+        string templatePath = Path.Combine(package, "project", ".template.config", "template.json");
+        JsonNode template = JsonNode.Parse(File.ReadAllText(templatePath))!;
+        template["identity"] = "Azure.Functions.Cli.Node.Project.JavaScript";
+        File.WriteAllText(templatePath, template.ToJsonString());
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        ServiceCollection services = new();
+        FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
+        builder.Services.Returns(services);
+        new NodeWorkload(new StackDescriptor("node", "node", "Node.js")).Configure(builder);
+        using ServiceProvider provider = services.BuildServiceProvider();
+        IProjectStack stack = provider.GetRequiredService<IProjectStack>();
+
+        int exitCode = await RunInitAsync(output, stack, language: "javascript", stack: "node", force: true,
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.Exists(Path.Combine(output, "package.json")).Should().BeFalse();
+        File.Exists(Path.Combine(output, "MyFunctions.txt")).Should().BeTrue();
+        AssertConfigJsonHasShape(output, "node", "javascript");
     }
 
     [Theory]
@@ -3619,6 +3651,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("v3", false, 1)]
     [InlineData(null, false, 1)]
     [InlineData("v3", true, 1)]
+    [InlineData("v4", true, 1)]
     [InlineData(null, true, 1)]
     public async Task Init_ProjectConstraint_IsCheckedBeforeCreationAndForceCleanup(string? value, bool force, int expectedExit)
     {
@@ -3645,9 +3678,10 @@ public class InitCommandTests : IAsyncLifetime
         result.Should().Be(expectedExit, _interaction.AllOutput);
         File.ReadAllText(keep).Should().Be("keep");
         File.Exists(Path.Combine(project, ".func", "config.json")).Should().Be(expectedExit == 0);
+        initializer.AttributeRequests.Should().HaveCount(force ? 0 : 1);
         if (expectedExit != 0)
         {
-            _interaction.AllOutput.Should().Contain(value is null ? "NotEvaluated" : "Restricted");
+            _interaction.AllOutput.Should().Contain(value is null || force ? "NotEvaluated" : "Restricted");
         }
     }
 
@@ -3701,10 +3735,8 @@ public class InitCommandTests : IAsyncLifetime
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Init_InvalidDetectedAttributes_StopBeforeDestinationChanges(bool force)
+    [Fact]
+    public async Task Init_InvalidDetectedAttributes_StopBeforeDestinationChanges()
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string project = Path.Combine(root.Path, "app");
@@ -3712,7 +3744,7 @@ public class InitCommandTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(project, "keep.txt"), "keep");
         FakeProjectStack stack = new("python", [_python], attributes: new Dictionary<string, string> { ["2model"] = "v4" });
 
-        int exitCode = await RunInitAsync(project, stack, "python", "python", force: force);
+        int exitCode = await RunInitAsync(project, stack, "python", "python");
 
         exitCode.Should().Be(1);
         stack.AttributeRequests.Should().ContainSingle().Which.FullName.Should().Be(project);
@@ -3926,7 +3958,7 @@ public class InitCommandTests : IAsyncLifetime
         FakeProjectStack initializer = new("python", [_python])
         {
             Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
-            AttributeSelector = _ => throw new IOException("project data unreadable"),
+            AttributeSelector = _ => throw new ProjectAttributeResolutionException("project data unreadable"),
         };
 
         int result = await RunInitAsync(root.Path, [initializer], stack: "python");
@@ -3935,6 +3967,49 @@ public class InitCommandTests : IAsyncLifetime
         _interaction.AllOutput.Should().Contain("Could not detect project attributes")
             .And.Contain(root.Path).And.Contain("project data unreadable");
         File.Exists(Path.Combine(root.Path, ".func", "config.json")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Init_UnexpectedAttributeDetectionFailure_IsNotReportedAsUserError()
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(root.Path, "host.json"), """{"version":"2.0"}""");
+        FakeProjectStack initializer = new("python", [_python])
+        {
+            Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
+            AttributeSelector = _ => throw new IOException("project data unreadable"),
+        };
+        RootCommand command = [CreateCommand([initializer])];
+
+        Func<Task> invoke = () => command.Parse(["init", root.Path, "--stack", "python"])
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+
+        await invoke.Should().ThrowAsync<IOException>().WithMessage("project data unreadable");
+        File.Exists(Path.Combine(root.Path, ".func", "config.json")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Init_ForcedCreation_DoesNotDetectAttributesFromReplacedContent()
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string home = Path.Combine(root.Path, "home");
+        string project = Path.Combine(root.Path, "app");
+        Directory.CreateDirectory(project);
+        File.WriteAllText(Path.Combine(project, "old.txt"), "old");
+        string package = TemplateFixtures.WriteInitProjectPackage(root.Path);
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        FakeProjectStack initializer = new("python", [_python])
+        {
+            AttributeSelector = _ => throw new ProjectAttributeResolutionException("stale project data"),
+        };
+
+        int result = await RunInitAsync(project, [initializer], stack: "python", force: true,
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home));
+
+        result.Should().Be(0, _interaction.AllOutput);
+        initializer.AttributeRequests.Should().BeEmpty();
+        File.Exists(Path.Combine(project, "old.txt")).Should().BeFalse();
+        File.Exists(Path.Combine(project, ".func", "config.json")).Should().BeTrue();
     }
 
     [Fact]

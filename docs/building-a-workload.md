@@ -262,7 +262,9 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 Override `IProjectStack.GetProjectAttributesAsync` to detect attributes from the current project directory.
 The CLI validates and snapshots them for constraints and bindings on every project template run, including
 explicit templates and adoption. The default returns no attributes. Omit uncertain facts, including those not
-yet established in an empty directory. The CLI never persists attributes in `.func/config.json`; prefer
+yet established in an empty directory. Forced creation skips detection because the directory is replaced.
+Throw `ProjectAttributeResolutionException` when the project's current state prevents detection (for example,
+an unreadable or malformed project file); the CLI shows its message and stops. The CLI never persists attributes in `.func/config.json`; prefer
 deriving facts from project files so manual project changes are reflected on the next run.
 
 Implement `GetInitTemplateAsync` as shown above. `ProjectInitContext` contains the operation

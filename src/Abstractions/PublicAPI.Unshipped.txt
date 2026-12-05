@@ -756,3 +756,6 @@ virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.EqualityCont
 virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult? other) -> bool
 virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
 Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.RegisterReferenceHandlers(params (string! ReferenceType, Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference!>.ReferenceHandler! Handler)[]! handlers) -> void
+Azure.Functions.Cli.Projects.ProjectAttributeResolutionException
+Azure.Functions.Cli.Projects.ProjectAttributeResolutionException.ProjectAttributeResolutionException(string! message) -> void
+Azure.Functions.Cli.Projects.ProjectAttributeResolutionException.ProjectAttributeResolutionException(string! message, System.Exception? innerException) -> void

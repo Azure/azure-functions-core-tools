@@ -25,12 +25,16 @@ public interface IProjectStack
     /// Detects current project attributes for a template run. Omit facts that cannot be established from the project.
     /// The CLI does not persist these values and requests them again for each template run.
     /// </summary>
+    /// <remarks>
+    /// The CLI doesn't call this for forced creation, because the destination's current content is deleted before the
+    /// template runs.
+    /// </remarks>
     /// <param name="projectDirectory">The target directory, which may not exist when creating a project.</param>
     /// <param name="cancellationToken">A token to cancel detection.</param>
     /// <exception cref="ArgumentNullException">The project directory is null.</exception>
-    /// <exception cref="IOException">Project files cannot be read.</exception>
-    /// <exception cref="UnauthorizedAccessException">Access to project files is denied.</exception>
-    /// <exception cref="System.Text.Json.JsonException">Project JSON metadata is malformed.</exception>
+    /// <exception cref="ProjectAttributeResolutionException">
+    /// The project's current state prevents detection. The CLI shows the message to the user and stops the template run.
+    /// </exception>
     public ValueTask<IEnumerable<KeyValuePair<string, string>>> GetProjectAttributesAsync(
         DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
     {
