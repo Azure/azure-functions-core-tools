@@ -32,6 +32,8 @@ here disagrees with `AGENTS.md`, **`AGENTS.md` wins**.
 - Anything touching I/O, the filesystem, env vars, the network, the clock, or
   process state lives behind an interface (or abstract base, or virtual on a
   concrete class) so tests can substitute it.
+- For filesystem access, inject `Azure.Functions.Cli.IO.IFileSystem` instead of
+  calling `File` / `Directory` statics.
 
 ## Mockability
 

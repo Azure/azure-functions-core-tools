@@ -72,6 +72,8 @@ the full CLI.
 - Wrap non-deterministic dependencies (clock, environment variables, filesystem,
   process launching, HTTP) behind interfaces. Do **not** call `Environment.*`,
   `File.*`, `DateTime.Now`, `Process.Start`, etc. directly from business logic.
+- For filesystem access, inject `Azure.Functions.Cli.IO.IFileSystem` (public in
+  `Abstractions`, so workloads can use it too) instead of `File` / `Directory`.
 - Keep methods focused and side-effect-light so they can be unit-tested without
   spinning up the full CLI.
 
