@@ -6,7 +6,9 @@ using System.Text.Json;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Profile;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 
@@ -15,7 +17,7 @@ namespace Azure.Functions.Cli.Tests.Commands.Profile;
 public sealed class ProfileCommandTests : IDisposable
 {
     private readonly string _tempDir;
-    private readonly FakeProfileFileSystem _fileSystem = new();
+    private readonly InMemoryFileSystem _fileSystem = new();
     private readonly TestInteractionService _interaction = new();
 
     public ProfileCommandTests()
@@ -284,7 +286,7 @@ public sealed class ProfileCommandTests : IDisposable
         GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(command, "missing", _tempDir)).Should().ThrowAsync<GracefulException>()).Which;
 
         ex.Message.Should().Contain("Profile 'missing' was not found.");
-        _fileSystem.Exists(ProjectConfigPath()).Should().BeFalse();
+        _fileSystem.GetFile(ProjectConfigPath()).Exists.Should().BeFalse();
     }
 
     [Fact]
@@ -297,7 +299,7 @@ public sealed class ProfileCommandTests : IDisposable
 
         ex.Message.Should().Contain("Project not initialized.");
         ex.Message.Should().Contain("Run 'func init'");
-        _fileSystem.Exists(ProjectConfigPath()).Should().BeFalse();
+        _fileSystem.GetFile(ProjectConfigPath()).Exists.Should().BeFalse();
     }
 
     [Fact]
@@ -378,71 +380,16 @@ public sealed class ProfileCommandTests : IDisposable
             StringComparer.OrdinalIgnoreCase);
 
     private void WriteProjectConfig(string contents)
-        => _fileSystem.WriteAllText(ProjectConfigPath(), contents);
+        => _fileSystem.AddFile(ProjectConfigPath(), contents);
 
     private JsonDocument ReadProjectConfig()
-        => JsonDocument.Parse(_fileSystem.ReadAllText(ProjectConfigPath()));
+    {
+        using Stream stream = _fileSystem.GetFile(ProjectConfigPath()).OpenRead();
+        return JsonDocument.Parse(stream);
+    }
 
     private string ProjectConfigPath()
         => Path.Combine(_tempDir, ".func", "config.json");
-
-    private sealed class FakeProfileFileSystem : IFileSystem
-    {
-        private readonly Dictionary<string, string> _files = [with(StringComparer.OrdinalIgnoreCase)];
-
-        public Task<string?> ReadAllTextIfExistsAsync(string path, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            _files.TryGetValue(path, out string? contents);
-            return Task.FromResult(contents);
-        }
-
-        public Stream? OpenReadIfExists(string path) => throw new NotImplementedException();
-
-        public Task WriteAllTextAsync(string path, string contents, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            WriteAllText(path, contents);
-            return Task.CompletedTask;
-        }
-
-        public Task DeleteFileIfExistsAsync(string path)
-        {
-            _files.Remove(path);
-            return Task.CompletedTask;
-        }
-
-        public void WriteAllText(string path, string contents)
-            => _files[path] = contents;
-
-        public string ReadAllText(string path)
-            => _files[path];
-
-        public bool Exists(string path)
-            => _files.ContainsKey(path);
-
-        // ── IFileSystem members not used by profile tests ───────────────────
-        public bool FileExists(string path) => _files.ContainsKey(path);
-        public Task SaveStreamToFileAsync(string filePath, Stream content, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public void MoveFile(string sourcePath, string destinationPath, bool overwrite = false) => throw new NotImplementedException();
-        public void CopyFile(string sourcePath, string destinationPath) => throw new NotImplementedException();
-        public void DeleteFile(string path) => _files.Remove(path);
-        public bool DirectoryExists(string path) => throw new NotImplementedException();
-        public void CreateDirectory(string path) => throw new NotImplementedException();
-        public TempDirectory CreateTempDirectory() => throw new NotImplementedException();
-        public TempDirectory CreateTempDirectory(string parentDirectory) => throw new NotImplementedException();
-        public void CopyDirectory(string sourcePath, string destinationPath) => throw new NotImplementedException();
-        public void DeleteDirectory(string path) => throw new NotImplementedException();
-        public IReadOnlyList<string> GetFiles(string directoryPath) => throw new NotImplementedException();
-        public DateTime GetLastWriteTimeUtc(string path) => throw new NotImplementedException();
-        public Microsoft.Extensions.FileProviders.IFileInfo GetFileInfo(string path) => throw new NotImplementedException();
-        public string? ResolveFinalLinkTarget(string path) => throw new NotImplementedException();
-        public void ExtractZip(string zipPath, string destinationDirectory) => throw new NotImplementedException();
-
-        public void ExtractTarGz(string tarGzPath, string destinationDirectory) => throw new NotImplementedException();
-
-        public Task<string> ComputeSha256Async(string filePath, CancellationToken cancellationToken) => throw new NotImplementedException();
-    }
 
     private sealed class FakeProfileSource(
         ProfileSourceInfo source,

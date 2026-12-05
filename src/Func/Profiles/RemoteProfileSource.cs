@@ -1,8 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -120,9 +120,9 @@ internal sealed class RemoteProfileSource(
     {
         try
         {
-            _fileSystem.DeleteFileIfExistsAsync(cachePath).GetAwaiter().GetResult();
-            _fileSystem.DeleteFileIfExistsAsync(cacheChecksumPath).GetAwaiter().GetResult();
-            _fileSystem.DeleteFileIfExistsAsync(cacheMetaPath).GetAwaiter().GetResult();
+            _fileSystem.GetFile(cachePath).Delete();
+            _fileSystem.GetFile(cacheChecksumPath).Delete();
+            _fileSystem.GetFile(cacheMetaPath).Delete();
         }
         catch (Exception ex)
         {
@@ -149,13 +149,13 @@ internal sealed class RemoteProfileSource(
 
     private async Task<string?> TryLoadValidatedCacheContentAsync(string cachePath, string checksumPath, CancellationToken cancellationToken)
     {
-        string? json = await _fileSystem.ReadAllTextIfExistsAsync(cachePath, cancellationToken);
+        string? json = await ReadAllTextIfExistsAsync(cachePath, cancellationToken);
         if (json is null)
         {
             return null;
         }
 
-        string? expectedChecksum = await _fileSystem.ReadAllTextIfExistsAsync(checksumPath, cancellationToken);
+        string? expectedChecksum = await ReadAllTextIfExistsAsync(checksumPath, cancellationToken);
         if (expectedChecksum is null)
         {
             _logger.LogDebug("Cached profile registry has no checksum file; discarding.");
@@ -212,10 +212,10 @@ internal sealed class RemoteProfileSource(
 
             // Persist to cache atomically: write to temp files then rename so
             // concurrent CLI processes never see a half-written cache.
-            await _fileSystem.WriteAllTextAsync(cachePath, registryJson, cancellationToken);
-            await _fileSystem.WriteAllTextAsync(cacheChecksumPath, expectedChecksum, cancellationToken);
+            await WriteAllTextAsync(cachePath, registryJson, cancellationToken);
+            await WriteAllTextAsync(cacheChecksumPath, expectedChecksum, cancellationToken);
             // Meta written last: a partial write looks like an expired cache (safe).
-            await _fileSystem.WriteAllTextAsync(cacheMetaPath, DateTimeOffset.UtcNow.ToString("O"), cancellationToken);
+            await WriteAllTextAsync(cacheMetaPath, DateTimeOffset.UtcNow.ToString("O"), cancellationToken);
 
             _logger.LogDebug("Profile registry fetched and cached from CDN.");
             return registryJson;
@@ -235,7 +235,7 @@ internal sealed class RemoteProfileSource(
 
     private async Task<DateTimeOffset?> ReadFetchTimestampAsync(string metaPath, CancellationToken cancellationToken)
     {
-        string? meta = await _fileSystem.ReadAllTextIfExistsAsync(metaPath, cancellationToken);
+        string? meta = await ReadAllTextIfExistsAsync(metaPath, cancellationToken);
         if (meta is null)
         {
             return null;
@@ -243,4 +243,10 @@ internal sealed class RemoteProfileSource(
 
         return DateTimeOffset.TryParse(meta.Trim(), out DateTimeOffset ts) ? ts : null;
     }
+
+    private Task<string?> ReadAllTextIfExistsAsync(string path, CancellationToken cancellationToken) =>
+        _fileSystem.GetFile(path).ReadAllTextIfExistsAsync(cancellationToken);
+
+    private Task WriteAllTextAsync(string path, string contents, CancellationToken cancellationToken) =>
+        _fileSystem.GetFile(path).EnsureDirectory().WriteAllTextAsync(contents, cancellationToken);
 }

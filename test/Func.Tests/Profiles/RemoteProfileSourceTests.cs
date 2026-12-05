@@ -4,9 +4,9 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Profiles;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -44,7 +44,7 @@ public class RemoteProfileSourceTests
         string checksum = ComputeSha256(_validRegistry);
         var handler = new FakeHttpMessageHandler(_validRegistry, checksum);
         var httpClient = CreateHttpClient(handler);
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
@@ -57,7 +57,7 @@ public class RemoteProfileSourceTests
 
         // Verify cache was written
         string cachePath = Path.Combine(configPaths.Home, "profiles", "registry.json");
-        Assert.True(fileSystem.Files.ContainsKey(cachePath));
+        Assert.True(fileSystem.GetFile(cachePath).Exists);
     }
 
     [Fact]
@@ -65,7 +65,7 @@ public class RemoteProfileSourceTests
     {
         var handler = new FakeHttpMessageHandler(_validRegistry, "badhash");
         var httpClient = CreateHttpClient(handler);
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
@@ -79,14 +79,14 @@ public class RemoteProfileSourceTests
     public async Task LoadAsync_UsesCacheWithinTtl()
     {
         string checksum = ComputeSha256(_validRegistry);
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
 
         // Pre-populate cache
         string cacheDir = Path.Combine(configPaths.Home, "profiles");
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json")] = _validRegistry;
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json.sha256")] = checksum;
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json.meta")] = DateTimeOffset.UtcNow.ToString("O");
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json"), _validRegistry);
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.sha256"), checksum);
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.meta"), DateTimeOffset.UtcNow.ToString("O"));
 
         // Handler that would fail if called
         var handler = new FakeHttpMessageHandler(null!, null!, shouldFail: true);
@@ -103,14 +103,14 @@ public class RemoteProfileSourceTests
     public async Task LoadAsync_FallsBackToStaleCacheOnNetworkFailure()
     {
         string checksum = ComputeSha256(_validRegistry);
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
 
         // Pre-populate stale cache (2 hours old, past TTL but under 7 days)
         string cacheDir = Path.Combine(configPaths.Home, "profiles");
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json")] = _validRegistry;
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json.sha256")] = checksum;
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json.meta")] = DateTimeOffset.UtcNow.AddHours(-2).ToString("O");
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json"), _validRegistry);
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.sha256"), checksum);
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.meta"), DateTimeOffset.UtcNow.AddHours(-2).ToString("O"));
 
         var handler = new FakeHttpMessageHandler(null!, null!, shouldFail: true);
         var httpClient = CreateHttpClient(handler);
@@ -128,7 +128,7 @@ public class RemoteProfileSourceTests
     {
         var handler = new FakeHttpMessageHandler(null!, null!, shouldFail: true);
         var httpClient = CreateHttpClient(handler);
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
@@ -141,14 +141,14 @@ public class RemoteProfileSourceTests
     [Fact]
     public async Task LoadAsync_DiscardsCorruptCacheWithinTtl()
     {
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
 
         // Pre-populate cache with mismatched checksum
         string cacheDir = Path.Combine(configPaths.Home, "profiles");
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json")] = _validRegistry;
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json.sha256")] = "corrupted_checksum_value";
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json.meta")] = DateTimeOffset.UtcNow.ToString("O");
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json"), _validRegistry);
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.sha256"), "corrupted_checksum_value");
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.meta"), DateTimeOffset.UtcNow.ToString("O"));
 
         // Remote also fails — should end up empty (no valid cache, no remote)
         var handler = new FakeHttpMessageHandler(null!, null!, shouldFail: true);
@@ -169,7 +169,7 @@ public class RemoteProfileSourceTests
 
         var handler = new FakeHttpMessageHandler(_validRegistry, ComputeSha256(_validRegistry));
         var httpClient = CreateHttpClient(handler);
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
@@ -185,7 +185,7 @@ public class RemoteProfileSourceTests
         string checksum = ComputeSha256(malformedJson);
         var handler = new FakeHttpMessageHandler(malformedJson, checksum);
         var httpClient = CreateHttpClient(handler);
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
@@ -197,7 +197,7 @@ public class RemoteProfileSourceTests
 
         // Should not have persisted the malformed content to cache
         string cachePath = Path.Combine(configPaths.Home, "profiles", "registry.json");
-        Assert.False(fileSystem.Files.ContainsKey(cachePath));
+        Assert.False(fileSystem.GetFile(cachePath).Exists);
     }
 
     [Fact]
@@ -206,7 +206,7 @@ public class RemoteProfileSourceTests
         // Content that hashes fine but is not a valid profile registry
         string malformedJson = """{ "bogus": true }""";
         string checksum = ComputeSha256(malformedJson);
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
 
         // Pre-populate cache with checksum-valid but malformed content
@@ -214,9 +214,9 @@ public class RemoteProfileSourceTests
         string cachePath = Path.Combine(cacheDir, "registry.json");
         string checksumPath = Path.Combine(cacheDir, "registry.json.sha256");
         string metaPath = Path.Combine(cacheDir, "registry.json.meta");
-        fileSystem.Files[cachePath] = malformedJson;
-        fileSystem.Files[checksumPath] = checksum;
-        fileSystem.Files[metaPath] = DateTimeOffset.UtcNow.ToString("O");
+        fileSystem.AddFile(cachePath, malformedJson);
+        fileSystem.AddFile(checksumPath, checksum);
+        fileSystem.AddFile(metaPath, DateTimeOffset.UtcNow.ToString("O"));
 
         // Remote also fails
         var handler = new FakeHttpMessageHandler(null!, null!, shouldFail: true);
@@ -230,9 +230,9 @@ public class RemoteProfileSourceTests
         Assert.Empty(snapshot.Profiles);
 
         // Cache should be invalidated so it doesn't poison future runs
-        Assert.False(fileSystem.Files.ContainsKey(cachePath));
-        Assert.False(fileSystem.Files.ContainsKey(checksumPath));
-        Assert.False(fileSystem.Files.ContainsKey(metaPath));
+        Assert.False(fileSystem.GetFile(cachePath).Exists);
+        Assert.False(fileSystem.GetFile(checksumPath).Exists);
+        Assert.False(fileSystem.GetFile(metaPath).Exists);
     }
 
     [Fact]
@@ -240,14 +240,14 @@ public class RemoteProfileSourceTests
     {
         string malformedJson = """{ "not": "valid" }""";
         string malformedChecksum = ComputeSha256(malformedJson);
-        var fileSystem = new InMemoryProfileFileSystem();
+        var fileSystem = new InMemoryFileSystem();
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
 
         // Pre-populate cache with malformed content
         string cacheDir = Path.Combine(configPaths.Home, "profiles");
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json")] = malformedJson;
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json.sha256")] = malformedChecksum;
-        fileSystem.Files[Path.Combine(cacheDir, "registry.json.meta")] = DateTimeOffset.UtcNow.ToString("O");
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json"), malformedJson);
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.sha256"), malformedChecksum);
+        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.meta"), DateTimeOffset.UtcNow.ToString("O"));
 
         // First call: remote fails, cache is malformed → empty + cache invalidated
         var failHandler = new FakeHttpMessageHandler(null!, null!, shouldFail: true);
@@ -291,51 +291,5 @@ public class RemoteProfileSourceTests
                 Content = new StringContent(content)
             });
         }
-    }
-
-    private sealed class InMemoryProfileFileSystem : IFileSystem
-    {
-        public Dictionary<string, string> Files { get; } = [with(StringComparer.OrdinalIgnoreCase)];
-
-        public Task<string?> ReadAllTextIfExistsAsync(string path, CancellationToken cancellationToken)
-        {
-            return Task.FromResult(Files.TryGetValue(path, out string? content) ? content : null);
-        }
-
-        public Stream? OpenReadIfExists(string path) => throw new NotImplementedException();
-
-        public Task WriteAllTextAsync(string path, string contents, CancellationToken cancellationToken)
-        {
-            Files[path] = contents;
-            return Task.CompletedTask;
-        }
-
-        public Task DeleteFileIfExistsAsync(string path)
-        {
-            Files.Remove(path);
-            return Task.CompletedTask;
-        }
-
-        // ── IFileSystem members not used by remote profile tests ────────────
-        public bool FileExists(string path) => Files.ContainsKey(path);
-        public Task SaveStreamToFileAsync(string filePath, Stream content, CancellationToken cancellationToken) => throw new NotImplementedException();
-        public void MoveFile(string sourcePath, string destinationPath, bool overwrite = false) => throw new NotImplementedException();
-        public void CopyFile(string sourcePath, string destinationPath) => throw new NotImplementedException();
-        public void DeleteFile(string path) => Files.Remove(path);
-        public bool DirectoryExists(string path) => throw new NotImplementedException();
-        public void CreateDirectory(string path) => throw new NotImplementedException();
-        public TempDirectory CreateTempDirectory() => throw new NotImplementedException();
-        public TempDirectory CreateTempDirectory(string parentDirectory) => throw new NotImplementedException();
-        public void CopyDirectory(string sourcePath, string destinationPath) => throw new NotImplementedException();
-        public void DeleteDirectory(string path) => throw new NotImplementedException();
-        public IReadOnlyList<string> GetFiles(string directoryPath) => throw new NotImplementedException();
-        public DateTime GetLastWriteTimeUtc(string path) => throw new NotImplementedException();
-        public Microsoft.Extensions.FileProviders.IFileInfo GetFileInfo(string path) => throw new NotImplementedException();
-        public string? ResolveFinalLinkTarget(string path) => throw new NotImplementedException();
-        public void ExtractZip(string zipPath, string destinationDirectory) => throw new NotImplementedException();
-
-        public void ExtractTarGz(string tarGzPath, string destinationDirectory) => throw new NotImplementedException();
-
-        public Task<string> ComputeSha256Async(string filePath, CancellationToken cancellationToken) => throw new NotImplementedException();
     }
 }

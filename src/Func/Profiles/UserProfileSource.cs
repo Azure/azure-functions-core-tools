@@ -1,8 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Profiles;
 
@@ -23,7 +23,7 @@ internal sealed class UserProfileSource(ProfileDocumentParser parser, IFileSyste
 
         string path = _configurationPaths.ProfilesPath;
         ProfileSourceInfo source = new(ProfileSourceKind.User, "~/.azure-functions/profiles.json", path);
-        string? json = await _fileSystem.ReadAllTextIfExistsAsync(path, cancellationToken);
+        string? json = await _fileSystem.GetFile(path).ReadAllTextIfExistsAsync(cancellationToken);
 
         return json is null
             ? ProfileSourceSnapshot.Empty(source)

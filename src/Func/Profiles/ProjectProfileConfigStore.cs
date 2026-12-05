@@ -3,8 +3,8 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Profiles;
 
@@ -28,7 +28,7 @@ internal sealed class ProjectProfileConfigStore(IFileSystem fileSystem) : IProje
         string normalizedProfileName = NormalizeProfileName(profileName);
         string configPath = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
 
-        string? json = await _fileSystem.ReadAllTextIfExistsAsync(configPath, cancellationToken);
+        string? json = await _fileSystem.GetFile(configPath).ReadAllTextIfExistsAsync(cancellationToken);
         JsonObject root = ParseProjectConfig(json);
         List<string> profiles = ReadProfiles(root);
         string selectedProfile = EnsureProfile(profiles, normalizedProfileName, out bool addedProfile);
@@ -46,7 +46,7 @@ internal sealed class ProjectProfileConfigStore(IFileSystem fileSystem) : IProje
     {
         try
         {
-            await _fileSystem.WriteAllTextAsync(configPath, contents, cancellationToken);
+            await _fileSystem.GetFile(configPath).EnsureDirectory().WriteAllTextAsync(contents, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
