@@ -2,9 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.ComponentModel;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using Microsoft.TemplateEngine.Abstractions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -16,7 +17,7 @@ public sealed class ProcessStartPostActionProcessorTests
     private static readonly string _outputPath = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "func-run-script-output"));
 
     private readonly IProcessRunner _runner = Substitute.For<IProcessRunner>();
-    private readonly IFileSystem _fileSystem = Substitute.For<IFileSystem>();
+    private readonly InMemoryFileSystem _fileSystem = new();
     private readonly TestInteractionService _interaction = new();
     private readonly ProcessStartPostActionProcessor _processor;
 
@@ -70,8 +71,7 @@ public sealed class ProcessStartPostActionProcessorTests
     public async Task ProcessAsync_ExecutableInOutputDirectory_RunsItFromOutputDirectory()
     {
         string local = Path.Combine(_outputPath, "setup.cmd");
-        _fileSystem.DirectoryExists(_outputPath).Returns(true);
-        _fileSystem.FileExists(local).Returns(true);
+        _fileSystem.AddEmptyFile(local);
 
         bool result = await _processor.ProcessAsync(
             CreateContext(new() { ["executable"] = "setup.cmd", ["args"] = "--flag \"quoted value\"" }),
@@ -94,12 +94,14 @@ public sealed class ProcessStartPostActionProcessorTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    public async Task ProcessAsync_ExecutableNotInOutputDirectory_UsesBareNameForPathLookup(bool directoryExists, bool fileExists)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessAsync_ExecutableNotInOutputDirectory_UsesBareNameForPathLookup(bool directoryExists)
     {
-        _fileSystem.DirectoryExists(_outputPath).Returns(directoryExists);
-        _fileSystem.FileExists(Arg.Any<string>()).Returns(fileExists);
+        if (directoryExists)
+        {
+            _fileSystem.AddDirectory(_outputPath);
+        }
 
         bool result = await _processor.ProcessAsync(CreateContext(new() { ["executable"] = "git" }), TestContext.Current.CancellationToken);
 
@@ -334,7 +336,7 @@ public sealed class WindowsProcessStartPostActionIntegrationTests
                 output,
                 Substitute.For<ITemplateInfo>());
             TestInteractionService interaction = new();
-            ProcessStartPostActionProcessor processor = new(new ProcessRunner(), new PhysicalFileSystem(), interaction);
+            ProcessStartPostActionProcessor processor = new(new ProcessRunner(), new SystemFileSystem(), interaction);
 
             bool actual = await processor.ProcessAsync(context, TestContext.Current.CancellationToken);
 

@@ -1,8 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
 
@@ -15,17 +15,15 @@ public sealed class WorkloadTemplateSourceTests
     private static readonly string _metadataPath = Path.Combine(_installDirectory, "workload.json");
 
     private readonly IWorkloadProvider _workloadProvider = Substitute.For<IWorkloadProvider>();
-    private readonly IFileSystem _fileSystem = Substitute.For<IFileSystem>();
+    private readonly InMemoryFileSystem _fileSystem = new();
 
     [Fact]
     public async Task GetRootsAsync_MapsRuntimeWorkloadTemplateRoots()
     {
         DateTime rootChange = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         SetWorkloads(CreateWorkload(_templateRoot));
-        _fileSystem.DirectoryExists(_templateRoot).Returns(true);
-        _fileSystem.GetLastWriteTimeUtc(_templateRoot).Returns(rootChange);
-        _fileSystem.FileExists(_metadataPath).Returns(true);
-        _fileSystem.GetLastWriteTimeUtc(_metadataPath).Returns(rootChange.AddDays(-1));
+        AddMetadata(rootChange.AddDays(-1));
+        AddTemplateRoot(rootChange);
 
         IReadOnlyList<WorkloadTemplateRoot> roots = await CreateSource().GetRootsAsync(CancellationToken.None);
 
@@ -38,10 +36,8 @@ public sealed class WorkloadTemplateSourceTests
         DateTime rootChange = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         DateTime metadataChange = rootChange.AddDays(1);
         SetWorkloads(CreateWorkload(_templateRoot));
-        _fileSystem.DirectoryExists(_templateRoot).Returns(true);
-        _fileSystem.GetLastWriteTimeUtc(_templateRoot).Returns(rootChange);
-        _fileSystem.FileExists(_metadataPath).Returns(true);
-        _fileSystem.GetLastWriteTimeUtc(_metadataPath).Returns(metadataChange);
+        AddMetadata(metadataChange);
+        AddTemplateRoot(rootChange);
 
         IReadOnlyList<WorkloadTemplateRoot> roots = await CreateSource().GetRootsAsync(CancellationToken.None);
 
@@ -53,13 +49,11 @@ public sealed class WorkloadTemplateSourceTests
     {
         DateTime rootChange = new(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         SetWorkloads(CreateWorkload(_templateRoot));
-        _fileSystem.DirectoryExists(_templateRoot).Returns(true);
-        _fileSystem.GetLastWriteTimeUtc(_templateRoot).Returns(rootChange);
+        AddTemplateRoot(rootChange);
 
         IReadOnlyList<WorkloadTemplateRoot> roots = await CreateSource().GetRootsAsync(CancellationToken.None);
 
         roots.Should().ContainSingle().Which.LastChangeTime.Should().Be(rootChange);
-        _fileSystem.DidNotReceive().GetLastWriteTimeUtc(_metadataPath);
     }
 
     [Fact]
@@ -70,14 +64,12 @@ public sealed class WorkloadTemplateSourceTests
         IReadOnlyList<WorkloadTemplateRoot> roots = await CreateSource().GetRootsAsync(CancellationToken.None);
 
         roots.Should().BeEmpty();
-        _fileSystem.DidNotReceiveWithAnyArgs().DirectoryExists(default!);
     }
 
     [Fact]
     public async Task GetRootsAsync_SkipsMissingTemplateRoot()
     {
         SetWorkloads(CreateWorkload(_templateRoot));
-        _fileSystem.DirectoryExists(_templateRoot).Returns(false);
 
         IReadOnlyList<WorkloadTemplateRoot> roots = await CreateSource().GetRootsAsync(CancellationToken.None);
 
@@ -102,6 +94,18 @@ public sealed class WorkloadTemplateSourceTests
     }
 
     private WorkloadTemplateSource CreateSource() => new(_workloadProvider, _fileSystem);
+
+    private void AddTemplateRoot(DateTime lastWriteTimeUtc)
+    {
+        _fileSystem.AddDirectory(_templateRoot);
+        _fileSystem.SetLastWriteTimeUtc(_templateRoot, lastWriteTimeUtc);
+    }
+
+    private void AddMetadata(DateTime lastWriteTimeUtc)
+    {
+        _fileSystem.AddFile(_metadataPath, "{}");
+        _fileSystem.SetLastWriteTimeUtc(_metadataPath, lastWriteTimeUtc);
+    }
 
     private void SetWorkloads(params RuntimeWorkloadInfo[] workloads) => _workloadProvider.GetRuntimeWorkloads().Returns(workloads);
 

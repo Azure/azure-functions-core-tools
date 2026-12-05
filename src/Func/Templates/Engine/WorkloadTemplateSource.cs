@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
 
@@ -29,7 +29,8 @@ internal sealed class WorkloadTemplateSource(IWorkloadProvider workloadProvider,
                 continue;
             }
 
-            if (!_fileSystem.DirectoryExists(workload.TemplateRoot))
+            IDirectory templateRoot = _fileSystem.GetDirectory(workload.TemplateRoot);
+            if (!templateRoot.Exists)
             {
                 // TODO: Report a diagnostic for the missing template root when --verbose is set.
                 continue;
@@ -39,24 +40,20 @@ internal sealed class WorkloadTemplateSource(IWorkloadProvider workloadProvider,
                 workload.TemplateRoot,
                 workload.PackageId,
                 workload.PackageVersion,
-                GetLastChangeTime(workload)));
+                GetLastChangeTime(workload, templateRoot)));
         }
 
         return Task.FromResult<IReadOnlyList<WorkloadTemplateRoot>>(roots);
     }
 
     // Local builds can reuse a version, so include workload.json to trigger a template rescan on reinstall.
-    private DateTime GetLastChangeTime(RuntimeWorkloadInfo workload)
+    private DateTime GetLastChangeTime(RuntimeWorkloadInfo workload, IDirectory templateRoot)
     {
-        DateTime lastChange = _fileSystem.GetLastWriteTimeUtc(workload.TemplateRoot!);
-        string metadataPath = Path.Combine(workload.InstallDirectory, WorkloadMetadataReader.MetadataFileName);
-        if (_fileSystem.FileExists(metadataPath))
+        DateTime lastChange = templateRoot.LastWriteTimeUtc;
+        IFile metadata = _fileSystem.GetDirectory(workload.InstallDirectory).GetFile(WorkloadMetadataReader.MetadataFileName);
+        if (metadata.Exists && metadata.LastWriteTimeUtc > lastChange)
         {
-            DateTime metadataChange = _fileSystem.GetLastWriteTimeUtc(metadataPath);
-            if (metadataChange > lastChange)
-            {
-                lastChange = metadataChange;
-            }
+            lastChange = metadata.LastWriteTimeUtc;
         }
 
         return lastChange;

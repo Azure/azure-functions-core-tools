@@ -76,6 +76,22 @@ public sealed partial class InMemoryFileSystem : IFileSystem
         return directory;
     }
 
+    /// <summary>
+    /// Sets the last write time of an existing file or directory.
+    /// </summary>
+    public void SetLastWriteTimeUtc(string path, DateTime lastWriteTimeUtc)
+    {
+        string fullPath = _inner.Path.GetFullPath(path);
+        if (_inner.Directory.Exists(fullPath))
+        {
+            _inner.Directory.SetLastWriteTimeUtc(fullPath, lastWriteTimeUtc);
+        }
+        else
+        {
+            _inner.File.SetLastWriteTimeUtc(fullPath, lastWriteTimeUtc);
+        }
+    }
+
     public IFile GetFile(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

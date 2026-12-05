@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Workloads;
 using Microsoft.TemplateEngine.Abstractions;
@@ -563,7 +564,7 @@ public sealed class TemplaterTests : IDisposable
 
     private Templater CreateWorkloadTemplater(IWorkloadProvider provider)
     {
-        WorkloadTemplateSource source = new(provider, new PhysicalFileSystem());
+        WorkloadTemplateSource source = new(provider, new SystemFileSystem());
         WorkloadTemplatePackageProviderFactory factory = new(source);
         IReadOnlyList<ICoreTemplateComponent> components = new FuncTemplateComponentsProvider(
             [new TestTemplateComponent<ITemplatePackageProviderFactory>(factory)], [],

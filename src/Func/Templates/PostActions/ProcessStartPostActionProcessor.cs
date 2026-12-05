@@ -3,9 +3,9 @@
 // Ported from dotnet/sdk src/Cli/Microsoft.TemplateEngine.Cli/PostActionProcessors/ProcessStartPostActionProcessor.cs.
 
 using System.ComponentModel;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Templates.PostActions;
 
@@ -111,14 +111,15 @@ internal sealed class ProcessStartPostActionProcessor(
     /// </summary>
     private string ResolveExecutableFilePath(string executable, string outputBasePath)
     {
-        if (_fileSystem.DirectoryExists(outputBasePath))
+        IDirectory outputDirectory = _fileSystem.GetDirectory(outputBasePath);
+        if (outputDirectory.Exists)
         {
             // Resolution is intentionally not restricted to the output directory; user consent, not path containment,
             // guards execution. This also aligns with dotnet CLI behavior.
-            string combined = Path.Combine(outputBasePath, executable);
-            if (_fileSystem.FileExists(combined))
+            IFile local = outputDirectory.GetFile(executable);
+            if (local.Exists)
             {
-                return combined;
+                return local.FullName;
             }
         }
 
