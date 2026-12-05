@@ -17,15 +17,27 @@
       "type": "bind",
       "binding": "host:HostIdentifier"
     },
+    "DetectedPackageManager": {
+      "type": "bind",
+      "binding": "host:func:stack:attribute:packageManager",
+      "defaultValue": "pip"
+    },
     "PackageManager": {
       "type": "parameter",
       "datatype": "choice",
-      "defaultValue": "pip",
-      "description": "Python package manager.",
+      "description": "Python package manager (defaults to the detected manager or pip).",
       "choices": [
         { "choice": "pip", "description": "Use requirements.txt and pip." },
         { "choice": "uv", "description": "Use a uv-managed project." }
       ]
+    },
+    "ResolvedPackageManager": {
+      "type": "generated",
+      "generator": "coalesce",
+      "parameters": {
+        "sourceVariableName": "PackageManager",
+        "fallbackVariableName": "DetectedPackageManager"
+      }
     },
     "PythonVersion": {
       "type": "parameter",
@@ -66,11 +78,11 @@
       },
       "modifiers": [
         {
-          "condition": "(PackageManager == \"uv\")",
+          "condition": "(ResolvedPackageManager == \"uv\")",
           "exclude": [ "requirements.txt" ]
         },
         {
-          "condition": "(PackageManager != \"uv\")",
+          "condition": "(ResolvedPackageManager != \"uv\")",
           "exclude": [ "pyproject.toml", "python-version.txt" ]
         }
       ]
@@ -81,7 +93,7 @@
   ],
   "postActions": [
     {
-      "condition": "(HostIdentifier == \"func\" && PackageManager == \"uv\")",
+      "condition": "(HostIdentifier == \"func\" && ResolvedPackageManager == \"uv\")",
       "description": "Sync the Python project with uv.",
       "actionId": "210D431B-A78B-4D2F-B762-4ED3E3EA9025",
       "continueOnError": false,

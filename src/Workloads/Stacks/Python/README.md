@@ -19,11 +19,16 @@ installed project templates. Adoption only persists CLI configuration.
 
 ## Package managers
 
-`func init --stack python` creates a pip project by default. Pass
-`--package-manager uv` to generate `pyproject.toml` and `.python-version`
-and restore dependencies with `uv sync`. uv must already be installed.
+When creating a project, `func init --stack python` selects uv when the
+destination is detected as uv-managed; otherwise it creates a pip project.
+Pass `--package-manager pip` or `--package-manager uv` to override detection.
+uv projects generate `pyproject.toml` and `.python-version` and restore dependencies with `uv sync`.
+uv must already be installed.
 The template pins Python 3.13 by default; pass `--python-version 3.15` on
 Windows ARM64. These are template-owned options, not initializer options.
+Initialization refuses to overwrite existing files; `--force` clears the
+destination's non-Git contents. Retained lock files can still affect restoration
+and later package-manager detection; reconcile them when switching managers.
 
 `func run` (or `func start`) detects uv projects from `uv.lock` or `[tool.uv]`
 tables and syncs them before starting the host. `[tool.uv] managed = false`
@@ -48,9 +53,9 @@ uv even for a requirements-managed project.
 The stack's `IProjectStack.ReadProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
 when project manifests or lock files establish the manager, and `uvWorkspace`
 as `member` for a non-root workspace app. Empty or nonexistent directories
-have no detected attributes; runtime preparation still defaults to pip.
+have no detected attributes; template creation and runtime preparation default to pip.
 Template restore and host startup use the internal typed `GetProjectAttributesAsync`
-variant of this same live detection method. Its `ToEnumerable()` adapter supplies
+method. `PythonProjectAttributes.ToEnumerable()` supplies
 the template-facing attribute pairs through `IProjectStack`.
 
 `func run --offline` stops before uv sync or pip dependency installation.

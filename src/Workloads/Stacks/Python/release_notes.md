@@ -6,7 +6,7 @@
 - Reject Python 3.9 virtual environments when running a Functions app. (#5959)
 - Add a workload template root with placeholder scaffolding for future Python templates. (#5960)
 - Bundle Python v2 project, HTTP trigger, and timer trigger templates in the stack workload. (#5996)
-- Add template-owned `--package-manager uv|pip` (pip by default) and `--python-version` options. uv projects generate `pyproject.toml` and `.python-version` and restore with `uv sync`; Windows ARM64 requires `--python-version 3.15`.
+- Add template-owned `--package-manager uv|pip` and `--python-version` options. The template detects uv projects, defaults to pip otherwise, and honors an explicit package-manager choice. uv projects generate `pyproject.toml` and `.python-version` and restore with `uv sync`; Windows ARM64 requires `--python-version 3.15`.
 - Sync uv-managed projects before `func run` / `func start`, honoring uv configuration and project environments, including `uv run func run`. Export requirements without overwriting user-authored files; fall back to pip with a warning only when uv is missing and `requirements.txt` exists.
 - Validate Python versions against platform-specific worker payloads, reject non-root uv workspace members and unreadable manifests, and prevent dependency synchronization with `func run --offline`.
 - **Compatibility:** Requires Azure Functions CLI 5.0.0-preview.7 or later for the .NET 11 runtime and contracts.

@@ -12,11 +12,15 @@ in `function_app.py`. Register each blueprint separately.
 See the [Python developer reference](https://learn.microsoft.com/en-us/azure/azure-functions/functions-reference-python?pivots=python-mode-decorators)
 for more information.
 
-By default, the project uses pip: create a Python virtual environment, install
-`requirements.txt`, and run `func run`.
+When creating a project, `func init --stack python` selects uv if the destination
+is detected as uv-managed; otherwise it defaults to pip. Pass `--package-manager pip`
+or `--package-manager uv` to choose explicitly. Existing lock files can still
+affect restoration and later package-manager detection.
 
-To create a uv project instead, use `func init --stack python --package-manager uv`.
-This generates `pyproject.toml` and `.python-version` and runs `uv sync`.
+For pip, create a Python virtual environment, install `requirements.txt`, and run
+`func run`.
+
+For uv, the template generates `pyproject.toml` and `.python-version` and runs `uv sync`.
 The default pin is Python 3.13; on Windows ARM64, add `--python-version 3.15`.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first.
 Run `func run` or `uv run func run` to sync the uv environment and start the app.
