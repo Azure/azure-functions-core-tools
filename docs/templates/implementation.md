@@ -24,7 +24,8 @@ The current CLI includes:
 - `NewCommand` requires `.func/config.json`, resolves a Functions project, filters item templates by effective language,
   takes the template only as a positional argument (`func new httptrigger`; it has no `--template`/`-t` option),
   uses Template Engine filters for exact identity then exact short name (or prompts if neither was supplied, and
-  otherwise lists the available templates), binds template-owned options from the selected template's `func.host.json`
+  otherwise lists the available templates; both omit `isHidden` templates, which a name still selects), binds
+  template-owned options from the selected template's `func.host.json`
   (an unrecognized option exits 1 and lists that template's options; a template option that redefines a `func new`
   option fails), requires a nonblank name, runs native dry-run
   preflight, creates the item, and dispatches merged post actions in plain and JSON modes. It validates `--format`

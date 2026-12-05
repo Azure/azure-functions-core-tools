@@ -370,6 +370,21 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return null;
         }
 
+        if (matches is [var match])
+        {
+            return match;
+        }
+
+        if (matches is { Count: > 1 })
+        {
+            string ambiguous = string.Join(", ", matches.Select(template => template.Identity).Order(StringComparer.Ordinal));
+            WriteError($"Multiple function item templates match '{reference}': {ambiguous}. "
+                + "Specify a template identity instead.");
+            return null;
+        }
+
+        // Like `func templates list`, suggestions and the picker omit hidden templates; naming one still selects it.
+        candidates = [.. candidates.Where(template => !template.HostData.IsHidden)];
         if (candidates.Count == 0)
         {
             WriteError($"No function item templates are available for this {projectLabel} project.");
@@ -378,19 +393,9 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         if (matches is not null)
         {
-            if (matches is [var match])
-            {
-                return match;
-            }
-
-            bool noMatch = matches.Count == 0;
-            string identities = string.Join(", ", (noMatch ? candidates : matches)
-                .Select(template => template.Identity).Order(StringComparer.Ordinal));
-            WriteError(noMatch
-                ? $"No function item template '{reference}' is available for this {projectLabel} project. "
-                    + $"Available templates: {identities}."
-                : $"Multiple function item templates match '{reference}': {identities}. "
-                    + "Specify a template identity instead.");
+            string identities = string.Join(", ", candidates.Select(template => template.Identity).Order(StringComparer.Ordinal));
+            WriteError($"No function item template '{reference}' is available for this {projectLabel} project. "
+                + $"Available templates: {identities}.");
             return null;
         }
 

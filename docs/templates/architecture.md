@@ -374,6 +374,8 @@ Creation proceeds as follows:
 2. Match the template reference against eligible identities before short names; otherwise prompt with stable, unique
    display labels when interactive prompting is available. Without a template and without prompting (`--non-interactive`,
    JSON output, or no terminal), fail and list the available templates with an example such as `func new httptrigger`.
+   Like `func templates list`, the picker and these lists omit templates whose `func.host.json` sets `isHidden`; an
+   explicit identity or short name still selects them, as in `dotnet new`.
 3. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
    the selected template's options), and require a nonblank
    function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the
@@ -521,6 +523,6 @@ The historical research reports `docs/research/historical-design-reconciliation.
 - **Template content owners:** approved project/item content for additional Stacks and independently published package-type/feed policy. Let the engine discover definitions within each root/archive rather than prescribing their internal layout.
 - **CLI team and release owners:** public activation, force-policy changes, release qualification, and Stack expansion beyond the initial .NET/HTTP slice.
 
-Beyond the initial slice, the CLI team and release owners must settle explicit hidden-ID access, profile/no-bundle policy and additional item-Stack scope, including Go, Java and PowerShell. Until approved, these decisions do not change current public behavior or activate unavailable generation.
+Beyond the initial slice, the CLI team and release owners must settle profile/no-bundle policy and additional item-Stack scope, including Go, Java and PowerShell. Until approved, these decisions do not change current public behavior or activate unavailable generation.
 
 Additional Stack support can proceed with representative installed content while those production-content decisions are resolved. Public availability requires the appropriate real content, workload packaging, and qualification.

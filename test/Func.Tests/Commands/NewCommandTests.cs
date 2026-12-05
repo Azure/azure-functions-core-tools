@@ -427,6 +427,59 @@ public sealed class NewCommandTests : IDisposable
             "ERROR: Specify a function template, for example 'func new http'. Available templates: http, timer.");
     }
 
+    [Theory]
+    [InlineData(null, "SELECT: Select a template [HTTP trigger]")]
+    [InlineData(null, "ERROR: Specify a function template, for example 'func new http'. Available templates: http.", "--non-interactive")]
+    [InlineData("missing", $"ERROR: No function item template 'missing' is available for this dotnet (C#) project. Available templates: {CSharpHttp}.")]
+    public async Task HiddenTemplate_IsOmittedFromPickerAndSuggestions(string? template, string expected, params string[] args)
+    {
+        WriteHiddenTemplate();
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+        string[] options = [.. args, "--name", "Orders"];
+
+        await (template is null
+            ? RunAsync(CreateCommand(interaction), options)
+            : RunTemplateAsync(CreateCommand(interaction), template, options));
+
+        interaction.Lines[0].Should().Be(expected);
+        File.Exists(Path.Combine(_project, "Hidden.cs")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("Func.Tests.Hidden")]
+    public async Task HiddenTemplate_ExplicitReference_CreatesFunction(string reference)
+    {
+        WriteHiddenTemplate();
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Hidden");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        _interaction.Lines[0].Should().Be("SUCCESS: Created function 'Hidden' from template 'Func.Tests.Hidden'.");
+        File.Exists(Path.Combine(_project, "Hidden.cs")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OnlyHiddenTemplates_WithoutTemplate_Fails()
+    {
+        WriteHiddenTemplate();
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+
+        int exitCode = await RunAsync(CreateCommand(interaction), "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        interaction.Lines.Should().Equal("ERROR: No function item templates are available for this dotnet (C#) project.");
+        AssertOnlyProjectConfig();
+    }
+
     [Fact]
     public async Task BlankPromptedName_PromptsAgain()
     {
@@ -997,6 +1050,10 @@ public sealed class NewCommandTests : IDisposable
             await TemplateFixtures.InstallAsync(TemplateFixtures.WriteBasicPackage(_root), settingsLocation);
         }
     }
+
+    private void WriteHiddenTemplate()
+        => TemplateFixtures.WriteFunctionTemplate(
+            _packages, "Func.Tests.Hidden", "C#", name: "Hidden trigger", shortName: "hidden", hostJson: """{"isHidden":true}""");
 
     private void ResolveProject(string? language = "C#", TestProjectStack? stack = null)
     {
