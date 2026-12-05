@@ -32,4 +32,15 @@ public interface IFileSystemEntry
     /// Gets the time, in UTC, the entry was last written to.
     /// </summary>
     public DateTime LastWriteTimeUtc { get; }
+
+    /// <summary>
+    /// Gets or sets the entry's attributes.
+    /// </summary>
+    /// <remarks>
+    /// Platforms support different subsets; on Unix, only <see cref="FileAttributes.ReadOnly"/> and, on macOS,
+    /// <see cref="FileAttributes.Hidden"/> can be set.
+    /// </remarks>
+    /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+    /// <exception cref="DirectoryNotFoundException">The directory, or a file's parent directory, does not exist.</exception>
+    public FileAttributes Attributes { get; set; }
 }

@@ -42,6 +42,21 @@ public interface IDirectory : IFileSystemEntry
     public IDirectory? ResolveFinalLinkTarget();
 
     /// <summary>
+    /// Atomically moves the directory and its contents to <paramref name="destinationPath"/>. This instance keeps its original path.
+    /// </summary>
+    /// <remarks>
+    /// The move is a single rename, so it requires the destination to be on the same volume and its parent to exist.
+    /// </remarks>
+    /// <param name="destinationPath">The new path of the directory.</param>
+    /// <returns>The directory at <paramref name="destinationPath"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="destinationPath"/> is <see langword="null"/>, empty, or whitespace.</exception>
+    /// <exception cref="DirectoryNotFoundException">The directory or the destination's parent does not exist.</exception>
+    /// <exception cref="IOException">
+    /// The destination already exists, is this directory or inside it, or is on a different volume.
+    /// </exception>
+    public IDirectory MoveTo(string destinationPath);
+
+    /// <summary>
     /// Deletes the directory. Does nothing if it does not exist.
     /// </summary>
     /// <param name="recursive">Whether to delete the directory's contents; when <see langword="false"/>, the directory must be empty.</param>

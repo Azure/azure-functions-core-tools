@@ -270,43 +270,53 @@ public sealed class SystemFileSystemTests : IDisposable
     }
 
     [Fact]
-    public void DirectoryMoveTo_MergesContentsAndDeletesSource()
+    public void DirectoryMoveTo_MovesAtomicallyAndRejectsInvalidTargets()
     {
         IDirectory source = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "source"));
         source.GetDirectory("nested").Create();
         File.WriteAllText(source.GetDirectory("nested").GetFile("a.txt").FullName, "hello");
         IDirectory existing = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "existing"));
         existing.Create();
-        File.WriteAllText(existing.GetFile("keep.txt").FullName, "keep");
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "file.txt"));
+        File.WriteAllText(file.FullName, "x");
 
-        IDirectory moved = source.MoveTo(existing.FullName);
+        ((Action)(() => source.MoveTo(existing.FullName))).Should().Throw<IOException>();
+        ((Action)(() => source.MoveTo(source.GetDirectory("inner").FullName))).Should().Throw<IOException>();
+        ((Action)(() => source.MoveTo(Path.Combine(_root.FullName, "missing", "dest"))))
+            .Should().Throw<DirectoryNotFoundException>();
+        ((Action)(() => _fileSystem.GetDirectory(file.FullName).MoveTo(Path.Combine(_root.FullName, "moved-file"))))
+            .Should().Throw<DirectoryNotFoundException>();
+
+        IDirectory moved = source.MoveTo(Path.Combine(_root.FullName, "moved"));
 
         source.Exists.Should().BeFalse();
-        source.FullName.Should().EndWith("source");
-        File.ReadAllText(moved.GetDirectory("nested").GetFile("a.txt").FullName).Should().Be("hello");
-        File.ReadAllText(moved.GetFile("keep.txt").FullName).Should().Be("keep");
         moved.FileSystem.Should().BeSameAs(_fileSystem);
-        ((Action)(() => source.MoveTo(Path.Combine(_root.FullName, "other")))).Should().Throw<DirectoryNotFoundException>();
-        ((Action)(() => moved.MoveTo(moved.GetDirectory("inner").FullName))).Should().Throw<IOException>();
+        File.ReadAllText(moved.GetDirectory("nested").GetFile("a.txt").FullName).Should().Be("hello");
+        file.Exists.Should().BeTrue();
     }
 
     [Fact]
-    public void DirectoryMoveTo_ExistingFileWithoutOverwrite_Throws()
+    public void Attributes_GetAndSetOnFilesAndDirectories()
     {
-        IDirectory source = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "source"));
-        source.Create();
-        File.WriteAllText(source.GetFile("a.txt").FullName, "new");
-        IDirectory destination = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "destination"));
-        destination.Create();
-        File.WriteAllText(destination.GetFile("a.txt").FullName, "old");
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "file.txt"));
+        File.WriteAllText(file.FullName, "x");
+        IDirectory directory = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "dir"));
+        directory.Create();
 
-        ((Action)(() => source.MoveTo(destination.FullName))).Should().Throw<IOException>();
-        File.ReadAllText(destination.GetFile("a.txt").FullName).Should().Be("old");
+        file.Attributes |= FileAttributes.ReadOnly;
 
-        source.MoveTo(destination.FullName, overwrite: true);
+        file.Attributes.Should().HaveFlag(FileAttributes.ReadOnly);
+        new FileInfo(file.FullName).IsReadOnly.Should().BeTrue();
+        directory.Attributes.Should().HaveFlag(FileAttributes.Directory);
 
-        File.ReadAllText(destination.GetFile("a.txt").FullName).Should().Be("new");
-        source.Exists.Should().BeFalse();
+        file.Attributes &= ~FileAttributes.ReadOnly;
+
+        new FileInfo(file.FullName).IsReadOnly.Should().BeFalse();
+        IFile missingFile = _fileSystem.GetFile(Path.Combine(_root.FullName, "missing.txt"));
+        IDirectory missingDirectory = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "missing"));
+        ((Func<FileAttributes>)(() => missingFile.Attributes)).Should().Throw<FileNotFoundException>();
+        ((Func<FileAttributes>)(() => missingDirectory.Attributes)).Should().Throw<DirectoryNotFoundException>();
+        ((Action)(() => missingDirectory.Attributes = FileAttributes.Normal)).Should().Throw<DirectoryNotFoundException>();
     }
 
     [Fact]

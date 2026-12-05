@@ -25,6 +25,13 @@ internal sealed partial class SystemFileSystem
         public DateTime LastWriteTimeUtc => File.GetLastWriteTimeUtc(FullName);
 
         /// <inheritdoc />
+        public FileAttributes Attributes
+        {
+            get => File.GetAttributes(FullName);
+            set => File.SetAttributes(FullName, value);
+        }
+
+        /// <inheritdoc />
         public long Length => new FileInfo(FullName).Length;
 
         /// <inheritdoc />

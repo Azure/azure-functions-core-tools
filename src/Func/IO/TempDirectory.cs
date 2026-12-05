@@ -33,6 +33,13 @@ internal sealed class TempDirectory : IDirectory, IDisposable
     public DateTime LastWriteTimeUtc => _directory.LastWriteTimeUtc;
 
     /// <inheritdoc />
+    public FileAttributes Attributes
+    {
+        get => _directory.Attributes;
+        set => _directory.Attributes = value;
+    }
+
+    /// <inheritdoc />
     public IDirectory? Parent => _directory.Parent;
 
     /// <inheritdoc />
@@ -46,6 +53,9 @@ internal sealed class TempDirectory : IDirectory, IDisposable
 
     /// <inheritdoc />
     public IDirectory? ResolveFinalLinkTarget() => _directory.ResolveFinalLinkTarget();
+
+    /// <inheritdoc />
+    public IDirectory MoveTo(string destinationPath) => _directory.MoveTo(destinationPath);
 
     /// <inheritdoc />
     public void Delete(bool recursive = false) => _directory.Delete(recursive);

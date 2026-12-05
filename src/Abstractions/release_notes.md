@@ -15,4 +15,4 @@
 - Added the `IProjectStack` contract for stack and language metadata. (#5707)
 - Added `FunctionsProject.Language` virtual property so workloads can report the detected project language to the CLI (used by `func init` adopt mode). (#5300)
 - Made the bundle, project, and worker result record hierarchies closed. (#5957)
-- Added the `Azure.Functions.Cli.IO` file system abstraction (`IFileSystem`, `IFile`, `IDirectory`) and `FileSystemExtensions` helpers, including options-based file opening with `OpenRead`, `OpenWrite`, and `FileMode` convenience overloads. Workloads can resolve `IFileSystem` from dependency injection instead of calling `System.IO.File` / `System.IO.Directory` directly.
+- Added the `Azure.Functions.Cli.IO` file system abstraction (`IFileSystem`, `IFile`, `IDirectory`) and `FileSystemExtensions` helpers, including options-based file opening with `OpenRead`, `OpenWrite`, and `FileMode` convenience overloads, entry attributes, and atomic directory moves. Workloads can resolve `IFileSystem` from dependency injection instead of calling `System.IO.File` / `System.IO.Directory` directly.

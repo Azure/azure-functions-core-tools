@@ -26,6 +26,22 @@ internal sealed partial class SystemFileSystem
         public DateTime LastWriteTimeUtc => Directory.GetLastWriteTimeUtc(FullName);
 
         /// <inheritdoc />
+        public FileAttributes Attributes
+        {
+            get
+            {
+                ThrowIfMissing();
+                return File.GetAttributes(FullName);
+            }
+
+            set
+            {
+                ThrowIfMissing();
+                File.SetAttributes(FullName, value);
+            }
+        }
+
+        /// <inheritdoc />
         public IDirectory? Parent => Path.GetDirectoryName(FullName) is { Length: > 0 } parent
             ? _fileSystem.GetDirectory(parent)
             : null;
@@ -54,6 +70,17 @@ internal sealed partial class SystemFileSystem
                 : null;
 
         /// <inheritdoc />
+        public IDirectory MoveTo(string destinationPath)
+        {
+            IDirectory destination = _fileSystem.GetDirectory(destinationPath);
+
+            // Directory.Move also moves files, so guard against this path being a file.
+            ThrowIfMissing();
+            Directory.Move(FullName, destination.FullName);
+            return destination;
+        }
+
+        /// <inheritdoc />
         public void Delete(bool recursive = false)
         {
             if (Directory.Exists(FullName))
@@ -74,5 +101,13 @@ internal sealed partial class SystemFileSystem
 
         /// <inheritdoc />
         public override string ToString() => FullName;
+
+        private void ThrowIfMissing()
+        {
+            if (!Directory.Exists(FullName))
+            {
+                throw new DirectoryNotFoundException($"Could not find directory '{FullName}'.");
+            }
+        }
     }
 }

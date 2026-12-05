@@ -209,30 +209,6 @@ public static class FileSystemExtensions
             CopyContents(directory, destination, overwrite);
             return destination;
         }
-
-        /// <summary>
-        /// Recursively moves the directory's contents to <paramref name="destinationPath"/>, creating it if needed,
-        /// then deletes this directory. This instance keeps its original path.
-        /// </summary>
-        /// <remarks>
-        /// Contents are merged into an existing destination. Each file is moved individually, so the move is not atomic:
-        /// a failure can leave contents split between the source and destination.
-        /// </remarks>
-        /// <param name="destinationPath">The path to move to.</param>
-        /// <param name="overwrite">Whether to replace existing files in the destination.</param>
-        /// <returns>The destination directory.</returns>
-        /// <exception cref="ArgumentException"><paramref name="destinationPath"/> is <see langword="null"/>, empty, or whitespace.</exception>
-        /// <exception cref="DirectoryNotFoundException">The directory does not exist.</exception>
-        /// <exception cref="IOException">
-        /// The destination is this directory or inside it, or a destination file exists and
-        /// <paramref name="overwrite"/> is <see langword="false"/>.
-        /// </exception>
-        public IDirectory MoveTo(string destinationPath, bool overwrite = false)
-        {
-            IDirectory destination = GetTransferDestination(directory, destinationPath);
-            MoveContents(directory, destination, overwrite);
-            return destination;
-        }
     }
 
     private static IDirectory GetTransferDestination(IDirectory source, string destinationPath)
@@ -250,7 +226,7 @@ public static class FileSystemExtensions
             || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
         if (!isOutside)
         {
-            throw new IOException($"Cannot copy or move directory '{source.FullName}' into itself ('{destination.FullName}').");
+            throw new IOException($"Cannot copy directory '{source.FullName}' into itself ('{destination.FullName}').");
         }
 
         return destination;
@@ -270,22 +246,4 @@ public static class FileSystemExtensions
         }
     }
 
-    private static void MoveContents(IDirectory source, IDirectory destination, bool overwrite)
-    {
-        destination.Create();
-
-        // Materialize before mutating so enumeration is not affected by the moves.
-        foreach (IFile file in source.EnumerateFiles().ToList())
-        {
-            file.MoveTo(destination.GetFile(file.Name).FullName, overwrite);
-        }
-
-        foreach (IDirectory child in source.EnumerateDirectories().ToList())
-        {
-            MoveContents(child, destination.GetDirectory(child.Name), overwrite);
-        }
-
-        // Non-recursive so anything added concurrently is never silently deleted.
-        source.Delete();
-    }
 }
