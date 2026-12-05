@@ -11,6 +11,7 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// The values <c>func init</c> parsed before routing to a flow.
 /// </summary>
 /// <param name="WorkingDirectory">The project directory.</param>
+/// <param name="TemplateName">The requested project template short name, if any.</param>
 /// <param name="ProjectName">The requested project name, if any.</param>
 /// <param name="RequestedStack">The requested stack, if any.</param>
 /// <param name="Language">The requested language as given, if any; resolved against the stack's languages.</param>
@@ -18,10 +19,11 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// <param name="AllowScripts">The script consent policy, or null to use the dispatcher's console-dependent default.</param>
 /// <param name="ReservedOptions">Options owned by <c>func init</c> that a template may not redefine.</param>
 /// <param name="UnmatchedTokens">
-/// Tokens after the built-in options and the project path, bound against the selected template.
+/// Tokens not consumed by built-in options or the template name, bound against the selected template.
 /// </param>
 internal sealed record InitRequest(
     WorkingDirectory WorkingDirectory,
+    string? TemplateName,
     string? ProjectName,
     string? RequestedStack,
     string? Language,

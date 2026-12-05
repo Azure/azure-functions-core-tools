@@ -54,7 +54,7 @@ public class PromptCapabilityConsumerTests
 
         try
         {
-            int result = await command.Parse([directory, "--stack", "node"]).InvokeAsync(
+            int result = await command.Parse(["--output", directory, "--stack", "node"]).InvokeAsync(
                 cancellationToken: TestContext.Current.CancellationToken);
 
             if (input && stdoutAnsi && stderrAnsi)

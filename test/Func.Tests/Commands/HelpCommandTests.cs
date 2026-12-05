@@ -248,7 +248,10 @@ public class HelpCommandTests
 
         exitCode.Should().Be(0);
         GetHelpSection("Options").Should().Contain("--stack").And.Contain("first, second")
+            .And.Contain("--output").And.Contain("-o")
             .And.NotContain("--no-bundles").And.NotContain("--bundles-channel");
+        _interaction.AllOutput.Should().Contain("func init [template-name]")
+            .And.Contain("<template-name>").And.NotContain("func init [path]");
         _interaction.AllOutput.Should().NotContain("RULE: First stack").And.NotContain("RULE: Second stack");
     }
 

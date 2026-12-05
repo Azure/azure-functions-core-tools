@@ -71,18 +71,23 @@ In GitHub Actions, the installer also appends the install dir to `$GITHUB_PATH`,
 ## Usage
 
 ```bash
-func <command> [path] [options]
+func <command> [arguments] [options]
 ```
 
 | Command | Description |
 |---------|-------------|
-| `func init [path]` | Initialize a new Azure Functions project |
+| `func init [template-name] [--output <path>]` | Initialize a new Azure Functions project |
 | `func new [path]` | Function scaffolding is temporarily unavailable |
 | `func run [path]` | Start the Functions host locally (alias: `func start`) |
 | `func workload install <id>` | Install a language workload |
 | `func workload list` | List installed workloads |
 | `func version` | Display version information |
 | `func help [command]` | Display help for a command |
+
+`func init` uses the current directory unless `--output` (or `-o`) specifies a
+destination. A positional argument selects an installed template by short name,
+so replace the former `func init my-app` directory syntax with
+`func init --output my-app`.
 
 `func run` uses a full-screen log dashboard in supported interactive terminals.
 Scroll with the mouse or keyboard, drag to select logs, and press Ctrl+C to copy

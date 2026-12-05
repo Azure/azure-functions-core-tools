@@ -57,7 +57,7 @@ Program.cs
 
 ```
 func
-├── init [path]           Initialize a new Functions project
+├── init [template-name]  Initialize a new Functions project
 ├── new [path]            Create a new function from a template
 ├── start [path]          Start the Functions host (placeholder)
 ├── update                Update in-place installations; show owner guidance for externally managed installations
@@ -138,7 +138,7 @@ All commands extend `FuncCliCommand` → `System.CommandLine.Command`.
 
 Provides shared infrastructure:
 - **`SetAction`** wiring — connects `ExecuteAsync` to the command
-- **`[path]` argument** — optional via `AddPathArgument()`. Read the resolved value with `parseResult.GetValue(PathArgument!)`, which returns a `WorkingDirectory` the command must thread through its work explicitly. The CLI never mutates `Directory.SetCurrentDirectory`.
+- **`[path]` argument** — available to commands that use `AddPathArgument()`. Read the resolved value with `parseResult.GetValue(PathArgument!)`, which returns a `WorkingDirectory` the command must thread through its work explicitly. `func init` uses `--output` instead. The CLI never mutates `Directory.SetCurrentDirectory`.
 - **Parse result access** — commands read option values via `parseResult.GetValue(MyOption)`
 
 ### Command Lifecycle
@@ -316,8 +316,8 @@ Build commands (Parser.CreateCommand):
   └── HelpCommand built last with a back-reference to the constructed root
 
 Invoke (when the user runs a command):
-  └── func init resolves IProjectStack (by --stack / project signals / single-installed / prompt),
-      asks GetInitTemplateAsync for an identity, and executes the installed template.
+  └── func init resolves a named project template or IProjectStack (by --stack / project signals /
+      single-installed / prompt), then executes the exact installed template identity.
       Adoption may instead select no template and only persist CLI configuration.
 ```
 
@@ -393,14 +393,14 @@ If a newer version is found, a notice is printed after the command completes.
 ### `func init`
 
 ```
-1. Read project identity without discovering or executing workloads.
-2. Resolve a stack ID and one of its declared languages using installed stack descriptors.
+1. Read project identity and an optional template short name.
+2. Resolve a stack ID and one of its declared languages using installed stack descriptors and template tags.
    The picker lists installed stacks. Duplicate display labels do not merge choices.
 3. If all selectors and project signals agree:
    ├── .func/config.json present → complete a missing language on a multi-language stack; otherwise refuse
    ├── host.json only            → adopt; optional adoption template
    └── new project              → require a creation template
-4. Ask GetInitTemplateAsync before writes; completion maps to Adopt, forced reinitialization to Create.
+4. Without a template name, ask GetInitTemplateAsync before writes; completion maps to Adopt, forced reinitialization to Create.
 5. Resolve the exact template identity and preflight its arguments/effects, then persist CLI config and generate.
    A null adoption selection skips the engine and only creates/completes CLI config.
 ```
@@ -415,7 +415,7 @@ The CLI compares the selected stack and language with the detected project's des
 
 If a multi-language project has no language fingerprint, adoption prompts for the language before creating `.func/config.json`. In a noninteractive session, pass `--language <id>`; without it, init reports the supported IDs and leaves the project untouched. A single-language stack needs no prompt.
 
-Template metadata owns init parameters and aliases; there is no stack option registry or handwritten fallback. An explicit path precedes template options: `func init <path> [options]`. Adoption templates can add files but cannot replace existing content. When no adoption template is selected, template arguments are rejected after stack/language selection and before writes. See [Templates Architecture](templates/architecture.md#func-init). Explicit `--template` selection is deferred and must eventually bypass the stack selector.
+Template metadata owns init parameters and aliases; there is no stack option registry or handwritten fallback. Use `func init [template-name] [--output <path>] [options]`; the name must precede template-specific options, while built-in options can appear on either side. An omitted output defaults to the current directory. A positional value selects a template rather than a directory; use `func init --output my-app` instead of `func init my-app` to target that directory. Named templates bypass the stack's default selector and cannot be used for adoption or repair without `--force`. Unnamed adoption templates can add files but cannot replace existing content. See [Templates Architecture](templates/architecture.md#func-init).
 
 Init help lists CLI-owned options, not legacy stack options. `func run` (alias `start`) still groups its contributed options by the owning descriptor's `DisplayName`; built-in/shared options remain general. Stack IDs are matched case-insensitively.
 

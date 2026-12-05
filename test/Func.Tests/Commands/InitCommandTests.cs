@@ -134,6 +134,7 @@ public class InitCommandTests : IAsyncLifetime
         var cmd = CreateCommand([]);
         var optionNames = cmd.Options.Select(o => o.Name).ToList();
 
+        optionNames.Should().Contain("--output");
         optionNames.Should().Contain("--stack");
         optionNames.Should().Contain("--name");
         optionNames.Should().Contain("--language");
@@ -204,11 +205,12 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public void InitCommand_HasPathArgument()
+    public void InitCommand_HasOptionalTemplateArgument()
     {
         var cmd = CreateCommand([]);
         cmd.Arguments.Should().ContainSingle();
-        cmd.Arguments[0].Name.Should().Be("path");
+        cmd.Arguments[0].Name.Should().Be("template-name");
+        cmd.Arguments[0].Arity.MinimumNumberOfValues.Should().Be(0);
     }
 
     [Fact]
@@ -220,7 +222,7 @@ public class InitCommandTests : IAsyncLifetime
         try
         {
             var root = TestParser.CreateRoot(_interaction);
-            var result = root.Parse($"init \"{newDir}\"");
+            var result = root.Parse($"init --output \"{newDir}\"");
 
             var exitCode = await result.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
@@ -531,7 +533,7 @@ public class InitCommandTests : IAsyncLifetime
             rootCommand.Options.Add(new Option<bool>("--verbose") { Recursive = true });
 
             int exitCode = await rootCommand.Parse(
-                ["init", output, "--language", "python", "--stack", "python", "--verbose"])
+                ["init", "--output", output, "--language", "python", "--stack", "python", "--verbose"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(1);
@@ -581,7 +583,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("tfm", new[] { "-tfm", "net11.0" })]
     [InlineData("fw", new[] { "-fw", "net11.0" })]
     [InlineData("tfm", new[] { "--no-http" })]
-    public async Task InitCommand_PathBeforeTemplateOptionsCreatesProject(string templateShortName, string[] options)
+    public async Task InitCommand_TemplateNameBeforeTemplateOptionsCreatesProject(string templateShortName, string[] options)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -595,7 +597,8 @@ public class InitCommandTests : IAsyncLifetime
             RootCommand rootCommand = [CreateCommand([selectedStack], TemplateFixtures.CreateTemplaterFactory(home))];
 
             int exitCode = await rootCommand
-                .Parse(["init", output, .. options, "--stack", "python", "--language", "python"])
+                .Parse(["init", "--output", output, TemplateFixtures.InitProjectTemplateShortName, .. options,
+                    "--stack", "python", "--language", "python"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
@@ -614,7 +617,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("tfm", new[] { "-tfm", "net11.0" }, null)]
     [InlineData("fw", new[] { "-fw", "net11.0" }, null)]
     [InlineData("tfm", new[] { "--no-http" }, "--no-http")]
-    public async Task InitCommand_PathAfterTemplateOptionIsRejectedBeforeCreation(
+    public async Task InitCommand_TemplateNameAfterTemplateOptionIsRejectedBeforeCreation(
         string templateShortName, string[] options, string? booleanOption)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
@@ -629,14 +632,15 @@ public class InitCommandTests : IAsyncLifetime
             RootCommand rootCommand = [CreateCommand([selectedStack], TemplateFixtures.CreateTemplaterFactory(home))];
 
             int exitCode = await rootCommand
-                .Parse(["init", .. options, output, "--stack", "python", "--language", "python"])
+                .Parse(["init", "--output", output, .. options, TemplateFixtures.InitProjectTemplateShortName,
+                    "--stack", "python", "--language", "python"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-            // A Boolean option may take an inline value, so the path after it is reported as that option's value.
+            // A Boolean option may take an inline value, so the name after it is reported as that option's value.
             exitCode.Should().Be(1);
             _interaction.Lines.Should().Equal(booleanOption is null
-                ? $"ERROR: Unrecognized argument '{output}'. Specify the project path before template options."
-                : $"ERROR: Invalid value '{output}' for option '{booleanOption}'. Expected 'true' or 'false'.");
+                ? $"ERROR: Unrecognized argument '{TemplateFixtures.InitProjectTemplateShortName}'. Specify the template name before template options."
+                : $"ERROR: Invalid value '{TemplateFixtures.InitProjectTemplateShortName}' for option '{booleanOption}'. Expected 'true' or 'false'.");
             Directory.Exists(output).Should().BeFalse();
         }
         finally
@@ -780,7 +784,7 @@ public class InitCommandTests : IAsyncLifetime
             RootCommand command = [CreateCommand([selectedStack],
                 TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
 
-            int exitCode = await command.Parse(["init", output, "--stack", "python", "--language", "python"])
+            int exitCode = await command.Parse(["init", "--output", output, "--stack", "python", "--language", "python"])
                 .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
             exitCode.Should().Be(0, _interaction.AllOutput);
@@ -904,7 +908,7 @@ public class InitCommandTests : IAsyncLifetime
         RootCommand root = [CreateCommand([stack],
             TemplateFixtures.CreateTemplaterFactory(home, [component], interaction), interaction)];
         string[] policyArgs = policy is null ? [] : ["--allow-scripts", policy];
-        string[] args = ["init", output, "--stack", "python", "--language", "python", .. policyArgs];
+        string[] args = ["init", "--output", output, "--stack", "python", "--language", "python", .. policyArgs];
 
         int exitCode = await root.Parse(args).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
@@ -1024,7 +1028,7 @@ public class InitCommandTests : IAsyncLifetime
             RootCommand command = [CreateCommand([selectedStack],
                 TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
 
-            Func<Task> invoke = () => command.Parse(["init", output, "--stack", "python", "--language", "python"])
+            Func<Task> invoke = () => command.Parse(["init", "--output", output, "--stack", "python", "--language", "python"])
                 .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
             if (cancel)
@@ -1122,7 +1126,7 @@ public class InitCommandTests : IAsyncLifetime
                 builder.Services.AddSingleton(new CliConfigurationPathsOptions(Path.Combine(root, "home")));
                 builder.Services.AddTemplating();
             });
-            List<string> args = ["init", output, "--stack", "dotnet", "--language", language];
+            List<string> args = ["init", "--output", output, "--stack", "dotnet", "--language", language];
             if (force)
             {
                 args.Add("--force");
@@ -1189,17 +1193,19 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("C#", "C#", "csharp", "cs", "net11.0", "--target-framework", false, true)]
-    [InlineData("c#", "C#", "csharp", "cs", "net11.0", "-tfm", false, true)]
-    [InlineData("csharp", "C#", "csharp", "cs", "net10.0", null, false, true)]
-    [InlineData("C#", "C#", "csharp", "cs", "net9.0", "--target-framework", false, false)]
-    [InlineData("F#", "F#", "fsharp", "fs", "net10.0", "--target-framework", false, true)]
-    [InlineData("f#", "F#", "fsharp", "fs", "net10.0", "-tfm", false, true)]
-    [InlineData("fsharp", "F#", "fsharp", "fs", "net10.0", null, true, true)]
-    [InlineData("F#", "F#", "fsharp", "fs", "net11.0", "--target-framework", false, false)]
+    [InlineData("C#", "C#", "csharp", "cs", "net11.0", "--target-framework", false, true, false)]
+    [InlineData("c#", "C#", "csharp", "cs", "net11.0", "-tfm", false, true, false)]
+    [InlineData("csharp", "C#", "csharp", "cs", "net10.0", null, false, true, false)]
+    [InlineData("C#", "C#", "csharp", "cs", "net9.0", "--target-framework", false, false, false)]
+    [InlineData("F#", "F#", "fsharp", "fs", "net10.0", "--target-framework", false, true, false)]
+    [InlineData("f#", "F#", "fsharp", "fs", "net10.0", "-tfm", false, true, false)]
+    [InlineData("fsharp", "F#", "fsharp", "fs", "net10.0", null, true, true, false)]
+    [InlineData("F#", "F#", "fsharp", "fs", "net11.0", "--target-framework", false, false, false)]
+    [InlineData("csharp", "C#", "csharp", "cs", "net11.0", "--target-framework", false, true, true)]
+    [InlineData("fsharp", "F#", "fsharp", "fs", "net10.0", null, true, true, true)]
     public async Task InitCommand_DotNetStack_UsesShippedLanguageTemplate(
         string language, string templateLanguage, string languageId, string extension,
-        string framework, string? frameworkOption, bool noFeatures, bool supported)
+        string framework, string? frameworkOption, bool noFeatures, bool supported, bool named)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-dotnet-{Guid.NewGuid():N}");
         string output = Path.Combine(root, "MyFunctions");
@@ -1230,7 +1236,9 @@ public class InitCommandTests : IAsyncLifetime
                     templaterFactory = ActivatorUtilities.CreateInstance<TemplaterFactory>(services));
             });
 
-            List<string> args = ["init", output, "--stack", "dotnet", "--language", language];
+            List<string> args = named
+                ? ["init", "func-dotnet", "--output", output, "--language", language]
+                : ["init", "--output", output, "--stack", "dotnet", "--language", language];
             if (frameworkOption is not null)
             {
                 args.AddRange([frameworkOption, framework]);
@@ -1326,7 +1334,7 @@ public class InitCommandTests : IAsyncLifetime
             builder.Services.AddTemplating();
             builder.Services.AddSingleton<ITemplaterFactory, TemplaterFactory>();
         });
-        List<string> args = ["init", output, "--stack", "powershell"];
+        List<string> args = ["init", "--output", output, "--stack", "powershell"];
         if (scenario == "options")
         {
             args.AddRange(["--no-http", "--managed-dependencies", "--bundles-channel", "Preview"]);
@@ -1378,7 +1386,7 @@ public class InitCommandTests : IAsyncLifetime
             ];
 
             int exitCode = await rootCommand.Parse(
-                ["init", output, "--stack", "python", "--language", "python", "--force"])
+                ["init", "--output", output, "--stack", "python", "--language", "python", "--force"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(1);
@@ -1704,7 +1712,7 @@ public class InitCommandTests : IAsyncLifetime
             RootCommand rootCommand = [CreateCommand([python], templaterFactory: factory)];
 
             int exitCode = await rootCommand
-                .Parse(["init", project, "--stack", "python"])
+                .Parse(["init", "--output", project, "--stack", "python"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(1, _interaction.AllOutput);
@@ -1715,7 +1723,7 @@ public class InitCommandTests : IAsyncLifetime
             // Fixing the problem lets the same command succeed.
             File.Delete(blocker);
             int retryExitCode = await rootCommand
-                .Parse(["init", project, "--stack", "python"])
+                .Parse(["init", "--output", project, "--stack", "python"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             retryExitCode.Should().Be(0, _interaction.AllOutput);
@@ -1757,7 +1765,7 @@ public class InitCommandTests : IAsyncLifetime
                 [CreateCommand([python], templaterFactory: factory, configuration: configuration)];
 
             int exitCode = await rootCommand
-                .Parse(["init", project, "--stack", "python", "--force"])
+                .Parse(["init", "--output", project, "--stack", "python", "--force"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(1, _interaction.AllOutput);
@@ -1767,7 +1775,7 @@ public class InitCommandTests : IAsyncLifetime
             AssertConfigSaveFailureReported(force: true);
 
             int retryExitCode = await rootCommand
-                .Parse(["init", project, "--stack", "python", "--force"])
+                .Parse(["init", "--output", project, "--stack", "python", "--force"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             retryExitCode.Should().Be(0, _interaction.AllOutput);
@@ -1893,7 +1901,7 @@ public class InitCommandTests : IAsyncLifetime
                 [CreateCommand([selectedStack], templaterFactory: templaterFactory, configuration: configuration)];
 
             int exitCode = await rootCommand
-                .Parse(["init", project, "--stack", "python", "--language", "python"])
+                .Parse(["init", "--output", project, "--stack", "python", "--language", "python"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
@@ -2132,7 +2140,7 @@ public class InitCommandTests : IAsyncLifetime
     {
         var cmd = CreateCommand(selectedStacks, templaterFactory: templaterFactory);
         var root = new RootCommand { cmd };
-        var args = new List<string> { "init", path };
+        var args = new List<string> { "init", "--output", path };
         if (stack is not null)
         {
             args.Add("--stack");
@@ -2490,7 +2498,7 @@ public class InitCommandTests : IAsyncLifetime
             var command = CreateCommand([dotnet], new InteractiveTestInteractionService());
             var root = new RootCommand { command };
 
-            int exitCode = await root.Parse(["init", newDir, "--stack", "dotnet-isolated"]).InvokeAsync(
+            int exitCode = await root.Parse(["init", "--output", newDir, "--stack", "dotnet-isolated"]).InvokeAsync(
                 cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(1);
@@ -2655,7 +2663,7 @@ public class InitCommandTests : IAsyncLifetime
             FakeProjectStack python = new("python", [_python]);
             RootCommand root = [CreateCommand([python], interaction: interactive)];
 
-            int exitCode = await root.Parse(["init", path, .. extraArgs]).InvokeAsync(
+            int exitCode = await root.Parse(["init", "--output", path, .. extraArgs]).InvokeAsync(
                 cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(1);
@@ -2686,7 +2694,7 @@ public class InitCommandTests : IAsyncLifetime
             var command = CreateCommand([python], interactive);
             var root = new RootCommand { command };
 
-            int exitCode = await root.Parse(["init", newDir]).InvokeAsync(
+            int exitCode = await root.Parse(["init", "--output", newDir]).InvokeAsync(
                 cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(0);
@@ -2985,7 +2993,7 @@ public class InitCommandTests : IAsyncLifetime
                 return Task.FromCanceled<LanguageDescriptor>(call.Arg<CancellationToken>());
             });
         var root = new RootCommand { CreateCommand([node], interaction) };
-        var result = root.Parse(["init", directory.Path, "--stack", "node"]);
+        var result = root.Parse(["init", "--output", directory.Path, "--stack", "node"]);
 
         await FluentActions.Awaiting(() => result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token))
             .Should().ThrowAsync<OperationCanceledException>();
@@ -3047,7 +3055,7 @@ public class InitCommandTests : IAsyncLifetime
             FakeProjectStack dotnet = new("dotnet", [_csharp, _fsharp]);
             RootCommand root = [CreateCommand([dotnet], interaction: interactive)];
 
-            int exitCode = await root.Parse(["init", path, .. extraArgs]).InvokeAsync(
+            int exitCode = await root.Parse(["init", "--output", path, .. extraArgs]).InvokeAsync(
                 cancellationToken: TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(1);
@@ -3164,7 +3172,7 @@ public class InitCommandTests : IAsyncLifetime
         var resolver = new FunctionsProjectResolver([new(owner, factory)], catalog, new ProjectStackConfiguration(new PhysicalFileSystem(), local));
         var root = new RootCommand { CreateCommand([other, go], localSettings: local, projectResolver: resolver) };
 
-        int adopted = await root.Parse(["init", directory.Path]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int adopted = await root.Parse(["init", "--output", directory.Path]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         adopted.Should().Be(0);
         AssertConfigJsonHasShape(directory.Path, "go", null);
@@ -3173,7 +3181,7 @@ public class InitCommandTests : IAsyncLifetime
         File.WriteAllText(settings, """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"other-host"}}""");
         ProjectResolutionResult subsequentResolution = await resolver.ResolveProjectAsync(new(WorkingDirectory.FromExplicit(directory.Path)), TestContext.Current.CancellationToken);
         var subsequent = new RootCommand { CreateCommand([other, go], localSettings: new LocalSettingsProvider()) };
-        int conflict = await subsequent.Parse(["init", directory.Path, "--stack", "native"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int conflict = await subsequent.Parse(["init", "--output", directory.Path, "--stack", "native"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         subsequentResolution.Should().BeOfType<ProjectResolutionResult.Resolved>().Which.Project.Should().BeSameAs(project);
         conflict.Should().Be(1);
@@ -3260,7 +3268,7 @@ public class InitCommandTests : IAsyncLifetime
             });
         var root = new RootCommand { CreateCommand([left, right], interaction) };
 
-        int result = await root.Parse(["init", directory.Path]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int result = await root.Parse(["init", "--output", directory.Path]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         result.Should().Be(0);
         stackLabels.Should().Equal("Comet (left)", "Comet (right)");
@@ -3277,7 +3285,7 @@ public class InitCommandTests : IAsyncLifetime
         var other = new TestProjectStack("GO", "Renamed", "native", new LanguageDescriptor("go", "Go"));
         var root = new RootCommand { CreateCommand([go], stacks: [go, other]) };
 
-        int result = await root.Parse(["init", directory.Path, "--stack", "go"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int result = await root.Parse(["init", "--output", directory.Path, "--stack", "go"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         result.Should().Be(1);
         _interaction.AllOutput.Should().Contain("Multiple installed workloads");
@@ -3340,7 +3348,7 @@ public class InitCommandTests : IAsyncLifetime
         RootCommand root = [CreateCommand([stack])];
 
         int exitCode = await root.Parse(
-                ["init", output, "--stack", "python", "--language", "py", "--name", "NamedApp", .. force ? new[] { "--force" } : []])
+                ["init", "--output", output, "--stack", "python", "--language", "py", "--name", "NamedApp", .. force ? new[] { "--force" } : []])
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
         exitCode.Should().Be(0, _interaction.AllOutput);
@@ -3396,7 +3404,7 @@ public class InitCommandTests : IAsyncLifetime
         };
         RootCommand root = [CreateCommand([stack])];
 
-        await FluentActions.Awaiting(() => root.Parse(["init", directory.Path, "--stack", "python", "--force"])
+        await FluentActions.Awaiting(() => root.Parse(["init", "--output", directory.Path, "--stack", "python", "--force"])
                 .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token))
             .Should().ThrowAsync<OperationCanceledException>();
 
@@ -3603,10 +3611,10 @@ public class InitCommandTests : IAsyncLifetime
         FakeProjectStack stack = new("python", [_python], attributes: attributes);
         RootCommand command = [CreateCommand([stack], TemplateFixtures.CreateTemplaterFactory(home, [component]))];
 
-        int first = await command.Parse(["init", project, "--stack", "python"]).InvokeAsync(
+        int first = await command.Parse(["init", "--output", project, "--stack", "python"]).InvokeAsync(
             cancellationToken: TestContext.Current.CancellationToken);
         attributes["model"] = "v4";
-        int second = await command.Parse(["init", project, "--stack", "python"]).InvokeAsync(
+        int second = await command.Parse(["init", "--output", project, "--stack", "python"]).InvokeAsync(
             cancellationToken: TestContext.Current.CancellationToken);
 
         first.Should().Be(1);
@@ -3699,6 +3707,258 @@ public class InitCommandTests : IAsyncLifetime
         {
             File.Exists(Path.Combine(project, "App.txt")).Should().BeTrue();
         }
+    }
+
+    [Theory]
+    [InlineData("--output", false)]
+    [InlineData("-o", true)]
+    public async Task Init_NamedTemplateInfersStackAndUsesFinalContext(string outputOption, bool optionsFirst)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "func-python", "python", "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        string output = Path.Combine(directory.Path, "App");
+        FakeProjectStack python = new("python", [_python]);
+        FakeProjectStack node = new("node", [_typescript]);
+        ITemplaterFactory actual = TemplateFixtures.CreateTemplaterFactory(home);
+        ITemplaterFactory factory = Substitute.For<ITemplaterFactory>();
+        List<TemplateEngineContext> contexts = [];
+        factory.Create(Arg.Any<TemplateEngineContext>()).Returns(call =>
+        {
+            TemplateEngineContext context = call.Arg<TemplateEngineContext>();
+            contexts.Add(context);
+            return actual.Create(context);
+        });
+        RootCommand root = [CreateCommand([python, node], templaterFactory: factory)];
+        string outputArgument = optionsFirst ? Path.GetRelativePath(Environment.CurrentDirectory, output) : output;
+        string[] args = optionsFirst
+            ? ["init", "--name", "NamedApp", outputOption, outputArgument, "FuNc-PyThOn", "--target-framework", "net11.0"]
+            : ["init", "FuNc-PyThOn", "--target-framework", "net11.0", outputOption, outputArgument, "--name", "NamedApp"];
+
+        int exitCode = await root.Parse(args).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(output, "NamedApp.txt")).Should().Be("net11.0");
+        AssertConfigJsonHasShape(output, "python", null);
+        python.Selections.Should().BeEmpty();
+        node.Selections.Should().BeEmpty();
+        contexts.Should().HaveCount(2);
+        contexts[0].Project.Should().BeNull();
+        contexts[1].CommandDirectory.WasExplicit.Should().BeTrue();
+        contexts[1].CommandDirectory.OriginalPath.Should().Be(outputArgument);
+        contexts[1].Project.Should().NotBeNull();
+        contexts[1].Project!.RootDirectory.Info.FullName.Should().Be(output);
+        contexts[1].Project!.Stack.Should().Be("python");
+        contexts[1].Project!.Language.Should().Be("Python");
+    }
+
+    [Fact]
+    public async Task Init_WithoutOutputUsesCurrentDirectoryWithoutMarkingItExplicit()
+    {
+        FakeProjectStack stack = new("python", [_python]) { Selector = (_, _) => new(string.Empty) };
+        IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
+        configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings());
+        RootCommand root = [CreateCommand([stack], configuration: configuration)];
+
+        int exitCode = await root.Parse(["init", "--stack", "python"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(1);
+        WorkingDirectory workingDirectory = stack.Selections.Should().ContainSingle().Subject.WorkingDirectory;
+        workingDirectory.Info.FullName.Should().Be(Environment.CurrentDirectory);
+        workingDirectory.WasExplicit.Should().BeFalse();
+        workingDirectory.OriginalPath.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("--output", "")]
+    [InlineData("-o", " ")]
+    public void Init_EmptyOutputIsAParseError(string option, string value)
+    {
+        InitCommand command = CreateCommand([]);
+
+        ParseResult result = command.Parse([option, value]);
+
+        result.Errors.Should().NotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void Init_EmptyTemplateNameIsAParseError(string name)
+    {
+        InitCommand command = CreateCommand([]);
+
+        ParseResult result = command.Parse([name]);
+
+        result.Errors.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public void Init_PositionalValueIsTemplateNameNotOutput()
+    {
+        InitCommand command = CreateCommand([]);
+
+        ParseResult result = command.Parse(["my-app"]);
+
+        result.GetValue(command.TemplateArgument).Should().Be("my-app");
+        result.GetValue(command.OutputOption)!.WasExplicit.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Init_InvalidForceValueDoesNotCreateNamedTemplateOrClearOutput()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
+        Dictionary<string, byte[]> before = SnapshotTree(output);
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "invalid", "python", "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        FakeProjectStack stack = new("python", [_python]);
+        RootCommand root = [CreateCommand([stack], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+
+        Func<Task> invoke = () => Parser.Parse(root, ["init", "--force=invalid", "--output", output])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        await FluentActions.Awaiting(invoke).Should().ThrowExactlyAsync<CommandParsingException>()
+            .WithMessage("Invalid value 'invalid' for option '--force'. Expected 'true' or 'false'.");
+        SnapshotTree(output).Should().BeEquivalentTo(before);
+    }
+
+    [Theory]
+    [InlineData(null, false, 1, null)]
+    [InlineData("csharp", false, 0, "csharp")]
+    [InlineData("F#", false, 0, "fsharp")]
+    [InlineData(null, true, 0, null)]
+    public async Task Init_NamedVariantsRequireDisambiguationOrPrompt(
+        string? language, bool interactive, int expectedExitCode, string? expectedLanguage)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.CSharp", "func-dotnet", "dotnet", "C#");
+        AddNamedTemplate(packages, "Named.FSharp", "func-dotnet", "dotnet", "F#");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        string output = Path.Combine(directory.Path, "App");
+        FakeProjectStack stack = new("dotnet", [_csharp, _fsharp]);
+        TestInteractionService interaction = interactive ? new InteractiveTestInteractionService() : _interaction;
+        RootCommand root = [CreateCommand([stack], interaction: interaction,
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+        List<string> args = ["init", "func-dotnet", "--output", output];
+        if (language is not null)
+        {
+            args.AddRange(["--language", language]);
+        }
+
+        int exitCode = await root.Parse(args.ToArray()).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(expectedExitCode, interaction.AllOutput);
+        stack.Selections.Should().BeEmpty();
+        if (expectedExitCode != 0)
+        {
+            Directory.Exists(output).Should().BeFalse();
+            interaction.AllOutput.Should().Contain("Multiple project templates").And.Contain("--language");
+        }
+        else
+        {
+            string actualLanguage = JsonNode.Parse(File.ReadAllText(Path.Combine(output, ".func", "config.json")))!
+                ["stack"]!["language"]!.GetValue<string>();
+            if (expectedLanguage is not null)
+            {
+                actualLanguage.Should().Be(expectedLanguage);
+            }
+            else
+            {
+                actualLanguage.Should().BeOneOf("csharp", "fsharp");
+                interaction.AllOutput.Should().Contain("SELECT: Select a project template");
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Init_NamedTemplatesCanBeDisambiguatedByStack()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.First", "shared", "first", "Python");
+        AddNamedTemplate(packages, "Named.Second", "shared", "second", "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        string output = Path.Combine(directory.Path, "App");
+        FakeProjectStack first = new("first", [_python]);
+        FakeProjectStack second = new("second", [_python]);
+        RootCommand root = [CreateCommand([first, second], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+
+        int exitCode = await root.Parse(["init", "shared", "--output", output, "--stack", "second"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        AssertConfigJsonHasShape(output, "second", null);
+        first.Selections.Should().BeEmpty();
+        second.Selections.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Init_NamedTemplateWithoutStackTagUsesNormalStackSelection(bool specifyStack)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "custom", null, "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        string output = Path.Combine(directory.Path, "App");
+        FakeProjectStack python = new("python", [_python]);
+        FakeProjectStack other = new("other", [_python]);
+        FakeProjectStack node = new("node", [_typescript]);
+        RootCommand root = [CreateCommand([python, other, node], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+        string[] args = specifyStack
+            ? ["init", "custom", "--output", output, "--stack", "python"]
+            : ["init", "custom", "--output", output];
+
+        int exitCode = await root.Parse(args).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(specifyStack ? 0 : 1, _interaction.AllOutput);
+        if (specifyStack)
+        {
+            AssertConfigJsonHasShape(output, "python", null);
+        }
+        else
+        {
+            Directory.Exists(output).Should().BeFalse();
+            WorkloadHint hint = _hintRenderer.Hints.Should().ContainSingle().Subject;
+            hint.Kind.Should().Be(WorkloadHintKind.AmbiguousStackChoice);
+            hint.InstalledStacks.Should().BeEquivalentTo(["python", "other"]);
+        }
+    }
+
+    [Fact]
+    public async Task Init_NamedTemplateWithoutStackTagAutoSelectsOnlyLanguageCompatibleStack()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "custom", null, "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        string output = Path.Combine(directory.Path, "App");
+        FakeProjectStack python = new("python", [_python]);
+        FakeProjectStack node = new("node", [_typescript]);
+        RootCommand root = [CreateCommand([node, python], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+
+        int exitCode = await root.Parse(["init", "custom", "--output", output])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        AssertConfigJsonHasShape(output, "python", null);
+        WorkloadHint hint = _hintRenderer.Hints.Should().ContainSingle().Subject;
+        hint.Kind.Should().Be(WorkloadHintKind.AutoSelectedSoleWorkload);
+        hint.RequestedStack.Should().Be("python");
     }
 
     [Theory]
@@ -3901,7 +4161,7 @@ public class InitCommandTests : IAsyncLifetime
         component.Instance.Returns(processor);
         RootCommand command = [CreateCommand([initializer], TemplateFixtures.CreateTemplaterFactory(home, [component], _interaction))];
 
-        Func<Task> invoke = () => command.Parse(["init", project, "--stack", "python"])
+        Func<Task> invoke = () => command.Parse(["init", "--output", project, "--stack", "python"])
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
         await invoke.Should().ThrowAsync<OperationCanceledException>();
@@ -3910,7 +4170,7 @@ public class InitCommandTests : IAsyncLifetime
         _interaction.AllOutput.Should().NotContain("Project initialized for");
 
         int nextLine = _interaction.Lines.Count;
-        int rerun = await command.Parse(["init", project, "--stack", "python"])
+        int rerun = await command.Parse(["init", "--output", project, "--stack", "python"])
             .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         rerun.Should().Be(1, _interaction.AllOutput);
@@ -3955,12 +4215,303 @@ public class InitCommandTests : IAsyncLifetime
         ITemplaterFactory factory = Substitute.For<ITemplaterFactory>();
         RootCommand command = [CreateCommand([stack], factory)];
 
-        Func<Task> invoke = () => command.Parse(["init", project, "--stack", "python"]).InvokeAsync(
+        Func<Task> invoke = () => command.Parse(["init", "--output", project, "--stack", "python"]).InvokeAsync(
             new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
         await invoke.Should().ThrowAsync<OperationCanceledException>();
         Directory.Exists(project).Should().BeFalse();
         factory.DidNotReceiveWithAnyArgs().Create(default!);
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("stack-conflict")]
+    [InlineData("language-conflict")]
+    [InlineData("uninstalled-stack")]
+    [InlineData("missing-language")]
+    [InlineData("unknown-option")]
+    public async Task Init_InvalidNamedTemplatePreservesForcedDestination(string failure)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
+        Dictionary<string, byte[]> before = SnapshotTree(output);
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "custom",
+            failure == "uninstalled-stack" ? "missing" : "python",
+            failure == "missing-language" ? null : "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        FakeProjectStack python = new("python", [_python]);
+        FakeProjectStack node = new("node", [_typescript]);
+        RootCommand root = [CreateCommand([python, node], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+        List<string> args = ["init", failure == "unknown" ? "not-installed" : "custom", "--output", output, "--force"];
+        if (failure == "stack-conflict")
+        {
+            args.AddRange(["--stack", "node"]);
+        }
+        else if (failure == "language-conflict")
+        {
+            args.AddRange(["--language", "typescript"]);
+        }
+        else if (failure == "unknown-option")
+        {
+            args.Add("--unknown");
+        }
+
+        int exitCode = await root.Parse(args.ToArray()).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(1);
+        SnapshotTree(output).Should().BeEquivalentTo(before);
+        _interaction.AllOutput.Should().Contain(failure switch
+        {
+            "unknown" => "No installed project template",
+            "unknown-option" => "Unrecognized option",
+            _ => "No project template named 'custom' is compatible",
+        });
+        python.Selections.Should().BeEmpty();
+        node.Selections.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("adopt")]
+    [InlineData("complete")]
+    [InlineData("configured")]
+    public async Task Init_NamedTemplateRejectsExistingProjectBeforeDiscovery(string mode)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
+        if (mode != "adopt")
+        {
+            Directory.CreateDirectory(Path.Combine(directory.Path, ".func"));
+            string config = mode == "complete"
+                ? """{"stack":{"runtime":"python"}}"""
+                : """{"stack":{"runtime":"python","language":"python"}}""";
+            File.WriteAllText(Path.Combine(directory.Path, ".func", "config.json"), config);
+        }
+
+        Dictionary<string, byte[]> before = SnapshotTree(directory.Path);
+        FakeProjectStack stack = new("python", [_python, _typescript]);
+        ITemplaterFactory factory = Substitute.For<ITemplaterFactory>();
+        RootCommand root = [CreateCommand([stack], templaterFactory: factory)];
+
+        int exitCode = await root.Parse(["init", "custom", "--output", directory.Path])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("named template").And.Contain("--force");
+        SnapshotTree(directory.Path).Should().BeEquivalentTo(before);
+        factory.DidNotReceiveWithAnyArgs().Create(default!);
+        stack.Selections.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Init_NamedTemplateWithForceReinitializesExistingProject()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        Directory.CreateDirectory(Path.Combine(output, ".func"));
+        Directory.CreateDirectory(Path.Combine(output, ".git"));
+        File.WriteAllText(Path.Combine(output, ".func", "config.json"), """{"stack":{"runtime":"python"}}""");
+        File.WriteAllText(Path.Combine(output, "host.json"), "{}");
+        File.WriteAllText(Path.Combine(output, "keep.txt"), "remove");
+        File.WriteAllText(Path.Combine(output, ".git", "keep.txt"), "git");
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        FakeProjectStack stack = new("python", [_python, _typescript]);
+        RootCommand root = [CreateCommand([stack], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+
+        int exitCode = await root.Parse(["init", "custom", "--output", output, "--force"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.Exists(Path.Combine(output, "keep.txt")).Should().BeFalse();
+        File.ReadAllText(Path.Combine(output, ".git", "keep.txt")).Should().Be("git");
+        AssertConfigJsonHasShape(output, "python", "python");
+        stack.Selections.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("v4", 0)]
+    [InlineData("v3", 1)]
+    public async Task Init_NamedTemplateConstraint_IsCheckedBeforeForceCleanup(string model, int expectedExit)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        Directory.CreateDirectory(output);
+        string sentinel = Path.Combine(output, "keep.txt");
+        File.WriteAllText(sentinel, "keep");
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python",
+            constraints: """{"stack":{"type":"func-stack","args":{"name":"python","attributes":{"model":"v4"}}}}""");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
+        component.Instance.Returns(new FuncStackConstraintFactory());
+        FakeProjectStack stack = new("python", [_python], attributes: new Dictionary<string, string> { ["model"] = model });
+        RootCommand root = [CreateCommand([stack], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component]))];
+
+        int exitCode = await root.Parse(["init", "custom", "--output", output, "--force"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(expectedExit, _interaction.AllOutput);
+        File.Exists(sentinel).Should().Be(expectedExit != 0);
+        if (expectedExit != 0)
+        {
+            _interaction.AllOutput.Should().Contain("Restricted");
+        }
+    }
+
+    [Theory]
+    [InlineData("output", "tfm")]
+    [InlineData("target-framework", "o")]
+    public async Task Init_TemplateCannotShadowOutputAliasesBeforeForce(string longName, string shortName)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
+        Dictionary<string, byte[]> before = SnapshotTree(output);
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python", longName, shortName);
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        FakeProjectStack stack = new("python", [_python]);
+        RootCommand root = [CreateCommand([stack], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+
+        int exitCode = await root.Parse(["init", "custom", "--output", output, "--force"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(1);
+        SnapshotTree(output).Should().BeEquivalentTo(before);
+        _interaction.AllOutput.Should().Contain("conflicts with a built-in option");
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("stack")]
+    [InlineData("name")]
+    public async Task Init_NamedTemplateRevalidatesSelectionBeforeForceCleanup(string change)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
+        Dictionary<string, byte[]> before = SnapshotTree(output);
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        ITemplaterFactory discovery = TemplateFixtures.CreateTemplaterFactory(home);
+        string secondHome = Path.Combine(directory.Path, "second-home");
+        if (change != "missing")
+        {
+            string secondPackages = Path.Combine(directory.Path, "second-packages");
+            AddNamedTemplate(secondPackages, "Named.Python", change == "name" ? "renamed" : "custom",
+                change == "stack" ? "node" : "python", "Python");
+            await TemplateFixtures.InstallAsync(secondPackages, Path.Combine(secondHome, "templates"));
+        }
+
+        ITemplaterFactory changed = TemplateFixtures.CreateTemplaterFactory(secondHome);
+        ITemplaterFactory factory = Substitute.For<ITemplaterFactory>();
+        int calls = 0;
+        factory.Create(Arg.Any<TemplateEngineContext>()).Returns(call =>
+            (++calls == 1 ? discovery : changed).Create(call.Arg<TemplateEngineContext>()));
+        FakeProjectStack stack = new("python", [_python]);
+        RootCommand root = [CreateCommand([stack], templaterFactory: factory)];
+
+        int exitCode = await root.Parse(["init", "custom", "--output", output, "--force"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(1);
+        calls.Should().Be(2);
+        SnapshotTree(output).Should().BeEquivalentTo(before);
+        _interaction.AllOutput.Should().Contain(change == "missing"
+            ? "Expected one installed project template with identity 'Named.Python'"
+            : "changed or is no longer compatible");
+    }
+
+    [Fact]
+    public async Task Init_NamedTemplateDiscoveryCancellationPreservesDestination()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
+        Dictionary<string, byte[]> before = SnapshotTree(output);
+        using CancellationTokenSource cancellation = new();
+        ITemplaterFactory actual = TemplateFixtures.CreateTemplaterFactory(Path.Combine(directory.Path, "home"));
+        ITemplaterFactory factory = Substitute.For<ITemplaterFactory>();
+        factory.Create(Arg.Any<TemplateEngineContext>()).Returns(call =>
+        {
+            cancellation.Cancel();
+            return actual.Create(call.Arg<TemplateEngineContext>());
+        });
+        FakeProjectStack stack = new("python", [_python]);
+        RootCommand root = [CreateCommand([stack], templaterFactory: factory)];
+
+        await FluentActions.Awaiting(() => root.Parse(["init", "custom", "--output", output, "--force"])
+                .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        SnapshotTree(output).Should().BeEquivalentTo(before);
+        stack.Selections.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Init_NamedTemplateRespectsExistingRuntimeSignal()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        Directory.CreateDirectory(output);
+        File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
+        Dictionary<string, byte[]> before = SnapshotTree(output);
+        string packages = Path.Combine(directory.Path, "packages");
+        AddNamedTemplate(packages, "Named.Python", "custom", "python", "Python");
+        string home = Path.Combine(directory.Path, "home");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
+        configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(WorkerRuntime: "node"));
+        FakeProjectStack python = new("python", [_python]);
+        FakeProjectStack node = new("node", [_typescript]);
+        RootCommand root = [CreateCommand([python, node], configuration: configuration,
+            templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
+
+        int exitCode = await root.Parse(["init", "custom", "--output", output])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(1);
+        SnapshotTree(output).Should().BeEquivalentTo(before);
+        _interaction.AllOutput.Should().Contain("conflicts with").And.Contain("node");
+    }
+
+    private static void AddNamedTemplate(
+        string packages, string identity, string shortName, string? stack, string? language,
+        string targetFrameworkAlias = "target-framework", string targetFrameworkShortName = "tfm", string? constraints = null)
+    {
+        string package = TemplateFixtures.WriteInitProjectPackage(
+            Path.Combine(packages, identity), shortName: shortName, language: language ?? "Python",
+            alternateIdentity: $"{identity}.Alternative", targetFrameworkAlias: targetFrameworkAlias,
+            targetFrameworkShortName: targetFrameworkShortName, constraints: constraints);
+        string path = Path.Combine(package, "project", ".template.config", "template.json");
+        JsonNode template = JsonNode.Parse(File.ReadAllText(path))!;
+        template["identity"] = identity;
+        JsonObject tags = template["tags"]!.AsObject();
+        if (stack is not null)
+        {
+            tags["stack"] = stack;
+        }
+
+        if (language is null)
+        {
+            tags.Remove("language");
+        }
+
+        File.WriteAllText(path, template.ToJsonString());
     }
 
     private sealed class StubFunctionsProject(string stackName, LanguageDescriptor? language) : FunctionsProject
