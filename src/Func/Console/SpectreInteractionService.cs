@@ -130,6 +130,26 @@ internal class SpectreInteractionService : IInteractionService
             .Append(Environment.NewLine));
     }
 
+    public void WaitForKey()
+    {
+        if (!_stdout.Profile.Capabilities.Interactive)
+        {
+            return;
+        }
+
+        try
+        {
+            _stdout.Profile.Out.Writer.Write("Press any key to continue....");
+            _stdout.Profile.Out.Writer.Flush();
+            _stdout.Input.ReadKey(intercept: true);
+        }
+        catch (InvalidOperationException)
+        {
+            // Input can still be unavailable when output reports an interactive terminal.
+            // Preserve the original command error instead of failing in the pause handler.
+        }
+    }
+
     public void WriteWarning(string message)
     {
         _stderr.Write(new Paragraph()
