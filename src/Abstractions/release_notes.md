@@ -5,6 +5,7 @@
 #### Changes
 
 - **Compatibility:** `FunctionsProjectHostRunContext` now takes the selected `IFunctionsWorker` instead of a worker runtime string and exposes it as `Worker`. The `WorkerRuntime` property was removed; read `context.Worker.WorkerRuntime` instead. Workloads built against earlier previews that read `WorkerRuntime` must be rebuilt. (#5973)
+- **Compatibility:** Updated `System.CommandLine` from 2.0.6 to 3.0.0. Workloads built against 2.0.6 continue to load. Workloads rebuilt against this version that use `System.CommandLine` directly, such as `IStartHostOptionContributor` implementations, fail to load in CLI builds that still ship 2.0.6.
 
 ## 5.0.0-preview.7
 
