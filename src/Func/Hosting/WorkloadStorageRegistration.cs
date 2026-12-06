@@ -31,6 +31,9 @@ internal static class WorkloadStorageRegistration
         services.AddSingleton<WorkloadPathsOptions>(_ => new WorkloadPathsOptions());
         services.AddSingleton<IWorkloadPaths>(sp => sp.GetRequiredService<WorkloadPathsOptions>());
         services.AddSingleton<IWorkloadRegistryLock, FileWorkloadRegistryLock>();
+
+        // One instance holds this process's leases for its lifetime; startup registration resolves it before the host is built.
+        services.AddSingleton<IWorkloadUsageLeases>(new FileWorkloadUsageLeases());
         services.AddSingleton<IWorkloadStore, WorkloadStore>();
         services.AddSingleton<IWorkloadLoader, WorkloadLoader>();
         services.AddSingleton<IWorkloadMetadataReader, WorkloadMetadataReader>();

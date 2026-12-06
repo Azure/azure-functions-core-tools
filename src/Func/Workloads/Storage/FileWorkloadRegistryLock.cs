@@ -16,11 +16,6 @@ namespace Azure.Functions.Cli.Workloads.Storage;
 /// </remarks>
 internal sealed class FileWorkloadRegistryLock : IWorkloadRegistryLock
 {
-    private const int WindowsSharingViolation = unchecked((int)0x80070020);
-    private const int WindowsLockViolation = unchecked((int)0x80070021);
-    private const int LinuxWouldBlock = 11;
-    private const int MacOSWouldBlock = 35;
-
     // Lock paths held by the current async flow, so nested store calls don't wait on their own caller.
     private static readonly AsyncLocal<ImmutableHashSet<string>?> _heldLocks = new();
 
@@ -74,7 +69,7 @@ internal sealed class FileWorkloadRegistryLock : IWorkloadRegistryLock
             {
                 return new FileStream(_lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             }
-            catch (IOException ex) when (IsHeldByAnotherHandle(ex))
+            catch (IOException ex) when (FileContention.IsHeldByAnotherHandle(ex))
             {
                 if (Stopwatch.GetElapsedTime(start) >= _waitLimit)
                 {
@@ -85,16 +80,5 @@ internal sealed class FileWorkloadRegistryLock : IWorkloadRegistryLock
 
             await Task.Delay(_retryDelay, cancellationToken);
         }
-    }
-
-    private static bool IsHeldByAnotherHandle(IOException exception)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return exception.HResult is WindowsSharingViolation or WindowsLockViolation;
-        }
-
-        // On Unix the HResult is the raw errno from the failed flock.
-        return exception.HResult == (OperatingSystem.IsMacOS() ? MacOSWouldBlock : LinuxWouldBlock);
     }
 }

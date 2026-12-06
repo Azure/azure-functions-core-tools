@@ -12,7 +12,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Workloads.Install;
 
 internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadStore store, IWorkloadMetadataReader metadataReader,
-    IWorkloadRegistryLock registryLock) : IWorkloadDeploymentService
+    IWorkloadRegistryLock registryLock, IWorkloadUsageLeases usageLeases) : IWorkloadDeploymentService
 {
     // Staging older than this is assumed abandoned by a process that stopped before committing it.
     private static readonly TimeSpan _stagingRetention = TimeSpan.FromDays(1);
@@ -22,6 +22,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
     private readonly IWorkloadMetadataReader _metadataReader =
         metadataReader ?? throw new ArgumentNullException(nameof(metadataReader));
     private readonly IWorkloadRegistryLock _registryLock = registryLock ?? throw new ArgumentNullException(nameof(registryLock));
+    private readonly IWorkloadUsageLeases _usageLeases = usageLeases ?? throw new ArgumentNullException(nameof(usageLeases));
 
     public async Task<WorkloadEntry> GetUpdateTargetAsync(string packageId, NuGetVersion? targetInstalledVersion,
         WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default)
@@ -140,7 +141,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                     {
                         WorkloadOwnershipMoveResult moved =
                             await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, entry, cancellationToken);
-                        cleanup.Collect(GetPackageDirectory(currentLogicalOwner));
+                        cleanup.Retire(GetPackageRoot(currentLogicalOwner));
                         committed = new WorkloadInstallResult(moved.Entry, false);
                     }
                     else
@@ -153,11 +154,17 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 {
                     // The registry still references the previous install, so the new directory is unreferenced.
                     TryDeleteDirectory(installPath);
+                    _usageLeases.DeleteStaleLeases(packageDirectory);
                     throw;
                 }
 
                 cleanup.Keep(installPath);
                 cleanup.Collect(packageDirectory);
+                if (existing is not null)
+                {
+                    cleanup.Retire(GetPackageRoot(existing));
+                }
+
                 return committed;
             }, cancellationToken);
         }
@@ -202,12 +209,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 catch
                 {
                     TryDeleteDirectory(installPath);
+                    _usageLeases.DeleteStaleLeases(packageDirectory);
                     throw;
                 }
 
                 cleanup.Keep(installPath);
                 cleanup.Collect(packageDirectory);
-                cleanup.Collect(GetPackageDirectory(currentEntry));
+                cleanup.Retire(GetPackageRoot(currentEntry));
                 return moved.Entry;
             }, cancellationToken);
         }
@@ -260,7 +268,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             {
                 WorkloadEntry removedEntry = result.Entry
                     ?? throw new InvalidOperationException("The workload store did not return the removed entry.");
-                cleanup.Collect(GetPackageDirectory(removedEntry));
+                cleanup.Retire(GetPackageRoot(removedEntry));
             }
 
             return true;
@@ -313,7 +321,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             WorkloadOwnershipMoveResult moved =
                 await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, incoming, cancellationToken);
             cleanup.Keep(GetPackageRoot(existing));
-            cleanup.Collect(GetPackageDirectory(currentLogicalOwner));
+            cleanup.Retire(GetPackageRoot(currentLogicalOwner));
             return new WorkloadInstallResult(moved.Entry, false);
         }
 
@@ -328,12 +336,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
     }
 
     /// <summary>
-    /// Runs a registry mutation under the registry lock, then removes install directories it left unreferenced.
+    /// Runs a registry mutation under the registry lock, then retires install directories it left unreferenced.
     /// </summary>
     /// <remarks>
     /// Installed directories are never modified: a replacement is a new directory, and the registry write that points
-    /// at it is the only commit point. Directories the registry no longer references are renamed to trash under the
-    /// lock and deleted after it is released; a directory another process still has open is deleted by a later change.
+    /// at it is the only commit point. A directory is retired only when this CLI owns it, the registry no longer
+    /// references it, and no process leases it; it is renamed to trash under the lock and deleted after the lock is
+    /// released. A leased directory stays in place and is retired by a later change once released.
     /// </remarks>
     private async Task<T> MutateAsync<T>(Func<PackageCleanup, Task<T>> mutation, CancellationToken cancellationToken)
     {
@@ -341,7 +350,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         T result = await _registryLock.RunAsync(async () =>
         {
             T value = await mutation(cleanup);
-            await MoveUnreferencedToTrashAsync(cleanup);
+            await RetireUnreferencedAsync(cleanup);
             return value;
         }, cancellationToken);
 
@@ -356,7 +365,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         return result;
     }
 
-    private async Task MoveUnreferencedToTrashAsync(PackageCleanup cleanup)
+    private async Task RetireUnreferencedAsync(PackageCleanup cleanup)
     {
         if (cleanup.PackageDirectories.Count == 0)
         {
@@ -377,20 +386,40 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         HashSet<string> referenced = new(cleanup.KeptPaths, StringComparer.OrdinalIgnoreCase);
         referenced.UnionWith(installed.Where(entry => !string.IsNullOrEmpty(entry.PackageRoot)).Select(entry => Path.GetFullPath(entry.PackageRoot)));
 
+        HashSet<string> candidates = new(cleanup.RetiredPaths, StringComparer.OrdinalIgnoreCase);
         foreach (string packageDirectory in cleanup.PackageDirectories)
         {
-            foreach (string directory in EnumerateDirectoriesOrEmpty(packageDirectory, "*"))
+            candidates.UnionWith(EnumerateDirectoriesOrEmpty(packageDirectory, "*").Where(IsOwnedLeftover).Select(Path.GetFullPath));
+        }
+
+        foreach (string directory in candidates.Where(candidate => !referenced.Contains(candidate)))
+        {
+            string packageDirectory = Path.GetDirectoryName(directory)!;
+            if (Path.GetFileName(directory).StartsWith(WorkloadInstallDirectory.StagingPrefix, StringComparison.Ordinal))
             {
-                if (!referenced.Contains(Path.GetFullPath(directory)) && IsCollectable(directory))
-                {
-                    TryMoveToTrash(packageDirectory, directory);
-                }
+                TryMoveToTrash(packageDirectory, directory);
             }
+            else
+            {
+                _usageLeases.TryRetire(directory, Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateTrashName()));
+            }
+        }
+
+        foreach (string packageDirectory in cleanup.PackageDirectories)
+        {
+            _usageLeases.DeleteStaleLeases(packageDirectory);
+        }
+
+        // New installs, and installs from an older CLI, get a lease file once a committed change to their package succeeds.
+        foreach (string directory in referenced.Where(path => cleanup.PackageDirectories.Contains(Path.GetDirectoryName(path)!) && Directory.Exists(path)))
+        {
+            _usageLeases.EnableLeases(directory);
         }
     }
 
-    // Only directories this service creates are collected; anything else in a package directory is left alone.
-    private static bool IsCollectable(string directory)
+    // Unique install directories and staging have names only this CLI generates. A plain version directory could
+    // belong to an older CLI's install in progress, so it is retired only when the registry recorded it.
+    private static bool IsOwnedLeftover(string directory)
     {
         string name = Path.GetFileName(directory);
         if (name.StartsWith(WorkloadInstallDirectory.StagingPrefix, StringComparison.Ordinal))
@@ -405,26 +434,30 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             }
         }
 
-        return WorkloadInstallDirectory.IsInstallDirectoryName(name);
+        return WorkloadInstallDirectory.IsUniqueInstallDirectoryName(name);
     }
 
     /// <summary>
     /// Moves a validated staging directory to a new install directory. Call only while holding the registry lock.
     /// </summary>
     /// <remarks>
-    /// Uses the version directory when no registry entry references it, moving any unreferenced leftover there to
-    /// trash; otherwise, such as for a forced reinstall of the installed version, uses a unique directory name.
+    /// Uses the version directory when no registry entry references it and no process leases it, retiring any
+    /// leftover there; otherwise, such as for a forced reinstall of a loaded version, uses a unique directory name.
     /// </remarks>
-    private static string PlaceStagedInstall(string stagingPath, string packageDirectory, string version, IReadOnlyList<WorkloadEntry> installed)
+    private string PlaceStagedInstall(string stagingPath, string packageDirectory, string version, IReadOnlyList<WorkloadEntry> installed)
     {
         string versionPath = Path.Combine(packageDirectory, version);
         bool versionReferenced = installed.Any(entry => !string.IsNullOrEmpty(entry.PackageRoot)
             && string.Equals(Path.GetFullPath(entry.PackageRoot), Path.GetFullPath(versionPath), StringComparison.OrdinalIgnoreCase));
-        string installPath = versionReferenced || !TryMoveToTrash(packageDirectory, versionPath)
+        string installPath = versionReferenced
+            || !_usageLeases.TryRetire(versionPath, Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateTrashName()))
             ? Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateUniqueName(version))
             : versionPath;
 
         MoveDirectory(stagingPath, installPath);
+
+        // Before the commit, so a reader that sees the new entry can always lease it.
+        _usageLeases.EnableLeases(installPath);
         return installPath;
     }
 
@@ -458,8 +491,6 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
     private string GetPackageDirectory(string packageId, string version)
         => Path.GetDirectoryName(_paths.GetInstallDirectory(packageId, version))!;
-
-    private static string GetPackageDirectory(WorkloadEntry entry) => Path.GetDirectoryName(GetPackageRoot(entry))!;
 
     private static WorkloadEntry? FindEntry(IReadOnlyList<WorkloadEntry> installed, string packageId, string version)
         => installed.FirstOrDefault(entry =>
@@ -825,9 +856,8 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
     }
 
-    // Renaming works even when this process has loaded an assembly from the directory on Windows, where deleting it
-    // would fail partway. Returns true when the path no longer exists.
-    private static bool TryMoveToTrash(string packageDirectory, string path)
+    // Moving staging aside before deleting it keeps a partially deleted directory out of view.
+    private static void TryMoveToTrash(string packageDirectory, string path)
     {
         try
         {
@@ -835,12 +865,10 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             {
                 Directory.Move(path, Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateTrashName()));
             }
-
-            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            // A later change retries.
         }
     }
 
@@ -883,19 +911,29 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
     }
 
     /// <summary>
-    /// Package directories a mutation affected, and install directories it must keep even if a stale registry read
-    /// doesn't reference them yet.
+    /// Package directories a mutation affected, install directories it stopped referencing, and install directories it
+    /// must keep even if a stale registry read doesn't reference them yet.
     /// </summary>
     private sealed class PackageCleanup
     {
         private readonly HashSet<string> _packageDirectories = [with(StringComparer.OrdinalIgnoreCase)];
+        private readonly HashSet<string> _retiredPaths = [with(StringComparer.OrdinalIgnoreCase)];
         private readonly HashSet<string> _keptPaths = [with(StringComparer.OrdinalIgnoreCase)];
 
         public IReadOnlyCollection<string> PackageDirectories => _packageDirectories;
 
+        public IReadOnlyCollection<string> RetiredPaths => _retiredPaths;
+
         public IReadOnlyCollection<string> KeptPaths => _keptPaths;
 
         public void Collect(string packageDirectory) => _packageDirectories.Add(Path.GetFullPath(packageDirectory));
+
+        public void Retire(string installPath)
+        {
+            string path = Path.GetFullPath(installPath);
+            _retiredPaths.Add(path);
+            Collect(Path.GetDirectoryName(path)!);
+        }
 
         public void Keep(string installPath) => _keptPaths.Add(Path.GetFullPath(installPath));
     }

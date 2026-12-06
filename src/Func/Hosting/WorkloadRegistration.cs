@@ -83,8 +83,9 @@ internal static class WorkloadRegistration
         var store = new WorkloadStore(paths);
         var runtimeIdentifierProvider = new WorkloadRuntimeIdentifierProvider();
         var loader = new WorkloadLoader(runtimeIdentifierProvider);
+        IWorkloadUsageLeases usageLeases = GetOrAddUsageLeases(services);
 
-        IReadOnlyList<WorkloadEntry> allEntries = await store.GetWorkloadsAsync(cancellationToken);
+        IReadOnlyList<WorkloadEntry> allEntries = await ReadAndLeaseAsync(store, usageLeases, cancellationToken);
         IReadOnlyList<WorkloadEntry> compatibleEntries = SelectRuntimeCompatibleEntries(
             allEntries,
             runtimeIdentifierProvider.Current,
@@ -158,6 +159,50 @@ internal static class WorkloadRegistration
     }
 
     private static bool IsProjectStack(ServiceDescriptor registration) => !registration.IsKeyedService && registration.ServiceType == typeof(IProjectStack);
+
+    // Reuses the lease holder registered by AddWorkloadStorage so leases taken here and by later installs live as long as the host.
+    private static IWorkloadUsageLeases GetOrAddUsageLeases(IServiceCollection services)
+    {
+        var registered = services
+            .LastOrDefault(descriptor => descriptor.ServiceType == typeof(IWorkloadUsageLeases) && !descriptor.IsKeyedService)
+            ?.ImplementationInstance as IWorkloadUsageLeases;
+        if (registered is not null)
+        {
+            return registered;
+        }
+
+        var created = new FileWorkloadUsageLeases();
+        services.AddSingleton<IWorkloadUsageLeases>(created);
+        return created;
+    }
+
+    // Leases every installed payload this process may use. A payload that disappeared after the registry was read was
+    // replaced by another process, so the registry is read again to find its replacement.
+    private static async Task<IReadOnlyList<WorkloadEntry>> ReadAndLeaseAsync(
+        WorkloadStore store, IWorkloadUsageLeases usageLeases, CancellationToken cancellationToken)
+    {
+        const int maxAttempts = 3;
+        for (int attempt = 1; ; attempt++)
+        {
+            IReadOnlyList<WorkloadEntry> entries = await store.GetWorkloadsAsync(cancellationToken);
+            bool allLeased = true;
+            foreach (WorkloadEntry entry in entries)
+            {
+                if (entry.Kind is WorkloadKind.Workload or WorkloadKind.Content
+                    && !string.IsNullOrWhiteSpace(entry.PackageRoot)
+                    && !await usageLeases.AcquireAsync(entry.PackageRoot, cancellationToken))
+                {
+                    allLeased = false;
+                }
+            }
+
+            // A payload that is still missing after re-reading is a broken install; loading reports it.
+            if (allLeased || attempt == maxAttempts)
+            {
+                return entries;
+            }
+        }
+    }
 
     private static IReadOnlyList<WorkloadEntry> SelectRuntimeCompatibleEntries(
         IReadOnlyList<WorkloadEntry> entries,

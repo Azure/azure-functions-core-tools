@@ -110,6 +110,32 @@ public sealed class CliHostFactoryTests : IDisposable
         provider.GetServices<StackDescriptor>().Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task RegisterWorkloads_LeasesInstalledPayloadsWhileTheHostRuns()
+    {
+        var paths = new WorkloadPathsOptions(_home);
+        var token = TestContext.Current.CancellationToken;
+        WorkloadEntry content = new() { PackageId = "Contoso.Content", PackageVersion = "1.0.0", Kind = WorkloadKind.Content };
+        await new WorkloadStore(paths).SaveWorkloadAsync(content, token);
+        string installDirectory = paths.GetInstallDirectory(content.PackageId, content.PackageVersion);
+        Directory.CreateDirectory(installDirectory);
+        using var otherProcess = new FileWorkloadUsageLeases();
+        otherProcess.EnableLeases(installDirectory);
+        var services = new ServiceCollection();
+        services.AddSingleton<InstalledProjectStackCatalog>();
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, new TestInteractionService(), token);
+
+        string retired = Path.Combine(_home, "retired");
+        otherProcess.TryRetire(installDirectory, retired).Should().BeFalse("a running CLI uses the payload it registered");
+        using (var provider = services.BuildServiceProvider())
+        {
+            ((IDisposable)provider.GetRequiredService<IWorkloadUsageLeases>()).Dispose();
+        }
+
+        otherProcess.TryRetire(installDirectory, retired).Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(null, "native", "Comet", "Fixture stack", "does not declare a stack")]
     [InlineData("lunar", "native", "Comet", "Fixture stack", "Identifier")]

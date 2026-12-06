@@ -45,6 +45,11 @@ internal static class WorkloadInstallDirectory
         return NuGetVersion.TryParse(version, out _) && IsValidFor(version, name);
     }
 
+    /// <summary>
+    /// Returns whether <paramref name="name"/> is a version followed by a unique id, a name only this CLI generates.
+    /// </summary>
+    public static bool IsUniqueInstallDirectoryName(string name) => name.Contains('_', StringComparison.Ordinal) && IsInstallDirectoryName(name);
+
     private static bool IsUniqueId(ReadOnlySpan<char> value)
         => value.Length == UniqueIdLength && !value.ContainsAnyExcept("0123456789abcdef");
 }

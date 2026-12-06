@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Workloads.Install;
+using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Azure.Functions.Cli.Hosting;
@@ -22,7 +23,9 @@ internal static class WorkloadInstallRegistration
         services.AddSingleton<IWorkloadPackageSource, WorkloadPackageSource>();
         services.AddSingleton<IWorkloadPackageTrust, WorkloadPackageTrust>();
         services.AddSingleton<IWorkloadDeploymentService, WorkloadDeploymentService>();
-        services.AddSingleton<IWorkloadInstaller, WorkloadInstaller>();
+        services.AddSingleton<WorkloadInstaller>();
+        services.AddSingleton<IWorkloadInstaller>(sp => new LeasingWorkloadInstaller(
+            sp.GetRequiredService<WorkloadInstaller>(), sp.GetRequiredService<IWorkloadUsageLeases>()));
 
         return services;
     }
