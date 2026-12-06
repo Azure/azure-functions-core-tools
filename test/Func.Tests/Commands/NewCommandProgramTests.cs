@@ -110,6 +110,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [InlineData("http", false, 1, null, "unknown")]
     [InlineData("http", false, 1, null, "model")]
     [InlineData("http", false, 1, null, "detection")]
+    [InlineData("http", false, 1, null, "multiple")]
     public async Task Program_New_JsonContainsOnlyResultDespiteCachedUpdate(
         string template, bool missingNameValue, int expectedExit, string? authLevel = null, string? constraint = null)
     {
@@ -149,6 +150,12 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 "os" => $$"""{ "platform": { "type": "os", "args": "{{os}}" } }""",
                 "unknown" => """{"rule":{"type":"not-registered"}}""",
                 "model" or "detection" => """{"rule":{"type":"func-stack","args":{"name":"dotnet","attributes":{"programmingModel":"v4"}}}}""",
+                "multiple" => $$"""
+                    {
+                      "platform": { "type": "os", "args": "{{os}}" },
+                      "model": { "type": "func-stack", "args": { "name": "dotnet", "attributes": { "programmingModel": "v4" } } }
+                    }
+                    """,
                 _ => null,
             };
             TemplateFixtures.WriteFunctionTemplate(
@@ -203,6 +210,14 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 else if (constraint == "unknown")
                 {
                     document.RootElement.GetProperty("error").GetString().Should().Contain("Report this to the template author.");
+                }
+                else if (constraint == "multiple")
+                {
+                    string error = document.RootElement.GetProperty("error").GetString()!;
+                    error.Should().Contain("os (Restricted)").And.Contain("func-stack (NotEvaluated)");
+                    error.Split(Environment.NewLine).Should().HaveCount(2);
+                    result.StandardError.Split(Environment.NewLine)
+                        .Count(line => line.StartsWith("Error:", StringComparison.Ordinal)).Should().Be(2);
                 }
 
                 File.Exists(Path.Combine(project.FullName, "Orders.cs")).Should().BeFalse();

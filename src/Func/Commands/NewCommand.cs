@@ -220,7 +220,12 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             .Select(result => DescribeConstraintFailure(template, result))];
         if (failures.Length > 0)
         {
-            WriteError(string.Join(Environment.NewLine, failures));
+            FailureMessage = string.Join(Environment.NewLine, failures);
+            foreach (string failure in failures)
+            {
+                _interaction.WriteError(failure);
+            }
+
             return 1;
         }
 

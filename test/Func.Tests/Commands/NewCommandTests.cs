@@ -1110,6 +1110,30 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Constraints_MultipleFailures_PrintEachErrorAndRetainCombinedMessage()
+    {
+        string os = OperatingSystem.IsWindows() ? "Linux" : "Windows";
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", constraints: $$"""
+            {
+              "platform": { "type": "os", "args": "{{os}}" },
+              "model": { "type": "func-stack", "args": { "name": "dotnet", "attributes": { "programmingModel": "v4" } } }
+            }
+            """);
+        await InstallAsync();
+        ResolveProject();
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Refused", "--force");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Contain("os (Restricted)").And.Contain("func-stack (NotEvaluated)");
+        string[] failures = command.FailureMessage!.Split(Environment.NewLine);
+        failures.Should().HaveCount(2);
+        _interaction.Lines.Should().Equal(failures.Select(failure => $"ERROR: {failure}"));
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
     public async Task Constraints_ReadOncePerCommandAndRefreshAfterProjectChanges()
     {
         WriteConstrainedTemplate();
