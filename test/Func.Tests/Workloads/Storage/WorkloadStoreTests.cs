@@ -120,6 +120,90 @@ public class WorkloadStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveWorkloadAsync_PersistsInstallDirectoryAndResolvesPackageRootFromIt()
+    {
+        string installDirectory = "1.0.0_" + Guid.NewGuid().ToString("N");
+        WorkloadEntry entry = new()
+        {
+            PackageId = "pkg",
+            PackageVersion = "1.0.0",
+            InstallDirectory = installDirectory,
+        };
+
+        await _store.SaveWorkloadAsync(entry, TestContext.Current.CancellationToken);
+
+        using var document = JsonDocument.Parse(await File.ReadAllTextAsync(
+            _paths.WorkloadRegistryPath, TestContext.Current.CancellationToken));
+        document.RootElement.GetProperty("workloads")[0].GetProperty("installDirectory").GetString().Should().Be(installDirectory);
+        WorkloadEntry persisted = (await _store.GetWorkloadsAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
+        persisted.InstallDirectory.Should().Be(installDirectory);
+        persisted.PackageRoot.Should().Be(
+            Path.Combine(Path.GetDirectoryName(_paths.GetInstallDirectory("pkg", "1.0.0"))!, installDirectory));
+    }
+
+    [Theory]
+    [InlineData("../escaped")]
+    [InlineData(@"..\escaped")]
+    [InlineData("2.0.0_0123456789abcdef0123456789abcdef")]
+    [InlineData("1.0.0_0123456789ABCDEF0123456789ABCDEF")]
+    [InlineData("1.0.0_0123456789abcdef")]
+    [InlineData("1.0.0_0123456789abcdef0123456789abcdef/..")]
+    [InlineData(".staging-0123456789abcdef0123456789abcdef")]
+    [InlineData("")]
+    public async Task GetWorkloadsAsync_InvalidInstallDirectory_UsesVersionDirectory(string installDirectory)
+    {
+        Directory.CreateDirectory(_tempHome);
+        await File.WriteAllTextAsync(
+            _paths.WorkloadRegistryPath,
+            $$"""
+            {
+              "$schema": "{{WorkloadManifestSchema.RegistryV1Schema}}",
+              "workloads": [
+                { "packageId": "pkg", "packageVersion": "1.0.0", "installDirectory": {{JsonSerializer.Serialize(installDirectory)}} }
+              ]
+            }
+            """,
+            TestContext.Current.CancellationToken);
+
+        IReadOnlyList<WorkloadEntry> entries = await _store.GetWorkloadsAsync(TestContext.Current.CancellationToken);
+
+        entries.Should().ContainSingle().Which.PackageRoot.Should().Be(_paths.GetInstallDirectory("pkg", "1.0.0"));
+    }
+
+    [Fact]
+    public async Task ConcurrentChangesFromSeparateStores_KeepEveryUpdate()
+    {
+        const int writers = 16;
+        await Task.WhenAll(Enumerable.Range(0, writers).Select(index => Task.Run(
+            () => new WorkloadStore(_paths).SaveWorkloadAsync(NewEntry($"pkg{index}", "1.0.0"), TestContext.Current.CancellationToken),
+            TestContext.Current.CancellationToken)));
+
+        IReadOnlyList<WorkloadEntry> entries = await _store.GetWorkloadsAsync(TestContext.Current.CancellationToken);
+
+        entries.Select(entry => entry.PackageId).Should().BeEquivalentTo(Enumerable.Range(0, writers).Select(index => $"pkg{index}"));
+    }
+
+    [Fact]
+    public async Task SaveWorkloadAsync_ReaderBrieflyHoldsRegistry_RetriesReplace()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows refuses to replace a file another handle has open.");
+        await _store.SaveWorkloadAsync(NewEntry("pkg", "1.0.0"), TestContext.Current.CancellationToken);
+        FileStream reader = new(_paths.WorkloadRegistryPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        TaskCompletionSource replaceAttempted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        WorkloadStore store = new SignalingSerializeStore(_paths, replaceAttempted);
+
+        Task save = store.SaveWorkloadAsync(NewEntry("pkg", "2.0.0"), TestContext.Current.CancellationToken);
+        await replaceAttempted.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
+        save.IsCompleted.Should().BeFalse("the replace must wait while a reader holds the registry");
+        await reader.DisposeAsync();
+        await save.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        (await _store.GetWorkloadsAsync(TestContext.Current.CancellationToken))
+            .Select(entry => entry.PackageVersion).Should().BeEquivalentTo(["1.0.0", "2.0.0"]);
+    }
+
+    [Fact]
     public async Task SaveWorkloadAsync_KeepsBothVersions_WhenSamePackageIdDifferentVersion()
     {
         await _store.SaveWorkloadAsync(
@@ -680,6 +764,15 @@ public class WorkloadStoreTests : IDisposable
     {
         internal override Task SerializeAsync(Stream stream, WorkloadRegistry registry, CancellationToken cancellationToken)
             => throw new InvalidOperationException("boom");
+    }
+
+    private sealed class SignalingSerializeStore(IWorkloadPaths paths, TaskCompletionSource serialized) : WorkloadStore(paths)
+    {
+        internal override async Task SerializeAsync(Stream stream, WorkloadRegistry registry, CancellationToken cancellationToken)
+        {
+            await base.SerializeAsync(stream, registry, cancellationToken);
+            serialized.TrySetResult();
+        }
     }
 
     private sealed class CountingSerializeStore(IWorkloadPaths paths) : WorkloadStore(paths)

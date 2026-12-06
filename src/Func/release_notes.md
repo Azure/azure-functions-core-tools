@@ -9,6 +9,7 @@
 - Discover workload-provided template roots and load template host metadata. (#5902, #5903, #5910, #5952)
 - Bundle .NET project and function templates with the .NET stack workload and surface .NET build errors during `func run`. (#5936, #5938, #5954)
 - Add `func templates update` to update one or all managed template packages from their recorded NuGet feeds.
+- Fix `func workload install --force` failing on Windows with "Access to the path ... is denied" and leaving a partially deleted workload registered. Installing, reinstalling, or updating a workload now places it in a new directory and switches the registry to it in one step, so a workload in use is never modified. Directories the registry no longer references are removed afterward, or by a later workload change if a running process still has them open. Concurrent workload changes from separate CLI processes now wait for each other instead of overwriting each other's registry updates. (#5856)
 
 ## 5.0.0-preview.6
 

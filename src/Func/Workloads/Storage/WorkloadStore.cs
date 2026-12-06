@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 
@@ -10,9 +11,22 @@ namespace Azure.Functions.Cli.Workloads.Storage;
 /// Filesystem-backed <see cref="IWorkloadStore"/>. Persists the registry as
 /// JSON at <see cref="IWorkloadPaths.WorkloadRegistryPath"/>.
 /// </summary>
-internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
+/// <remarks>
+/// Every change reads, modifies, and writes the registry under <see cref="IWorkloadRegistryLock"/>, so concurrent
+/// CLI processes don't lose each other's updates.
+/// </remarks>
+internal class WorkloadStore(IWorkloadPaths paths, IWorkloadRegistryLock registryLock) : IWorkloadStore
 {
+    private static readonly TimeSpan _replaceRetryLimit = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan _replaceRetryDelay = TimeSpan.FromMilliseconds(50);
+
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+    private readonly IWorkloadRegistryLock _registryLock = registryLock ?? throw new ArgumentNullException(nameof(registryLock));
+
+    public WorkloadStore(IWorkloadPaths paths)
+        : this(paths, new FileWorkloadRegistryLock(paths))
+    {
+    }
 
     public async Task<IReadOnlyList<WorkloadEntry>> GetWorkloadsAsync(CancellationToken cancellationToken = default)
     {
@@ -20,47 +34,48 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
         return [.. registry.Workloads];
     }
 
-    public async Task SaveWorkloadAsync(WorkloadEntry entry, CancellationToken cancellationToken = default)
+    public Task SaveWorkloadAsync(WorkloadEntry entry, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(entry);
         ArgumentException.ThrowIfNullOrWhiteSpace(entry.PackageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(entry.PackageVersion);
 
-        WorkloadRegistry registry = await ReadRegistryAsync(cancellationToken);
-
-        int existing = FindIndex(registry, entry.PackageId, entry.PackageVersion);
-        if (existing >= 0)
+        return UpdateRegistryAsync(registry =>
         {
-            registry.Workloads[existing] = entry;
-        }
-        else
-        {
-            registry.Workloads.Add(entry);
-        }
+            int existing = FindIndex(registry, entry.PackageId, entry.PackageVersion);
+            if (existing >= 0)
+            {
+                registry.Workloads[existing] = entry;
+            }
+            else
+            {
+                registry.Workloads.Add(entry);
+            }
 
-        await WriteRegistryAsync(registry, cancellationToken);
+            return true;
+        }, cancellationToken);
     }
 
-    public async Task<bool> RemoveWorkloadAsync(
+    public Task<bool> RemoveWorkloadAsync(
         string packageId, string version, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
 
-        WorkloadRegistry registry = await ReadRegistryAsync(cancellationToken);
-
-        int index = FindIndex(registry, packageId, version);
-        if (index < 0)
+        return UpdateRegistryAsync(registry =>
         {
-            return false;
-        }
+            int index = FindIndex(registry, packageId, version);
+            if (index < 0)
+            {
+                return (Changed: false, Result: false);
+            }
 
-        registry.Workloads.RemoveAt(index);
-        await WriteRegistryAsync(registry, cancellationToken);
-        return true;
+            registry.Workloads.RemoveAt(index);
+            return (Changed: true, Result: true);
+        }, cancellationToken);
     }
 
-    public async Task ReplaceWorkloadAsync(
+    public Task ReplaceWorkloadAsync(
         string oldPackageId, string oldVersion, WorkloadEntry newEntry, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(oldPackageId);
@@ -69,54 +84,49 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
         ArgumentException.ThrowIfNullOrWhiteSpace(newEntry.PackageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(newEntry.PackageVersion);
 
-        WorkloadRegistry registry = await ReadRegistryAsync(cancellationToken);
-
-        int oldIndex = FindIndex(registry, oldPackageId, oldVersion);
-        if (oldIndex >= 0)
+        return UpdateRegistryAsync(registry =>
         {
-            registry.Workloads.RemoveAt(oldIndex);
-        }
+            int oldIndex = FindIndex(registry, oldPackageId, oldVersion);
+            if (oldIndex >= 0)
+            {
+                registry.Workloads.RemoveAt(oldIndex);
+            }
 
-        int newIndex = FindIndex(registry, newEntry.PackageId, newEntry.PackageVersion);
-        if (newIndex >= 0)
-        {
-            registry.Workloads[newIndex] = newEntry;
-        }
-        else
-        {
-            registry.Workloads.Add(newEntry);
-        }
+            int newIndex = FindIndex(registry, newEntry.PackageId, newEntry.PackageVersion);
+            if (newIndex >= 0)
+            {
+                registry.Workloads[newIndex] = newEntry;
+            }
+            else
+            {
+                registry.Workloads.Add(newEntry);
+            }
 
-        await WriteRegistryAsync(registry, cancellationToken);
+            return true;
+        }, cancellationToken);
     }
 
-    public async Task<WorkloadEntry> AddOwnershipAsync(
+    public Task<WorkloadEntry> AddOwnershipAsync(
         WorkloadEntry entry, WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default)
     {
         ValidateEntry(entry);
         ValidateOwnership(entry, ownership);
 
-        WorkloadRegistry registry = await ReadRegistryAsync(cancellationToken);
-        WorkloadEntry merged = AddOwnershipCore(registry, entry, ownership);
-        await WriteRegistryAsync(registry, cancellationToken);
-        return merged;
+        return UpdateRegistryAsync(
+            registry => (Changed: true, Result: AddOwnershipCore(registry, entry, ownership)), cancellationToken);
     }
 
-    public async Task<WorkloadOwnershipRemovalResult> RemoveOwnershipAsync(string packageId, string version,
+    public Task<WorkloadOwnershipRemovalResult> RemoveOwnershipAsync(string packageId, string version,
         WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
 
-        WorkloadRegistry registry = await ReadRegistryAsync(cancellationToken);
-        WorkloadOwnershipRemovalResult result = RemoveOwnershipCore(registry, packageId, version, ownership);
-        if (!result.OwnershipRemoved)
+        return UpdateRegistryAsync(registry =>
         {
-            return result;
-        }
-
-        await WriteRegistryAsync(registry, cancellationToken);
-        return result;
+            WorkloadOwnershipRemovalResult result = RemoveOwnershipCore(registry, packageId, version, ownership);
+            return (Changed: result.OwnershipRemoved, Result: result);
+        }, cancellationToken);
     }
 
     public async Task<WorkloadOwnershipMoveResult> MoveLogicalOwnershipAsync(string oldPackageId, string oldVersion,
@@ -127,7 +137,7 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
         WorkloadEntry newEntry, CancellationToken cancellationToken = default)
         => await MoveOwnershipAsync(oldPackageId, oldVersion, newEntry, WorkloadOwnershipKind.Explicit, cancellationToken);
 
-    private async Task<WorkloadOwnershipMoveResult> MoveOwnershipAsync(string oldPackageId, string oldVersion,
+    private Task<WorkloadOwnershipMoveResult> MoveOwnershipAsync(string oldPackageId, string oldVersion,
         WorkloadEntry newEntry, WorkloadOwnershipKind ownership, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(oldPackageId);
@@ -135,18 +145,35 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
         ValidateEntry(newEntry);
         ValidateOwnership(newEntry, ownership);
 
-        WorkloadRegistry registry = await ReadRegistryAsync(cancellationToken);
-        WorkloadOwnershipRemovalResult removal = RemoveOwnershipCore(registry, oldPackageId, oldVersion, ownership);
-        if (!removal.OwnershipRemoved)
+        return UpdateRegistryAsync(registry =>
         {
-            throw new InvalidOperationException(
-                $"{ownership} ownership for workload '{oldPackageId}' version '{oldVersion}' is not installed.");
-        }
+            WorkloadOwnershipRemovalResult removal = RemoveOwnershipCore(registry, oldPackageId, oldVersion, ownership);
+            if (!removal.OwnershipRemoved)
+            {
+                throw new InvalidOperationException(
+                    $"{ownership} ownership for workload '{oldPackageId}' version '{oldVersion}' is not installed.");
+            }
 
-        WorkloadEntry merged = AddOwnershipCore(registry, newEntry, ownership);
-        await WriteRegistryAsync(registry, cancellationToken);
-        return new WorkloadOwnershipMoveResult(merged, removal.EntryRemoved);
+            WorkloadEntry merged = AddOwnershipCore(registry, newEntry, ownership);
+            return (Changed: true, Result: new WorkloadOwnershipMoveResult(merged, removal.EntryRemoved));
+        }, cancellationToken);
     }
+
+    private Task UpdateRegistryAsync(Func<WorkloadRegistry, bool> update, CancellationToken cancellationToken)
+        => UpdateRegistryAsync(registry => (Changed: update(registry), Result: true), cancellationToken);
+
+    private Task<T> UpdateRegistryAsync<T>(Func<WorkloadRegistry, (bool Changed, T Result)> update, CancellationToken cancellationToken)
+        => _registryLock.RunAsync(async () =>
+        {
+            WorkloadRegistry registry = await ReadRegistryAsync(cancellationToken);
+            (bool changed, T result) = update(registry);
+            if (changed)
+            {
+                await WriteRegistryAsync(registry, cancellationToken);
+            }
+
+            return result;
+        }, cancellationToken);
 
     private static WorkloadEntry AddOwnershipCore(WorkloadRegistry registry, WorkloadEntry entry, WorkloadOwnershipKind ownership)
     {
@@ -273,6 +300,7 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
             PackageId = entry.PackageId,
             PackageVersion = entry.PackageVersion,
             PackageRoot = entry.PackageRoot,
+            InstallDirectory = entry.InstallDirectory,
             Kind = entry.Kind,
             Stack = entry.Stack,
             Aliases = entry.Aliases,
@@ -356,12 +384,33 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
                 await SerializeAsync(stream, registry, cancellationToken);
             }
 
-            File.Move(tempPath, path, overwrite: true);
+            await ReplaceRegistryFileAsync(tempPath, path, cancellationToken);
         }
         catch
         {
             TryDelete(tempPath);
             throw;
+        }
+    }
+
+    // Windows refuses to replace a file another process has open, and every CLI process briefly reads the registry
+    // at startup without the lock. Readers hold it for milliseconds, so retry briefly before failing.
+    private static async Task ReplaceRegistryFileAsync(string tempPath, string path, CancellationToken cancellationToken)
+    {
+        long start = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                File.Move(tempPath, path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows()
+                && ex is IOException or UnauthorizedAccessException
+                && Stopwatch.GetElapsedTime(start) < _replaceRetryLimit)
+            {
+                await Task.Delay(_replaceRetryDelay, cancellationToken);
+            }
         }
     }
 
@@ -374,8 +423,18 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
                 continue;
             }
 
-            entry.PackageRoot = _paths.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
+            entry.PackageRoot = ResolvePackageRoot(entry);
         }
+    }
+
+    // Uses the recorded install directory only when it is a valid name for the entry's version, so a tampered
+    // registry can't point outside the package directory.
+    private string ResolvePackageRoot(WorkloadEntry entry)
+    {
+        string versionDirectory = _paths.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
+        return entry.InstallDirectory is { } name && WorkloadInstallDirectory.IsValidFor(entry.PackageVersion, name)
+            ? Path.Combine(Path.GetDirectoryName(versionDirectory)!, name)
+            : versionDirectory;
     }
 
     /// <summary>

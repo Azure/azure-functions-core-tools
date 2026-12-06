@@ -101,16 +101,25 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
 
         foreach (UninstallCandidate candidate in toRemove)
         {
-            bool removed = candidate.Ownership == WorkloadOwnershipKind.Logical
-                ? await _installer.UninstallAsync(
-                    candidate.OwnerPackageId,
-                    candidate.OwnerPackageVersion,
-                    WorkloadOwnershipKind.Logical,
-                    cancellationToken: cancellationToken)
-                : await _installer.UninstallAsync(
-                    candidate.OwnerPackageId,
-                    candidate.OwnerPackageVersion,
-                    cancellationToken: cancellationToken);
+            bool removed;
+            try
+            {
+                removed = candidate.Ownership == WorkloadOwnershipKind.Logical
+                    ? await _installer.UninstallAsync(
+                        candidate.OwnerPackageId,
+                        candidate.OwnerPackageVersion,
+                        WorkloadOwnershipKind.Logical,
+                        cancellationToken: cancellationToken)
+                    : await _installer.UninstallAsync(
+                        candidate.OwnerPackageId,
+                        candidate.OwnerPackageVersion,
+                        cancellationToken: cancellationToken);
+            }
+            catch (WorkloadBusyException ex)
+            {
+                throw new GracefulException(ex.Message, ex, isUserError: true);
+            }
+
             if (removed)
             {
                 _interaction.WriteSuccess(

@@ -91,7 +91,7 @@ public sealed class WorkloadInstallerUpdateTests : WorkloadInstallerTestBase
         string oldDir = _paths.GetInstallDirectory("test.workload", "1.0.0");
         Directory.CreateDirectory(oldDir);
         File.WriteAllText(Path.Combine(oldDir, "marker.txt"), "old");
-        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([current]);
+        UseRegistry(current);
 
         string newNupkg = BuildNupkg(version: "1.1.0");
         var resolved = NewResolved("test.workload", "1.1.0");
