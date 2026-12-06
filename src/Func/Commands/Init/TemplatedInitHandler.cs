@@ -134,16 +134,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         {
             foreach (TemplateConstraintResult failure in failures)
             {
-                string? guidance = failure.CallToAction;
-                if (string.IsNullOrWhiteSpace(guidance)
-                    && failure.EvaluationStatus == TemplateConstraintResult.Status.NotEvaluated)
-                {
-                    guidance = "Report this to the template author.";
-                }
-
-                _workflow.Interaction.WriteError(
-                    $"Template '{template.Identity}': {failure.ConstraintType} ({failure.EvaluationStatus}): " +
-                    failure.LocalizedErrorMessage + (string.IsNullOrWhiteSpace(guidance) ? string.Empty : $" {guidance}"));
+                _workflow.Interaction.WriteError(TemplateCommand.DescribeConstraintFailure(template, failure));
             }
 
             return 1;

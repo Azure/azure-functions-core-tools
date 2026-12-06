@@ -270,7 +270,8 @@ internal static class TemplateFixtures
         string? hostJson = null,
         Guid? postActionId = null,
         IReadOnlyList<string>? authLevelChoices = null,
-        string authLevelDataType = "text")
+        string authLevelDataType = "text",
+        string? constraints = null)
     {
         string authLevelType = authLevelChoices is null
             ? $"\"datatype\": \"{authLevelDataType}\""
@@ -289,6 +290,7 @@ internal static class TemplateFixtures
                 }
               ]
               """;
+        string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
         WriteTemplate(
             Path.Combine(packageDirectory, identity),
             $$"""
@@ -298,7 +300,7 @@ internal static class TemplateFixtures
               "shortName": "{{shortName}}",
               "defaultName": "HttpFunction",
               "sourceName": "Function1",
-              "tags": { "type": "item", "language": "{{language}}" },
+              "tags": { "type": "item", "language": "{{language}}" },{{constraintsJson}}
               "symbols": {
                 "AuthLevel": {
                   "type": "parameter",

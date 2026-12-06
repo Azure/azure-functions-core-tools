@@ -14,6 +14,7 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Commands;
@@ -189,13 +190,37 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             ? $"{stack.Descriptor.DisplayName} ({languageDescriptor.DisplayName})"
             : stack.Descriptor.DisplayName;
         string language = TemplateLanguage.ToTemplateTag(languageDescriptor);
+        IReadOnlyDictionary<string, string> attributes;
+        try
+        {
+            attributes = StackAttributeRules.Validate(
+                await stack.ReadProjectAttributesAsync(project.WorkingDirectory.Info, cancellationToken),
+                $"stack '{stack.Descriptor.Identifier}'");
+        }
+        catch (ProjectAttributeResolutionException ex)
+        {
+            WriteError($"Could not detect project attributes in '{project.WorkingDirectory.Info.FullName}': {ex.Message}");
+            return 1;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
-            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language)));
+            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language, attributes)));
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
         if (template is null)
         {
+            return 1;
+        }
+
+        IReadOnlyList<TemplateConstraintResult> results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
+        string[] failures = [.. results
+            .Where(result => result.EvaluationStatus != TemplateConstraintResult.Status.Allowed)
+            .Select(result => DescribeConstraintFailure(template, result))];
+        if (failures.Length > 0)
+        {
+            WriteError(string.Join(Environment.NewLine, failures));
             return 1;
         }
 
