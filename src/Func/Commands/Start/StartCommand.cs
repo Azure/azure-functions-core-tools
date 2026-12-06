@@ -50,7 +50,9 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
     public Option<string[]?> FunctionsOption { get; } = new("--functions")
     {
-        Description = "A space-separated list of functions to load",
+        Description = "A space-separated list of functions to load. Put the project path before --functions, "
+            + "or repeat --functions, because the option takes every following value.",
+        AllowMultipleArgumentsPerToken = true,
         Arity = ArgumentArity.ZeroOrMore
     };
 

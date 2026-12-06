@@ -184,3 +184,13 @@ mode or emit mouse/clipboard control sequences.
 
 The schema remains documented in
 [`func-start-json-schema.md`](func-start-json-schema.md).
+
+## Selecting functions
+
+`func run --functions HttpFn TimerFn` limits the host to the named functions.
+Repeated `--functions` options also work. Put the project path before
+`--functions`, or repeat `--functions`, because the option takes every
+following value. This host selection is separate from the compact dashboard's
+display-only function filter. The matching host workload applies the CLI list
+after binding `host.json`, replacing a longer configured list rather than
+leaving its extra entries enabled.

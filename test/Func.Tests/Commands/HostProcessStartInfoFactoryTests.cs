@@ -103,6 +103,43 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Create_FunctionFilter_OverridesPreparedSettingsOnlyWhenSupplied(bool filterSupplied)
+    {
+        HostProcessStartInfoFactory factory = new();
+        HostProcessStartContext context = CreateContext(port: null, enableAuth: false, functions: filterSupplied ? ["HttpFn", "TimerFn"] : [], environmentVariables: new Dictionary<string, string>
+        {
+            ["AzureFunctionsJobHost__functions__0"] = "OldHttp",
+            ["AzureFunctionsJobHost__functions__2"] = "EventHubFn",
+            ["azurefunctionsjobhost:functions:3"] = "OldQueue",
+            ["OTHER_SETTING"] = "preserved",
+            ["AzureFunctionsCli__Functions"] = "[\"InheritedSelection\"]",
+            ["azurefunctionscli:functions"] = "[\"InheritedAlias\"]",
+        });
+
+        HostProcessLaunchInfo launchInfo = factory.Create(context);
+
+        launchInfo.StartInfo.Environment["OTHER_SETTING"].Should().Be("preserved");
+        launchInfo.StartInfo.Environment.Should().NotContainKey("azurefunctionscli:functions");
+        if (filterSupplied)
+        {
+            launchInfo.StartInfo.Environment["AzureFunctionsCli__Functions"].Should().Be("[\"HttpFn\",\"TimerFn\"]");
+            launchInfo.StartInfo.Environment["AzureFunctionsJobHost__functions__0"].Should().Be("HttpFn");
+            launchInfo.StartInfo.Environment["AzureFunctionsJobHost__functions__1"].Should().Be("TimerFn");
+            launchInfo.StartInfo.Environment.Should().NotContainKey("AzureFunctionsJobHost__functions__2");
+            launchInfo.StartInfo.Environment.Should().NotContainKey("azurefunctionsjobhost:functions:3");
+        }
+        else
+        {
+            launchInfo.StartInfo.Environment.Should().NotContainKey("AzureFunctionsCli__Functions");
+            launchInfo.StartInfo.Environment["AzureFunctionsJobHost__functions__0"].Should().Be("OldHttp");
+            launchInfo.StartInfo.Environment["AzureFunctionsJobHost__functions__2"].Should().Be("EventHubFn");
+            launchInfo.StartInfo.Environment["azurefunctionsjobhost:functions:3"].Should().Be("OldQueue");
+        }
+    }
+
+    [Theory]
     [InlineData(0)]
     [InlineData(1)]
     [InlineData(65535)]

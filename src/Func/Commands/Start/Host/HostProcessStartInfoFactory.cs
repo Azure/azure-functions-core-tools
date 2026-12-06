@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using Azure.Functions.Cli.Common;
 
 namespace Azure.Functions.Cli.Commands.Start.Host;
@@ -65,6 +66,28 @@ internal sealed class HostProcessStartInfoFactory
         foreach (KeyValuePair<string, string> pair in context.HostRunContext.EnvironmentVariables)
         {
             startInfo.Environment[pair.Key] = pair.Value;
+        }
+
+        foreach (string key in startInfo.Environment.Keys.ToArray())
+        {
+            string configurationKey = key.Replace("__", ":", StringComparison.Ordinal);
+            bool isHostFilter = configurationKey.StartsWith("AzureFunctionsJobHost:functions:", StringComparison.OrdinalIgnoreCase);
+            if (configurationKey.Equals("AzureFunctionsCli:Functions", StringComparison.OrdinalIgnoreCase)
+                || (context.Options.Functions.Count > 0 && isHostFilter))
+            {
+                startInfo.Environment.Remove(key);
+            }
+        }
+
+        if (context.Options.Functions.Count > 0)
+        {
+            // The host applies this list after binding host.json, avoiding merged array tails.
+            startInfo.Environment["AzureFunctionsCli__Functions"] = JsonSerializer.Serialize(context.Options.Functions);
+            for (int i = 0; i < context.Options.Functions.Count; i++)
+            {
+                string index = i.ToString(CultureInfo.InvariantCulture);
+                startInfo.Environment[$"AzureFunctionsJobHost__functions__{index}"] = context.Options.Functions[i];
+            }
         }
 
         startInfo.Environment[ScriptRootEnvironmentVariable] = context.HostRunContext.StartupDirectory.FullName;

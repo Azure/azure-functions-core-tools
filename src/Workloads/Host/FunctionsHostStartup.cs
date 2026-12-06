@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json;
 using Azure.Functions.Cli.Workloads.Host.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -49,6 +50,14 @@ internal sealed class FunctionsHostStartup(IConfiguration configuration, bool en
             options.IsSelfHost = _hostOptions.IsSelfHost;
             options.SecretsPath = _hostOptions.SecretsPath;
         });
+
+        string? functionsJson = _configuration["AzureFunctionsCli:Functions"];
+        if (functionsJson is not null)
+        {
+            string[] functions = JsonSerializer.Deserialize<string[]>(functionsJson)
+                ?? throw new InvalidOperationException("The CLI function selection must be a JSON array.");
+            services.PostConfigure<ScriptJobHostOptions>(options => options.Functions = functions);
+        }
 
         services.AddSingleton<IDependencyValidator, ThrowingDependencyValidator>();
 
