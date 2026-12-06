@@ -15,7 +15,8 @@ internal class PythonProjectStack(StackDescriptor descriptor) : IProjectStack
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("python", "Python", "py")];
 
-    public ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
+    public ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(
+        DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();
@@ -30,7 +31,8 @@ internal class PythonProjectStack(StackDescriptor descriptor) : IProjectStack
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new ProjectAttributeResolutionException($"Couldn't read Python project attributes in '{projectDirectory.FullName}': {ex.Message}", ex);
+            throw new ProjectAttributeResolutionException(
+                $"Couldn't read Python project attributes in '{projectDirectory.FullName}': {ex.Message}", ex);
         }
     }
 

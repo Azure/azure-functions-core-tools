@@ -19,10 +19,12 @@ public class PythonProjectStackTests : IDisposable
         IProjectStack stack = PythonWorkloadTests.Stack;
         DirectoryInfo directory = new(Path.Combine(Path.GetTempPath(), "unused-project"));
 
-        IEnumerable<KeyValuePair<string, string>> attributes = await stack.ReadProjectAttributesAsync(directory, TestContext.Current.CancellationToken);
+        IEnumerable<KeyValuePair<string, string>> attributes = await stack.ReadProjectAttributesAsync(
+            directory, TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
-        await Assert.ThrowsAsync<ArgumentNullException>(() => stack.ReadProjectAttributesAsync(null!, TestContext.Current.CancellationToken).AsTask());
+        await Assert.ThrowsAsync<ArgumentNullException>(
+            () => stack.ReadProjectAttributesAsync(null!, TestContext.Current.CancellationToken).AsTask());
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => stack.ReadProjectAttributesAsync(directory, cancellation.Token).AsTask());
