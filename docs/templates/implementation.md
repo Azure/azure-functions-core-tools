@@ -52,7 +52,7 @@ Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
 `TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
 `NewCommand` uses the same native evaluator and diagnostic formatter for the selected item before name prompting,
 preflight or writes. A refusal exits 1 through the existing plain/JSON error paths; `--force` cannot override it.
-After the dry run, it checks each planned output path as written against the project folder (`.` and `..`, either
+After the dry run, `func init` checks each planned output path as written against the project folder (`.` and `..`, either
 separator) and rejects any path under `.func/` (any case) or outside the folder, with or without `--force`, before
 destination preparation, so before any cleanup or configuration write. The check does not follow links or junctions
 or resolve Windows short names such as `FUNC~1`. Limiting where templates can write, for `func init` and `func new`

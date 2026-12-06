@@ -200,7 +200,8 @@ selected stack, language, and detected attributes, so a matching constraint is `
 yet. Forced creation also detects the current attributes before evaluating constraints and replacing the destination.
 A missing attribute produces `NotEvaluated` with the guidance
 **`Verify the project files and installed stack workload, or choose a compatible template.`**
-Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
+Init and new print the template identity, constraint type, native status, reason, and available guidance, then exit 1.
+`func new` resolves a project before evaluation, so its selected-template path does not show **"Run 'func init' first."**
 **`--force` never bypasses a constraint.**
 
 `IProjectStack.ReadProjectAttributesAsync` receives the target working directory and reads facts only from its existing
