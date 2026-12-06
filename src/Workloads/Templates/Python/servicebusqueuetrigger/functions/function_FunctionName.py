@@ -6,7 +6,7 @@ import azure.functions as func
 bp = func.Blueprint()
 
 
-@bp.function_name(name="function_FunctionName")
+@bp.function_name(name="RuntimeName")
 @bp.service_bus_queue_trigger(arg_name="message", queue_name="QueueNameValue", connection="ConnectionValue")
 def main(message: func.ServiceBusMessage) -> None:
     logging.info("Received message %s: %s", message.message_id, message.get_body().decode("utf-8"))

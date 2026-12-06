@@ -12,6 +12,12 @@
     "type": "item"
   },
   "symbols": {
+    "RuntimeName": {
+      "type": "derived",
+      "valueSource": "FunctionName",
+      "valueTransform": "runtimeName",
+      "replaces": "RuntimeName"
+    },
     "FunctionName": {
       "type": "derived",
       "valueSource": "name",
@@ -42,6 +48,11 @@
     }
   },
   "forms": {
+    "runtimeName": {
+      "identifier": "replace",
+      "pattern": "^(?=[^a-zA-Z]|(?i:host)$)",
+      "replacement": "function_"
+    },
     "pythonName": {
       "identifier": "replace",
       "pattern": "[^a-zA-Z0-9_]",

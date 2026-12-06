@@ -124,7 +124,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         string output = result.OutputBaseDirectory!;
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/')).Should().Equal("functions/function_Order_API.py");
         string source = File.ReadAllText(Path.Combine(output, "functions", "function_Order_API.py"));
-        source.Should().ContainAll("name=\"function_Order_API\"", "route=\"function_Order_API\"", $"func.AuthLevel.{expected}");
+        source.Should().ContainAll("name=\"Order_API\"", "route=\"Order_API\"", $"func.AuthLevel.{expected}");
         AssertCleanOutput(output);
     }
 
@@ -138,6 +138,62 @@ public sealed class PythonTemplateTests : IAsyncLifetime
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.Status.Should().Be(CreationResultStatus.InvalidParamValues);
+    }
+
+    [Theory]
+    [InlineData("httptrigger")]
+    [InlineData("timertrigger")]
+    [InlineData("blobtrigger")]
+    [InlineData("eventgridblobtrigger")]
+    [InlineData("queuetrigger")]
+    [InlineData("eventgridtrigger")]
+    [InlineData("eventhubtrigger")]
+    [InlineData("servicebusqueuetrigger")]
+    [InlineData("servicebustopictrigger")]
+    [InlineData("cosmosdbtrigger")]
+    public async Task Item_NameStartingWithDigit_PreservesValidRuntimeName(string shortName)
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync(shortName, cancellationToken: TestContext.Current.CancellationToken);
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, "123-Events", cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "functions", "function_123_Events.py")).Should().Contain("name=\"function_123_Events\"");
+        AssertCleanOutput(result.OutputBaseDirectory!);
+    }
+
+    [Theory]
+    [InlineData("_Probe", "function__Probe")]
+    [InlineData("host", "function_host")]
+    [InlineData("HOST", "function_HOST")]
+    public async Task HttpTrigger_ReservedOrNonLetterName_PreservesValidNameAndRoute(string name, string expected)
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync("httptrigger", cancellationToken: TestContext.Current.CancellationToken);
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, name, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "functions", $"function_{name}.py")).Should().ContainAll($"name=\"{expected}\"", $"route=\"{expected}\"");
+    }
+
+    [Theory]
+    [InlineData("EventGridFn", "EventGridFn")]
+    [InlineData("host", "function_host")]
+    [InlineData("123Probe", "function_123Probe")]
+    public async Task EventGridTrigger_LocalEndpointComment_UsesRuntimeName(string name, string expected)
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync("eventgridtrigger", cancellationToken: TestContext.Current.CancellationToken);
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, name, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string path = Path.Combine(result.OutputBaseDirectory!, "functions", $"function_{name}.py");
+        string source = File.ReadAllText(path).ReplaceLineEndings("\n");
+        source.Should().ContainAll($"/runtime/webhooks/EventGrid?functionName={expected}\n", $"name=\"{expected}\"");
+        if (expected == name)
+        {
+            source.Should().NotContain($"functionName=function_{name}");
+        }
     }
 
     [Fact]
@@ -179,7 +235,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         string output = result.OutputBaseDirectory!;
         result.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/')).Should().Equal("functions/function_Order_Events.py");
         string source = File.ReadAllText(Path.Combine(output, "functions", "function_Order_Events.py")).ReplaceLineEndings("\n");
-        source.Should().ContainAll("bp = func.Blueprint()", "name=\"function_Order_Events\"", trigger);
+        source.Should().ContainAll("bp = func.Blueprint()", "name=\"Order_Events\"", trigger);
         source.Should().NotContainAny("ConnectionValue", "PathValue", "NameValue");
         AssertCleanOutput(output);
     }
@@ -239,9 +295,9 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         timerResult.CreationResult!.PrimaryOutputs.Select(path => path.Path.Replace('\\', '/')).Should().Equal("functions/function_Cleanup.py");
         File.ReadAllText(Path.Combine(output, "function_app.py")).Should().Be(app);
         File.ReadAllText(Path.Combine(output, "functions", "function_GetOrders.py"))
-            .Should().ContainAll("name=\"function_GetOrders\"", "func.AuthLevel.FUNCTION");
+            .Should().ContainAll("name=\"GetOrders\"", "func.AuthLevel.FUNCTION");
         File.ReadAllText(Path.Combine(output, "functions", "function_Cleanup.py"))
-            .Should().ContainAll("name=\"function_Cleanup\"", "schedule=\"0 */5 * * * *\"", "func.Blueprint()");
+            .Should().ContainAll("name=\"Cleanup\"", "schedule=\"0 */5 * * * *\"", "func.Blueprint()");
         AssertCleanOutput(output);
     }
 
@@ -272,7 +328,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         foreach (string shortName in shortNames)
         {
             File.ReadAllText(Path.Combine(output, "functions", $"function_{shortName}.py"))
-                .Should().ContainAll($"name=\"function_{shortName}\"", "func.Blueprint()");
+                .Should().ContainAll($"name=\"{shortName}\"", "func.Blueprint()");
         }
 
         AssertCleanOutput(output);
@@ -283,7 +339,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         Directory.GetDirectories(output, ".template.config", SearchOption.AllDirectories).Should().BeEmpty();
         foreach (string file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
         {
-            File.ReadAllText(file).Should().NotContain("FunctionName");
+            File.ReadAllText(file).Should().NotContainAny("FunctionName", "RuntimeName");
         }
     }
 }

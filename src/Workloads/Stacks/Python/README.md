@@ -17,6 +17,13 @@ func workload install python
 Preview. Creation selects `Azure.Functions.Cli.Python.Project.Python` from
 installed project templates. Adoption only persists CLI configuration.
 
+Item templates use the sanitized `--name` value as the runtime function name
+and, for HTTP triggers, the route. The `function_` prefix belongs only to the
+blueprint module filename (`functions/function_<name>.py`) used by project
+discovery, not ordinary runtime names or HTTP routes. Names that start with a
+non-letter or equal the reserved name `host` (case-insensitive) retain the
+prefix so they remain valid host function names.
+
 ## Links
 
 - [Azure Functions CLI](https://github.com/Azure/azure-functions-core-tools)
