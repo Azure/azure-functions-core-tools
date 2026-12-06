@@ -1,0 +1,50 @@
+// Copyright (c) .NET Foundation. All rights reserved.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using NuGet.Versioning;
+
+namespace Azure.Functions.Cli.Workloads.Storage;
+
+/// <summary>
+/// Names the directories under a workload package directory.
+/// </summary>
+/// <remarks>
+/// An install directory is the package version, or the version followed by <c>_</c> and a unique id when the version
+/// directory is still referenced. NuGet versions can't contain <c>_</c> or start with <c>.</c>, so install, staging,
+/// and trash names never collide.
+/// </remarks>
+internal static class WorkloadInstallDirectory
+{
+    internal const string StagingPrefix = ".staging-";
+    internal const string TrashPrefix = ".trash-";
+
+    private const int UniqueIdLength = 32;
+
+    public static string CreateUniqueName(string version) => version + "_" + Guid.NewGuid().ToString("N");
+
+    public static string CreateStagingName() => StagingPrefix + Guid.NewGuid().ToString("N");
+
+    public static string CreateTrashName() => TrashPrefix + Guid.NewGuid().ToString("N");
+
+    /// <summary>
+    /// Returns whether <paramref name="name"/> is a valid install directory for <paramref name="version"/>.
+    /// </summary>
+    public static bool IsValidFor(string version, string name)
+        => string.Equals(name, version, StringComparison.Ordinal)
+            || (name.Length == version.Length + 1 + UniqueIdLength
+                && name.StartsWith(version + "_", StringComparison.Ordinal)
+                && IsUniqueId(name.AsSpan(version.Length + 1)));
+
+    /// <summary>
+    /// Returns whether <paramref name="name"/> has the shape of any install directory.
+    /// </summary>
+    public static bool IsInstallDirectoryName(string name)
+    {
+        int separator = name.IndexOf('_', StringComparison.Ordinal);
+        string version = separator < 0 ? name : name[..separator];
+        return NuGetVersion.TryParse(version, out _) && IsValidFor(version, name);
+    }
+
+    private static bool IsUniqueId(ReadOnlySpan<char> value)
+        => value.Length == UniqueIdLength && !value.ContainsAnyExcept("0123456789abcdef");
+}

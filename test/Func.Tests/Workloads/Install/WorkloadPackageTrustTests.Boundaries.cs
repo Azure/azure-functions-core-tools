@@ -85,7 +85,7 @@ public sealed partial class WorkloadPackageTrustTests
         string oldPath = Paths.GetInstallDirectory(implementationId, "1.0.0");
         if (route == "update")
         {
-            Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([current]);
+            UseRegistry(current);
             Directory.CreateDirectory(oldPath);
             File.WriteAllText(Path.Combine(oldPath, "existing.txt"), "old version");
         }

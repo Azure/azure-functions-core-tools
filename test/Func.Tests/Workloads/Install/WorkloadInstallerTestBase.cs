@@ -85,6 +85,27 @@ public abstract class WorkloadInstallerTestBase : IDisposable
         InstallRefCount = 1,
     };
 
+    /// <summary>
+    /// Backs the substitute store's reads and ownership moves with a list, so cleanup after a move sees the committed registry.
+    /// </summary>
+    private protected void UseRegistry(params WorkloadEntry[] entries)
+    {
+        List<WorkloadEntry> registry = [.. entries];
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(_ => [.. registry]);
+        _store.MoveExplicitOwnershipAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>())
+            .Returns(call => Move(call.ArgAt<string>(0), call.ArgAt<string>(1), call.ArgAt<WorkloadEntry>(2)));
+        _store.MoveLogicalOwnershipAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>())
+            .Returns(call => Move(call.ArgAt<string>(0), call.ArgAt<string>(1), call.ArgAt<WorkloadEntry>(2)));
+
+        WorkloadOwnershipMoveResult Move(string packageId, string version, WorkloadEntry incoming)
+        {
+            registry.RemoveAll(entry => string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
+                && entry.PackageVersion == version);
+            registry.Add(incoming);
+            return new WorkloadOwnershipMoveResult(incoming, PreviousEntryRemoved: true);
+        }
+    }
+
     private protected static ResolvedPackage NewResolved(string id, string version)
         => new(id, NuGetVersion.Parse(version), new PackageSource("https://example/v3/index.json", "test"));
 
@@ -96,7 +117,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
         WorkloadPackageInspector inspector = new(reader, selector);
         WorkloadPackageSource packageSource =
             new(_catalog, inspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }));
-        WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader);
+        WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader, new FileWorkloadRegistryLock(_paths));
         IWorkloadPackageTrust trust = packageTrust ?? Substitute.For<IWorkloadPackageTrust>();
         if (packageTrust is null)
         {

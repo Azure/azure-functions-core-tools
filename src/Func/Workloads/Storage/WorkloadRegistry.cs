@@ -57,6 +57,13 @@ internal sealed class WorkloadEntry
     public string PackageRoot { get; internal set; } = string.Empty;
 
     /// <summary>
+    /// Install directory name under the package directory when it differs from <see cref="PackageVersion"/>.
+    /// Null for entries installed in the version directory, including entries written by older CLIs.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? InstallDirectory { get; init; }
+
+    /// <summary>
     /// Package shape stamped at install time. The loader only activates
     /// <see cref="WorkloadKind.Workload"/>; <see cref="WorkloadKind.Content"/>
     /// ships files only. Meta packages live in <see cref="WorkloadRegistry.Metas"/>.
