@@ -8,16 +8,16 @@ Navigation gateway, not a competing specification. Start with [Templates Archite
 `--non-interactive`, `--allow-scripts`, `--list` / `-l`, and `--format`, plus inherited/global options. It has no `--template` / `-t`
 (templates may define those), `--path`, positional path or public dry-run. As in `func init`, `--output` names the
 directory and defaults to the current directory; for `func new` it must be an existing project. It creates functions
-from installed item templates in an initialized project; `--list` remains unavailable.
+from installed item templates in an initialized project; `--list` lists those templates instead.
 
 `func new` skips first-run setup. Unrecognized projects fail without running setup or modifying the target.
 
 The existing [Templater](../src/Func/Templates/Engine/Templater.cs) lists installed templates, including those exposed
 from workload `templateRoot` paths. `func new` filters by item type and effective project language before matching
 identities or short names, binds selected-template options, performs native preflight, creates files, and dispatches
-merged post actions in plain and JSON modes. Output format is validated before writes. `--list` reports unavailable
-before the initialization check. Public dry-run, package lifecycle, and grammar changes remain out of scope; historical
-specifications and checkboxes are evidence only.
+merged post actions in plain and JSON modes. Output format is validated before writes. `--list` uses the same project,
+language, item-type and hidden-template filters and writes the list instead of creating a function. Public dry-run,
+package lifecycle, and grammar changes remain out of scope; historical specifications and checkboxes are evidence only.
 
 JSON stdout is exactly one document with snake_case keys and lowercase status values, matching `func setup`. After
 creation it includes `success`, `exit_code`, `error` (failures only), `template`, `name`, `language`, `output_path`,

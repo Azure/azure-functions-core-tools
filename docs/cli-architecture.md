@@ -457,7 +457,9 @@ selection is `--features go`, and the profile worker key remains `go`.
 5. Dispatch merged post actions and report plain or JSON output, retaining created files if an action fails.
 ```
 
-`--list` reports unavailable before checking initialization. JSON writes one document with `success`, `exit_code`,
+`--list` resolves the project the same way, then writes its visible item templates (name, short names and identity)
+instead of creating a function; in JSON mode it writes `success`, `exit_code`, `language` and `templates`. For
+creation, JSON writes one document with `success`, `exit_code`,
 `error` on failure, template/name/language/output-path metadata, `files`, and one overall `post_action_status`
 (`success`, `failure`, or `cancelled`; snake_case keys and lowercase status values, matching `func setup`). A post
 action that throws keeps the created files and exits 1. In JSON mode, dispatcher diagnostics and workload reporter

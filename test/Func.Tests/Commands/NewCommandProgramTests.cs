@@ -76,8 +76,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 directory, paths.Home, workloads.Home, directory, args, cancellation.Token);
 
             result.ExitCode.Should().Be(1, "stdout: {0}; stderr: {1}", result.StandardOutput, result.StandardError);
-            string expectedError = !exists ? "The specified path does not exist"
-                : list ? "temporarily unavailable" : "does not identify an installed";
+            string expectedError = exists ? "does not identify an installed" : "The specified path does not exist";
             result.StandardError.Should().Contain(expectedError);
             Directory.Exists(project).Should().Be(exists);
             if (exists)
@@ -402,7 +401,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [Trait("Category", "Integration")]
     [InlineData("plain")]
     [InlineData("json")]
-    public async Task Program_New_ListWithoutInitialization_ReportsUnavailable(string format)
+    public async Task Program_New_ListWithoutInitialization_RequiresFuncInit(string format)
     {
         DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-list-");
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -422,14 +421,14 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 token);
 
             result.ExitCode.Should().Be(1);
-            result.StandardError.Should().Contain("temporarily unavailable").And.NotContain("func init");
+            result.StandardError.Should().Contain("Run 'func init'");
             Directory.EnumerateFileSystemEntries(project.FullName).Should().BeEmpty();
             if (format == "json")
             {
                 using var document = JsonDocument.Parse(result.StandardOutput);
                 document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
                 document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(1);
-                document.RootElement.GetProperty("error").GetString().Should().Contain("temporarily unavailable");
+                document.RootElement.GetProperty("error").GetString().Should().Contain("Run 'func init'");
             }
         }
         finally

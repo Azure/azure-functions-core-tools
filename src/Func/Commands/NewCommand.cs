@@ -26,10 +26,6 @@ namespace Azure.Functions.Cli.Commands;
 /// </remarks>
 internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 {
-    private const string ListUnavailableMessage =
-        "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new "
-            + "templating engine.";
-
     // As with func init's template name, a '-'-prefixed token, which may be a template option, is never the template.
     // The argument accepts the whole run of argument tokens and passes the rest on in their original order.
     public new Argument<string?> TemplateArgument { get; } = new("template")
@@ -59,7 +55,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
     public Option<bool> ListOption { get; } = new("--list", "-l")
     {
-        Description = "List available templates (temporarily unavailable).",
+        Description = "List the function templates available for this project.",
     };
 
     public Option<string?> FormatOption { get; } = new("--format")
@@ -131,14 +127,15 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
 
         IReadOnlyList<string> templateTokens = GetTemplateTokens(parseResult, []);
-        if (parseResult.GetValue(ListOption))
+        bool list = parseResult.GetValue(ListOption);
+        if (list && templateTokens.Count > 0)
         {
-            if (templateTokens.Count > 0)
-            {
-                return RejectUnrecognizedTokens(templateTokens);
-            }
+            return RejectUnrecognizedTokens(templateTokens);
+        }
 
-            WriteError(ListUnavailableMessage);
+        if (list && !string.IsNullOrEmpty(reference))
+        {
+            WriteError($"Cannot combine --list with template '{reference}'. Run 'func new --list' without a template.");
             return 1;
         }
 
@@ -192,6 +189,11 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
             new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language)));
+        if (list)
+        {
+            return await ListTemplatesAsync(templater, language, languageDescriptor, projectLabel, json, cancellationToken);
+        }
+
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
         if (template is null)
@@ -329,12 +331,13 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         _interaction.WriteError(message);
     }
 
-    private async Task<FuncTemplateInfo?> SelectTemplateAsync(
+    // Finds the project language's installed item templates: the one the reference names, or else the visible ones that
+    // --list, suggestions and the picker show. On failure it writes the error and returns neither.
+    private async Task<(FuncTemplateInfo? Match, IReadOnlyList<FuncTemplateInfo>? Candidates)> FindTemplatesAsync(
         Templater templater,
         string? reference,
         string language,
         string projectLabel,
-        bool canPrompt,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<FuncTemplateInfo> candidates;
@@ -355,27 +358,27 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             or UnauthorizedAccessException)
         {
             WriteError(ex.Message);
-            return null;
+            return (null, null);
         }
 
         if (matches is [var match])
         {
-            return match;
+            return (match, null);
         }
 
         if (matches is { Count: > 1 })
         {
             string ambiguous = string.Join(", ", matches.Select(template => template.Identity).Order(StringComparer.Ordinal));
             WriteError($"Multiple function item templates match '{reference}': {ambiguous}. " + "Specify a template identity instead.");
-            return null;
+            return (null, null);
         }
 
-        // Like `func templates list`, suggestions and the picker omit hidden templates; naming one still selects it.
+        // Like `func templates list`, --list, suggestions and the picker omit hidden templates; naming one still selects it.
         candidates = [.. candidates.Where(template => !template.HostData.IsHidden)];
         if (candidates.Count == 0)
         {
             WriteError($"No function item templates are available for this {projectLabel} project.");
-            return null;
+            return (null, null);
         }
 
         if (matches is not null)
@@ -383,7 +386,58 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             string identities = string.Join(", ", candidates.Select(template => template.Identity).Order(StringComparer.Ordinal));
             WriteError($"No function item template '{reference}' is available for this {projectLabel} project. "
                 + $"Available templates: {identities}.");
-            return null;
+            return (null, null);
+        }
+
+        return (null, candidates);
+    }
+
+    private async Task<int> ListTemplatesAsync(
+        Templater templater,
+        string language,
+        LanguageDescriptor languageDescriptor,
+        string projectLabel,
+        bool json,
+        CancellationToken cancellationToken)
+    {
+        (_, IReadOnlyList<FuncTemplateInfo>? listed) = await FindTemplatesAsync(templater, null, language, projectLabel, cancellationToken);
+        if (listed is null)
+        {
+            return 1;
+        }
+
+        FuncTemplateInfo[] templates = [.. listed
+            .OrderBy(template => template.Name, StringComparer.Ordinal)
+            .ThenBy(template => template.Identity, StringComparer.Ordinal)];
+        if (json)
+        {
+            ListedTemplate[] items =
+                [.. templates.Select(template => new ListedTemplate(template.Identity, template.Name, template.ShortNameList))];
+            _interaction.WriteJson(new TemplateListResult(true, 0, languageDescriptor.LanguageIdentifier, items));
+            JsonResultWritten = true;
+        }
+        else
+        {
+            _interaction.WriteTable(["Template", "Short names", "Identity"],
+                templates.Select(template => new[] { template.Name, string.Join(", ", template.ShortNameList), template.Identity }));
+        }
+
+        return 0;
+    }
+
+    private async Task<FuncTemplateInfo?> SelectTemplateAsync(
+        Templater templater,
+        string? reference,
+        string language,
+        string projectLabel,
+        bool canPrompt,
+        CancellationToken cancellationToken)
+    {
+        (FuncTemplateInfo? match, IReadOnlyList<FuncTemplateInfo>? candidates) =
+            await FindTemplatesAsync(templater, reference, language, projectLabel, cancellationToken);
+        if (candidates is null)
+        {
+            return match;
         }
 
         if (!canPrompt)
@@ -520,4 +574,15 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         [property: JsonPropertyName("output_path")] string OutputPath,
         [property: JsonPropertyName("files")] IReadOnlyList<string> Files,
         [property: JsonPropertyName("post_action_status")] string PostActionStatus);
+
+    private sealed record TemplateListResult(
+        [property: JsonPropertyName("success")] bool Success,
+        [property: JsonPropertyName("exit_code")] int ExitCode,
+        [property: JsonPropertyName("language")] string Language,
+        [property: JsonPropertyName("templates")] IReadOnlyList<ListedTemplate> Templates);
+
+    private sealed record ListedTemplate(
+        [property: JsonPropertyName("identity")] string Identity,
+        [property: JsonPropertyName("name")] string Name,
+        [property: JsonPropertyName("short_names")] IReadOnlyList<string> ShortNames);
 }

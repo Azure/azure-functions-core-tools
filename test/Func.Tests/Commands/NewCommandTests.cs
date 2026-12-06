@@ -96,18 +96,64 @@ public sealed class NewCommandTests : IDisposable
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameterName);
     }
 
-    [Theory]
-    [InlineData("plain")]
-    [InlineData("json")]
-    public async Task List_FailsWithMigrationDiagnosticWithoutResolvingProject(string format)
+    [Fact]
+    public async Task List_WritesVisibleItemTemplatesForProjectLanguageWithoutWriting()
     {
-        int exitCode = await RunAsync(CreateCommand(), "--list", "--format", format);
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Timer", "C#", name: "Timer", shortName: "timer");
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        TemplateFixtures.WriteFunctionTemplate(_packages, FSharpHttp, "F#");
+        WriteHiddenTemplate();
+        await InstallAsync(includeBasicPackage: true);
+        ResolveProject();
+
+        int exitCode = await RunAsync(CreateCommand(), "--list");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        _interaction.Lines.Should().Equal(
+            "TABLE: [Template, Short names, Identity]",
+            $"  ROW: [HTTP trigger, http, {CSharpHttp}]",
+            "  ROW: [Timer, timer, Func.Tests.Timer]");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task List_JsonFormat_WritesOneDocument()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        NewCommand command = CreateCommand();
+
+        int exitCode = await RunAsync(command, "--list", "--format", "json");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        command.JsonResultWritten.Should().BeTrue();
+        string line = _interaction.Lines.Should().ContainSingle().Subject;
+        line.Should().StartWith("JSON: ");
+        using var document = JsonDocument.Parse(line["JSON: ".Length..]);
+        JsonElement root = document.RootElement;
+        root.EnumerateObject().Select(property => property.Name).Should().Equal("success", "exit_code", "language", "templates");
+        root.GetProperty("success").GetBoolean().Should().BeTrue();
+        root.GetProperty("exit_code").GetInt32().Should().Be(0);
+        root.GetProperty("language").GetString().Should().Be("csharp");
+        JsonElement template = root.GetProperty("templates").EnumerateArray().Should().ContainSingle().Subject;
+        template.EnumerateObject().Select(property => property.Name).Should().Equal("identity", "name", "short_names");
+        template.GetProperty("identity").GetString().Should().Be(CSharpHttp);
+        template.GetProperty("name").GetString().Should().Be("HTTP trigger");
+        template.GetProperty("short_names").EnumerateArray().Select(name => name.GetString()).Should().Equal("http");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("ERROR: Cannot combine --list with template 'http'. Run 'func new --list' without a template.", "http", "--list")]
+    [InlineData("ERROR: Unrecognized option '--auth-level'.", "--list", "--auth-level")]
+    public async Task List_WithTemplateOrTemplateOption_FailsWithoutResolvingProject(string expected, params string[] args)
+    {
+        int exitCode = await RunAsync(CreateCommand(), args);
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
-            .And.Contain("temporarily unavailable");
-        await _projectResolver.DidNotReceiveWithAnyArgs()
-            .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        _interaction.Lines.Should().Equal(expected);
+        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         Directory.EnumerateFileSystemEntries(_project).Should().BeEmpty();
     }
 
@@ -501,15 +547,17 @@ public sealed class NewCommandTests : IDisposable
         File.Exists(Path.Combine(_project, "Hidden.cs")).Should().BeTrue();
     }
 
-    [Fact]
-    public async Task OnlyHiddenTemplates_WithoutTemplate_Fails()
+    [Theory]
+    [InlineData("--name", "Orders")]
+    [InlineData("--list")]
+    public async Task OnlyHiddenTemplates_WithoutTemplate_Fails(params string[] args)
     {
         WriteHiddenTemplate();
         await InstallAsync();
         ResolveProject();
         ScriptedInteractionService interaction = new();
 
-        int exitCode = await RunAsync(CreateCommand(interaction), "--name", "Orders");
+        int exitCode = await RunAsync(CreateCommand(interaction), args);
 
         exitCode.Should().Be(1);
         interaction.Lines.Should().Equal("ERROR: No function item templates are available for this dotnet (C#) project.");

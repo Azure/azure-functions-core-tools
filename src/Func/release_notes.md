@@ -4,6 +4,7 @@
 
 - Show workload post-action status and output during template-based project initialization.
 - Add `func templates list [filter]` to show individual installed and workload-provided templates, with name/short-name filtering and `--format table` (default, also available as `default`) or `--format json` output. (#6106)
+- Enable `func new --list` to show the function templates available for the current project's language (name, short names and identity) as a table or with `--format json`; listing creates no files.
 - Require Python 3.10 or later for local Python projects; Python 3.9 is no longer supported.
 - Move the Azure Functions CLI runtime and build toolchain to .NET 11. Workloads must target .NET 11 to use the updated Abstractions contracts; generated .NET applications still default to `net10.0`.
 - Discover workload-provided template roots and load template host metadata. (#5902, #5903, #5910, #5952)
