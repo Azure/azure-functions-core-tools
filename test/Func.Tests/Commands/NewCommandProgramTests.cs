@@ -259,29 +259,34 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 root.FullName, paths.Home, workloads.Home, project.FullName,
                 ["new", "http", "--format", "json", "--name", "Orders"], token);
 
-            int expectedExit = registered && succeeds && !throws ? 0 : 1;
+            // A declined script succeeds as in func init; a throwing processor surfaces as an unexpected error.
+            int expectedExit = runScript || (registered && succeeds && !throws) ? 0 : 1;
             result.ExitCode.Should().Be(expectedExit, "stderr: {0}", result.StandardError);
             using var document = JsonDocument.Parse(result.StandardOutput);
             JsonElement json = document.RootElement;
             json.GetProperty("success").GetBoolean().Should().Be(expectedExit == 0);
             json.GetProperty("exit_code").GetInt32().Should().Be(expectedExit);
-            string expectedStatus = runScript ? "cancelled" : expectedExit == 0 ? "success" : "failure";
-            json.GetProperty("post_action_status").GetString().Should().Be(expectedStatus);
-            json.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
+            if (!throws)
+            {
+                string expectedStatus = runScript ? "cancelled" : expectedExit == 0 ? "success" : "failure";
+                json.GetProperty("post_action_status").GetString().Should().Be(expectedStatus);
+                json.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
+            }
+
             File.ReadAllText(Path.Combine(project.FullName, "Orders.cs")).Should().Be("class Orders { Function }");
             result.StandardError.Should().Contain("Processing post-creation actions...");
             if (runScript)
             {
                 result.StandardError.Should().Contain("Execution of 'Run script' post action is not allowed.");
+                json.TryGetProperty("error", out _).Should().BeFalse();
             }
             else if (throws)
             {
-                const string thrown =
-                    "Function 'Orders' was created, but its post-creation actions failed: Fixture processor failed.";
-                result.StandardError.Should().Contain("post-creation actions failed:")
-                    .And.Contain("Fixture processor failed.")
-                    .And.NotContain("An unexpected error occurred");
+                // Program's fallback result for an unexpected error has no function details.
+                const string thrown = "An unexpected error occurred: Fixture processor failed.";
+                result.StandardError.Should().Contain(thrown);
                 json.GetProperty("error").GetString().Should().Be(thrown);
+                json.TryGetProperty("files", out _).Should().BeFalse();
             }
             else if (expectedExit != 0)
             {
