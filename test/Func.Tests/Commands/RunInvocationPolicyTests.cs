@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Hosting.Dashboard;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 
@@ -38,7 +39,7 @@ public class RunInvocationPolicyTests
         IPlatform platform = Substitute.For<IPlatform>();
         StartCommand command = new(interaction, new FunctionPalette(), Substitute.For<ICliVersionProvider>(),
             Substitute.For<IStartInitializationRunner>(), Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
-            new CompactDashboardShortcutLabels(platform), platform, terminalFactory: factory);
+            new CompactDashboardShortcutLabels(platform), platform, new SystemFileSystem(), terminalFactory: factory);
         RootCommand root = new() { Subcommands = { command } };
 
         ParseResult result = root.Parse(arguments);
@@ -57,7 +58,7 @@ public class RunInvocationPolicyTests
         IPlatform platform = Substitute.For<IPlatform>();
         StartCommand command = new(interaction, new FunctionPalette(), Substitute.For<ICliVersionProvider>(),
             Substitute.For<IStartInitializationRunner>(), Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
-            new CompactDashboardShortcutLabels(platform), platform, terminalFactory: factory);
+            new CompactDashboardShortcutLabels(platform), platform, new SystemFileSystem(), terminalFactory: factory);
         RootCommand root = new() { Subcommands = { command } };
 
         command.UsesFullScreen(root.Parse("run --format=compact")).Should().BeFalse();

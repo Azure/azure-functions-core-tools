@@ -4,6 +4,7 @@
 using System.Globalization;
 using System.Text;
 using Azure.Functions.Cli.Hosting.Events;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Logging;
 
 namespace Azure.Functions.Cli.Hosting.Dashboard;
@@ -16,11 +17,17 @@ internal sealed class DashboardLogFileSink(TextWriter writer) : IDashboardEventS
     private readonly TextWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
     private int _disposed;
 
-    public static DashboardLogFileSink Create(string path)
+    public static DashboardLogFileSink Create(string path, IFileSystem fileSystem)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentNullException.ThrowIfNull(fileSystem);
 
-        var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);
+        Stream stream = fileSystem.GetFile(path).Open(new FileStreamOptions
+        {
+            Mode = FileMode.Create,
+            Access = FileAccess.Write,
+            Share = FileShare.ReadWrite,
+        });
         var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
         {
             AutoFlush = true,

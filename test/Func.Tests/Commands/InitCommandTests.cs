@@ -1658,7 +1658,8 @@ public class InitCommandTests : IAsyncLifetime
         // Today the CLI's startup configuration loader rejects invalid JSON before init runs, so even
         // func init --force can't recover it: https://github.com/Azure/azure-functions-core-tools/issues/6024
         Action loadStartupConfiguration = () => new CliConfigurationProvider(
-            new LocalSettingsProvider(), new DirectoryInfo(Path.Combine(directory.FullName, "user")))
+            new LocalSettingsProvider(new CliIO.SystemFileSystem()),
+            new DirectoryInfo(Path.Combine(directory.FullName, "user")))
             .GetProjectConfiguration(projectDirectory);
         if (isValidJson)
         {
@@ -3206,7 +3207,7 @@ public class InitCommandTests : IAsyncLifetime
         factory.TryCreateProjectAsync(Arg.Any<ProjectCreationContext>(), Arg.Any<CancellationToken>()).Returns(ProjectCreationResults.Created(project, "Go project"));
         var owner = TestWorkloads.CreateInfo("Contoso.DevKit") with { Stack = go.Descriptor };
         var catalog = new InstalledProjectStackCatalog([other, go], [owner]);
-        var local = new LocalSettingsProvider();
+        var local = new LocalSettingsProvider(new CliIO.SystemFileSystem());
         var resolver = new FunctionsProjectResolver([new(owner, factory)], catalog, new ProjectStackConfiguration(new CliIO.SystemFileSystem(), local));
         var root = new RootCommand { CreateCommand([other, go], localSettings: local, projectResolver: resolver) };
 
@@ -3218,7 +3219,10 @@ public class InitCommandTests : IAsyncLifetime
         byte[] original = File.ReadAllBytes(configPath);
         File.WriteAllText(settings, """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"other-host"}}""");
         ProjectResolutionResult subsequentResolution = await resolver.ResolveProjectAsync(new(WorkingDirectory.FromExplicit(directory.FullName)), TestContext.Current.CancellationToken);
-        var subsequent = new RootCommand { CreateCommand([other, go], localSettings: new LocalSettingsProvider()) };
+        var subsequent = new RootCommand
+        {
+            CreateCommand([other, go], localSettings: new LocalSettingsProvider(new CliIO.SystemFileSystem())),
+        };
         int conflict = await subsequent.Parse(["init", "--output", directory.FullName, "--stack", "native"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         subsequentResolution.Should().BeOfType<ProjectResolutionResult.Resolved>().Which.Project.Should().BeSameAs(project);

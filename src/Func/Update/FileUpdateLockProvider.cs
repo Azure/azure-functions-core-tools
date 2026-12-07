@@ -2,28 +2,31 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Update;
 
 /// <inheritdoc cref="IUpdateLockProvider" />
-internal sealed class FileUpdateLockProvider : IUpdateLockProvider
+internal sealed class FileUpdateLockProvider(IFileSystem fileSystem) : IUpdateLockProvider
 {
     internal const string LockFileName = ".func-update.lock";
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public IDisposable Acquire(string installDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installDirectory);
 
-        string lockPath = Path.Combine(installDirectory, LockFileName);
+        IFile lockFile = _fileSystem.GetDirectory(installDirectory).GetFile(LockFileName);
         try
         {
-            return new FileStream(
-                lockPath,
-                FileMode.OpenOrCreate,
-                FileAccess.ReadWrite,
-                FileShare.None,
-                bufferSize: 1,
-                FileOptions.None);
+            return lockFile.Open(new FileStreamOptions
+            {
+                Mode = FileMode.OpenOrCreate,
+                Access = FileAccess.ReadWrite,
+                Share = FileShare.None,
+                BufferSize = 1,
+                Options = FileOptions.None,
+            });
         }
         catch (IOException ex) when (IsLockContention(ex))
         {

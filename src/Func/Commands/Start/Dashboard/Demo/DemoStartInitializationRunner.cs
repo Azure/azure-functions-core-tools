@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
@@ -35,6 +36,7 @@ internal sealed class DemoStartInitializationRunner(
     IProcessEnvironment processEnvironment,
     IManagedAzuriteOrchestrator managedAzuriteOrchestrator,
     ILoggerFactory loggerFactory,
+    IFileSystem fileSystem,
     TimeProvider? timeProvider = null)
     : IStartInitializationRunner
 {
@@ -78,6 +80,7 @@ internal sealed class DemoStartInitializationRunner(
     private readonly ILoggerFactory _loggerFactory = loggerFactory
         ?? throw new ArgumentNullException(nameof(loggerFactory));
 
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
     public async Task<StartInitializationResult> RunAsync(StartInitializationContext context, IStartInitializationRenderer renderer, CancellationToken cancellationToken)
@@ -121,7 +124,8 @@ internal sealed class DemoStartInitializationRunner(
         [
             new ResolveProfileInitializationStep(_profileResolver),
             new ResolveConstraintsInitializationStep(),
-            new ValidateHostWorkloadInitializationStep(_hostWorkloadResolver, _workloadInstaller, _processEnvironment),
+            new ValidateHostWorkloadInitializationStep(
+                _hostWorkloadResolver, _workloadInstaller, _processEnvironment, _fileSystem),
             new ResolveFunctionsProjectInitializationStep(_projectResolver),
             new ResolveFunctionsWorkerInitializationStep(
                 _workerResolverFactory,

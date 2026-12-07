@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Commands.Start.Azurite;
 
@@ -31,13 +32,16 @@ internal interface IAzuriteManagedPathsProvider
 }
 
 /// <inheritdoc cref="IAzuriteManagedPathsProvider"/>
-internal sealed class AzuriteManagedPathsProvider(CliConfigurationPathsOptions configurationPaths) : IAzuriteManagedPathsProvider
+internal sealed class AzuriteManagedPathsProvider(
+    CliConfigurationPathsOptions configurationPaths,
+    IFileSystem fileSystem) : IAzuriteManagedPathsProvider
 {
     internal const string AzuriteFolderName = "azurite";
     internal const string DataFolderName = "data";
     internal const string LogFileName = "azurite.log";
 
     private readonly CliConfigurationPathsOptions _configurationPaths = configurationPaths ?? throw new ArgumentNullException(nameof(configurationPaths));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public AzuriteManagedPaths GetPaths()
     {
@@ -52,11 +56,11 @@ internal sealed class AzuriteManagedPathsProvider(CliConfigurationPathsOptions c
         ArgumentNullException.ThrowIfNull(paths);
         cancellationToken.ThrowIfCancellationRequested();
 
-        Directory.CreateDirectory(paths.DataDirectory);
+        _fileSystem.GetDirectory(paths.DataDirectory).Create();
         string? logDir = Path.GetDirectoryName(paths.LogFilePath);
         if (!string.IsNullOrEmpty(logDir))
         {
-            Directory.CreateDirectory(logDir);
+            _fileSystem.GetDirectory(logDir).Create();
         }
 
         return Task.CompletedTask;

@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Install;
 
@@ -14,7 +15,8 @@ namespace Azure.Functions.Cli.Commands.Start.Initialization;
 internal sealed class ValidateHostWorkloadInitializationStep(
     IHostWorkloadResolver resolver,
     IWorkloadInstaller installer,
-    IProcessEnvironment processEnvironment)
+    IProcessEnvironment processEnvironment,
+    IFileSystem fileSystem)
     : FuncStartInitializationStep
 {
     public const string StepId = "resolve_host_workload";
@@ -27,6 +29,7 @@ internal sealed class ValidateHostWorkloadInitializationStep(
     private readonly IHostWorkloadResolver _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
     private readonly IWorkloadInstaller _installer = installer ?? throw new ArgumentNullException(nameof(installer));
     private readonly IProcessEnvironment _processEnvironment = processEnvironment ?? throw new ArgumentNullException(nameof(processEnvironment));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public override string Id => StepId;
 
@@ -92,10 +95,10 @@ internal sealed class ValidateHostWorkloadInitializationStep(
         return StartInitializationStepResult.Completed(installRequired.Message);
     }
 
-    private static ContentWorkloadInfo CreateLocalContentWorkload(string configuredContentRoot)
+    private ContentWorkloadInfo CreateLocalContentWorkload(string configuredContentRoot)
     {
         string contentRoot = Path.GetFullPath(configuredContentRoot);
-        if (!Directory.Exists(contentRoot))
+        if (!_fileSystem.GetDirectory(contentRoot).Exists)
         {
             throw new GracefulException(
                 $"{HostContentRootEnvironmentVariable} points to '{contentRoot}', but that directory does not exist.",
@@ -103,7 +106,7 @@ internal sealed class ValidateHostWorkloadInitializationStep(
         }
 
         string executablePath = HostProcessStartInfoFactory.ResolveExecutablePath(contentRoot);
-        if (!File.Exists(executablePath))
+        if (!_fileSystem.GetFile(executablePath).Exists)
         {
             throw new GracefulException(
                 $"{HostContentRootEnvironmentVariable} points to '{contentRoot}', but the host executable was not found at '{executablePath}'.",

@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 
@@ -20,7 +21,8 @@ internal sealed class FirstRunCoordinator(
     IInteractionService interaction,
     IFirstRunStateStore stateStore,
     ISetupRunner setupRunner,
-    IOptions<WorkloadCatalogOptions> catalogOptions) : IFirstRunCoordinator
+    IOptions<WorkloadCatalogOptions> catalogOptions,
+    IFileSystem fileSystem) : IFirstRunCoordinator
 {
     private const string PromptParagraph1 =
         "Looks like this is your first time running func.";
@@ -68,6 +70,7 @@ internal sealed class FirstRunCoordinator(
     private readonly IFirstRunStateStore _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
     private readonly ISetupRunner _setupRunner = setupRunner ?? throw new ArgumentNullException(nameof(setupRunner));
     private readonly WorkloadCatalogOptions _catalogOptions = catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<int?> EnsureFirstRunPromptedAsync(string commandName, ParseResult parseResult, CancellationToken cancellationToken)
     {
@@ -215,7 +218,7 @@ internal sealed class FirstRunCoordinator(
     private async Task<bool> RunSetupAsync(CancellationToken cancellationToken)
     {
         var options = new SetupCommandOptions(
-            WorkingDirectory: new DirectoryInfo(Environment.CurrentDirectory),
+            WorkingDirectory: new DirectoryInfo(_fileSystem.CurrentDirectory.FullName),
             Features: [],
             ProfileNames: [],
             Source: null,

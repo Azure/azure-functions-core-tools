@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -15,7 +16,7 @@ public class VersionCheckerTests
         cts.Cancel();
 
         // Should not throw — returns null on cancellation
-        var result = await VersionChecker.CheckForUpdateAsync(cts.Token);
+        var result = await new VersionChecker(new SystemFileSystem()).CheckForUpdateAsync(cts.Token);
         result.Should().BeNull();
     }
 
@@ -23,7 +24,8 @@ public class VersionCheckerTests
     public async Task CheckForUpdateAsync_DoesNotThrow()
     {
         // Even if network is unavailable, should return null gracefully
-        var result = await VersionChecker.CheckForUpdateAsync(TestContext.Current.CancellationToken);
+        var result = await new VersionChecker(new SystemFileSystem())
+            .CheckForUpdateAsync(TestContext.Current.CancellationToken);
 
         // Result can be null (offline/current) or a version string — both are valid
         if (result is not null)
@@ -43,7 +45,8 @@ public class VersionCheckerTests
             Directory.CreateDirectory(paths.Home);
             File.WriteAllText(paths.VersionCachePath, "9999.0.0");
 
-            string? result = await VersionChecker.CheckForUpdateAsync(paths, CancellationToken.None);
+            string? result = await new VersionChecker(new SystemFileSystem())
+                .CheckForUpdateAsync(paths, CancellationToken.None);
 
             result.Should().Be("9999.0.0");
         }

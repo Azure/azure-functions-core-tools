@@ -96,7 +96,9 @@ public class PromptCapabilityConsumerTests
         store.GetStateAsync(Arg.Any<CancellationToken>()).Returns(FirstRunState.NeverPrompted);
         var setup = Substitute.For<ISetupRunner>();
         var coordinator = new FirstRunCoordinator(service, store, setup,
-            Microsoft.Extensions.Options.Options.Create(new Azure.Functions.Cli.Workloads.Catalog.WorkloadCatalogOptions()));
+            Microsoft.Extensions.Options.Options.Create(
+                new Azure.Functions.Cli.Workloads.Catalog.WorkloadCatalogOptions()),
+            new SystemFileSystem());
 
         (await coordinator.EnsureFirstRunPromptedAsync("unknown", new RootCommand().Parse([]), CancellationToken.None)).Should().BeNull();
 

@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json.Serialization;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Common;
 
@@ -13,22 +14,24 @@ namespace Azure.Functions.Cli.Common;
 /// Results are cached locally for 24 hours to avoid repeated API calls.
 /// All operations are best-effort — offline/error scenarios silently return null.
 /// </summary>
-internal static class VersionChecker
+internal sealed class VersionChecker(IFileSystem fileSystem)
 {
     private static readonly TimeSpan _cacheDuration = TimeSpan.FromHours(24);
     private static readonly TimeSpan _httpTimeout = TimeSpan.FromSeconds(5);
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     /// <summary>
     /// Checks if a newer v5 release is available. Returns the latest version string
     /// if an update is available, or null if current/offline/error.
     /// </summary>
-    public static Task<string?> CheckForUpdateAsync(CancellationToken cancellationToken = default)
+    public Task<string?> CheckForUpdateAsync(CancellationToken cancellationToken = default)
     {
         CliConfigurationPathsOptions userConfigurationPaths = new();
         return CheckForUpdateAsync(userConfigurationPaths, cancellationToken);
     }
 
-    internal static async Task<string?> CheckForUpdateAsync(CliConfigurationPathsOptions userConfigurationPaths, CancellationToken cancellationToken = default)
+    internal async Task<string?> CheckForUpdateAsync(
+        CliConfigurationPathsOptions userConfigurationPaths, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(userConfigurationPaths);
 
@@ -55,7 +58,7 @@ internal static class VersionChecker
             }
 
             // Cache the result
-            WriteCache(userConfigurationPaths, latestVersion);
+            await WriteCacheAsync(userConfigurationPaths, latestVersion, cancellationToken);
 
             return IsNewer(latestVersion, currentVersion) ? latestVersion.ToString() : null;
         }
@@ -134,23 +137,30 @@ internal static class VersionChecker
     private static bool IsNewer(Version latest, Version current)
         => latest > current;
 
-    private static Version? ReadCache(CliConfigurationPathsOptions userConfigurationPaths)
+    private Version? ReadCache(CliConfigurationPathsOptions userConfigurationPaths)
     {
         try
         {
             string cachePath = userConfigurationPaths.VersionCachePath;
-            if (!File.Exists(cachePath))
+            IFile cacheFile = _fileSystem.GetFile(cachePath);
+            if (!cacheFile.Exists)
             {
                 return null;
             }
 
-            var info = new FileInfo(cachePath);
-            if (DateTime.UtcNow - info.LastWriteTimeUtc > _cacheDuration)
+            if (DateTime.UtcNow - cacheFile.LastWriteTimeUtc > _cacheDuration)
             {
                 return null; // Cache expired
             }
 
-            string content = File.ReadAllText(cachePath).Trim();
+            using Stream stream = cacheFile.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read,
+            });
+            using StreamReader reader = new(stream);
+            string content = reader.ReadToEnd().Trim();
             return Version.TryParse(content, out Version? version) ? version : null;
         }
         catch
@@ -159,13 +169,16 @@ internal static class VersionChecker
         }
     }
 
-    private static void WriteCache(CliConfigurationPathsOptions userConfigurationPaths, Version version)
+    private async Task WriteCacheAsync(
+        CliConfigurationPathsOptions userConfigurationPaths,
+        Version version,
+        CancellationToken cancellationToken)
     {
         try
         {
-            string cachePath = userConfigurationPaths.VersionCachePath;
-            Directory.CreateDirectory(Path.GetDirectoryName(cachePath)!);
-            File.WriteAllText(cachePath, version.ToString());
+            IFile cacheFile = _fileSystem.GetFile(userConfigurationPaths.VersionCachePath);
+            cacheFile.EnsureDirectory();
+            await cacheFile.WriteAllTextAsync(version.ToString(), cancellationToken);
         }
         catch
         {

@@ -13,7 +13,8 @@ namespace Azure.Functions.Cli.Tests.Configuration;
 public sealed class ProjectStackConfigurationTests : IDisposable
 {
     private readonly CliIO.TempDirectory _directory = new CliIO.SystemFileSystem().CreateTempDirectory();
-    private readonly ProjectStackConfiguration _config = new(new CliIO.SystemFileSystem(), new LocalSettingsProvider());
+    private static readonly CliIO.SystemFileSystem _fileSystem = new();
+    private readonly ProjectStackConfiguration _config = new(_fileSystem, new LocalSettingsProvider(_fileSystem));
     private readonly IProjectStack _stack = new TestProjectStack("go", "Go", "native", new LanguageDescriptor("go", "Go"));
     private DirectoryInfo Directory => new(_directory.FullName);
     public void Dispose() => _directory.Dispose();

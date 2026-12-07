@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Configuration;
 
 namespace Azure.Functions.Cli.Tests.Configuration;
@@ -12,6 +13,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
 
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("local-settings-configuration-");
     private readonly DirectoryInfo _userDir = Directory.CreateTempSubdirectory("user-settings-configuration-");
+    private readonly IFileSystem _fileSystem = new SystemFileSystem();
 
     public void Dispose()
     {
@@ -42,7 +44,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
             """);
 
         IConfigurationRoot configuration = new ConfigurationBuilder()
-            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider()))
+            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider(_fileSystem)))
             .Build();
 
         configuration["stack:runtime"].Should().BeNull();
@@ -61,7 +63,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         string originalContents = File.ReadAllText(path);
 
         IConfigurationRoot configuration = new ConfigurationBuilder()
-            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider()))
+            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider(_fileSystem)))
             .Build();
         StackOptions options = new();
         new StackOptionsSetup(configuration).Configure(options);
@@ -91,7 +93,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
             builder.AddInMemoryCollection(safeRuntime);
         }
 
-        builder.Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider()));
+        builder.Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider(_fileSystem)));
         if (safeRuntimeIsHigherPriority)
         {
             builder.AddInMemoryCollection(safeRuntime);
@@ -111,7 +113,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteEncryptedSettings();
         const string projectConfiguration = """{"defaultProfile":"flex","profiles":["project-profile"]}""";
         WriteProjectConfig(projectConfiguration);
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(_fileSystem), _userDir);
 
         IConfiguration configuration = configurationProvider.GetProjectConfiguration(_dir);
 
@@ -130,7 +132,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteSettings("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}""");
 
         IConfigurationRoot configuration = new ConfigurationBuilder()
-            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider()))
+            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider(_fileSystem)))
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["stack:runtime"] = "python",
@@ -157,7 +159,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
             {
                 ["stack:runtime"] = "global",
             })
-            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider()))
+            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider(_fileSystem)))
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["stack:runtime"] = "project",
@@ -184,7 +186,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
             {
                 ["stack:runtime"] = "global",
             })
-            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider()))
+            .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider(_fileSystem)))
             .Build();
 
         StackOptions options = new();
@@ -199,7 +201,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteSettings("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"native"}}""");
         WriteProjectConfig("""{"stack":{"runtime":"go"}}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(_fileSystem), _userDir);
         var setup = new StackOptionsSetup(defaultConfiguration, configurationProvider);
         StackOptions options = new();
 
@@ -213,7 +215,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
     {
         WriteSettings("""{"Host":{"LocalHttpPort":7074,"LocalHttpAddress":"::1"}}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(_fileSystem), _userDir);
         var setup = new HostStartupOptionsSetup(defaultConfiguration, configurationProvider);
         HostStartupOptions options = new();
 
@@ -229,7 +231,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteUserConfig("""{"defaultProfile":"user-default","profiles":["user-profile"]}""");
         WriteSettings("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}""");
         WriteProjectConfig("""{"profiles":["project-profile"]}""");
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(_fileSystem), _userDir);
 
         IConfiguration configuration = configurationProvider.GetProjectConfiguration(_dir);
 
@@ -244,7 +246,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteUserConfig("""{"stack":{"runtime":"user"}}""");
         WriteSettings("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"local"}}""");
         WriteProjectConfig("""{"stack":{"runtime":"project"}}""");
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(_fileSystem), _userDir);
 
         IConfiguration configuration = configurationProvider.GetEffectiveConfiguration(_dir);
 
@@ -255,7 +257,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
     public void CliConfigurationProvider_ReusesCachedProjectConfiguration()
     {
         WriteProjectConfig("""{"defaultProfile":"flex"}""");
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(_fileSystem), _userDir);
         IConfiguration firstConfiguration = configurationProvider.GetProjectConfiguration(_dir);
 
         WriteProjectConfig("""{"defaultProfile":"linux-premium"}""");

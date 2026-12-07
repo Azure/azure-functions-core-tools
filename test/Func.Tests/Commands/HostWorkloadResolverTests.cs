@@ -4,6 +4,7 @@
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -185,7 +186,8 @@ public class HostWorkloadResolverTests
         var step = new ValidateHostWorkloadInitializationStep(
             resolver,
             Substitute.For<IWorkloadInstaller>(),
-            Substitute.For<IProcessEnvironment>());
+            Substitute.For<IProcessEnvironment>(),
+            new SystemFileSystem());
         StartInitializationStepContext context = NewStepContext(step, offline: true);
 
         GracefulException ex = (await FluentActions.Awaiting(() => step.ExecuteAsync(context, CancellationToken.None)).Should().ThrowAsync<GracefulException>()).Which;
@@ -207,7 +209,8 @@ public class HostWorkloadResolverTests
         var step = new ValidateHostWorkloadInitializationStep(
             resolver,
             Substitute.For<IWorkloadInstaller>(),
-            Substitute.For<IProcessEnvironment>());
+            Substitute.For<IProcessEnvironment>(),
+            new SystemFileSystem());
         StartInitializationStepContext context = NewStepContext(step, offline: false);
 
         StartInitializationStepResult result = await step.ExecuteAsync(context, CancellationToken.None);

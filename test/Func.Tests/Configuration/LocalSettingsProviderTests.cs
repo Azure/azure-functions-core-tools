@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Configuration;
 
@@ -10,7 +11,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
     private const string EncryptedSecretSentinel = "S1_SYNTHETIC_CIPHERTEXT_SENTINEL";
 
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("local-settings-provider-");
-    private readonly LocalSettingsProvider _provider = new();
+    private readonly LocalSettingsProvider _provider = new(new SystemFileSystem());
 
     public void Dispose() => _dir.Delete(recursive: true);
 

@@ -8,6 +8,7 @@ using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Hosting.Events;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
@@ -41,7 +42,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [Fact]
     public void Create_UsesPreparedStartupDirectoryEnvironmentAndDefaultPort()
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new SystemFileSystem());
         HostProcessStartContext context = CreateContext(
             port: null,
             enableAuth: true,
@@ -74,7 +75,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [Fact]
     public void Create_UsesExplicitPortAndOnlyForwardsSupportedArguments()
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new SystemFileSystem());
         HostProcessStartContext context = CreateContext(
             port: 9090,
             enableAuth: false,
@@ -94,7 +95,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData(65536)]
     public void Create_WhenPortIsOutOfRange_ThrowsGracefulException(int port)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new SystemFileSystem());
         HostProcessStartContext context = CreateContext(port: port, enableAuth: false);
 
         var exception = FluentActions.Invoking(() => factory.Create(context)).Should().ThrowExactly<GracefulException>().Which;
@@ -108,7 +109,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData(65535)]
     public void Create_AcceptsPortBoundaries(int port)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new SystemFileSystem());
 
         HostProcessLaunchInfo launchInfo = factory.Create(CreateContext(port, enableAuth: false));
 
@@ -124,7 +125,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         {
             [HostProcessStartInfoFactory.WebsiteHostnameEnvironmentVariable] = "localhost:1234",
         });
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new SystemFileSystem());
         HostProcessLaunchInfo launchInfo = factory.Create(context);
         var availability = Substitute.For<IHostPortAvailability>();
         var processFactory = Substitute.For<IHostProcessFactory>();
@@ -161,7 +162,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData(9090, "::", "http://[::]:9090")]
     public void Create_ExplicitAddress_UsesRequestedInterface(int port, string address, string expectedUri)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new SystemFileSystem());
         var context = CreateContext(port, enableAuth: false);
         context = context with { Options = context.Options with { Address = address } };
 
@@ -178,7 +179,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData(9090, "::1", "http://localhost:9090/")]
     public void Create_ExplicitAddress_PreservesReachableLocalUrl(int port, string address, string expectedUri)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new SystemFileSystem());
         var context = CreateContext(port, enableAuth: false);
         context = context with { Options = context.Options with { Address = address } };
 
@@ -199,7 +200,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [InlineData("http://127.0.0.1")]
     public void Create_InvalidAddress_ThrowsUserError(string address)
     {
-        var factory = new HostProcessStartInfoFactory();
+        var factory = new HostProcessStartInfoFactory(new SystemFileSystem());
         var context = CreateContext(0, enableAuth: false);
         context = context with { Options = context.Options with { Address = address } };
 
@@ -219,8 +220,12 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         context = context with { Options = context.Options with { Address = address } };
         var availability = Substitute.For<IHostPortAvailability>();
         var processFactory = Substitute.For<IHostProcessFactory>();
-        var runner = new DefaultHostProcessRunner(new HostProcessStartInfoFactory(), availability, processFactory,
-            new LineHostProcessOutputParser(), Substitute.For<ILogger<DefaultHostProcessRunner>>());
+        var runner = new DefaultHostProcessRunner(
+            new HostProcessStartInfoFactory(new SystemFileSystem()),
+            availability,
+            processFactory,
+            new LineHostProcessOutputParser(),
+            Substitute.For<ILogger<DefaultHostProcessRunner>>());
 
         Func<Task> act = async () => await runner.StartAsync(context, CancellationToken.None);
 

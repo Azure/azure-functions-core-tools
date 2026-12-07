@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Update;
 
 namespace Azure.Functions.Cli.Tests.Update;
@@ -14,7 +15,7 @@ public sealed class FileUpdateLockProviderTests
         string installDirectory = CreateInstallDirectory();
         try
         {
-            var provider = new FileUpdateLockProvider();
+            var provider = new FileUpdateLockProvider(new SystemFileSystem());
             using IDisposable first = provider.Acquire(installDirectory);
 
             GracefulException exception = Assert.Throws<GracefulException>(
@@ -35,7 +36,7 @@ public sealed class FileUpdateLockProviderTests
         string installDirectory = CreateInstallDirectory();
         try
         {
-            var provider = new FileUpdateLockProvider();
+            var provider = new FileUpdateLockProvider(new SystemFileSystem());
             provider.Acquire(installDirectory).Dispose();
 
             using IDisposable second = provider.Acquire(installDirectory);
@@ -54,7 +55,7 @@ public sealed class FileUpdateLockProviderTests
         string installDirectory = CreateInstallDirectory();
         try
         {
-            var provider = new FileUpdateLockProvider();
+            var provider = new FileUpdateLockProvider(new SystemFileSystem());
 
             Assert.Throws<DirectoryNotFoundException>(
                 () => provider.Acquire(Path.Combine(installDirectory, "missing")));
@@ -72,7 +73,7 @@ public sealed class FileUpdateLockProviderTests
         try
         {
             Directory.CreateDirectory(Path.Combine(installDirectory, FileUpdateLockProvider.LockFileName));
-            var provider = new FileUpdateLockProvider();
+            var provider = new FileUpdateLockProvider(new SystemFileSystem());
 
             Assert.Throws<UnauthorizedAccessException>(() => provider.Acquire(installDirectory));
         }

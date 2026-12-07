@@ -16,6 +16,7 @@ using Azure.Functions.Cli.Hosting.Dashboard;
 using Azure.Functions.Cli.Hosting.Dashboard.Demo;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Hosting.Events;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
@@ -1271,7 +1272,7 @@ public class StartInitializationTests : IDisposable
             .Returns(true);
         hostProcessRunner ??= CreateSuccessfulHostProcessRunner();
         IExtensionBundleResolver bundleResolver = Substitute.For<IExtensionBundleResolver>();
-        var bundleSectionReader = new HostJsonBundleSectionReader();
+        var bundleSectionReader = new HostJsonBundleSectionReader(new SystemFileSystem());
 
         return new DemoStartInitializationRunner(
             projectResolver,
@@ -1283,11 +1284,12 @@ public class StartInitializationTests : IDisposable
             workerInstaller,
             workloadInstaller,
             interaction,
-            new LocalSettingsProvider(),
+            new LocalSettingsProvider(new SystemFileSystem()),
             hostProcessRunner,
             new ProcessEnvironment(),
             CreateDisabledAzuriteOrchestrator(),
-            NullLoggerFactory.Instance);
+            NullLoggerFactory.Instance,
+            new SystemFileSystem());
     }
 
     private static IManagedAzuriteOrchestrator CreateDisabledAzuriteOrchestrator()

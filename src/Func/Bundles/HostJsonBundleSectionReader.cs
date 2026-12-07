@@ -2,39 +2,43 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Bundles;
 
 /// <summary>
 /// Filesystem-backed host.json extension bundle reader.
 /// </summary>
-internal sealed class HostJsonBundleSectionReader : IHostJsonBundleSectionReader
+internal sealed class HostJsonBundleSectionReader(IFileSystem fileSystem) : IHostJsonBundleSectionReader
 {
     private static readonly JsonDocumentOptions _jsonOptions = new()
     {
         AllowTrailingCommas = true,
         CommentHandling = JsonCommentHandling.Skip,
     };
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<HostJsonBundleSection?> ReadAsync(DirectoryInfo projectDirectory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
 
-        string hostJsonPath = Path.Combine(projectDirectory.FullName, "host.json");
-        if (!File.Exists(hostJsonPath))
+        IFile hostJsonFile = _fileSystem.GetDirectory(projectDirectory.FullName).GetFile("host.json");
+        string hostJsonPath = hostJsonFile.FullName;
+        if (!hostJsonFile.Exists)
         {
             return null;
         }
 
         try
         {
-            await using FileStream stream = new(
-                hostJsonPath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite,
-                bufferSize: 4096,
-                useAsync: true);
+            await using Stream stream = hostJsonFile.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.ReadWrite,
+                BufferSize = 4096,
+                Options = FileOptions.Asynchronous,
+            });
             using JsonDocument document = await JsonDocument.ParseAsync(stream, _jsonOptions, cancellationToken);
 
             if (document.RootElement.ValueKind != JsonValueKind.Object)

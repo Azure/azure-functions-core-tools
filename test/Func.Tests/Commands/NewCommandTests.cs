@@ -8,6 +8,7 @@ using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -85,13 +86,15 @@ public sealed class NewCommandTests : IDisposable
     [InlineData("projectResolver")]
     [InlineData("templaterFactory")]
     [InlineData("configuration")]
+    [InlineData("fileSystem")]
     public void Constructor_NullDependency_Throws(string parameterName)
     {
         Action act = () => _ = new NewCommand(
             parameterName == "interaction" ? null! : _interaction,
             parameterName == "projectResolver" ? null! : _projectResolver,
             parameterName == "templaterFactory" ? null! : TemplateFixtures.CreateTemplaterFactory(_home),
-            parameterName == "configuration" ? null! : _configuration);
+            parameterName == "configuration" ? null! : _configuration,
+            parameterName == "fileSystem" ? null! : new SystemFileSystem());
 
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameterName);
     }
@@ -1075,7 +1078,8 @@ public sealed class NewCommandTests : IDisposable
             interaction ?? _interaction,
             _projectResolver,
             templaterFactory ?? TemplateFixtures.CreateTemplaterFactory(_home),
-            _configuration);
+            _configuration,
+            new SystemFileSystem());
 
     private async Task InstallAsync(bool includeBasicPackage = false)
     {

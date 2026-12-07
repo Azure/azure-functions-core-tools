@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Tests.Templates;
@@ -140,7 +141,8 @@ public sealed class FirstRunCoordinatorTests
             _interaction,
             projectResolver,
             TemplateFixtures.CreateEmptyTemplaterFactory(),
-            Substitute.For<IProjectStackConfiguration>()));
+            Substitute.For<IProjectStackConfiguration>(),
+            new SystemFileSystem()));
         DirectoryInfo directory = Directory.CreateTempSubdirectory("func-new-uninitialized-");
         try
         {
@@ -388,7 +390,10 @@ public sealed class FirstRunCoordinatorTests
         _interaction.Lines.Should().NotContain(l => l.Contains("`func setup`"));
     }
 
-    private FirstRunCoordinator CreateCoordinator() => new(_interaction, _stateStore, _setupRunner, Options.Create(new WorkloadCatalogOptions()));
+    private FirstRunCoordinator CreateCoordinator()
+        => new(
+            _interaction, _stateStore, _setupRunner,
+            Options.Create(new WorkloadCatalogOptions()), new SystemFileSystem());
 
     private static ParseResult Parse(string args)
     {

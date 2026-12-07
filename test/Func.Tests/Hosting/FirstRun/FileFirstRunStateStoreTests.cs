@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Tests.Hosting.FirstRun;
@@ -19,7 +20,8 @@ public sealed class FileFirstRunStateStoreTests : IDisposable
         _tempHome = Path.Combine(Path.GetTempPath(), $"func-first-run-{Guid.NewGuid():N}");
         _workloadHome = Path.Combine(Path.GetTempPath(), $"func-first-run-workloads-{Guid.NewGuid():N}");
         _workloadPaths = new WorkloadPathsOptions(_workloadHome);
-        _store = new FileFirstRunStateStore(new CliConfigurationPathsOptions(_tempHome), _workloadPaths);
+        _store = new FileFirstRunStateStore(
+            new CliConfigurationPathsOptions(_tempHome), _workloadPaths, new SystemFileSystem());
     }
 
     public void Dispose()
@@ -99,13 +101,16 @@ public sealed class FileFirstRunStateStoreTests : IDisposable
     [Fact]
     public void Constructor_ThrowsArgumentNullException_ForNullPaths()
     {
-        FluentActions.Invoking(() => new FileFirstRunStateStore(null!, _workloadPaths)).Should().ThrowExactly<ArgumentNullException>();
+        FluentActions.Invoking(() => new FileFirstRunStateStore(null!, _workloadPaths, new SystemFileSystem()))
+            .Should().ThrowExactly<ArgumentNullException>();
     }
 
     [Fact]
     public void Constructor_ThrowsArgumentNullException_ForNullWorkloadPaths()
     {
-        FluentActions.Invoking(() => new FileFirstRunStateStore(new CliConfigurationPathsOptions(_tempHome), null!)).Should().ThrowExactly<ArgumentNullException>();
+        FluentActions.Invoking(() => new FileFirstRunStateStore(
+            new CliConfigurationPathsOptions(_tempHome), null!, new SystemFileSystem()))
+            .Should().ThrowExactly<ArgumentNullException>();
     }
 
     private void WriteEmptyWorkloadRegistry()

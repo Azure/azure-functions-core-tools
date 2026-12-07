@@ -10,6 +10,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -71,6 +72,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     private readonly IFunctionsProjectResolver _projectResolver;
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IProjectStackConfiguration _configuration;
+    private readonly IFileSystem _fileSystem;
 
     internal bool JsonResultWritten { get; private set; }
 
@@ -80,13 +82,15 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         IInteractionService interaction,
         IFunctionsProjectResolver projectResolver,
         ITemplaterFactory templaterFactory,
-        IProjectStackConfiguration configuration)
+        IProjectStackConfiguration configuration,
+        IFileSystem fileSystem)
         : base("new", "Create a new function from a template.", addTemplateNameArgument: false)
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _projectResolver = projectResolver ?? throw new ArgumentNullException(nameof(projectResolver));
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
         Arguments.Add(TemplateArgument);
         Options.Add(NameOption);
@@ -142,7 +146,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
-        if (!File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Info)))
+        if (!_fileSystem.GetFile(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Info)).Exists)
         {
             WriteError(
                 $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "

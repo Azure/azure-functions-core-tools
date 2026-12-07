@@ -71,8 +71,9 @@ internal static class CliHostFactory
             builder.Services.AddSingleton(interrupts);
         }
 
-        var workingDirectory = new DirectoryInfo(Environment.CurrentDirectory);
-        var localSettingsProvider = new LocalSettingsProvider();
+        IFileSystem fileSystem = new SystemFileSystem();
+        var workingDirectory = new DirectoryInfo(fileSystem.CurrentDirectory.FullName);
+        var localSettingsProvider = new LocalSettingsProvider(fileSystem);
         var configurationPaths = new CliConfigurationPathsOptions();
         CliConfigurationProvider configurationProvider = new(localSettingsProvider, configurationPaths);
         builder.Services.AddSingleton(localSettingsProvider);
@@ -100,7 +101,8 @@ internal static class CliHostFactory
         }
 
         builder.Services.AddSingleton<IProcessEnvironment, ProcessEnvironment>();
-        builder.Services.AddSingleton<IFileSystem>(new SystemFileSystem());
+        builder.Services.AddSingleton<IFileSystem>(fileSystem);
+        builder.Services.AddSingleton<VersionChecker>();
         builder.Services.AddSingleton<IProjectStackConfiguration, ProjectStackConfiguration>();
         builder.Services.AddSingleton<IInstallationMetadataReader, InstallationMetadataReader>();
         builder.Services.AddSingleton<FuncAliasNudge>();

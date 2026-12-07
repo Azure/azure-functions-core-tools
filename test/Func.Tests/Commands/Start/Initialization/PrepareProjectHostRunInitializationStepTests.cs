@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
@@ -386,7 +387,8 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     {
         string path = Path.Combine(_projectDir, CliConfigurationNames.LocalSettingsFileName);
         File.WriteAllText(path, JsonSerializer.Serialize(new { IsEncrypted = true, Values = values }));
-        LocalSettingsSnapshot snapshot = new LocalSettingsProvider().Get(new DirectoryInfo(_projectDir));
+        LocalSettingsSnapshot snapshot = new LocalSettingsProvider(new SystemFileSystem())
+            .Get(new DirectoryInfo(_projectDir));
         _localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(snapshot);
         return path;
     }

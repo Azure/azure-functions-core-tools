@@ -4,10 +4,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Configuration;
 
-internal sealed class LocalSettingsProvider : ILocalSettingsProvider
+internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSettingsProvider
 {
     private static readonly JsonDocumentOptions _documentOptions = new()
     {
@@ -16,26 +17,36 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
     };
 
     private readonly ConcurrentDictionary<string, LocalSettingsSnapshot> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public LocalSettingsSnapshot Get(DirectoryInfo projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
 
         string key = Path.GetFullPath(projectDirectory.FullName);
-        return _cache.GetOrAdd(key, static (_, directory) => ReadCore(directory), projectDirectory);
+        return _cache.GetOrAdd(
+            key,
+            static (_, state) => ReadCore(state.FileSystem, state.Directory),
+            (FileSystem: _fileSystem, Directory: projectDirectory));
     }
 
-    private static LocalSettingsSnapshot ReadCore(DirectoryInfo projectDirectory)
+    private static LocalSettingsSnapshot ReadCore(IFileSystem fileSystem, DirectoryInfo projectDirectory)
     {
-        string path = Path.Combine(projectDirectory.FullName, CliConfigurationNames.LocalSettingsFileName);
-        if (!File.Exists(path))
+        IFile file = fileSystem.GetDirectory(projectDirectory.FullName)
+            .GetFile(CliConfigurationNames.LocalSettingsFileName);
+        if (!file.Exists)
         {
             return LocalSettingsSnapshot.Empty;
         }
 
         try
         {
-            using FileStream stream = File.OpenRead(path);
+            using Stream stream = file.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read,
+            });
             using var document = JsonDocument.Parse(stream, _documentOptions);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {

@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Commands.Start.Azurite;
 
@@ -14,7 +15,7 @@ public class AzuriteManagedPathsProviderTests
         using var temp = new TempDirectory();
         var configurationPaths = new CliConfigurationPathsOptions(temp.Path);
 
-        var provider = new AzuriteManagedPathsProvider(configurationPaths);
+        var provider = new AzuriteManagedPathsProvider(configurationPaths, new SystemFileSystem());
         AzuriteManagedPaths paths = provider.GetPaths();
 
         string expectedRoot = Path.Combine(configurationPaths.Home, "azurite");
@@ -28,7 +29,7 @@ public class AzuriteManagedPathsProviderTests
         using var temp = new TempDirectory();
         var configurationPaths = new CliConfigurationPathsOptions(temp.Path);
 
-        var provider = new AzuriteManagedPathsProvider(configurationPaths);
+        var provider = new AzuriteManagedPathsProvider(configurationPaths, new SystemFileSystem());
         AzuriteManagedPaths paths = provider.GetPaths();
 
         Directory.Exists(paths.DataDirectory).Should().BeFalse();
@@ -41,7 +42,7 @@ public class AzuriteManagedPathsProviderTests
         using var temp = new TempDirectory();
         var configurationPaths = new CliConfigurationPathsOptions(temp.Path);
 
-        var provider = new AzuriteManagedPathsProvider(configurationPaths);
+        var provider = new AzuriteManagedPathsProvider(configurationPaths, new SystemFileSystem());
         AzuriteManagedPaths paths = provider.GetPaths();
 
         await provider.EnsureCreatedAsync(paths, CancellationToken.None);
@@ -53,6 +54,7 @@ public class AzuriteManagedPathsProviderTests
     [Fact]
     public void Constructor_NullConfigurationPaths_Throws()
     {
-        FluentActions.Invoking(() => new AzuriteManagedPathsProvider(null!)).Should().ThrowExactly<ArgumentNullException>();
+        FluentActions.Invoking(() => new AzuriteManagedPathsProvider(null!, new SystemFileSystem()))
+            .Should().ThrowExactly<ArgumentNullException>();
     }
 }

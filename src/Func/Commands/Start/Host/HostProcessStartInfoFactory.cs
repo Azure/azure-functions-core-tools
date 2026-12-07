@@ -5,11 +5,13 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Commands.Start.Host;
 
-internal sealed class HostProcessStartInfoFactory
+internal sealed class HostProcessStartInfoFactory(IFileSystem fileSystem)
 {
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     public const int DefaultPort = 7071;
     public const string ExecutableBaseName = "Azure.Functions.Cli.Workloads.Host";
     public const string ScriptRootEnvironmentVariable = "AzureWebJobsScriptRoot";
@@ -23,7 +25,7 @@ internal sealed class HostProcessStartInfoFactory
         ArgumentNullException.ThrowIfNull(context);
 
         string executablePath = ResolveExecutablePath(context.HostWorkload.ContentRoot);
-        if (!File.Exists(executablePath))
+        if (!_fileSystem.GetFile(executablePath).Exists)
         {
             throw new GracefulException(
                 $"Host workload executable was not found at '{executablePath}'. Run 'func workload install host --force' to repair the install.",

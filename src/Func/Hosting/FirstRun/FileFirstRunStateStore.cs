@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Hosting.FirstRun;
@@ -24,14 +25,16 @@ namespace Azure.Functions.Cli.Hosting.FirstRun;
 /// </remarks>
 internal sealed class FileFirstRunStateStore(
     CliConfigurationPathsOptions paths,
-    IWorkloadPaths workloadPaths) : IFirstRunStateStore
+    IWorkloadPaths workloadPaths,
+    IFileSystem fileSystem) : IFirstRunStateStore
 {
     internal const string MarkerFileName = ".first-run-complete";
 
     private readonly CliConfigurationPathsOptions _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IWorkloadPaths _workloadPaths = workloadPaths ?? throw new ArgumentNullException(nameof(workloadPaths));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
-    private string MarkerPath => Path.Combine(_paths.Home, MarkerFileName);
+    private IFile MarkerFile => _fileSystem.GetDirectory(_paths.Home).GetFile(MarkerFileName);
 
     public Task<bool> IsFirstRunAsync(CancellationToken cancellationToken = default)
         => Task.FromResult(GetStateCore() == FirstRunState.NeverPrompted);
@@ -45,20 +48,20 @@ internal sealed class FileFirstRunStateStore(
         // workload registry exists if and only if SaveWorkloadAsync has
         // run at least once, which is the signal we actually care about
         // (an established user, marker or not).
-        bool hasWorkloads = File.Exists(_workloadPaths.WorkloadRegistryPath);
+        bool hasWorkloads = _fileSystem.GetFile(_workloadPaths.WorkloadRegistryPath).Exists;
         if (hasWorkloads)
         {
             return FirstRunState.WorkloadsInstalled;
         }
 
-        return File.Exists(MarkerPath) ? FirstRunState.MarkerWithoutWorkloads : FirstRunState.NeverPrompted;
+        return MarkerFile.Exists ? FirstRunState.MarkerWithoutWorkloads : FirstRunState.NeverPrompted;
     }
 
     public async Task MarkCompleteAsync(CancellationToken cancellationToken)
     {
-        Directory.CreateDirectory(_paths.Home);
+        _fileSystem.GetDirectory(_paths.Home).Create();
 
         // Touch the marker. Content is informational only; presence is the signal.
-        await File.WriteAllTextAsync(MarkerPath, DateTimeOffset.UtcNow.ToString("O"), cancellationToken);
+        await MarkerFile.WriteAllTextAsync(DateTimeOffset.UtcNow.ToString("O"), cancellationToken);
     }
 }

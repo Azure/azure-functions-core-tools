@@ -95,7 +95,7 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
             && !TemplatesListCommand.ShouldSuppressAdvisories(commandParseResult);
         if (allowAdvisories)
         {
-            versionCheckTask = VersionChecker.CheckForUpdateAsync(cts.Token);
+            versionCheckTask = host.Services.GetRequiredService<VersionChecker>().CheckForUpdateAsync(cts.Token);
         }
 
         activity?.SetCommandName(commandName);
