@@ -70,7 +70,11 @@ internal sealed partial class SystemFileSystem
             File.ReadAllTextAsync(FullName, cancellationToken);
 
         /// <inheritdoc />
-        public async Task WriteAllTextAsync(string contents, CancellationToken cancellationToken)
+        public Task WriteAllTextAsync(string contents, CancellationToken cancellationToken) =>
+            WriteAllTextAsync(contents, overwrite: true, cancellationToken);
+
+        /// <inheritdoc />
+        public async Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(contents);
 
@@ -79,12 +83,12 @@ internal sealed partial class SystemFileSystem
             try
             {
                 await File.WriteAllTextAsync(tempPath, contents, cancellationToken);
-                if (!OperatingSystem.IsWindows() && File.Exists(FullName))
+                if (overwrite && !OperatingSystem.IsWindows() && File.Exists(FullName))
                 {
                     File.SetUnixFileMode(tempPath, File.GetUnixFileMode(FullName));
                 }
 
-                File.Move(tempPath, FullName, overwrite: true);
+                File.Move(tempPath, FullName, overwrite);
             }
             catch
             {

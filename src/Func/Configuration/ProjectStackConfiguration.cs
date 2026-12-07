@@ -57,20 +57,14 @@ internal sealed class ProjectStackConfiguration(IO.IFileSystem fileSystem, ILoca
 
         JsonObject root = new() { [CliConfigurationNames.StackSectionName] = section };
 
-        // Never replace a config created by another invocation after our initial read.
-        string staging = $"{path}.{Guid.NewGuid():N}";
         try
         {
-            await _fileSystem.GetFile(staging).EnsureDirectory().WriteAllTextAsync(root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
-            _fileSystem.GetFile(staging).MoveTo(path);
+            await _fileSystem.GetFile(path).EnsureDirectory().WriteAllTextAsync(
+                root.ToJsonString(_jsonOptions) + Environment.NewLine, overwrite: false, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new ProjectStackConfigurationException($"Could not create '{path}': {ex.Message}", ex);
-        }
-        finally
-        {
-            _fileSystem.GetFile(staging).Delete();
         }
     }
 

@@ -194,6 +194,20 @@ public sealed class SystemFileSystemTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteAllTextAsync_WithoutOverwrite_CreatesFileAndPreservesExistingContent()
+    {
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "a.txt"));
+
+        await file.WriteAllTextAsync("first", overwrite: false, TestContext.Current.CancellationToken);
+
+        File.ReadAllText(file.FullName).Should().Be("first");
+        await Assert.ThrowsAsync<IOException>(
+            () => file.WriteAllTextAsync("second", overwrite: false, TestContext.Current.CancellationToken));
+        File.ReadAllText(file.FullName).Should().Be("first");
+        Directory.GetFiles(_root.FullName).Should().Equal(file.FullName);
+    }
+
+    [Fact]
     public async Task WriteAllTextAsync_MissingDirectory_ThrowsWithoutCreatingIt()
     {
         IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "missing", "a.txt"));

@@ -26,7 +26,9 @@ public interface IFile : IFileSystemEntry
     /// <param name="overwrite">Whether to replace an existing file.</param>
     /// <returns>A writable stream.</returns>
     /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
-    /// <exception cref="IOException">The file exists and <paramref name="overwrite"/> is <see langword="false"/>.</exception>
+    /// <exception cref="IOException">
+    /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
+    /// </exception>
     public Stream Create(bool overwrite = true);
 
     /// <summary>
@@ -62,6 +64,20 @@ public interface IFile : IFileSystemEntry
     /// <returns>A task that completes when the file is written.</returns>
     /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
     public Task WriteAllTextAsync(string contents, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Atomically writes <paramref name="contents"/> to the file, replacing an existing file only when
+    /// <paramref name="overwrite"/> is <see langword="true"/>.
+    /// </summary>
+    /// <param name="contents">The text to write.</param>
+    /// <param name="overwrite">Whether to replace an existing file.</param>
+    /// <param name="cancellationToken">A token to observe while writing.</param>
+    /// <returns>A task that completes when the file is written.</returns>
+    /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
+    /// <exception cref="IOException">
+    /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
+    /// </exception>
+    public Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken);
 
     /// <summary>
     /// Copies the file to <paramref name="destinationPath"/>.

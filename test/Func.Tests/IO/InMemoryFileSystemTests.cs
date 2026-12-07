@@ -33,6 +33,21 @@ public sealed class InMemoryFileSystemTests
     }
 
     [Fact]
+    public async Task WriteAllTextAsync_WithoutOverwrite_PreservesExistingContent()
+    {
+        InMemoryFileSystem fileSystem = new();
+        IFile file = fileSystem.GetFile(Path.Combine("data", "content.txt")).EnsureDirectory();
+
+        await file.WriteAllTextAsync("first", overwrite: false, TestContext.Current.CancellationToken);
+
+        (await file.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be("first");
+        await Assert.ThrowsAsync<IOException>(
+            () => file.WriteAllTextAsync("second", overwrite: false, TestContext.Current.CancellationToken));
+        (await file.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be("first");
+        fileSystem.AllFiles.Should().Equal(file.FullName);
+    }
+
+    [Fact]
     public async Task Instances_IsolateFilesWithoutWritingToDisk()
     {
         string path = Path.Combine(Path.GetTempPath(), $"func-in-memory-{Guid.NewGuid():N}", "content.txt");
