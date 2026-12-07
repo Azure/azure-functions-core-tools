@@ -176,6 +176,10 @@ Plain mode writes initialization status and streaming human-readable host
 output without full-screen input, mouse capture, or live redraws. Use it for
 CI, redirected output, normal shell scrollback, and text-oriented tooling.
 
+`[function discovered]` reports function metadata, not listener readiness.
+Check the following host errors and invocation results: a discovered function
+can still fail indexing or listener startup.
+
 ## `json`
 
 JSON mode emits newline-delimited JSON, with structured initialization records
