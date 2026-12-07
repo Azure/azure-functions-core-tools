@@ -3,7 +3,8 @@
 
 namespace Azure.Functions.Cli.Workloads.Python;
 
-internal sealed record PythonProjectAttributes(PythonPackageManager? PackageManager, bool IsUvWorkspaceMember)
+internal sealed record PythonProjectAttributes(
+    PythonPackageManager? PackageManager, bool IsUvWorkspaceMember, bool HasV2ProgrammingModel = false)
 {
     internal IEnumerable<KeyValuePair<string, string>> ToEnumerable()
     {
@@ -20,6 +21,11 @@ internal sealed record PythonProjectAttributes(PythonPackageManager? PackageMana
         if (IsUvWorkspaceMember)
         {
             yield return new("uvWorkspace", "member");
+        }
+
+        if (HasV2ProgrammingModel)
+        {
+            yield return new("programmingModel", "v2");
         }
     }
 }

@@ -1195,6 +1195,26 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Fact]
+    public async Task PrepareForHostRun_unreadable_programming_model_stops_before_preparation()
+    {
+        ProjectAttributeResolutionException failure = new("Cannot read the Python entry point.", new IOException());
+        PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
+        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException<PythonProjectAttributes>(failure));
+        PythonFunctionsProject project = CreatePreflightOnlyProject(_projectDir, stack);
+        FunctionsProjectHostRunContext context = CreateContext();
+
+        GracefulException error = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.InnerException.Should().BeSameAs(failure);
+        error.Message.Should().Be(failure.Message);
+        context.EnvironmentVariables.Keys.Should().Equal("FUNCTIONS_WORKER_RUNTIME");
+    }
+
+    [Fact]
     public async Task PrepareForHostRun_rejects_workspace_members_from_stack_attributes()
     {
         PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());

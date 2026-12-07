@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Workloads.Python;
@@ -33,7 +34,7 @@ internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonP
             {
                 attributes = await _stack.GetProjectAttributesAsync(new DirectoryInfo(directory), cancellationToken);
             }
-            catch (PythonManifestReadException ex)
+            catch (Exception ex) when (ex is PythonManifestReadException or ProjectAttributeResolutionException)
             {
                 context.Reporter.WriteLog(ex.Message, FunctionsReportSeverity.Error);
                 return false;

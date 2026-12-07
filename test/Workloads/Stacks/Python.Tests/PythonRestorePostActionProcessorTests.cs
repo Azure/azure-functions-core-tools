@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.PostActions;
 using NSubstitute;
 
@@ -171,6 +172,22 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
 
         success.Should().BeFalse();
         _reporter.Received().WriteLog(Arg.Is<string>(message => message.Contains("Restore access")), FunctionsReportSeverity.Error);
+        await _runner.DidNotReceiveWithAnyArgs().RunAsync(default!, default!, default!, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ReportsUnreadableProgrammingModelWithoutRunningUv()
+    {
+        File.WriteAllText(Path.Combine(_root, "pyproject.toml"), "[tool.uv]");
+        ProjectAttributeResolutionException failure = new("Cannot read the Python entry point.", new IOException());
+        PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
+        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException<PythonProjectAttributes>(failure));
+
+        bool success = await Processor(stack).ProcessAsync(Context(["pyproject.toml"]), TestContext.Current.CancellationToken);
+
+        success.Should().BeFalse();
+        _reporter.Received().WriteLog("Cannot read the Python entry point.", FunctionsReportSeverity.Error);
         await _runner.DidNotReceiveWithAnyArgs().RunAsync(default!, default!, default!, TestContext.Current.CancellationToken);
     }
 

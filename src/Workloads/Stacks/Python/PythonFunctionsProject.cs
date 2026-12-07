@@ -121,6 +121,10 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         {
             throw new GracefulException(ex.Message, ex.InnerException, isUserError: true);
         }
+        catch (ProjectAttributeResolutionException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
 
         cancellationToken.ThrowIfCancellationRequested();
         if (attributes.IsUvWorkspaceMember)

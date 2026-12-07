@@ -30,6 +30,7 @@ internal class PythonProjectStack(StackDescriptor descriptor, PythonPackageManag
     /// Detects the current Python project attributes without supplying creation defaults.
     /// </summary>
     /// <exception cref="PythonManifestReadException">A project or required ancestor manifest could not be read.</exception>
+    /// <exception cref="ProjectAttributeResolutionException">Programming-model evidence could not be read.</exception>
     internal virtual ValueTask<PythonProjectAttributes> GetProjectAttributesAsync(
         DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
     {
@@ -37,9 +38,64 @@ internal class PythonProjectStack(StackDescriptor descriptor, PythonPackageManag
         cancellationToken.ThrowIfCancellationRequested();
 
         (PythonPackageManager? manager, bool workspaceMember) = _detector.Inspect(projectDirectory);
-        cancellationToken.ThrowIfCancellationRequested();
+        bool hasV2ProgrammingModel;
+        try
+        {
+            hasV2ProgrammingModel = HasV2EntryPoint(projectDirectory, cancellationToken);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // A missing entry point or project directory cannot establish the programming model.
+            hasV2ProgrammingModel = false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ProjectAttributeResolutionException(
+                $"Couldn't read Python project attributes in '{projectDirectory.FullName}': {ex.Message}", ex);
+        }
 
-        return new(new PythonProjectAttributes(manager, workspaceMember));
+        cancellationToken.ThrowIfCancellationRequested();
+        return new(new PythonProjectAttributes(manager, workspaceMember, hasV2ProgrammingModel));
+    }
+
+    internal virtual bool HasV2EntryPoint(DirectoryInfo directory, CancellationToken cancellationToken)
+    {
+        string entryPoint = Path.Combine(directory.FullName, "function_app.py");
+        if ((File.GetAttributes(entryPoint) & FileAttributes.ReparsePoint) != 0)
+        {
+            return false;
+        }
+
+        using FileStream stream = File.OpenRead(entryPoint);
+        if (HasLegacyFunction(directory))
+        {
+            return false;
+        }
+
+        foreach (DirectoryInfo child in directory.EnumerateDirectories())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if ((child.Attributes & FileAttributes.ReparsePoint) == 0 && HasLegacyFunction(child))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private bool HasLegacyFunction(DirectoryInfo directory)
+    {
+        try
+        {
+            // File.Exists hides access errors, which must not be mistaken for absent v1 metadata.
+            _ = File.GetAttributes(Path.Combine(directory.FullName, "function.json"));
+            return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
     }
 
     public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)

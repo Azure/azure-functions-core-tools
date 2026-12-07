@@ -221,7 +221,8 @@ a conflicting dependency. An unreadable or malformed `package.json` fails detect
 manual dependency change is reflected on the next template run.
 
 The Python stack detects `packageManager` as `pip` or `uv` from project manifests and lock files.
-It also reports `uvWorkspace` as `member` for a non-root uv workspace app.
+It also reports `uvWorkspace` as `member` for a non-root uv workspace app and `programmingModel`
+as `v2` when an unambiguous v2 entry point is present.
 Empty or nonexistent directories return no attributes. Python host preparation and template restore
 use this same detection method. The Python project template selects the detected manager unless
 `--package-manager` is supplied; template creation and host preparation default to pip when no manager is established.
