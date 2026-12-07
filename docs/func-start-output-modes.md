@@ -3,6 +3,18 @@
 `func run` (also available as `func start`) renders the same host event stream
 as `compact`, `plain`, or `json`.
 
+## Storage guidance
+
+If no `AzureWebJobsStorage` connection string is set, initialization displays
+storage guidance without blocking the host. The guidance is skipped if any
+`AzureWebJobsStorage__*` setting is present in the environment or local settings,
+because identity-based storage may be configured.
+Timer, Blob and Queue triggers require reachable storage.
+Configure `AzureWebJobsStorage` in `local.settings.json` or the environment
+for Azurite or Azure Storage. `--no-azurite` disables automatic emulator
+startup, not storage requirements. File-based host secrets do not provide
+storage for triggers.
+
 ## Choosing a mode
 
 ```powershell

@@ -7,7 +7,7 @@ using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Azurite.Processes;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Commands.Start.Azurite.Orchestration;
@@ -24,6 +24,7 @@ public class ManagedAzuriteOrchestratorTests
     private readonly IAzuriteLauncher _launcher = Substitute.For<IAzuriteLauncher>();
     private readonly IAzuriteManagedPathsProvider _paths = Substitute.For<IAzuriteManagedPathsProvider>();
     private readonly IListeningProcessInspector _inspector = Substitute.For<IListeningProcessInspector>();
+    private readonly ILogger<ManagedAzuriteOrchestrator> _logger = Substitute.For<ILogger<ManagedAzuriteOrchestrator>>();
     private readonly string _expectedDataDir = Path.Combine(Path.GetTempPath(), "azurite-data");
 
     public ManagedAzuriteOrchestratorTests()
@@ -38,7 +39,7 @@ public class ManagedAzuriteOrchestratorTests
 
     private ManagedAzuriteOrchestrator CreateSut() => new(
         _classifier, _probe, _locator, _dockerProbe, _launcher, _paths, _inspector,
-        NullLogger<ManagedAzuriteOrchestrator>.Instance);
+        _logger);
 
     private static ManagedAzuriteRequest Request(bool disabled = false, TimeSpan? timeout = null) =>
         new(Conn, ProjectRoot, disabled, timeout ?? TimeSpan.FromSeconds(5));
@@ -82,7 +83,8 @@ public class ManagedAzuriteOrchestratorTests
 
         ManagedAzuriteResult result = await sut.EnsureReadyAsync(Request(disabled: true), progress: null, CancellationToken.None);
 
-        result.Should().BeOfType<ManagedAzuriteResult.Disabled>();
+        result.Should().BeOfType<ManagedAzuriteResult.Disabled>().Which.Reason.Should().Be("--no-azurite was specified.");
+        _classifier.DidNotReceive().Classify(Arg.Any<string?>());
         await _probe.DidNotReceive().ProbeAsync(Arg.Any<AzuriteEndpointTuple>(), Arg.Any<CancellationToken>());
         await _locator.DidNotReceive().FindAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
         await _launcher.DidNotReceive().StartAsync(Arg.Any<AzuriteLaunchRequest>(), Arg.Any<CancellationToken>());
@@ -99,6 +101,39 @@ public class ManagedAzuriteOrchestratorTests
         await _probe.DidNotReceive().ProbeAsync(Arg.Any<AzuriteEndpointTuple>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    [InlineData("", false)]
+    [InlineData("", true)]
+    [InlineData(" ", false)]
+    [InlineData(" ", true)]
+    public async Task MissingStorage_ReturnsGuidanceWithoutLaunchingOrBlockingTheHost(string? connection, bool disabled)
+    {
+        _classifier.Classify(connection).Returns(AzureWebJobsStorageReference.NotLocal("No connection string."));
+        ManagedAzuriteRequest request = new(connection, ProjectRoot, disabled, TimeSpan.FromSeconds(5));
+
+        ManagedAzuriteResult result = await CreateSut().EnsureReadyAsync(request, progress: null, TestContext.Current.CancellationToken);
+
+        ManagedAzuriteResult.Disabled skipped = result.Should().BeOfType<ManagedAzuriteResult.Disabled>().Subject;
+        skipped.Reason.Should().ContainAll(
+            "AzureWebJobsStorage", "local.settings.json", "Timer", "Blob", "Queue", "--no-azurite", "file secrets",
+            "identity-based settings may still be configured");
+        if (disabled)
+        {
+            skipped.Reason.Should().StartWith("--no-azurite was specified. ");
+            _logger.ReceivedCalls().Should().ContainSingle(call =>
+                call.GetMethodInfo().Name == nameof(ILogger.Log)
+                && Equals(call.GetArguments()[0], LogLevel.Information)
+                && Convert.ToString(call.GetArguments()[2]) == "Managed Azurite disabled via --no-azurite.");
+        }
+
+        _classifier.DidNotReceive().Classify(Arg.Any<string?>());
+        await _probe.DidNotReceive().ProbeAsync(Arg.Any<AzuriteEndpointTuple>(), Arg.Any<CancellationToken>());
+        await _locator.DidNotReceive().FindAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _launcher.DidNotReceive().StartAsync(Arg.Any<AzuriteLaunchRequest>(), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task UserConfigured_AndProbeReady_ReturnsUserManaged()
     {
@@ -108,6 +143,33 @@ public class ManagedAzuriteOrchestratorTests
         ManagedAzuriteResult result = await CreateSut().EnsureReadyAsync(Request(), progress: null, CancellationToken.None);
 
         result.Should().BeOfType<ManagedAzuriteResult.UserManaged>();
+        await _launcher.DidNotReceive().StartAsync(Arg.Any<AzuriteLaunchRequest>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MissingStorage_WithIdentitySettings_DoesNotShowGuidance(bool disabled)
+    {
+        _classifier.Classify(null).Returns(AzureWebJobsStorageReference.NotLocal("No connection string."));
+        ManagedAzuriteRequest request = new(null, ProjectRoot, disabled, TimeSpan.FromSeconds(5))
+        {
+            HasIdentityBasedStorageSettings = true,
+        };
+
+        ManagedAzuriteResult result = await CreateSut().EnsureReadyAsync(request, progress: null, TestContext.Current.CancellationToken);
+
+        string expectedReason = disabled ? "--no-azurite was specified." : "No connection string.";
+        result.Should().BeOfType<ManagedAzuriteResult.Disabled>().Which.Reason.Should().Be(expectedReason);
+        if (disabled)
+        {
+            _logger.ReceivedCalls().Should().ContainSingle(call =>
+                call.GetMethodInfo().Name == nameof(ILogger.Log)
+                && Equals(call.GetArguments()[0], LogLevel.Information)
+                && Convert.ToString(call.GetArguments()[2]) == "Managed Azurite disabled via --no-azurite.");
+        }
+
+        await _probe.DidNotReceive().ProbeAsync(Arg.Any<AzuriteEndpointTuple>(), Arg.Any<CancellationToken>());
         await _launcher.DidNotReceive().StartAsync(Arg.Any<AzuriteLaunchRequest>(), Arg.Any<CancellationToken>());
     }
 
