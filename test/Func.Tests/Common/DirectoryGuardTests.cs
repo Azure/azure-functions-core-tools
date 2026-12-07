@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Common;
 
@@ -26,7 +27,7 @@ public class DirectoryGuardTests : IDisposable
     [Fact]
     public void HasNonGitContent_EmptyDirectory_ReturnsFalse()
     {
-        bool result = DirectoryGuard.HasNonGitContent(new DirectoryInfo(_tempDir));
+        bool result = DirectoryGuard.HasNonGitContent(new SystemFileSystem().GetDirectory(_tempDir));
 
         result.Should().BeFalse();
     }
@@ -36,7 +37,7 @@ public class DirectoryGuardTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, ".git"));
 
-        bool result = DirectoryGuard.HasNonGitContent(new DirectoryInfo(_tempDir));
+        bool result = DirectoryGuard.HasNonGitContent(new SystemFileSystem().GetDirectory(_tempDir));
 
         result.Should().BeFalse();
     }
@@ -46,7 +47,7 @@ public class DirectoryGuardTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_tempDir, "README.md"), "hello");
 
-        bool result = DirectoryGuard.HasNonGitContent(new DirectoryInfo(_tempDir));
+        bool result = DirectoryGuard.HasNonGitContent(new SystemFileSystem().GetDirectory(_tempDir));
 
         result.Should().BeTrue();
     }
@@ -56,7 +57,7 @@ public class DirectoryGuardTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, "src"));
 
-        bool result = DirectoryGuard.HasNonGitContent(new DirectoryInfo(_tempDir));
+        bool result = DirectoryGuard.HasNonGitContent(new SystemFileSystem().GetDirectory(_tempDir));
 
         result.Should().BeTrue();
     }
@@ -82,7 +83,7 @@ public class DirectoryGuardTests : IDisposable
         File.WriteAllText(gitContentPath, gitContent);
 
         // Act
-        DirectoryGuard.ClearExceptGit(new DirectoryInfo(_tempDir));
+        DirectoryGuard.ClearExceptGit(new SystemFileSystem().GetDirectory(_tempDir));
 
         // Assert
         File.ReadAllText(gitContentPath).Should().Be(gitContent);
@@ -99,7 +100,7 @@ public class DirectoryGuardTests : IDisposable
         File.WriteAllText(filePath, "content");
         File.SetAttributes(filePath, FileAttributes.ReadOnly);
 
-        DirectoryGuard.ClearExceptGit(new DirectoryInfo(_tempDir));
+        DirectoryGuard.ClearExceptGit(new SystemFileSystem().GetDirectory(_tempDir));
 
         File.Exists(filePath).Should().BeFalse();
     }

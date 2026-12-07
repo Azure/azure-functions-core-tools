@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Projects;
 
@@ -11,7 +11,7 @@ namespace Azure.Functions.Cli.Commands.Start.Initialization;
 /// Immutable command options that control <c>func start</c> initialization.
 /// </summary>
 internal sealed record StartCommandOptions(
-    WorkingDirectory WorkingDirectory,
+    CommandDirectory WorkingDirectory,
     int? Port,
     IReadOnlyList<string> Cors,
     bool CorsCredentials,

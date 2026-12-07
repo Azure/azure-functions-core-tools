@@ -19,7 +19,7 @@ internal sealed class PowerShellProjectFactory(PowerShellProjectStack stack) : I
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = context.WorkingDirectory.Info;
+        DirectoryInfo workingDirectory = new(context.WorkingDirectory.FullName);
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));

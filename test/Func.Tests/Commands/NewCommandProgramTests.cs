@@ -117,7 +117,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
             DirectoryInfo project = root.CreateSubdirectory("project");
             project.CreateSubdirectory(".func");
-            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
+            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(
+                new SystemFileSystem().GetDirectory(project.FullName)), DotNetConfig, token);
             await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
             Directory.CreateDirectory(paths.Home);
             await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
@@ -177,7 +178,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 document.RootElement.GetProperty("error").GetString().Should().Contain(expectedError);
                 File.Exists(Path.Combine(project.FullName, "Orders.cs")).Should().BeFalse();
                 Directory.EnumerateFiles(project.FullName, "*", SearchOption.AllDirectories).Should().HaveCount(2);
-                File.ReadAllText(CliConfigurationPathsOptions.GetProjectConfigPath(project)).Should().Be(DotNetConfig);
+                File.ReadAllText(CliConfigurationPathsOptions.GetProjectConfigPath(
+                    new SystemFileSystem().GetDirectory(project.FullName))).Should().Be(DotNetConfig);
             }
         }
         finally
@@ -203,7 +205,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
             DirectoryInfo project = root.CreateSubdirectory("project");
             project.CreateSubdirectory(".func");
-            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
+            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(
+                new SystemFileSystem().GetDirectory(project.FullName)), DotNetConfig, token);
             await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
             Directory.CreateDirectory(paths.Home);
             await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
@@ -335,7 +338,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
             DirectoryInfo project = root.CreateSubdirectory("project");
             project.CreateSubdirectory(".func");
-            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
+            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(
+                new SystemFileSystem().GetDirectory(project.FullName)), DotNetConfig, token);
             await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
             Directory.CreateDirectory(paths.Home);
             await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);

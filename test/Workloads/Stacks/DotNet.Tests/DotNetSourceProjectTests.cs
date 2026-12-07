@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
@@ -450,7 +451,8 @@ public class DotNetSourceProjectTests : IDisposable
     }
 
     private DotNetSourceProject CreateProject(string projectFile)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), projectFile, _dotnetCli, DotNetWorkloadTests.Stack);
+        => new(new TestFileSystem().GetDirectory(_projectDir.FullName), projectFile, _dotnetCli,
+            DotNetWorkloadTests.Stack);
 
     private FunctionsProjectHostRunContext CreateHostRunContext(bool skipBuild = false, bool offline = false)
     {

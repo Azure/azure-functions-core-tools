@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
 using NuGet.Versioning;
 
@@ -27,26 +28,26 @@ internal sealed class ProfileShowCommand : FuncCliCommand
     private readonly IInteractionService _interaction;
     private readonly IProfileCatalog _catalog;
 
-    public ProfileShowCommand(IInteractionService interaction, IProfileCatalog catalog)
+    public ProfileShowCommand(IInteractionService interaction, IProfileCatalog catalog, IFileSystem fileSystem)
         : base("show", "Show details for an Azure Functions profile.")
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
 
         Arguments.Add(NameArgument);
-        AddPathArgument();
+        AddPathArgument(fileSystem);
         Options.Add(RawOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
+        IDirectory workingDirectory = parseResult.GetValue(PathArgument!)!.Directory;
         string name = parseResult.GetValue(NameArgument)!;
         bool raw = parseResult.GetValue(RawOption);
 
         try
         {
-            var sourceContext = new ProfileSourceContext(workingDirectory.Info);
+            var sourceContext = new ProfileSourceContext(workingDirectory);
             IReadOnlyList<ProfileSourceSnapshot> snapshots = await _catalog.LoadAsync(sourceContext, cancellationToken);
             if (raw)
             {

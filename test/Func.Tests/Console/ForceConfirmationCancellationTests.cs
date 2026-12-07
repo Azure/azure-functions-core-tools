@@ -35,7 +35,7 @@ public class ForceConfirmationCancellationTests
         var stack = Substitute.For<IProjectStack>();
         stack.Descriptor.Returns(new StackDescriptor("python", "python", "Python"));
         stack.SupportedLanguages.Returns([new LanguageDescriptor("python", "Python")]);
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>([]));
         stack.GetInitTemplateAsync(Arg.Any<ProjectInitContext>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
@@ -64,7 +64,7 @@ public class ForceConfirmationCancellationTests
         var bundles = Substitute.For<IInstalledBundleWorkloads>();
         bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
         var localSettings = Substitute.For<ILocalSettingsProvider>();
-        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         InitCommand command = new(
             interaction,
             Substitute.For<IWorkloadHintRenderer>(),
@@ -74,7 +74,8 @@ public class ForceConfirmationCancellationTests
             new InstalledBundleScanner(bundles),
             new InstalledProjectStackCatalog([stack]),
             TemplateFixtures.CreateTemplaterFactory(home),
-            [stack]);
+            [stack],
+            new CliIO.SystemFileSystem());
         ParseResult parsed = command.Parse(["--output", directory, "--stack", "python", "--language", "python", "--force"]);
 
         await FluentActions.Awaiting(() => parsed.InvokeAsync(

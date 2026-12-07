@@ -219,7 +219,8 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
 
     private Templater CreateTemplater(string? stack, IReadOnlyDictionary<string, string>? attributes = null)
     {
-        var directory = WorkingDirectory.FromExplicit(Path.Combine(_root.FullName, "project"));
+        var directory = new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(
+            Path.Combine(_root.FullName, "project"));
         TemplateEngineProjectContext? project = stack is null ? null : new(directory, stack, attributes: attributes);
         return _services.GetRequiredService<ITemplaterFactory>().Create(new(directory, project));
     }

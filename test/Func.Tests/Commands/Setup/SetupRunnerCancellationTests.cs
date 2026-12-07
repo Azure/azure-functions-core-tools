@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
 using NSubstitute;
 using NuGet.Versioning;
@@ -52,7 +53,7 @@ public sealed class SetupRunnerCancellationTests
                 "profile" => new ProfileConfigurationException("invalid profile"),
                 _ => new ExtensionBundleConfigurationException("invalid bundle"),
             };
-            fixture.Plans.BuildDependencyPlanAsync(Arg.Any<DirectoryInfo>(), Arg.Any<SetupFeaturePlan>(),
+            fixture.Plans.BuildDependencyPlanAsync(Arg.Any<IDirectory>(), Arg.Any<SetupFeaturePlan>(),
                 Arg.Any<SetupProfileScope>(), cancellation.Token).Returns(Task.FromException<SetupDependencyPlan>(failure));
         }
 
@@ -201,7 +202,7 @@ public sealed class SetupRunnerCancellationTests
             .Returns([new SetupProfileScope(profile)]);
         var reader = Substitute.For<IHostJsonBundleSectionReader>();
         TaskCompletionSource<HostJsonBundleSection?> read = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        reader.ReadAsync(Arg.Any<DirectoryInfo>(), cancellation.Token).Returns(read.Task);
+        reader.ReadAsync(Arg.Any<IDirectory>(), cancellation.Token).Returns(read.Task);
         SetupDependencyPlanBuilder planner = new(reader);
         Task<SetupRunResult> run = fixture.Runner(planner).RunAsync(Options(check, json), cancellation.Token);
         run.IsCompleted.Should().BeFalse();
@@ -251,7 +252,7 @@ public sealed class SetupRunnerCancellationTests
             SetupDependencyResult.Failed(SetupDependency.Runtime("node"), "first planning failure"),
             SetupDependencyResult.Failed(SetupDependency.Runtime("python"), "second planning failure"),
         ];
-        fixture.Plans.BuildDependencyPlanAsync(Arg.Any<DirectoryInfo>(), Arg.Any<SetupFeaturePlan>(),
+        fixture.Plans.BuildDependencyPlanAsync(Arg.Any<IDirectory>(), Arg.Any<SetupFeaturePlan>(),
             Arg.Any<SetupProfileScope>(), cancellation.Token).Returns(new SetupDependencyPlan([SetupDependency.Host(null)], failures));
         fixture.Interaction.AfterEvent = item =>
         {
@@ -346,7 +347,7 @@ public sealed class SetupRunnerCancellationTests
             "profile" => new ProfileConfigurationException("invalid profile"),
             _ => new ExtensionBundleConfigurationException("invalid bundle"),
         };
-        fixture.Plans.BuildDependencyPlanAsync(Arg.Any<DirectoryInfo>(), Arg.Any<SetupFeaturePlan>(),
+        fixture.Plans.BuildDependencyPlanAsync(Arg.Any<IDirectory>(), Arg.Any<SetupFeaturePlan>(),
             Arg.Any<SetupProfileScope>(), cancellation.Token).Returns(_ =>
             {
                 if (cancel) cancellation.Cancel();
@@ -377,7 +378,8 @@ public sealed class SetupRunnerCancellationTests
     }
 
     private static SetupCommandOptions Options(bool check, bool json = true)
-        => new(new DirectoryInfo("setup-cancellation-tests"), ["host"], [], null, SetupInstallPolicy.IfNeeded,
+        => new(new SystemFileSystem().GetDirectory("setup-cancellation-tests"), ["host"], [], null,
+            SetupInstallPolicy.IfNeeded,
             false, true, true, check, json ? SetupOutputMode.Json : SetupOutputMode.Plain);
 
     private sealed class Fixture
@@ -395,7 +397,7 @@ public sealed class SetupRunnerCancellationTests
                 .Returns(new SetupFeaturePlan(["host"], [], [], false));
             Profiles.ResolveProfileScopesAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupRenderer>(), Arg.Any<CancellationToken>())
                 .Returns([SetupProfileScope.Unconstrained]);
-            Plans.BuildDependencyPlanAsync(Arg.Any<DirectoryInfo>(), Arg.Any<SetupFeaturePlan>(),
+            Plans.BuildDependencyPlanAsync(Arg.Any<IDirectory>(), Arg.Any<SetupFeaturePlan>(),
                 Arg.Any<SetupProfileScope>(), Arg.Any<CancellationToken>()).Returns(new SetupDependencyPlan([SetupDependency.Host(null)], []));
             Installer.EnsureDependencyAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupDependency>(), Arg.Any<CancellationToken>())
                 .Returns(call => SetupDependencyResult.Satisfied(call.Arg<SetupDependency>(), "host", "1.0.0", "Already installed."));

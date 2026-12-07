@@ -4,6 +4,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -15,7 +16,7 @@ namespace Azure.Functions.Cli.Workloads.Node;
 /// script (when defined) so the host can launch compiled output.
 /// </summary>
 internal sealed class NodeFunctionsProject(
-    WorkingDirectory workingDirectory,
+    IDirectory workingDirectory,
     NodeProjectStack stack,
     LanguageDescriptor language,
     INpmCliRunner npmCli)
@@ -26,7 +27,7 @@ internal sealed class NodeFunctionsProject(
 
     private readonly INpmCliRunner _npmCli = npmCli ?? throw new ArgumentNullException(nameof(npmCli));
 
-    public override WorkingDirectory WorkingDirectory { get; }
+    public override IDirectory WorkingDirectory { get; }
         = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
 
     public override IProjectStack Stack { get; } = stack ?? throw new ArgumentNullException(nameof(stack));
@@ -45,7 +46,7 @@ internal sealed class NodeFunctionsProject(
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string root = WorkingDirectory.Info.FullName;
+        string root = WorkingDirectory.FullName;
         string packageJsonPath = Path.Combine(root, PackageJsonFileName);
         if (!File.Exists(packageJsonPath))
         {

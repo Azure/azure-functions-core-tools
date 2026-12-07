@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Net;
 using Azure.Functions.Cli.Commands.Start.Host;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
@@ -250,7 +251,8 @@ public class HostProcessStartInfoFactoryTests : IDisposable
             CreateHostWorkload(),
             hostRunContext,
             new StartCommandOptions(
-                WorkingDirectory.FromExplicit(_startupDirectory.FullName),
+                CommandDirectory.FromExplicitPath(
+                    _startupDirectory.FullName, new Azure.Functions.Cli.IO.SystemFileSystem()),
                 port,
                 cors ?? [],
                 true,

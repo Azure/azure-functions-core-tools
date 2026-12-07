@@ -5,6 +5,7 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 
@@ -71,7 +72,7 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
     private readonly ISetupRunner _runner;
     private readonly WorkloadCatalogOptions _catalogOptions;
 
-    public SetupCommand(ISetupRunner runner, IOptions<WorkloadCatalogOptions> catalogOptions)
+    public SetupCommand(ISetupRunner runner, IOptions<WorkloadCatalogOptions> catalogOptions, IFileSystem fileSystem)
         : base(
             "setup",
             "Prepare local Azure Functions CLI dependencies. "
@@ -81,7 +82,7 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
         _runner = runner ?? throw new ArgumentNullException(nameof(runner));
         _catalogOptions = catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));
 
-        AddPathArgument();
+        AddPathArgument(fileSystem);
         Options.Add(FeaturesOption);
         Options.Add(ProfileOption);
         Options.Add(ProfilesOption);
@@ -110,15 +111,15 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
+        CommandDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
         if (!workingDirectory.Exists)
         {
-            string displayPath = workingDirectory.OriginalPath ?? workingDirectory.Info.FullName;
-            throw new GracefulException($"The specified path does not exist: '{displayPath}'", isUserError: true);
+            throw new GracefulException(
+                $"The specified path does not exist: '{workingDirectory.DisplayPath}'", isUserError: true);
         }
 
         SetupCommandOptions options = new(
-            workingDirectory.Info,
+            workingDirectory.Directory,
             SplitList(parseResult.GetValue(FeaturesOption)),
             SplitList(parseResult.GetValue(ProfileOption)).Concat(SplitList(parseResult.GetValue(ProfilesOption))).ToArray(),
             NullIfWhiteSpace(parseResult.GetValue(SourceOption)),

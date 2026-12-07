@@ -239,7 +239,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
             .Which.Identity.Should().Be($"Test.{version}");
     }
 
-    private TemplateEngineContext Context() => new(WorkingDirectory.FromExplicit(_root));
+    private TemplateEngineContext Context() => new(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root));
 
     private static ITemplaterFactory CreateFactory(string home)
     {

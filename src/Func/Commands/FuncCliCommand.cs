@@ -5,6 +5,7 @@ using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Invocation;
 using System.CommandLine.Parsing;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Commands;
@@ -15,7 +16,7 @@ namespace Azure.Functions.Cli.Commands;
 /// where the command IS the System.CommandLine Command (no separate definition + handler).
 ///
 /// Commands that operate on a project directory should call <see cref="AddPathArgument"/>
-/// in their constructor and read the resolved <c>WorkingDirectory</c> via
+/// in their constructor and read the resolved <c>CommandDirectory</c> via
 /// <c>parseResult.GetValue(PathArgument)</c>. The location must be threaded explicitly
 /// to the rest of the command — the process cwd is not mutated.
 /// </summary>
@@ -28,7 +29,7 @@ internal abstract class FuncCliCommand : Command
     /// directory. Created per command instance via <see cref="AddPathArgument"/>
     /// so each command owns its own argument graph (matching the broader
     /// instance-options pattern), and binds directly to
-    /// <see cref="Common.WorkingDirectory"/>; see <see cref="PathArgument"/>.
+    /// <see cref="CommandDirectory"/>; see <see cref="PathArgument"/>.
     /// </summary>
     public PathArgument? PathArgument { get; private set; }
 
@@ -138,9 +139,9 @@ internal abstract class FuncCliCommand : Command
     /// Adds the optional [path] argument to this command. Call from the constructor
     /// of commands that operate on a project directory.
     /// </summary>
-    protected void AddPathArgument()
+    protected void AddPathArgument(IFileSystem fileSystem)
     {
-        PathArgument = new PathArgument();
+        PathArgument = new PathArgument(fileSystem);
         Arguments.Add(PathArgument);
     }
 

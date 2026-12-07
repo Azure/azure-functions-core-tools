@@ -204,7 +204,7 @@ public class StartCommandTests : IDisposable
         worker.WorkerRuntime.Returns("fake");
         worker.WorkerConfigPath.Returns(Path.Combine(_tempDir, "worker.config.json"));
         ILocalSettingsProvider localSettings = Substitute.For<ILocalSettingsProvider>();
-        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
         var step = new PrepareProjectHostRunInitializationStep(localSettings, environment, _interaction);
         var state = new StartInitializationState { Project = project, Worker = worker };
@@ -224,7 +224,7 @@ public class StartCommandTests : IDisposable
     {
         public FunctionsProjectHostRunContext? Context { get; private set; }
 
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(directory);
 
         public override IProjectStack Stack => stack;
 
@@ -388,7 +388,7 @@ public class StartCommandTests : IDisposable
         _interaction.Lines.Where(line => line.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Equal(expectedWarnings);
         await _initializationRunner.Received(1).RunAsync(
             Arg.Is<StartInitializationContext>(context =>
-                context.Options.WorkingDirectory.Info.FullName == new DirectoryInfo(_tempDir).FullName
+                context.Options.WorkingDirectory.Directory.FullName == new DirectoryInfo(_tempDir).FullName
                 && context.ProfileName == "flex"
                 && context.CliVersion == "5.0.0-test"
                 && context.Options.OutputMode == OutputMode.Plain
@@ -766,7 +766,7 @@ public class StartCommandTests : IDisposable
     {
         project ??= new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
-            project.WorkingDirectory.Info,
+            new DirectoryInfo(project.WorkingDirectory.FullName),
             project.TestWorker,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
@@ -793,7 +793,8 @@ public class StartCommandTests : IDisposable
 
     private sealed class TestFunctionsProject : FunctionsProject
     {
-        private readonly WorkingDirectory _workingDirectory = WorkingDirectory.FromExplicit(Environment.CurrentDirectory);
+        private readonly IDirectory _workingDirectory =
+            new SystemFileSystem().GetDirectory(Environment.CurrentDirectory);
         private readonly FunctionsWorkerReference _workerReference = FunctionsWorkerReference.FromWorkload("dotnet-isolated");
 
         public List<FunctionsProjectHostRunCompletionContext> CompletionContexts { get; } = [];
@@ -802,7 +803,7 @@ public class StartCommandTests : IDisposable
 
         public IFunctionsWorker TestWorker { get; } = new TestFunctionsWorker();
 
-        public override WorkingDirectory WorkingDirectory => _workingDirectory;
+        public override IDirectory WorkingDirectory => _workingDirectory;
 
         public override IProjectStack Stack { get; } = new TestProjectStack("dotnet-isolated", ".NET");
 

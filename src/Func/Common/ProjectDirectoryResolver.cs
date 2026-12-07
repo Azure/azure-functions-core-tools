@@ -7,7 +7,7 @@ namespace Azure.Functions.Cli.Common;
 
 internal static class ProjectDirectoryResolver
 {
-    public static bool IsProjectDirectory(DirectoryInfo directory, IFileSystem fileSystem)
+    public static bool IsProjectDirectory(IDirectory directory, IFileSystem fileSystem)
     {
         ArgumentNullException.ThrowIfNull(directory);
         ArgumentNullException.ThrowIfNull(fileSystem);

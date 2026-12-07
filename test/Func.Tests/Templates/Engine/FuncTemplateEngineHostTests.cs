@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.TemplateEngine.Abstractions;
 using NSubstitute;
@@ -13,12 +14,13 @@ public class FuncTemplateEngineHostTests
     private const string BundleId = "Microsoft.Azure.Functions.ExtensionBundle";
 
     private static readonly string _root = Path.Combine(Path.GetTempPath(), "func-host-tests");
-    private static readonly WorkingDirectory _commandDirectory = WorkingDirectory.FromExplicit(Path.Combine(_root, "command"));
-    private static readonly WorkingDirectory _projectRoot = WorkingDirectory.FromExplicit(Path.Combine(_root, "project"));
+    private static readonly SystemFileSystem _fileSystem = new();
+    private static readonly IDirectory _commandDirectory = _fileSystem.GetDirectory(Path.Combine(_root, "command"));
+    private static readonly IDirectory _projectRoot = _fileSystem.GetDirectory(Path.Combine(_root, "project"));
 
     public static TheoryData<string, string> ResolvedParameters => new()
     {
-        { FuncTemplateEngineHostParameters.ProjectRoot, _projectRoot.Info.FullName },
+        { FuncTemplateEngineHostParameters.ProjectRoot, _projectRoot.FullName },
         { FuncTemplateEngineHostParameters.Stack, "node" },
         { FuncTemplateEngineHostParameters.Language, "TypeScript" },
         { FuncTemplateEngineHostParameters.BundleId, BundleId },
@@ -42,7 +44,7 @@ public class FuncTemplateEngineHostTests
         bool found = host.TryGetHostParamDefault("WorkingDirectory", out string? value);
 
         found.Should().BeTrue();
-        value.Should().Be(_commandDirectory.Info.FullName).And.NotBe(Environment.CurrentDirectory);
+        value.Should().Be(_commandDirectory.FullName).And.NotBe(Environment.CurrentDirectory);
     }
 
     [Fact]
@@ -51,8 +53,9 @@ public class FuncTemplateEngineHostTests
         string commandPath = Path.Combine(_root, "typed-command");
         string projectPath = Path.Combine(_root, "typed-project");
         TemplateEngineContext context = new(
-            WorkingDirectory.FromExplicit(commandPath + Path.DirectorySeparatorChar),
-            new TemplateEngineProjectContext(WorkingDirectory.FromExplicit(projectPath + Path.DirectorySeparatorChar), "node"));
+            _fileSystem.GetDirectory(commandPath + Path.DirectorySeparatorChar),
+            new TemplateEngineProjectContext(
+                _fileSystem.GetDirectory(projectPath + Path.DirectorySeparatorChar), "node"));
         using FuncTemplateEngineHost host = new(context, []);
 
         host.TryGetHostParamDefault("WorkingDirectory", out string? workingDirectory).Should().BeTrue();

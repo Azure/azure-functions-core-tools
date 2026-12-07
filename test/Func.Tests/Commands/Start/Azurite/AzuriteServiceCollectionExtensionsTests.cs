@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -63,6 +64,7 @@ public class AzuriteServiceCollectionExtensionsTests
         ServiceCollection services = new();
         services.AddLogging();
         services.AddSingleton(new CliConfigurationPathsOptions(Path.GetTempPath()));
+        services.AddSingleton<IFileSystem, SystemFileSystem>();
         services.AddSingleton(Substitute.For<IInteractionService>());
         services.AddSingleton(Substitute.For<IPlatform>());
         return services;

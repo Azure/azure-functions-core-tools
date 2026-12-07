@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests;
@@ -90,7 +91,7 @@ public class DotNetProjectFactoryTests : IDisposable
     public async Task Nonexistent_directory_does_not_match()
     {
         var nonexistent = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "func-dotnet-missing-" + Guid.NewGuid().ToString("N")));
-        var context = new ProjectCreationContext(WorkingDirectory.FromExplicit(nonexistent.FullName));
+        var context = new ProjectCreationContext(new TestFileSystem().GetDirectory(nonexistent.FullName));
 
         ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
             context, TestContext.Current.CancellationToken);
@@ -176,5 +177,5 @@ public class DotNetProjectFactoryTests : IDisposable
         => File.WriteAllText(Path.Combine(_projectDir.FullName, name), contents);
 
     private ProjectCreationContext CreateContext()
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName));
+        => new(new TestFileSystem().GetDirectory(_projectDir.FullName));
 }

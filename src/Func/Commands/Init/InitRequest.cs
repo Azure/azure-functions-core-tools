@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Commands.Init;
@@ -22,7 +22,7 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// Tokens not consumed by built-in options or the template name, bound against the selected template.
 /// </param>
 internal sealed record InitRequest(
-    WorkingDirectory WorkingDirectory,
+    CommandDirectory WorkingDirectory,
     string? TemplateName,
     string? ProjectName,
     string? RequestedStack,

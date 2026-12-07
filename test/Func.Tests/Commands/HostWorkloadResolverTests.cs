@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Commands.Start.Initialization;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
@@ -317,7 +318,7 @@ public class HostWorkloadResolverTests
     private static StartInitializationStepContext NewStepContext(IStartInitializationStep step, bool offline)
     {
         var options = new StartCommandOptions(
-            WorkingDirectory.FromExplicit(Path.GetTempPath()),
+            CommandDirectory.FromExplicitPath(Path.GetTempPath(), new Azure.Functions.Cli.IO.SystemFileSystem()),
             Port: null,
             Cors: [],
             CorsCredentials: false,

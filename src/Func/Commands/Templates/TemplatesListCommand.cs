@@ -6,6 +6,7 @@ using System.CommandLine.Parsing;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 
 namespace Azure.Functions.Cli.Commands.Templates;
@@ -17,6 +18,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
 {
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
+    private readonly IFileSystem _fileSystem;
 
     private Argument<string?> FilterArgument { get; } = new("filter")
     {
@@ -29,11 +31,13 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         Description = "Output format: default (table) or json.",
     };
 
-    public TemplatesListCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public TemplatesListCommand(
+        ITemplaterFactory templaterFactory, IInteractionService interaction, IFileSystem fileSystem)
         : base("list", "List installed templates.")
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
         Arguments.Add(FilterArgument);
         Options.Add(FormatOption);
     }
@@ -57,7 +61,8 @@ internal sealed class TemplatesListCommand : FuncCliCommand
     {
         string? filter = parseResult.GetValue(FilterArgument)?.Trim();
         bool json = parseResult.GetValue(FormatOption) == ListFormat.Json;
-        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
+        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
+            CommandDirectory.FromCurrentDirectory(_fileSystem)));
         IReadOnlyList<FuncTemplateInfo> templates;
         try
         {

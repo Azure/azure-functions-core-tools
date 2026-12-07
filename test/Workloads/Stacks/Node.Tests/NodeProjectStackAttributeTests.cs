@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
 
@@ -10,6 +11,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), $"node-attributes-{Guid.NewGuid():N}");
     private readonly NodeProjectStack _stack = NodeWorkloadTests.Stack;
+    private readonly InMemoryFileSystem _fileSystem = new();
 
     public NodeProjectStackAttributeTests() => Directory.CreateDirectory(_directory);
 
@@ -39,7 +41,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         File.WriteAllText(Path.Combine(_directory, "package.json"), json);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.ReadProjectAttributesAsync(
-            new DirectoryInfo(_directory), TestContext.Current.CancellationToken);
+            _fileSystem.GetDirectory(_directory), TestContext.Current.CancellationToken);
 
         if (model is null)
         {
@@ -54,7 +56,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
     [Fact]
     public async Task ReadProjectAttributesAsync_RechecksFilesAfterModelChanges()
     {
-        DirectoryInfo directory = new(_directory);
+        Azure.Functions.Cli.IO.IDirectory directory = _fileSystem.GetDirectory(_directory);
         string package = Path.Combine(_directory, "package.json");
         File.WriteAllText(package, """{"dependencies":{"@azure/functions":"^4.0.0"}}""");
 
@@ -82,7 +84,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         File.WriteAllText(Path.Combine(_directory, "package.json"), package);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.ReadProjectAttributesAsync(
-            new DirectoryInfo(_directory), TestContext.Current.CancellationToken);
+            _fileSystem.GetDirectory(_directory), TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
     }
@@ -96,7 +98,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         File.WriteAllText(Path.Combine(_directory, "package.json"), package);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.ReadProjectAttributesAsync(
-            new DirectoryInfo(_directory), TestContext.Current.CancellationToken);
+            _fileSystem.GetDirectory(_directory), TestContext.Current.CancellationToken);
 
         attributes.Should().BeEquivalentTo(new Dictionary<string, string> { ["programmingModel"] = "v4" });
     }
@@ -105,7 +107,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
     public async Task ReadProjectAttributesAsync_NewProject_ReturnsNoAttributes()
     {
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.ReadProjectAttributesAsync(
-            new DirectoryInfo(Path.Combine(_directory, "new")), TestContext.Current.CancellationToken);
+            _fileSystem.GetDirectory(Path.Combine(_directory, "new")), TestContext.Current.CancellationToken);
 
         attributes.Should().BeEmpty();
     }
@@ -119,7 +121,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         File.WriteAllText(package, content);
 
         Func<Task> detect = () => _stack.ReadProjectAttributesAsync(
-            new DirectoryInfo(_directory), TestContext.Current.CancellationToken).AsTask();
+            _fileSystem.GetDirectory(_directory), TestContext.Current.CancellationToken).AsTask();
 
         (await detect.Should().ThrowAsync<ProjectAttributeResolutionException>())
             .Which.Should().Match<ProjectAttributeResolutionException>(
@@ -134,6 +136,6 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
         await Assert.ThrowsAsync<OperationCanceledException>(() => _stack.ReadProjectAttributesAsync(
-            new DirectoryInfo(_directory), cancellation.Token).AsTask());
+            _fileSystem.GetDirectory(_directory), cancellation.Token).AsTask());
     }
 }

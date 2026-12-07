@@ -10,10 +10,10 @@ public sealed class LocalSettingsProviderTests : IDisposable
 {
     private const string EncryptedSecretSentinel = "S1_SYNTHETIC_CIPHERTEXT_SENTINEL";
 
-    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("local-settings-provider-");
+    private readonly TempDirectory _dir = new SystemFileSystem().CreateTempDirectory();
     private readonly LocalSettingsProvider _provider = new(new SystemFileSystem());
 
-    public void Dispose() => _dir.Delete(recursive: true);
+    public void Dispose() => _dir.Dispose();
 
     [Fact]
     public void Get_FileMissing_ReturnsEmptySnapshot()

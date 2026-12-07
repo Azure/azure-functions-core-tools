@@ -33,7 +33,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         component.InterfaceType.Returns(typeof(ICorePostActionProcessor));
         component.Instance.Returns(_processor);
         _templater = new(
-            new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
+            new TemplateEngineContext(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root)),
             Path.Combine(_root, "hive"),
             [component]);
         _dispatcher = new(_interaction);

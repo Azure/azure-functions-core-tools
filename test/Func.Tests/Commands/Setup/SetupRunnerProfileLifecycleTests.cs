@@ -272,7 +272,8 @@ public sealed class SetupRunnerProfileLifecycleTests
             Scopes = [Profile("p1", "4.1.0", !firstProfileFails), Profile("p2", "4.2.0", !secondProfileFails), Profile("p3", "4.3.0", true)];
             Profiles.ResolveProfileScopesAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupRenderer>(), Arg.Any<CancellationToken>())
                 .Returns(Scopes);
-            BundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns((HostJsonBundleSection?)null);
+            BundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
+                .Returns((HostJsonBundleSection?)null);
             FirstRun.MarkCompleteAsync(Arg.Any<CancellationToken>()).Returns(_ =>
             {
                 MarkerEvents.Add(Interaction.EventTypes.LastOrDefault());
@@ -322,7 +323,8 @@ public sealed class SetupRunnerProfileLifecycleTests
                 new SetupDependencyInstaller(Interaction, Store, Catalog, PackageInstaller, SetupTestInventory.RuntimeIdentifiers()), FirstRun);
 
         public SetupCommandOptions Options(bool check = false, IReadOnlyList<string>? features = null)
-            => new(new DirectoryInfo(Paths.Home), features ?? ["dotnet", "runtime"], ["p1", "p2", "p3"], null,
+            => new(new SystemFileSystem().GetDirectory(Paths.Home), features ?? ["dotnet", "runtime"],
+                ["p1", "p2", "p3"], null,
                 SetupInstallPolicy.IfNeeded, false, true, true, check, SetupOutputMode.Json);
 
         public IEnumerable<string> ResultsFor(string profile)

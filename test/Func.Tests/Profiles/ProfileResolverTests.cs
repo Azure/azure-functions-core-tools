@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -295,7 +296,7 @@ public class ProfileResolverTests
     }
 
     private ProfileResolutionContext Context(string? requestedProfile = null, bool canPrompt = false)
-        => new(_workingDirectory, requestedProfile, canPrompt);
+        => new(new SystemFileSystem().GetDirectory(_workingDirectory.FullName), requestedProfile, canPrompt);
 
     private void SetProjectConfig(string json)
     {
@@ -304,7 +305,7 @@ public class ProfileResolverTests
         IConfigurationRoot configuration = new ConfigurationBuilder()
             .AddJsonStream(stream)
             .Build();
-        var setup = new ProjectProfileOptionsSetup(configuration);
+        var setup = new ProjectProfileOptionsSetup(configuration, new SystemFileSystem());
         ProjectProfileOptions options = new();
         setup.Configure(options);
         _projectProfileOptions = options;

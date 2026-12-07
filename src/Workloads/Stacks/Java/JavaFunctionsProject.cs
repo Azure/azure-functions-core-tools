@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -19,10 +20,10 @@ internal sealed class JavaFunctionsProject : FunctionsProject
     private const string StagedAppRootRelativePath = "target/azure-functions";
     private const string HostJsonFileName = "host.json";
 
-    private readonly WorkingDirectory _workingDirectory;
+    private readonly IDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public JavaFunctionsProject(WorkingDirectory workingDirectory, JavaProjectStack stack)
+    public JavaFunctionsProject(IDirectory workingDirectory, JavaProjectStack stack)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
 
@@ -35,7 +36,7 @@ internal sealed class JavaFunctionsProject : FunctionsProject
 
     internal Func<string, string, bool, Action<string>, Action<string>, CancellationToken, Task<int>> RunMavenPackage { get; set; } = DefaultRunMavenPackageAsync;
 
-    public override WorkingDirectory WorkingDirectory => _workingDirectory;
+    public override IDirectory WorkingDirectory => _workingDirectory;
 
     public override IProjectStack Stack { get; }
 
@@ -48,7 +49,7 @@ internal sealed class JavaFunctionsProject : FunctionsProject
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string root = _workingDirectory.Info.FullName;
+        string root = _workingDirectory.FullName;
 
         if (!context.SkipBuild)
         {

@@ -18,7 +18,8 @@ internal sealed class HostJsonBundleSectionReader(IFileSystem fileSystem) : IHos
     };
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
-    public async Task<HostJsonBundleSection?> ReadAsync(DirectoryInfo projectDirectory, CancellationToken cancellationToken)
+    public async Task<HostJsonBundleSection?> ReadAsync(
+        IDirectory projectDirectory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
 

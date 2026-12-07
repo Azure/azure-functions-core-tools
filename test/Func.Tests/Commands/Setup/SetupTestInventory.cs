@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -50,7 +51,8 @@ internal static class SetupTestInventory
     public static IProjectStackConfiguration Configuration(string? stackIdentifier = null, string? workerRuntime = null)
     {
         var configuration = Substitute.For<IProjectStackConfiguration>();
-        configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(stackIdentifier is not null, stackIdentifier, WorkerRuntime: workerRuntime));
+        configuration.Read(Arg.Any<IDirectory>()).Returns(new ProjectStackSettings(
+            stackIdentifier is not null, stackIdentifier, WorkerRuntime: workerRuntime));
         return configuration;
     }
 }

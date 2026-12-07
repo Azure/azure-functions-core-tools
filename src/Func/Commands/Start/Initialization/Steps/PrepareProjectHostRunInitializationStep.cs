@@ -57,7 +57,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         }
 
         var hostRunContext = new FunctionsProjectHostRunContext(
-            project.WorkingDirectory.Info,
+            new DirectoryInfo(project.WorkingDirectory.FullName),
             worker,
             environmentVariables,
             skipBuild: context.Options.NoBuild,
@@ -86,7 +86,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         // on top because the CLI just resolved them; in particular, the resolved
         // FUNCTIONS_WORKER_RUNTIME overrides whatever local.settings.json declares so a stale
         // value can't steer the host into a confusing "wrong language" failure deep in startup.
-        LocalSettingsSnapshot localSettings = _localSettingsProvider.Get(project.WorkingDirectory.Info);
+        LocalSettingsSnapshot localSettings = _localSettingsProvider.Get(project.WorkingDirectory);
         if (localSettings.IsEncrypted)
         {
             throw new GracefulException(

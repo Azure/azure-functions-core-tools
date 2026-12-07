@@ -3,14 +3,17 @@
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Configuration;
 
 internal sealed class HostStartupOptionsSetup(
     IConfiguration configuration,
+    IFileSystem fileSystem,
     ICliConfigurationProvider? configurationProvider = null) : IConfigureNamedOptions<HostStartupOptions>
 {
     private readonly IConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly ICliConfigurationProvider? _configurationProvider = configurationProvider;
 
     public void Configure(HostStartupOptions options)
@@ -26,5 +29,5 @@ internal sealed class HostStartupOptionsSetup(
     private IConfiguration GetConfiguration(string? name)
         => string.IsNullOrEmpty(name) || _configurationProvider is null
             ? _configuration
-            : _configurationProvider.GetEffectiveConfiguration(new DirectoryInfo(name));
+            : _configurationProvider.GetEffectiveConfiguration(_fileSystem.GetDirectory(name));
 }

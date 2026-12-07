@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 
@@ -17,6 +18,7 @@ internal sealed class TemplatesInstallCommand : FuncCliCommand
     private readonly TemplateCatalog _catalog;
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
+    private readonly IFileSystem _fileSystem;
 
     private Argument<string> PackageArgument { get; } = new("package-id") { Description = "Template package ID to install." };
 
@@ -29,12 +31,14 @@ internal sealed class TemplatesInstallCommand : FuncCliCommand
 
     private Option<bool> PrereleaseOption { get; } = new("--prerelease") { Description = "Resolve the latest version including prereleases." };
 
-    public TemplatesInstallCommand(TemplateCatalog catalog, ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public TemplatesInstallCommand(TemplateCatalog catalog, ITemplaterFactory templaterFactory,
+        IInteractionService interaction, IFileSystem fileSystem)
         : base("install", "Install a FuncTemplate package (latest stable by default).")
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
         Arguments.Add(PackageArgument);
         Options.Add(VersionOption);
         Options.Add(SourceOption);
@@ -54,7 +58,8 @@ internal sealed class TemplatesInstallCommand : FuncCliCommand
             throw new GracefulException(ex.Message, ex, isUserError: true);
         }
 
-        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
+        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
+            CommandDirectory.FromCurrentDirectory(_fileSystem)));
         TemplatePackageInstallResult result;
         try
         {

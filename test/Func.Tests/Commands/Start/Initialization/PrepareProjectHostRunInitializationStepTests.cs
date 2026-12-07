@@ -4,6 +4,7 @@
 using System.CommandLine;
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Start.Initialization;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
@@ -388,15 +389,15 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         string path = Path.Combine(_projectDir, CliConfigurationNames.LocalSettingsFileName);
         File.WriteAllText(path, JsonSerializer.Serialize(new { IsEncrypted = true, Values = values }));
         LocalSettingsSnapshot snapshot = new LocalSettingsProvider(new SystemFileSystem())
-            .Get(new DirectoryInfo(_projectDir));
-        _localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(snapshot);
+            .Get(new SystemFileSystem().GetDirectory(_projectDir));
+        _localSettings.Get(Arg.Any<IDirectory>()).Returns(snapshot);
         return path;
     }
 
     private void SetLocalSettings(Dictionary<string, string> values)
     {
         var snapshot = new LocalSettingsSnapshot { Values = values };
-        _localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(snapshot);
+        _localSettings.Get(Arg.Any<IDirectory>()).Returns(snapshot);
     }
 
     private PrepareProjectHostRunInitializationStep NewStep()
@@ -412,7 +413,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         bool noBuild = false)
     {
         var options = new StartCommandOptions(
-            WorkingDirectory.FromExplicit(_projectDir),
+            CommandDirectory.FromExplicitPath(_projectDir, new Azure.Functions.Cli.IO.SystemFileSystem()),
             Port: null, Cors: [], CorsCredentials: false, Functions: [],
             NoBuild: noBuild, EnableAuth: false, RequestedProfileName: null, RequestedHostVersion: null,
             Offline: offline, OutputMode: OutputMode.Plain, NoTui: true, LogFilePath: null,
@@ -446,7 +447,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
 
         public FunctionsProjectHostRunContext? ObservedContext { get; private set; }
 
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(directory);
 
         internal static IProjectStack NodeStack { get; } = new TestProjectStack("node", "Node.js");
 

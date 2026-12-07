@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
@@ -95,7 +96,7 @@ internal static class TestParser
         // Default to "nothing set" so tests that don't care behave as if there's
         // no project signal.
         ILocalSettingsProvider emptyLocalSettings = Substitute.For<ILocalSettingsProvider>();
-        emptyLocalSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        emptyLocalSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         services.AddSingleton(emptyLocalSettings);
         ISetupRunner setupRunner = Substitute.For<ISetupRunner>();
         setupRunner.RunAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<CancellationToken>())

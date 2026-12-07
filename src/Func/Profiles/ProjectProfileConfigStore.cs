@@ -22,7 +22,8 @@ internal sealed class ProjectProfileConfigStore(IFileSystem fileSystem) : IProje
 
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
-    public async Task<ProjectProfileConfigUpdateResult> SetDefaultProfileAsync(DirectoryInfo projectDirectory, string profileName, CancellationToken cancellationToken)
+    public async Task<ProjectProfileConfigUpdateResult> SetDefaultProfileAsync(
+        IDirectory projectDirectory, string profileName, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         string normalizedProfileName = NormalizeProfileName(profileName);

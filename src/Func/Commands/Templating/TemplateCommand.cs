@@ -4,6 +4,7 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Commands.Templating;
@@ -26,16 +27,19 @@ internal abstract class TemplateCommand : FuncCliCommand
         CustomParser = ParseTemplateName,
     };
 
-    public OutputOption OutputOption { get; } = new();
+    public OutputOption OutputOption { get; }
 
     /// <summary>
     /// Creates the command with <see cref="OutputOption"/>. A command that declares its own template argument passes
     /// <see langword="false"/> for <paramref name="addTemplateNameArgument"/>, so it has no
     /// <see cref="TemplateArgument"/>.
     /// </summary>
-    protected TemplateCommand(string name, string description, bool addTemplateNameArgument = true)
+    protected TemplateCommand(
+        string name, string description, IFileSystem fileSystem, bool addTemplateNameArgument = true)
         : base(name, description)
     {
+        ArgumentNullException.ThrowIfNull(fileSystem);
+        OutputOption = new OutputOption(fileSystem);
         TreatUnmatchedTokensAsErrors = false;
         if (addTemplateNameArgument)
         {

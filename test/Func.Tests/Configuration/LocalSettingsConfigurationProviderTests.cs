@@ -11,14 +11,14 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
 {
     private const string EncryptedSecretSentinel = "S1_SYNTHETIC_CIPHERTEXT_SENTINEL";
 
-    private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("local-settings-configuration-");
-    private readonly DirectoryInfo _userDir = Directory.CreateTempSubdirectory("user-settings-configuration-");
     private readonly IFileSystem _fileSystem = new SystemFileSystem();
+    private readonly TempDirectory _dir = new SystemFileSystem().CreateTempDirectory();
+    private readonly TempDirectory _userDir = new SystemFileSystem().CreateTempDirectory();
 
     public void Dispose()
     {
-        _dir.Delete(recursive: true);
-        _userDir.Delete(recursive: true);
+        _dir.Dispose();
+        _userDir.Dispose();
     }
 
     [Theory]
@@ -66,7 +66,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
             .Add(new LocalSettingsConfigurationSource(_dir, new LocalSettingsProvider(_fileSystem)))
             .Build();
         StackOptions options = new();
-        new StackOptionsSetup(configuration).Configure(options);
+        new StackOptionsSetup(configuration, _fileSystem).Configure(options);
 
         options.Runtime.Should().BeNull();
         options.Language.Should().BeNull();
@@ -101,7 +101,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
 
         IConfigurationRoot configuration = builder.Build();
         StackOptions options = new();
-        new StackOptionsSetup(configuration).Configure(options);
+        new StackOptionsSetup(configuration, _fileSystem).Configure(options);
 
         options.Runtime.Should().Be("python");
         configuration.AsEnumerable().Select(pair => pair.Value).Should().NotContain(EncryptedSecretSentinel);
@@ -140,7 +140,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
             .Build();
 
         StackOptions options = new();
-        new StackOptionsSetup(configuration).Configure(options);
+        new StackOptionsSetup(configuration, _fileSystem).Configure(options);
 
         options.Runtime.Should().Be("python");
     }
@@ -167,7 +167,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
             .Build();
 
         StackOptions options = new();
-        new StackOptionsSetup(configuration).Configure(options);
+        new StackOptionsSetup(configuration, _fileSystem).Configure(options);
 
         options.Runtime.Should().Be("project");
     }
@@ -190,7 +190,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
             .Build();
 
         StackOptions options = new();
-        new StackOptionsSetup(configuration).Configure(options);
+        new StackOptionsSetup(configuration, _fileSystem).Configure(options);
 
         options.Runtime.Should().Be("global");
     }
@@ -202,7 +202,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteProjectConfig("""{"stack":{"runtime":"go"}}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
         var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(_fileSystem), _userDir);
-        var setup = new StackOptionsSetup(defaultConfiguration, configurationProvider);
+        var setup = new StackOptionsSetup(defaultConfiguration, _fileSystem, configurationProvider);
         StackOptions options = new();
 
         setup.Configure(_dir.FullName, options);
@@ -216,7 +216,7 @@ public sealed class LocalSettingsConfigurationProviderTests : IDisposable
         WriteSettings("""{"Host":{"LocalHttpPort":7074,"LocalHttpAddress":"::1"}}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
         var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(_fileSystem), _userDir);
-        var setup = new HostStartupOptionsSetup(defaultConfiguration, configurationProvider);
+        var setup = new HostStartupOptionsSetup(defaultConfiguration, _fileSystem, configurationProvider);
         HostStartupOptions options = new();
 
         setup.Configure(_dir.FullName, options);

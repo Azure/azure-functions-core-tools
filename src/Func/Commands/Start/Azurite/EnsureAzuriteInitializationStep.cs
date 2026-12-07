@@ -46,7 +46,7 @@ internal sealed class EnsureAzuriteInitializationStep(
 
         ManagedAzuriteRequest request = new(
             StorageConnectionString: connectionString,
-            ProjectRoot: project.WorkingDirectory.Info.FullName,
+            ProjectRoot: project.WorkingDirectory.FullName,
             Disabled: context.Options.NoAzurite,
             StartupTimeout: ManagedAzuriteRequest.DefaultStartupTimeout);
 

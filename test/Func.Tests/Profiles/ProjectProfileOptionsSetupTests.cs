@@ -13,6 +13,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
 {
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("project-profile-options-");
     private readonly DirectoryInfo _userDir = Directory.CreateTempSubdirectory("user-profile-options-");
+    private readonly IFileSystem _fileSystem = new SystemFileSystem();
 
     public void Dispose()
     {
@@ -24,7 +25,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
     public void Configure_ReturnsEmpty_WhenConfigurationMissing()
     {
         IConfigurationRoot configuration = new ConfigurationBuilder().Build();
-        var setup = new ProjectProfileOptionsSetup(configuration);
+        var setup = new ProjectProfileOptionsSetup(configuration, _fileSystem);
         ProjectProfileOptions options = new();
 
         setup.Configure(options);
@@ -45,8 +46,8 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
             """);
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
         var configurationProvider = new CliConfigurationProvider(
-            new LocalSettingsProvider(new SystemFileSystem()), _userDir);
-        var setup = new ProjectProfileOptionsSetup(defaultConfiguration, configurationProvider);
+            new LocalSettingsProvider(_fileSystem), _fileSystem.GetDirectory(_userDir.FullName));
+        var setup = new ProjectProfileOptionsSetup(defaultConfiguration, _fileSystem, configurationProvider);
         ProjectProfileOptions options = new();
 
         setup.Configure(_dir.FullName, options);
@@ -67,8 +68,8 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
             """);
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
         var configurationProvider = new CliConfigurationProvider(
-            new LocalSettingsProvider(new SystemFileSystem()), _userDir);
-        var setup = new ProjectProfileOptionsSetup(defaultConfiguration, configurationProvider);
+            new LocalSettingsProvider(_fileSystem), _fileSystem.GetDirectory(_userDir.FullName));
+        var setup = new ProjectProfileOptionsSetup(defaultConfiguration, _fileSystem, configurationProvider);
         ProjectProfileOptions options = new();
 
         setup.Configure(_dir.FullName, options);
@@ -86,7 +87,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
               "profiles": [ "flex", "FLEX" ]
             }
             """);
-        var setup = new ProjectProfileOptionsSetup(configuration);
+        var setup = new ProjectProfileOptionsSetup(configuration, _fileSystem);
         ProjectProfileOptions options = new();
 
         ProfileConfigurationException ex = FluentActions.Invoking(() => setup.Configure(options)).Should().ThrowExactly<ProfileConfigurationException>().Which;
@@ -103,7 +104,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
               "$schema": "https://aka.ms/func-config/v999/schema.json"
             }
             """);
-        var setup = new ProjectProfileOptionsSetup(configuration);
+        var setup = new ProjectProfileOptionsSetup(configuration, _fileSystem);
         ProjectProfileOptions options = new();
 
         ProfileConfigurationException ex = FluentActions.Invoking(() => setup.Configure(options)).Should().ThrowExactly<ProfileConfigurationException>().Which;

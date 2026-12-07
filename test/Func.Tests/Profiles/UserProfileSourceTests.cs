@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Profiles;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.TestHelpers.Common.IO;
 
 namespace Azure.Functions.Cli.Tests.Profiles;
@@ -23,7 +24,7 @@ public class UserProfileSourceTests
             }
             """);
         var source = new UserProfileSource(new ProfileDocumentParser(), fileSystem, paths);
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
 
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 

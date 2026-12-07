@@ -37,20 +37,20 @@ public class PromptCapabilityConsumerTests
         stack.SupportedLanguages.Returns([new LanguageDescriptor("javascript", "JavaScript"), new LanguageDescriptor("typescript", "TypeScript")]);
         stack.GetInitTemplateAsync(Arg.Any<ProjectInitContext>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<string?>(TemplateFixtures.InitProjectTemplateIdentity));
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>([]));
         using CliIO.TempDirectory templates = new CliIO.SystemFileSystem().CreateTempDirectory();
         string package = TemplateFixtures.WriteInitProjectPackage(templates.FullName, language: "TypeScript");
         string home = Path.Combine(templates.FullName, "home");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var localSettings = Substitute.For<ILocalSettingsProvider>();
-        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         var installed = Substitute.For<IInstalledBundleWorkloads>();
         installed.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
         var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
             Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
             new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([stack]),
-            TemplateFixtures.CreateTemplaterFactory(home), [stack]);
+            TemplateFixtures.CreateTemplaterFactory(home), [stack], new CliIO.SystemFileSystem());
         string directory = Path.Combine(Path.GetTempPath(), $"func-5511-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
 

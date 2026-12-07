@@ -218,7 +218,7 @@ internal sealed class FirstRunCoordinator(
     private async Task<bool> RunSetupAsync(CancellationToken cancellationToken)
     {
         var options = new SetupCommandOptions(
-            WorkingDirectory: new DirectoryInfo(_fileSystem.CurrentDirectory.FullName),
+            WorkingDirectory: _fileSystem.CurrentDirectory,
             Features: [],
             ProfileNames: [],
             Source: null,

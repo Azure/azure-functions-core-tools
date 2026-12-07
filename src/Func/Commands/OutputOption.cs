@@ -3,7 +3,7 @@
 
 using System.CommandLine;
 using System.CommandLine.Parsing;
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Commands;
 
@@ -11,17 +11,20 @@ namespace Azure.Functions.Cli.Commands;
 /// Binds <c>--output</c> / <c>-o</c> to a working directory without checking or creating it.
 /// Defaults to the current directory when omitted.
 /// </summary>
-internal sealed class OutputOption : Option<WorkingDirectory>
+internal sealed class OutputOption : Option<CommandDirectory>
 {
-    public OutputOption() : base("--output", "-o")
+    private readonly IFileSystem _fileSystem;
+
+    public OutputOption(IFileSystem fileSystem) : base("--output", "-o")
     {
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
         Description = "The output directory (defaults to the current directory).";
         Arity = ArgumentArity.ExactlyOne;
         CustomParser = ParseToken;
-        DefaultValueFactory = _ => WorkingDirectory.FromCwd();
+        DefaultValueFactory = _ => CommandDirectory.FromCurrentDirectory(_fileSystem);
     }
 
-    private static WorkingDirectory? ParseToken(ArgumentResult result)
+    private CommandDirectory? ParseToken(ArgumentResult result)
     {
         string token = result.Tokens[0].Value;
         if (string.IsNullOrWhiteSpace(token))
@@ -30,6 +33,6 @@ internal sealed class OutputOption : Option<WorkingDirectory>
             return null;
         }
 
-        return WorkingDirectory.FromExplicit(token);
+        return CommandDirectory.FromExplicitPath(token, _fileSystem);
     }
 }

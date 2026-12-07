@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 using Xunit;
@@ -103,7 +104,7 @@ public class PowerShellFunctionsProjectTests : IDisposable
     }
 
     private PowerShellFunctionsProject CreateProject()
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), PowerShellWorkloadTests.Stack);
+        => new(new TestFileSystem().GetDirectory(_projectDir.FullName), PowerShellWorkloadTests.Stack);
 
     private static IFunctionsWorker CreateWorker(string workerId, string workerRuntime)
         => new TestFunctionsWorker(new FunctionsWorkerId(workerId), workerRuntime, "worker.config.json", "1.0.0");

@@ -5,6 +5,7 @@ using System.CommandLine;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -33,7 +34,9 @@ public sealed class SetupCommandTests : IDisposable
     [Fact]
     public void SetupCommand_HasExpectedOptions()
     {
-        var cmd = new SetupCommand(Substitute.For<ISetupRunner>(), Microsoft.Extensions.Options.Options.Create(new Azure.Functions.Cli.Workloads.Catalog.WorkloadCatalogOptions()));
+        var cmd = new SetupCommand(Substitute.For<ISetupRunner>(),
+            Microsoft.Extensions.Options.Options.Create(
+                new Azure.Functions.Cli.Workloads.Catalog.WorkloadCatalogOptions()), new SystemFileSystem());
         IReadOnlyList<string> optionNames = cmd.Options.Select(o => o.Name).ToArray();
 
         optionNames.Should().Contain("--features");
@@ -66,7 +69,9 @@ public sealed class SetupCommandTests : IDisposable
     [Fact]
     public void SetupCommand_FeaturesHelp_DescribesStackIdsAndNonStackFeatures()
     {
-        var cmd = new SetupCommand(Substitute.For<ISetupRunner>(), Microsoft.Extensions.Options.Options.Create(new Azure.Functions.Cli.Workloads.Catalog.WorkloadCatalogOptions()));
+        var cmd = new SetupCommand(Substitute.For<ISetupRunner>(),
+            Microsoft.Extensions.Options.Options.Create(
+                new Azure.Functions.Cli.Workloads.Catalog.WorkloadCatalogOptions()), new SystemFileSystem());
         string description = cmd.FeaturesOption.Description ?? string.Empty;
 
         description.Should().Contain("stack ID");

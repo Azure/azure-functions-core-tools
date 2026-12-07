@@ -118,5 +118,5 @@ public sealed class TemplaterFactoryTests : IDisposable
     }
 
     private TemplateEngineContext Context(string directory)
-        => new(WorkingDirectory.FromExplicit(Path.Combine(_root, directory)));
+        => new(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(Path.Combine(_root, directory)));
 }

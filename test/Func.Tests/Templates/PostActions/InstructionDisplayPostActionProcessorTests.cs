@@ -134,7 +134,7 @@ public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
         services.AddTemplating();
         await using ServiceProvider provider = services.BuildServiceProvider();
         using Templater templater = new(
-            new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
+            new TemplateEngineContext(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root)),
             Path.Combine(_root, "hive"),
             provider.GetRequiredService<IFuncTemplateComponentProvider>().Get());
         IPostAction action = CreateAction(

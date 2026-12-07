@@ -53,7 +53,7 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
         string home = Path.Combine(templates.FullName, "home");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var localSettings = Substitute.For<ILocalSettingsProvider>();
-        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         var bundles = Substitute.For<IInstalledBundleWorkloads>();
         bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
 
@@ -61,7 +61,7 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
             service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
                 Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
                 new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([stack]),
-                TemplateFixtures.CreateTemplaterFactory(home), [stack]),
+                TemplateFixtures.CreateTemplaterFactory(home), [stack], new CliIO.SystemFileSystem()),
             stdoutInput, stdoutAnsi, stderrInput, stderrAnsi, response, CancellationToken.None);
 
     }

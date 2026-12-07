@@ -82,7 +82,8 @@ public sealed class NodeTimerTemplateTests : IAsyncDisposable
 
     private Templater CreateTemplater(string language, string? model)
     {
-        var directory = WorkingDirectory.FromExplicit(Path.Combine(_root.FullName, "project"));
+        var directory = new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(
+            Path.Combine(_root.FullName, "project"));
         IReadOnlyDictionary<string, string> attributes = model is null
             ? ReadOnlyDictionary<string, string>.Empty
             : new Dictionary<string, string> { ["programmingModel"] = model };

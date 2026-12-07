@@ -8,6 +8,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
 
@@ -58,7 +59,7 @@ public sealed class SetupDefaultHintTests
         fixture.Hints.Should().BeEmpty();
         if (feature is not null)
         {
-            fixture.Configuration.DidNotReceive().Read(Arg.Any<DirectoryInfo>());
+            fixture.Configuration.DidNotReceive().Read(Arg.Any<IDirectory>());
         }
     }
 
@@ -152,7 +153,7 @@ public sealed class SetupDefaultHintTests
         try
         {
             var localSettings = Substitute.For<ILocalSettingsProvider>();
-            localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(new LocalSettingsSnapshot
+            localSettings.Get(Arg.Any<IDirectory>()).Returns(new LocalSettingsSnapshot
             {
                 Values = new Dictionary<string, string> { [CliConfigurationNames.WorkerRuntimeSettingName] = runtime },
             });
@@ -160,14 +161,15 @@ public sealed class SetupDefaultHintTests
             Fixture fixture = new(configuration: configuration);
 
             SetupRunResult result = await fixture.Runner.RunAsync(
-                Options() with { WorkingDirectory = directory }, CancellationToken.None);
+                Options() with { WorkingDirectory = new SystemFileSystem().GetDirectory(directory.FullName) },
+                CancellationToken.None);
 
             result.ExitCode.Should().Be(0);
             fixture.Hints.Should().BeEmpty();
             fixture.Dependencies.Should().Equal(runtime == "dotnet-isolated"
                 ? [SetupDependencyKind.Host, SetupDependencyKind.Stack]
                 : [SetupDependencyKind.Host, SetupDependencyKind.Worker, SetupDependencyKind.Stack, SetupDependencyKind.ExtensionBundle]);
-            localSettings.Received(1).Get(Arg.Is<DirectoryInfo>(path => path.FullName == directory.FullName));
+            localSettings.Received(1).Get(Arg.Is<IDirectory>(path => path.FullName == directory.FullName));
         }
         finally
         {
@@ -176,7 +178,7 @@ public sealed class SetupDefaultHintTests
     }
 
     private static SetupCommandOptions Options(IReadOnlyList<string>? features = null, bool check = false)
-        => new(new DirectoryInfo("setup-default-hint"), features ?? [], [], Source: null,
+        => new(new SystemFileSystem().GetDirectory("setup-default-hint"), features ?? [], [], Source: null,
             SetupInstallPolicy.IfNeeded, IncludePrerelease: false, NonInteractive: false, AssumeYes: true,
             Check: check, OutputMode: SetupOutputMode.Plain);
 
@@ -204,7 +206,8 @@ public sealed class SetupDefaultHintTests
             Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);
             Profiles.ResolveProfileScopesAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupRenderer>(), Arg.Any<CancellationToken>())
                 .Returns([SetupProfileScope.Unconstrained]);
-            BundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns((HostJsonBundleSection?)null);
+            BundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
+                .Returns((HostJsonBundleSection?)null);
             Installer.EnsureDependencyAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupDependency>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {

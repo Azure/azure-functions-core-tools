@@ -2,14 +2,16 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.Extensions.Configuration;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Configuration;
 
 internal sealed class LocalSettingsConfigurationSource(
-    DirectoryInfo projectDirectory,
+    IDirectory projectDirectory,
     ILocalSettingsProvider localSettingsProvider) : IConfigurationSource
 {
-    private readonly DirectoryInfo _projectDirectory = projectDirectory ?? throw new ArgumentNullException(nameof(projectDirectory));
+    private readonly IDirectory _projectDirectory = projectDirectory
+        ?? throw new ArgumentNullException(nameof(projectDirectory));
     private readonly ILocalSettingsProvider _localSettingsProvider = localSettingsProvider ?? throw new ArgumentNullException(nameof(localSettingsProvider));
 
     public IConfigurationProvider Build(IConfigurationBuilder builder)

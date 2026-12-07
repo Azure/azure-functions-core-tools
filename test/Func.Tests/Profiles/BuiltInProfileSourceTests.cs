@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Profiles;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Profiles;
 
@@ -11,7 +12,7 @@ public class BuiltInProfileSourceTests
     public async Task LoadAsync_LoadsBundledRegistry()
     {
         var source = new BuiltInProfileSource(new ProfileDocumentParser());
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
 
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
@@ -33,7 +34,7 @@ public class BuiltInProfileSourceTests
     public async Task LoadAsync_BundledProfilesMatchSupportedStacks(string profileName, bool supportsPython, bool supportsGo)
     {
         var source = new BuiltInProfileSource(new ProfileDocumentParser());
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
 
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 

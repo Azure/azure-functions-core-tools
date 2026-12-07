@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Workloads;
@@ -99,8 +100,8 @@ internal sealed class InitWorkflow(
     public async Task<InitResolution?> ResolveAsync(InitRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        WorkingDirectory directory = request.WorkingDirectory;
-        ProjectStackSettings settings = request.Force ? new() : Configuration.Read(directory.Info);
+        CommandDirectory directory = request.WorkingDirectory;
+        ProjectStackSettings settings = request.Force ? new() : Configuration.Read(directory.Directory);
 
         if (request.TemplateName is { } templateName)
         {
@@ -143,7 +144,7 @@ internal sealed class InitWorkflow(
         bool complete = settings.HasProjectConfig && settings.Language is null && stack.SupportedLanguages.Count > 1;
         if (settings.IsAdoptable || complete)
         {
-            LanguageDescriptor? detected = await DetectLanguageAsync(directory, stack, cancellationToken);
+            LanguageDescriptor? detected = await DetectLanguageAsync(directory.Directory, stack, cancellationToken);
             if (language is not null && detected is not null && detected != language)
             {
                 string source = explicitLanguage is null ? ProjectStackSettings.LanguageSource : "--language";
@@ -334,10 +335,10 @@ internal sealed class InitWorkflow(
     public async Task<bool> PrepareDestinationAsync(InitRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        DirectoryInfo directory = request.WorkingDirectory.Info;
+        IDirectory directory = request.WorkingDirectory.Directory;
         try
         {
-            request.WorkingDirectory.CreateIfNotExists();
+            directory.Create();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -386,7 +387,7 @@ internal sealed class InitWorkflow(
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(resolution);
-        DirectoryInfo directory = request.WorkingDirectory.Info;
+        IDirectory directory = request.WorkingDirectory.Directory;
         try
         {
             if (resolution.Mode == InitMode.Complete)
@@ -438,7 +439,8 @@ internal sealed class InitWorkflow(
         if (resolution.Mode != InitMode.Create)
         {
             _interaction.WriteRawLine(
-                $"The existing project may contain added files and updated CLI configuration: {request.WorkingDirectory.Info.FullName}");
+                $"The existing project may contain added files and updated CLI configuration: "
+                    + request.WorkingDirectory.Directory.FullName);
             _interaction.WriteHint("Review the diagnostics and added files, then complete adoption manually. Existing project files were not overwritten.");
             return 1;
         }
@@ -446,7 +448,7 @@ internal sealed class InitWorkflow(
         // Raw output keeps the path intact; the original command is not echoed because no quoting protects user
         // input in both cmd and PowerShell.
         _interaction.WriteRawLine(
-            $"The project folder may now hold a partly created project: {request.WorkingDirectory.Info.FullName}");
+            $"The project folder may now hold a partly created project: {request.WorkingDirectory.Directory.FullName}");
         string rerun = request.Force
             ? "run your original func init command again"
             : "run your original func init command again with --force added";
@@ -470,7 +472,7 @@ internal sealed class InitWorkflow(
         _interaction.WriteLine(l => l.Success("✓ ").Muted(action).Code(stack.Descriptor.DisplayName).Muted("."));
     }
 
-    public async Task<int> ReportInitializedAsync(DirectoryInfo projectDirectory,
+    public async Task<int> ReportInitializedAsync(IDirectory projectDirectory,
         IProjectStack stack, CancellationToken cancellationToken)
     {
         WriteSuccess("Project initialized for ", stack);
@@ -564,7 +566,7 @@ internal sealed class InitWorkflow(
     }
 
     private async Task<LanguageDescriptor?> DetectLanguageAsync(
-        WorkingDirectory directory, IProjectStack stack, CancellationToken cancellationToken)
+        IDirectory directory, IProjectStack stack, CancellationToken cancellationToken)
     {
         ProjectResolutionResult result = await _projectResolver.ResolveProjectAsync(
             new ProjectResolutionContext(directory, stack), cancellationToken);
@@ -625,7 +627,7 @@ internal sealed class InitWorkflow(
     // A fresh scaffold may pin a preview/experimental bundle channel (via `-c`).
     // Warn when no bundle workload for that channel is installed, pointing at
     // workload search so `func start` doesn't later fail to resolve the bundle.
-    private async Task WarnIfBundleChannelNotInstalledAsync(DirectoryInfo projectDirectory,
+    private async Task WarnIfBundleChannelNotInstalledAsync(IDirectory projectDirectory,
         CancellationToken cancellationToken)
     {
         HostJsonBundleSection? bundle = await _bundleSectionReader.ReadAsync(projectDirectory, cancellationToken);
@@ -650,7 +652,7 @@ internal sealed class InitWorkflow(
 
     // --force authorizes deletion when input is unavailable, but a prompt
     // still defaults to No whenever confirmation can read an answer.
-    private async Task<bool> ConfirmClearDirectoryAsync(DirectoryInfo workingDirectory,
+    private async Task<bool> ConfirmClearDirectoryAsync(IDirectory workingDirectory,
         CancellationToken cancellationToken)
     {
         if (!DirectoryGuard.HasNonGitContent(workingDirectory))
@@ -670,7 +672,7 @@ internal sealed class InitWorkflow(
     // leftover files from the prior stack (node_modules, requirements.txt,
     // etc.) don't pollute the new project. Preserve the .git entry by name so
     // Git metadata and worktree or submodule pointers survive.
-    private static void ClearDirectory(DirectoryInfo workingDirectory)
+    private static void ClearDirectory(IDirectory workingDirectory)
     {
         DirectoryGuard.ClearExceptGit(workingDirectory);
     }

@@ -2,8 +2,12 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.CommandLine.Invocation;
+using System.CommandLine.Parsing;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Commands.Templating;
 
@@ -25,8 +29,8 @@ public sealed class TemplateCommandTests
 
         result.Errors.Should().BeEmpty();
         result.GetValue(command.TemplateArgument).Should().Be("custom");
-        WorkingDirectory directory = result.GetValue(command.OutputOption)!;
-        directory.Info.FullName.Should().Be(Path.GetFullPath(output));
+        CommandDirectory directory = result.GetValue(command.OutputOption)!;
+        directory.Directory.FullName.Should().Be(Path.GetFullPath(output));
         directory.WasExplicit.Should().BeTrue();
         directory.OriginalPath.Should().Be(output);
         TemplateCommand.GetTemplateTokens(result, []).Should().Equal("--framework", "net11.0");
@@ -42,8 +46,8 @@ public sealed class TemplateCommandTests
 
         result.Errors.Should().BeEmpty();
         result.GetValue(command.TemplateArgument).Should().BeNull();
-        WorkingDirectory directory = result.GetValue(command.OutputOption)!;
-        directory.Info.FullName.Should().Be(Environment.CurrentDirectory);
+        CommandDirectory directory = result.GetValue(command.OutputOption)!;
+        directory.Directory.FullName.Should().Be(Environment.CurrentDirectory);
         directory.WasExplicit.Should().BeFalse();
         directory.OriginalPath.Should().BeNull();
         TemplateCommand.GetTemplateTokens(result, []).Should().Equal("--framework", "net11.0");
@@ -95,7 +99,8 @@ public sealed class TemplateCommandTests
         result.GetValue(overwrite).Should().BeTrue();
     }
 
-    private sealed class StubTemplateCommand() : TemplateCommand("generate", "Generate files from a template.")
+    private sealed class StubTemplateCommand()
+        : TemplateCommand("generate", "Generate files from a template.", new SystemFileSystem())
     {
     }
 }

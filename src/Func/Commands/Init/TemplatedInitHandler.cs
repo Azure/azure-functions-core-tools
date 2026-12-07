@@ -38,7 +38,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         bool creating = resolution.Mode == InitMode.Create;
         string? identity = resolution.TemplateIdentity ?? await resolution.Stack.GetInitTemplateAsync(
             new ProjectInitContext(creating ? ProjectInitOperation.Create : ProjectInitOperation.Adopt,
-                resolution.Language, request.WorkingDirectory, request.ProjectName), cancellationToken);
+                resolution.Language, request.WorkingDirectory.Directory, request.ProjectName), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (identity is null && !creating)
         {
@@ -68,12 +68,14 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         IEnumerable<KeyValuePair<string, string>> attributes;
         try
         {
-            attributes = await resolution.Stack.ReadProjectAttributesAsync(request.WorkingDirectory.Info, cancellationToken);
+            attributes = await resolution.Stack.ReadProjectAttributesAsync(
+                request.WorkingDirectory.Directory, cancellationToken);
         }
         catch (ProjectAttributeResolutionException ex)
         {
             _workflow.Interaction.WriteError(
-                $"Could not detect project attributes in '{request.WorkingDirectory.Info.FullName}': {ex.Message}");
+                $"Could not detect project attributes in '{request.WorkingDirectory.Directory.FullName}': "
+                    + ex.Message);
             return 1;
         }
 
@@ -91,7 +93,8 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             request.WorkingDirectory,
-            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, validatedAttributes)));
+            new TemplateEngineProjectContext(
+                request.WorkingDirectory.Directory, stackId, language, validatedAttributes)));
         IReadOnlyList<FuncTemplateInfo> candidates;
         try
         {
@@ -170,7 +173,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         IProjectStack stack = resolution.Stack;
         bool force = creating && request.Force;
-        string outputPath = request.WorkingDirectory.Info.FullName;
+        string outputPath = request.WorkingDirectory.Directory.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
             request.ProjectName, outputPath, parameters, force, dryRun: true, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
@@ -247,7 +250,8 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         cancellationToken.ThrowIfCancellationRequested();
         if (resolution.Mode == InitMode.Create)
         {
-            return await _workflow.ReportInitializedAsync(request.WorkingDirectory.Info, resolution.Stack, cancellationToken);
+            return await _workflow.ReportInitializedAsync(
+                request.WorkingDirectory.Directory, resolution.Stack, cancellationToken);
         }
 
         _workflow.WriteSuccess(resolution.Mode == InitMode.Complete

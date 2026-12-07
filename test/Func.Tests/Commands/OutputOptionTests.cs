@@ -3,7 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -14,15 +14,15 @@ public sealed class OutputOptionTests
     [InlineData("-o")]
     public void Parse_ExplicitPathBindsWorkingDirectory(string alias)
     {
-        OutputOption option = new();
+        OutputOption option = new(new SystemFileSystem());
         Command command = new("generate") { option };
         string path = Path.Combine("projects", "My App");
 
         ParseResult result = command.Parse([alias, path]);
 
         result.Errors.Should().BeEmpty();
-        WorkingDirectory directory = result.GetValue(option)!;
-        directory.Info.FullName.Should().Be(Path.GetFullPath(path));
+        CommandDirectory directory = result.GetValue(option)!;
+        directory.Directory.FullName.Should().Be(Path.GetFullPath(path));
         directory.WasExplicit.Should().BeTrue();
         directory.OriginalPath.Should().Be(path);
     }
@@ -30,14 +30,14 @@ public sealed class OutputOptionTests
     [Fact]
     public void Parse_OmittedOptionDefaultsToCurrentDirectory()
     {
-        OutputOption option = new();
+        OutputOption option = new(new SystemFileSystem());
         Command command = new("generate") { option };
 
         ParseResult result = command.Parse([]);
 
         result.Errors.Should().BeEmpty();
-        WorkingDirectory directory = result.GetValue(option)!;
-        directory.Info.FullName.Should().Be(Environment.CurrentDirectory);
+        CommandDirectory directory = result.GetValue(option)!;
+        directory.Directory.FullName.Should().Be(Environment.CurrentDirectory);
         directory.WasExplicit.Should().BeFalse();
         directory.OriginalPath.Should().BeNull();
     }
@@ -47,7 +47,7 @@ public sealed class OutputOptionTests
     [InlineData("-o", " ")]
     public void Parse_EmptyPathIsRejected(string alias, string path)
     {
-        OutputOption option = new();
+        OutputOption option = new(new SystemFileSystem());
         Command command = new("generate") { option };
 
         ParseResult result = command.Parse([alias, path]);
@@ -60,7 +60,7 @@ public sealed class OutputOptionTests
     [InlineData("-o")]
     public void Parse_MissingPathIsRejected(string alias)
     {
-        OutputOption option = new();
+        OutputOption option = new(new SystemFileSystem());
         Command command = new("generate") { option };
 
         ParseResult result = command.Parse([alias]);

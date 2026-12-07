@@ -72,7 +72,7 @@ public sealed class TemplateArgumentBinderTests : IDisposable
         string hive = Path.Combine(_root, "hive");
         await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(_root), hive);
         using Templater templater = new(
-            new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
+            new TemplateEngineContext(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root)),
             hive,
             new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
         TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);

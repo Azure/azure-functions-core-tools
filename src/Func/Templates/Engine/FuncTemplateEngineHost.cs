@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Microsoft.TemplateEngine.Abstractions;
+using Azure.Functions.Cli.IO;
 using Microsoft.TemplateEngine.Edge;
 
 namespace Azure.Functions.Cli.Templates.Engine;
@@ -40,7 +41,7 @@ internal class FuncTemplateEngineHost(
         // The base host answers WorkingDirectory with the process current directory before it consults defaults.
         if (string.Equals(paramName, WorkingDirectoryParameter, StringComparison.Ordinal))
         {
-            value = DirectoryValue(_context.CommandDirectory);
+            value = DirectoryValue(_context.CommandDirectory.Directory);
             return true;
         }
 
@@ -104,5 +105,5 @@ internal class FuncTemplateEngineHost(
     }
 
     // Trim so the value doesn't depend on whether the user typed a trailing separator.
-    private static string DirectoryValue(WorkingDirectory directory) => Path.TrimEndingDirectorySeparator(directory.Info.FullName);
+    private static string DirectoryValue(IDirectory directory) => Path.TrimEndingDirectorySeparator(directory.FullName);
 }

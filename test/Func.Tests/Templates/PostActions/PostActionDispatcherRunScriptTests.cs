@@ -31,7 +31,7 @@ public sealed class PostActionDispatcherRunScriptTests : IDisposable
         _otherProcessor.Id.Returns(_otherActionId);
         _otherProcessor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(true);
         _templater = new(
-            new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
+            new TemplateEngineContext(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root)),
             Path.Combine(_root, "hive"),
             [CreateComponent(_runScriptProcessor), CreateComponent(_otherProcessor)]);
         _dispatcher = new(_interaction);

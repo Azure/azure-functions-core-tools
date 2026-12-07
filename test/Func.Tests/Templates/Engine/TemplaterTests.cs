@@ -550,7 +550,7 @@ public sealed class TemplaterTests : IDisposable
         act.Should().NotThrow();
     }
 
-    private TemplateEngineContext Context() => new(WorkingDirectory.FromExplicit(_root));
+    private TemplateEngineContext Context() => new(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root));
 
     private async Task<FuncTemplateInfo> GetInitProjectTemplateAsync(Templater templater)
     {

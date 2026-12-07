@@ -673,7 +673,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         return services;
     }
 
-    private TemplateEngineContext Context() => new(WorkingDirectory.FromExplicit(_root));
+    private TemplateEngineContext Context() => new(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root));
 
     private static IPostActionProcessor Processor(string stack = "node", string language = "TypeScript")
     {

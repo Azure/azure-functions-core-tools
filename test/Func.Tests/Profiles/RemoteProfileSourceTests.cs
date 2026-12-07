@@ -5,6 +5,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.TestHelpers.Common.IO;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -48,7 +49,7 @@ public class RemoteProfileSourceTests
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
         Assert.Equal(ProfileSourceKind.BuiltIn, snapshot.Source.Kind);
@@ -70,7 +71,7 @@ public class RemoteProfileSourceTests
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
         Assert.Empty(snapshot.Profiles);
@@ -94,7 +95,7 @@ public class RemoteProfileSourceTests
         var httpClient = CreateHttpClient(handler);
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
         Assert.Contains("flex", snapshot.Profiles.Keys);
@@ -118,7 +119,7 @@ public class RemoteProfileSourceTests
         var httpClient = CreateHttpClient(handler);
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
         Assert.Contains("flex", snapshot.Profiles.Keys);
@@ -135,7 +136,7 @@ public class RemoteProfileSourceTests
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
         Assert.Empty(snapshot.Profiles);
@@ -158,7 +159,7 @@ public class RemoteProfileSourceTests
         var httpClient = CreateHttpClient(handler);
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
         Assert.Empty(snapshot.Profiles);
@@ -176,7 +177,7 @@ public class RemoteProfileSourceTests
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => source.LoadAsync(context, cts.Token));
     }
 
@@ -192,7 +193,7 @@ public class RemoteProfileSourceTests
         var configPaths = new CliConfigurationPathsOptions(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
         // Should fall through to empty, not throw
@@ -226,7 +227,7 @@ public class RemoteProfileSourceTests
         var httpClient = CreateHttpClient(handler);
         var source = new RemoteProfileSource(httpClient, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
 
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
         // Should not throw, should return empty
@@ -256,7 +257,7 @@ public class RemoteProfileSourceTests
         var failHandler = new FakeHttpMessageHandler(null!, null!, shouldFail: true);
         var httpClient1 = CreateHttpClient(failHandler);
         var source1 = new RemoteProfileSource(httpClient1, Options.Create(new RemoteProfileOptions()), new ProfileDocumentParser(), fileSystem, configPaths, NullLogger<RemoteProfileSource>.Instance);
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
         ProfileSourceSnapshot first = await source1.LoadAsync(context, CancellationToken.None);
         Assert.Empty(first.Profiles);
 

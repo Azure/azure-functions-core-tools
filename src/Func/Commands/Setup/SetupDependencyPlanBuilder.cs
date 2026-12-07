@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Bundles;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
 using NuGet.Versioning;
@@ -16,7 +17,7 @@ internal interface ISetupDependencyPlanBuilder
     /// runtime for the profile, non-overlapping bundle ranges).
     /// </summary>
     public Task<SetupDependencyPlan> BuildDependencyPlanAsync(
-        DirectoryInfo workingDirectory,
+        IDirectory workingDirectory,
         SetupFeaturePlan featurePlan,
         SetupProfileScope profileScope,
         CancellationToken cancellationToken);
@@ -28,7 +29,7 @@ internal sealed class SetupDependencyPlanBuilder(
     private readonly IHostJsonBundleSectionReader _hostJsonBundleSectionReader = hostJsonBundleSectionReader ?? throw new ArgumentNullException(nameof(hostJsonBundleSectionReader));
 
     public async Task<SetupDependencyPlan> BuildDependencyPlanAsync(
-        DirectoryInfo workingDirectory,
+        IDirectory workingDirectory,
         SetupFeaturePlan featurePlan,
         SetupProfileScope profileScope,
         CancellationToken cancellationToken)

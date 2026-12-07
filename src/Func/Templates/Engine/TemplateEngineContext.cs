@@ -2,7 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Collections.ObjectModel;
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Templates.Engine;
 
@@ -16,7 +17,7 @@ namespace Azure.Functions.Cli.Templates.Engine;
 internal sealed record TemplateEngineContext
 {
     public TemplateEngineContext(
-        WorkingDirectory commandDirectory,
+        CommandDirectory commandDirectory,
         TemplateEngineProjectContext? project = null,
         TemplateEngineBundleContext? bundle = null)
     {
@@ -26,7 +27,15 @@ internal sealed record TemplateEngineContext
         Bundle = bundle;
     }
 
-    public WorkingDirectory CommandDirectory { get; }
+    public TemplateEngineContext(
+        IDirectory commandDirectory,
+        TemplateEngineProjectContext? project = null,
+        TemplateEngineBundleContext? bundle = null)
+        : this(new CommandDirectory(commandDirectory, wasExplicit: false), project, bundle)
+    {
+    }
+
+    public CommandDirectory CommandDirectory { get; }
 
     public TemplateEngineProjectContext? Project { get; }
 
@@ -38,7 +47,7 @@ internal sealed record TemplateEngineContext
 /// </summary>
 internal sealed record TemplateEngineProjectContext
 {
-    public TemplateEngineProjectContext(WorkingDirectory rootDirectory, string? stack, string? language = null,
+    public TemplateEngineProjectContext(IDirectory rootDirectory, string? stack, string? language = null,
         IReadOnlyDictionary<string, string>? attributes = null)
     {
         ArgumentNullException.ThrowIfNull(rootDirectory);
@@ -60,7 +69,7 @@ internal sealed record TemplateEngineProjectContext
             : new Dictionary<string, string>(attributes, StringComparer.OrdinalIgnoreCase));
     }
 
-    public WorkingDirectory RootDirectory { get; }
+    public IDirectory RootDirectory { get; }
 
     /// <summary>
     /// Project stack, or <c>null</c> when the command did not resolve one.
@@ -76,7 +85,7 @@ internal sealed record TemplateEngineProjectContext
 
     public bool Equals(TemplateEngineProjectContext? other)
         => other is not null
-            && EqualityComparer<WorkingDirectory>.Default.Equals(RootDirectory, other.RootDirectory)
+            && EqualityComparer<IDirectory>.Default.Equals(RootDirectory, other.RootDirectory)
             && string.Equals(Stack, other.Stack, StringComparison.Ordinal)
             && string.Equals(Language, other.Language, StringComparison.Ordinal)
             && Attributes.Count == other.Attributes.Count

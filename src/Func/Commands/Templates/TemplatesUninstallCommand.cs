@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 
@@ -16,21 +17,25 @@ internal sealed class TemplatesUninstallCommand : FuncCliCommand
 {
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
+    private readonly IFileSystem _fileSystem;
 
     private Argument<string> PackageArgument { get; } = new("package-id") { Description = "Template package ID to uninstall." };
 
-    public TemplatesUninstallCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public TemplatesUninstallCommand(
+        ITemplaterFactory templaterFactory, IInteractionService interaction, IFileSystem fileSystem)
         : base("uninstall", "Uninstall a managed template package.")
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
         Arguments.Add(PackageArgument);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         string packageId = parseResult.GetValue(PackageArgument)!;
-        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
+        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
+            CommandDirectory.FromCurrentDirectory(_fileSystem)));
         try
         {
             await templater.UninstallPackageAsync(packageId, cancellationToken);

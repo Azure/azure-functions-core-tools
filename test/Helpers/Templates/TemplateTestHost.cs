@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
@@ -51,7 +52,7 @@ public sealed class TemplateTestHost : IAsyncDisposable
             .AddTemplating()
             .BuildServiceProvider();
 
-        TemplateEngineContext context = new(WorkingDirectory.FromExplicit(OutputDirectory));
+        TemplateEngineContext context = new(new SystemFileSystem().GetDirectory(OutputDirectory));
         _templater = _services.GetRequiredService<ITemplaterFactory>().Create(context);
     }
 

@@ -19,7 +19,7 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
     private readonly ConcurrentDictionary<string, LocalSettingsSnapshot> _cache = new(StringComparer.OrdinalIgnoreCase);
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
-    public LocalSettingsSnapshot Get(DirectoryInfo projectDirectory)
+    public LocalSettingsSnapshot Get(IDirectory projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
 
@@ -30,10 +30,9 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
             (FileSystem: _fileSystem, Directory: projectDirectory));
     }
 
-    private static LocalSettingsSnapshot ReadCore(IFileSystem fileSystem, DirectoryInfo projectDirectory)
+    private static LocalSettingsSnapshot ReadCore(IFileSystem fileSystem, IDirectory projectDirectory)
     {
-        IFile file = fileSystem.GetDirectory(projectDirectory.FullName)
-            .GetFile(CliConfigurationNames.LocalSettingsFileName);
+        IFile file = projectDirectory.GetFile(CliConfigurationNames.LocalSettingsFileName);
         if (!file.Exists)
         {
             return LocalSettingsSnapshot.Empty;

@@ -1,19 +1,22 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 
 namespace Azure.Functions.Cli.Tests.Templates.Engine;
 
 public class TemplateEngineContextTests
 {
-    private static readonly WorkingDirectory _directory = WorkingDirectory.FromExplicit(Path.Combine(Path.GetTempPath(), "func-context"));
+    private static readonly IDirectory _directory = new SystemFileSystem().GetDirectory(
+        Path.Combine(Path.GetTempPath(), "func-context"));
 
     [Fact]
     public void Constructor_NullCommandDirectory_Throws()
     {
-        Action act = () => _ = new TemplateEngineContext(null!);
+        Action act = () => _ = new TemplateEngineContext((CommandDirectory)null!);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("commandDirectory");
     }

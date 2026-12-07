@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
@@ -202,7 +203,7 @@ public class PythonProjectFactoryTests : IDisposable
         => File.WriteAllText(Path.Combine(_projectDir.FullName, name), contents);
 
     private ProjectCreationContext CreateContext(DirectoryInfo? directory = null)
-        => new(WorkingDirectory.FromExplicit((directory ?? _projectDir).FullName));
+        => new(new TestFileSystem().GetDirectory((directory ?? _projectDir).FullName));
 
     private async Task<IFunctionsWorker> ResolveWorkerAsync(FunctionsProject project)
     {

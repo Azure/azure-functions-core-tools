@@ -93,7 +93,7 @@ public sealed class FunctionsProjectHostRunContextTests
     {
         var project = new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
-            project.WorkingDirectory.Info,
+            new DirectoryInfo(project.WorkingDirectory.FullName),
             project.TestWorker,
             new Dictionary<string, string>());
         var completionContext = new FunctionsProjectHostRunCompletionContext(
@@ -106,12 +106,13 @@ public sealed class FunctionsProjectHostRunContextTests
 
     private sealed class TestFunctionsProject : FunctionsProject
     {
-        private readonly WorkingDirectory _workingDirectory = WorkingDirectory.FromExplicit(Environment.CurrentDirectory);
+        private readonly Azure.Functions.Cli.IO.IDirectory _workingDirectory
+            = new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(Environment.CurrentDirectory);
         private readonly FunctionsWorkerReference _workerReference = FunctionsWorkerReference.FromWorkload("dotnet-isolated");
 
         public IFunctionsWorker TestWorker { get; } = new TestFunctionsWorker();
 
-        public override WorkingDirectory WorkingDirectory => _workingDirectory;
+        public override Azure.Functions.Cli.IO.IDirectory WorkingDirectory => _workingDirectory;
 
         public override IProjectStack Stack { get; } = new TestProjectStack("dotnet-isolated", ".NET");
 

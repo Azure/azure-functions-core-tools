@@ -29,7 +29,7 @@ internal sealed class ResolveProfileInitializationStep(IProfileResolver resolver
         try
         {
             var profileResolutionContext = new ProfileResolutionContext(
-                context.Options.WorkingDirectory.Info,
+                context.Options.WorkingDirectory.Directory,
                 context.Options.RequestedProfileName,
                 context.CanPrompt);
 

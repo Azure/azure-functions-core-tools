@@ -22,7 +22,7 @@ internal sealed class ResolveFunctionsProjectInitializationStep(IFunctionsProjec
 
     public override async Task<StartInitializationStepResult> ExecuteAsync(StartInitializationStepContext context, CancellationToken cancellationToken)
     {
-        var projectResolutionContext = new ProjectResolutionContext(context.Options.WorkingDirectory);
+        var projectResolutionContext = new ProjectResolutionContext(context.Options.WorkingDirectory.Directory);
         ProjectResolutionResult resolution = await _projectResolver.ResolveProjectAsync(projectResolutionContext, cancellationToken);
 
         FunctionsProject project = resolution switch

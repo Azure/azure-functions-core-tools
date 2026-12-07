@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Abstractions.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Configuration;
 
@@ -36,13 +37,13 @@ internal sealed class CliConfigurationPathsOptions
 
     public static string ProjectConfigDisplayPath => Path.Combine(CliConfigurationNames.ProjectConfigFolderName, CliConfigurationNames.ConfigFileName);
 
-    public static string GetProjectConfigFolderPath(DirectoryInfo projectDirectory)
+    public static string GetProjectConfigFolderPath(IDirectory projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         return Path.Combine(projectDirectory.FullName, CliConfigurationNames.ProjectConfigFolderName);
     }
 
-    public static string GetProjectConfigPath(DirectoryInfo projectDirectory)
+    public static string GetProjectConfigPath(IDirectory projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         return Path.Combine(projectDirectory.FullName, ProjectConfigDisplayPath);

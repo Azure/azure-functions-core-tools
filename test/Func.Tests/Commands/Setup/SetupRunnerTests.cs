@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -37,7 +38,7 @@ public sealed class SetupRunnerTests : IDisposable
         _tempDir = Path.Combine(Path.GetTempPath(), $"func-setup-runner-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns((HostJsonBundleSection?)null);
         _installer.InstallFromCatalogAsync(
                 Arg.Any<string>(),
@@ -716,7 +717,7 @@ public sealed class SetupRunnerTests : IDisposable
     public async Task RunAsync_HostJsonPreviewBundle_InstallsPreviewBundle()
     {
         const string nodeStack = "Azure.Functions.Cli.Workloads.Node";
-        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new HostJsonBundleSection(BundleHelpers.PreviewBundleId, "[4.0.0, 5.0.0)"));
         FakeCatalog catalog = Catalog()
             .WithLatest(_hostPackageId, "4.1.0")
@@ -742,7 +743,7 @@ public sealed class SetupRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_HostJsonPreviewBundle_NoPreviewPublished_FallsBackToStableWithWarning()
     {
-        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new HostJsonBundleSection(BundleHelpers.PreviewBundleId, "[4.0.0, 5.0.0)"));
         FakeCatalog catalog = Catalog()
             .WithLatest(_hostPackageId, "4.1.0")
@@ -767,7 +768,7 @@ public sealed class SetupRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_HostJsonExperimentalBundle_InstallsExperimentalBundle()
     {
-        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new HostJsonBundleSection(BundleHelpers.ExperimentalBundleId, "[4.0.0, 5.0.0)"));
         FakeCatalog catalog = Catalog()
             .WithLatest(_hostPackageId, "4.1.0")
@@ -791,7 +792,7 @@ public sealed class SetupRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_PreviewBundleFallbackAlreadyInstalled_CheckPasses()
     {
-        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new HostJsonBundleSection(BundleHelpers.PreviewBundleId, "[4.0.0, 5.0.0)"));
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>())
             .Returns([
@@ -1258,7 +1259,7 @@ public sealed class SetupRunnerTests : IDisposable
 
         SetupRunResult result = await runner.RunAsync(
             new SetupCommandOptions(
-                new DirectoryInfo(_tempDir),
+                new SystemFileSystem().GetDirectory(_tempDir),
                 Features: [],
                 ProfileNames: [],
                 Source: null,
@@ -1333,7 +1334,7 @@ public sealed class SetupRunnerTests : IDisposable
 
         _ = await runner.RunAsync(
             new SetupCommandOptions(
-                new DirectoryInfo(_tempDir),
+                new SystemFileSystem().GetDirectory(_tempDir),
                 Features: [],
                 ProfileNames: [],
                 Source: null,
@@ -1403,7 +1404,7 @@ public sealed class SetupRunnerTests : IDisposable
         bool check = false,
         SetupOutputMode outputMode = SetupOutputMode.Plain)
         => new(
-            new DirectoryInfo(_tempDir),
+            new SystemFileSystem().GetDirectory(_tempDir),
             features ?? [],
             profiles ?? [],
             source,

@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 
@@ -16,6 +17,7 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
 {
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
+    private readonly IFileSystem _fileSystem;
 
     private Argument<string?> PackageArgument { get; } = new("package-id")
     {
@@ -23,11 +25,13 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
         Description = "Installed template package ID to update. Omit to update all managed template packages.",
     };
 
-    public TemplatesUpdateCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public TemplatesUpdateCommand(
+        ITemplaterFactory templaterFactory, IInteractionService interaction, IFileSystem fileSystem)
         : base("update", "Update one or all managed template packages from their recorded feeds.")
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
         Arguments.Add(PackageArgument);
     }
 
@@ -38,7 +42,8 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
         bool anyFailed = false;
         try
         {
-            using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
+            using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
+                CommandDirectory.FromCurrentDirectory(_fileSystem)));
             await foreach (TemplatePackageUpdateResult result in templater.UpdatePackagesAsync(parseResult.GetValue(PackageArgument), cancellationToken))
             {
                 anyResults = true;

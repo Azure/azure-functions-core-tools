@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
@@ -246,7 +247,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
         HostJsonBundleSectionReader reader = new(new SystemFileSystem());
 
         ExtensionBundleConfigurationException ex = (await FluentActions.Awaiting(
-            () => reader.ReadAsync(new DirectoryInfo(_projectDir), CancellationToken.None))
+            () => reader.ReadAsync(new SystemFileSystem().GetDirectory(_projectDir), CancellationToken.None))
             .Should().ThrowAsync<ExtensionBundleConfigurationException>()).Which;
 
         ex.Message.Should().Contain(expectedError);
@@ -272,7 +273,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
         string resolvedProjectDirectory = projectDirectory ?? _projectDir;
         string resolvedOptionsDirectory = optionsDirectory ?? resolvedProjectDirectory;
         var options = new StartCommandOptions(
-            WorkingDirectory.FromExplicit(resolvedOptionsDirectory),
+            CommandDirectory.FromExplicitPath(resolvedOptionsDirectory, new Azure.Functions.Cli.IO.SystemFileSystem()),
             Port: null, Cors: [], CorsCredentials: false, Functions: [],
             NoBuild: false, EnableAuth: false, RequestedProfileName: null, RequestedHostVersion: null,
             Offline: false, OutputMode: OutputMode.Plain, NoTui: true, LogFilePath: null,
@@ -322,7 +323,8 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
 
     private sealed class BundleSupportingTestProject(string directory) : FunctionsProject
     {
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override Azure.Functions.Cli.IO.IDirectory WorkingDirectory { get; }
+            = new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(directory);
 
         public override IProjectStack Stack { get; } = new Azure.Functions.Cli.Tests.TestProjectStack("node", "Node.js");
 

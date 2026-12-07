@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
@@ -241,7 +242,7 @@ public class GoFunctionsProjectTests : IDisposable
     }
 
     private GoFunctionsProject CreateProject(Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), GoWorkloadTests.Stack)
+        => new(new TestFileSystem().GetDirectory(_projectDir.FullName), GoWorkloadTests.Stack)
         {
             RunGoBuild = (root, output, _, onOut, onErr, token) => runner(root, output, onOut, onErr, token),
             ReadGoVersion = (_, _) => Task.FromResult<(int, int)?>((1, 24)),

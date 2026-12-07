@@ -420,7 +420,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
         await using var services = CreateServices(alias);
         var factory = services.GetRequiredService<ITemplaterFactory>();
-        using (var templater = factory.Create(new(WorkingDirectory.FromExplicit(alias))))
+        using (var templater = factory.Create(new(_fileSystem.GetDirectory(alias))))
         {
             var package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
             package.MountPointUri.Should().Be(originalPath);
@@ -441,18 +441,19 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         Assert.SkipUnless(Directory.Exists(alias), "Requires a normalization-insensitive filesystem.");
         await using var originalServices = CreateServices(home);
         var originalFactory = originalServices.GetRequiredService<ITemplaterFactory>();
-        using (var templater = originalFactory.Create(new(WorkingDirectory.FromExplicit(home))))
+        using (var templater = originalFactory.Create(new(_fileSystem.GetDirectory(home))))
         {
             await templater.InstallPackageAsync(Reference(), TestContext.Current.CancellationToken);
         }
 
         await using var aliasServices = CreateServices(alias);
-        using (var templater = aliasServices.GetRequiredService<ITemplaterFactory>().Create(new(WorkingDirectory.FromExplicit(alias))))
+        using (var templater = aliasServices.GetRequiredService<ITemplaterFactory>()
+            .Create(new(_fileSystem.GetDirectory(alias))))
         {
             await templater.UninstallPackageAsync("test.templates", TestContext.Current.CancellationToken);
         }
 
-        using var reopened = originalFactory.Create(new(WorkingDirectory.FromExplicit(home)));
+        using var reopened = originalFactory.Create(new(_fileSystem.GetDirectory(home)));
         (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
     }
 
@@ -473,7 +474,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(workloadRoot, "workload.templates", "1.0.0", DateTime.UtcNow)]);
         using Templater templater = _services.GetRequiredService<ITemplaterFactory>()
-            .Create(new(WorkingDirectory.FromExplicit(_root)));
+            .Create(new(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root)));
 
         List<TemplatePackageUpdateResult> results = [];
         await foreach (var result in templater.UpdatePackagesAsync(null, TestContext.Current.CancellationToken))
@@ -740,7 +741,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             .AddTemplating()
             .BuildServiceProvider();
 
-    private Templater CreateTemplater() => _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
+    private Templater CreateTemplater() => _factory.Create(new(_fileSystem.GetDirectory(_root)));
 
     private static TemplatePackageReference Reference(string version = "1.0.0", string source = Feed)
         => new("test.templates", NuGetVersion.Parse(version), source);

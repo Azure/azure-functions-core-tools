@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Microsoft.Extensions.Configuration;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Configuration;
 
@@ -12,7 +13,7 @@ internal interface ICliConfigurationProvider
 {
     public IConfiguration GetUserConfiguration();
 
-    public IConfiguration GetProjectConfiguration(DirectoryInfo projectDirectory);
+    public IConfiguration GetProjectConfiguration(IDirectory projectDirectory);
 
-    public IConfiguration GetEffectiveConfiguration(DirectoryInfo projectDirectory);
+    public IConfiguration GetEffectiveConfiguration(IDirectory projectDirectory);
 }

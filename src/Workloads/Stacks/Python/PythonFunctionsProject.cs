@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -30,10 +31,10 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     // creating a new one. Order matters: most-common first.
     private static readonly string[] _venvFolderCandidates = [".venv", "venv", "env", ".virtualenv"];
 
-    private readonly WorkingDirectory _workingDirectory;
+    private readonly IDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public PythonFunctionsProject(WorkingDirectory workingDirectory, PythonProjectStack stack)
+    public PythonFunctionsProject(IDirectory workingDirectory, PythonProjectStack stack)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
         Stack = stack ?? throw new ArgumentNullException(nameof(stack));
@@ -50,7 +51,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
     internal Func<string, string?> ReadEnvironmentVariable { get; set; } = Environment.GetEnvironmentVariable;
 
-    public override WorkingDirectory WorkingDirectory => _workingDirectory;
+    public override IDirectory WorkingDirectory => _workingDirectory;
 
     public override IProjectStack Stack { get; }
 
@@ -65,7 +66,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
         // Python has no compile step, so --no-build (context.SkipBuild) is a no-op
         // here: venv creation and pip install are restore, not build.
-        string root = _workingDirectory.Info.FullName;
+        string root = _workingDirectory.FullName;
         string requirementsPath = Path.Combine(root, RequirementsFileName);
         if (context.Offline && File.Exists(requirementsPath))
         {

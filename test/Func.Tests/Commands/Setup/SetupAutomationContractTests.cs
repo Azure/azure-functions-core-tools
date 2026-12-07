@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -116,7 +117,7 @@ public sealed class SetupAutomationContractTests
         plan.WorkerRuntimes.Should().BeEmpty();
         plan.IncludeExtensionBundle.Should().BeFalse();
         harness.Interaction.PromptCount.Should().Be(0);
-        harness.Configuration.DidNotReceive().Read(Arg.Any<DirectoryInfo>());
+        harness.Configuration.DidNotReceive().Read(Arg.Any<IDirectory>());
     }
 
     [Fact]
@@ -395,7 +396,8 @@ public sealed class SetupAutomationContractTests
         profiles.ResolveProfileScopesAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupRenderer>(), Arg.Any<CancellationToken>())
             .Returns([SetupProfileScope.Unconstrained]);
         var bundleReader = Substitute.For<IHostJsonBundleSectionReader>();
-        bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns((HostJsonBundleSection?)null);
+        bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
+            .Returns((HostJsonBundleSection?)null);
         SetupDependencyPlanBuilder planner = new(bundleReader);
         var installer = Substitute.For<ISetupDependencyInstaller>();
         installer.EnsureDependencyAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupDependency>(), Arg.Any<CancellationToken>())
@@ -417,7 +419,7 @@ public sealed class SetupAutomationContractTests
         bool nonInteractive = false,
         bool check = false)
         => new(
-            new DirectoryInfo("setup-automation-contract"),
+            new SystemFileSystem().GetDirectory("setup-automation-contract"),
             features ?? [],
             [],
             Source: null,

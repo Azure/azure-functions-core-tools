@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -15,17 +16,17 @@ namespace Azure.Functions.Cli.Workloads.PowerShell;
 /// </summary>
 internal sealed class PowerShellFunctionsProject : FunctionsProject
 {
-    private readonly WorkingDirectory _workingDirectory;
+    private readonly IDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public PowerShellFunctionsProject(WorkingDirectory workingDirectory, PowerShellProjectStack stack)
+    public PowerShellFunctionsProject(IDirectory workingDirectory, PowerShellProjectStack stack)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
         Stack = stack ?? throw new ArgumentNullException(nameof(stack));
         _workerReference = FunctionsWorkerReference.FromWorkload("powershell", stack.Descriptor.WorkerRuntime);
     }
 
-    public override WorkingDirectory WorkingDirectory => _workingDirectory;
+    public override IDirectory WorkingDirectory => _workingDirectory;
 
     public override IProjectStack Stack { get; }
 

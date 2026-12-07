@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
@@ -12,7 +13,7 @@ namespace Azure.Functions.Cli.Tests.Projects;
 
 public sealed class FunctionsProjectResolverTests
 {
-    private readonly WorkingDirectory _directory = WorkingDirectory.FromExplicit(Environment.CurrentDirectory);
+    private readonly IDirectory _directory = new SystemFileSystem().GetDirectory(Environment.CurrentDirectory);
     private readonly IProjectStackConfiguration _config = Substitute.For<IProjectStackConfiguration>();
     private readonly TestProjectStack _go = new("go", "Go", "native", new LanguageDescriptor("go", "Go"));
     private readonly TestProjectStack _other = new("comet", "Go", "comet-host", new LanguageDescriptor("script", "Script"));
@@ -106,7 +107,7 @@ public sealed class FunctionsProjectResolverTests
 
     private FunctionsProjectResolver Create(ProjectStackSettings settings, params (IProjectStack Stack, WorkloadProjectFactoryRegistration Registration)[] factories)
     {
-        _config.Read(_directory.Info).Returns(settings);
+        _config.Read(_directory).Returns(settings);
         return new(factories.Select(f => f.Registration), new(factories.Select(f => f.Stack)), _config);
     }
 

@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
 using Microsoft.Extensions.Options;
 using NuGet.Versioning;
@@ -29,7 +30,8 @@ internal sealed class ProfileListCommand : FuncCliCommand
     private readonly IProfileCatalog _catalog;
     private readonly IOptionsMonitor<ProjectProfileOptions> _projectProfileOptions;
 
-    public ProfileListCommand(IInteractionService interaction, IProfileCatalog catalog, IOptionsMonitor<ProjectProfileOptions> projectProfileOptions)
+    public ProfileListCommand(IInteractionService interaction, IProfileCatalog catalog,
+        IOptionsMonitor<ProjectProfileOptions> projectProfileOptions, IFileSystem fileSystem)
         : base("list", "List available Azure Functions profiles.")
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
@@ -37,21 +39,21 @@ internal sealed class ProfileListCommand : FuncCliCommand
         _projectProfileOptions = projectProfileOptions
             ?? throw new ArgumentNullException(nameof(projectProfileOptions));
 
-        AddPathArgument();
+        AddPathArgument(fileSystem);
         Options.Add(SourceOption);
         Options.Add(FormatOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
+        IDirectory workingDirectory = parseResult.GetValue(PathArgument!)!.Directory;
         string? sourceValue = parseResult.GetValue(SourceOption);
         bool json = parseResult.GetValue(FormatOption) == ProfileListFormat.Json;
 
         ProfileListResult result;
         try
         {
-            result = await GetProfilesAsync(workingDirectory.Info, sourceValue, cancellationToken);
+            result = await GetProfilesAsync(workingDirectory, sourceValue, cancellationToken);
         }
         catch (ProfileConfigurationException ex)
         {
@@ -71,7 +73,8 @@ internal sealed class ProfileListCommand : FuncCliCommand
     /// <exception cref="ProfileConfigurationException">
     /// Thrown when profile documents or inheritance are invalid.
     /// </exception>
-    private async Task<ProfileListResult> GetProfilesAsync(DirectoryInfo workingDirectory, string? sourceValue, CancellationToken cancellationToken)
+    private async Task<ProfileListResult> GetProfilesAsync(
+        IDirectory workingDirectory, string? sourceValue, CancellationToken cancellationToken)
     {
         IReadOnlySet<ProfileSourceKind>? sourceKinds = ParseSourceFilter(sourceValue);
         var sourceContext = new ProfileSourceContext(workingDirectory);

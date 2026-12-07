@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Workloads.Python.Tests;
 
@@ -12,7 +13,8 @@ public class PythonProjectStackTests
     public async Task ReadProjectAttributesAsync_DefaultReturnsNoFactsAndValidatesInputs()
     {
         IProjectStack stack = PythonWorkloadTests.Stack;
-        DirectoryInfo directory = new(Path.Combine(Path.GetTempPath(), "unused-project"));
+        Azure.Functions.Cli.IO.IDirectory directory =
+            new TestFileSystem().GetDirectory(Path.Combine(Path.GetTempPath(), "unused-project"));
 
         IEnumerable<KeyValuePair<string, string>> attributes = await stack.ReadProjectAttributesAsync(
             directory, TestContext.Current.CancellationToken);
@@ -30,7 +32,7 @@ public class PythonProjectStackTests
     {
         PythonProjectStack stack = PythonWorkloadTests.Stack;
         ProjectInitContext context = new(ProjectInitOperation.Create, stack.SupportedLanguages[0],
-            WorkingDirectory.FromExplicit(Path.Combine(Path.GetTempPath(), "unused-project")), "App");
+            new TestFileSystem().GetDirectory(Path.Combine(Path.GetTempPath(), "unused-project")), "App");
 
         (await stack.GetInitTemplateAsync(context, TestContext.Current.CancellationToken)).Should().Be("Azure.Functions.Cli.Python.Project.Python");
         (await stack.GetInitTemplateAsync(context with { Operation = ProjectInitOperation.Adopt },
@@ -42,7 +44,7 @@ public class PythonProjectStackTests
     {
         PythonProjectStack stack = PythonWorkloadTests.Stack;
         ProjectInitContext context = new(ProjectInitOperation.Create, stack.SupportedLanguages[0],
-            WorkingDirectory.FromExplicit(Path.Combine(Path.GetTempPath(), "unused-project")), null);
+            new TestFileSystem().GetDirectory(Path.Combine(Path.GetTempPath(), "unused-project")), null);
         await Assert.ThrowsAsync<ArgumentNullException>(() => stack.GetInitTemplateAsync(null!, TestContext.Current.CancellationToken).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => stack.GetInitTemplateAsync(
             context with { Language = new("unknown", "Unknown") }, TestContext.Current.CancellationToken).AsTask());

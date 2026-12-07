@@ -6,20 +6,20 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
-using IO = Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Configuration;
 
-internal sealed class ProjectStackConfiguration(IO.IFileSystem fileSystem, ILocalSettingsProvider localSettings) : IProjectStackConfiguration
+internal sealed class ProjectStackConfiguration(
+    IFileSystem fileSystem, ILocalSettingsProvider localSettings) : IProjectStackConfiguration
 {
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
     private static readonly JsonNodeOptions _nodeOptions = new() { PropertyNameCaseInsensitive = false };
     private static readonly JsonDocumentOptions _documentOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
-    private readonly IO.IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly ILocalSettingsProvider _localSettings = localSettings ?? throw new ArgumentNullException(nameof(localSettings));
 
-    public ProjectStackSettings Read(DirectoryInfo projectDirectory)
+    public ProjectStackSettings Read(IDirectory projectDirectory)
     {
         JsonObject? root = ReadRoot(projectDirectory);
         if (root is null)
@@ -39,7 +39,7 @@ internal sealed class ProjectStackConfiguration(IO.IFileSystem fileSystem, ILoca
             Language: GetString(stack, CliConfigurationNames.StackLanguageKey));
     }
 
-    public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
+    public async Task CreateAsync(IDirectory projectDirectory, IProjectStack stack, LanguageDescriptor? language,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
@@ -68,7 +68,7 @@ internal sealed class ProjectStackConfiguration(IO.IFileSystem fileSystem, ILoca
         }
     }
 
-    public async Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
+    public async Task AddMissingLanguageAsync(IDirectory projectDirectory, IProjectStack stack,
         LanguageDescriptor language, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stack);
@@ -109,7 +109,7 @@ internal sealed class ProjectStackConfiguration(IO.IFileSystem fileSystem, ILoca
         }
     }
 
-    private JsonObject? ReadRoot(DirectoryInfo projectDirectory)
+    private JsonObject? ReadRoot(IDirectory projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);

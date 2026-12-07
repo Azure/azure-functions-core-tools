@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 using Xunit;
@@ -197,7 +198,7 @@ public class JavaFunctionsProjectTests : IDisposable
     }
 
     private JavaFunctionsProject CreateProject(Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), JavaWorkloadTests.Stack)
+        => new(new TestFileSystem().GetDirectory(_projectDir.FullName), JavaWorkloadTests.Stack)
         {
             ResolveMavenCommand = (_, _) => Task.FromResult<string?>("mvn"),
             RunMavenPackage = (root, command, _, onOut, onErr, token) => runner(root, command, onOut, onErr, token),

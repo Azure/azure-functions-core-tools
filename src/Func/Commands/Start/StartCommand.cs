@@ -181,7 +181,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         _clipboard = clipboard;
         _interrupts = interrupts;
 
-        AddPathArgument();
+        AddPathArgument(fileSystem);
         Options.Add(PortOption);
         Options.Add(AddressOption);
         Options.Add(CorsOption);
@@ -220,11 +220,11 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
+        CommandDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;
         if (!workingDirectory.Exists)
         {
-            string displayPath = workingDirectory.OriginalPath ?? workingDirectory.Info.FullName;
-            throw new GracefulException($"The specified path does not exist: '{displayPath}'", isUserError: true);
+            throw new GracefulException(
+                $"The specified path does not exist: '{workingDirectory.DisplayPath}'", isUserError: true);
         }
 
         OutputMode mode = ResolveOutputMode(parseResult);
@@ -236,7 +236,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             _interaction.WriteWarning("Interactive input or ANSI output is unavailable; falling back to --format=plain.");
         }
 
-        HostStartupOptions hostStartupOptions = GetHostStartupOptions(workingDirectory.Info);
+        HostStartupOptions hostStartupOptions = GetHostStartupOptions(workingDirectory.Directory);
         StartCommandOptions options = CreateStartOptions(parseResult, workingDirectory, mode, hostStartupOptions);
         await using IDashboardEventSink? eventSink = CreateLogFileSink(options.LogFilePath, _fileSystem);
 
@@ -350,7 +350,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             + $"corrupted or in a bad state. Delete '{paths.DataDirectory}' to reset Azurite, then run 'func run' again. "
             + $"Azurite debug log: '{paths.LogFilePath}'.";
 
-    private HostStartupOptions GetHostStartupOptions(DirectoryInfo projectDirectory)
+    private HostStartupOptions GetHostStartupOptions(IDirectory projectDirectory)
         => ProjectDirectoryResolver.IsProjectDirectory(projectDirectory, _fileSystem)
             ? _hostStartupOptions.CurrentValue
             : _hostStartupOptions.Get(Path.GetFullPath(projectDirectory.FullName));
@@ -375,7 +375,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
     private StartCommandOptions CreateStartOptions(
         ParseResult parseResult,
-        WorkingDirectory workingDirectory,
+        CommandDirectory workingDirectory,
         OutputMode mode,
         HostStartupOptions hostStartupOptions)
         => new(

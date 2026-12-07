@@ -24,6 +24,7 @@ public sealed class ProfileCommandTests : IDisposable
     {
         _tempDir = Path.Combine(Path.GetTempPath(), $"func-profile-command-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
+        _fileSystem.AddDirectory(_tempDir);
     }
 
     public void Dispose()
@@ -318,20 +319,20 @@ public sealed class ProfileCommandTests : IDisposable
     {
         var catalog = new ProfileCatalog(sources, NullLogger<ProfileCatalog>.Instance);
         var optionsMonitor = new TestOptionsMonitor<ProjectProfileOptions>(options);
-        return new ProfileListCommand(_interaction, catalog, optionsMonitor);
+        return new ProfileListCommand(_interaction, catalog, optionsMonitor, _fileSystem);
     }
 
     private ProfileShowCommand CreateShowCommand(params IProfileSource[] sources)
     {
         var catalog = new ProfileCatalog(sources, NullLogger<ProfileCatalog>.Instance);
-        return new ProfileShowCommand(_interaction, catalog);
+        return new ProfileShowCommand(_interaction, catalog, _fileSystem);
     }
 
     private ProfileSetCommand CreateSetCommand(params IProfileSource[] sources)
     {
         var catalog = new ProfileCatalog(sources, NullLogger<ProfileCatalog>.Instance);
         var store = new ProjectProfileConfigStore(_fileSystem);
-        return new ProfileSetCommand(_interaction, catalog, store);
+        return new ProfileSetCommand(_interaction, catalog, store, _fileSystem);
     }
 
     private static Task<int> InvokeAsync(FuncCliCommand command, params string[] args)

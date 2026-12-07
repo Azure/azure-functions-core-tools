@@ -84,7 +84,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         ITemplaterFactory templaterFactory,
         IProjectStackConfiguration configuration,
         IFileSystem fileSystem)
-        : base("new", "Create a new function from a template.", addTemplateNameArgument: false)
+        : base("new", "Create a new function from a template.", fileSystem, addTemplateNameArgument: false)
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _projectResolver = projectResolver ?? throw new ArgumentNullException(nameof(projectResolver));
@@ -120,11 +120,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         bool json = outputMode == "json";
         string? reference = parseResult.GetValue(TemplateArgument)?.Trim();
-        WorkingDirectory workingDirectory = parseResult.GetValue(OutputOption)!;
+        CommandDirectory workingDirectory = parseResult.GetValue(OutputOption)!;
         if (!workingDirectory.Exists)
         {
-            string path = workingDirectory.OriginalPath ?? workingDirectory.Info.FullName;
-            WriteError($"The specified path does not exist: '{path}'");
+            WriteError($"The specified path does not exist: '{workingDirectory.DisplayPath}'");
             return 1;
         }
 
@@ -146,7 +145,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
-        if (!_fileSystem.GetFile(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Info)).Exists)
+        if (!_fileSystem.GetFile(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Directory)).Exists)
         {
             WriteError(
                 $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
@@ -155,7 +154,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
 
         ProjectResolutionResult resolution = await _projectResolver.ResolveProjectAsync(
-            new ProjectResolutionContext(workingDirectory), cancellationToken);
+            new ProjectResolutionContext(workingDirectory.Directory), cancellationToken);
         if (resolution is ProjectResolutionResult.NotResolved notResolved)
         {
             WriteError(notResolved.Message);
@@ -170,7 +169,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         LanguageDescriptor? languageDescriptor = project.Language;
         try
         {
-            languageDescriptor ??= _configuration.Read(workingDirectory.Info).Language is { } configured
+            languageDescriptor ??= _configuration.Read(workingDirectory.Directory).Language is { } configured
                 ? InstalledProjectStackCatalog.ResolveLanguage(stack, configured, ProjectStackSettings.LanguageSource)
                 : null;
         }
@@ -231,7 +230,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         // Item templates add files to an existing project, so --force only lets the template overwrite the files it
         // creates; the rest of the project is never cleared.
         bool force = parseResult.GetValue(ForceOption);
-        string outputPath = project.WorkingDirectory.Info.FullName;
+        string outputPath = project.WorkingDirectory.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
             name, outputPath, parameters, force, dryRun: true, cancellationToken);
         if ((preflight.Status != CreationResultStatus.Success

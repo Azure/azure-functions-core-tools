@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -25,10 +26,10 @@ internal sealed class GoFunctionsProject : FunctionsProject
 
     private const string ExecutableRelativeFolder = "bin";
 
-    private readonly WorkingDirectory _workingDirectory;
+    private readonly IDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public GoFunctionsProject(WorkingDirectory workingDirectory, GoProjectStack stack)
+    public GoFunctionsProject(IDirectory workingDirectory, GoProjectStack stack)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
         Stack = stack ?? throw new ArgumentNullException(nameof(stack));
@@ -47,7 +48,7 @@ internal sealed class GoFunctionsProject : FunctionsProject
     // seam for tests.
     internal Func<string, bool, Action<string>, Action<string>, CancellationToken, Task<int>> RunGoModTidy { get; set; } = DefaultRunGoModTidyAsync;
 
-    public override WorkingDirectory WorkingDirectory => _workingDirectory;
+    public override IDirectory WorkingDirectory => _workingDirectory;
 
     public override IProjectStack Stack { get; }
 
@@ -60,7 +61,7 @@ internal sealed class GoFunctionsProject : FunctionsProject
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string root = _workingDirectory.Info.FullName;
+        string root = _workingDirectory.FullName;
         string executableName = OperatingSystem.IsWindows() ? DefaultExecutableName + ".exe" : DefaultExecutableName;
         string binDirectory = Path.Combine(root, ExecutableRelativeFolder);
         string outputPath = Path.Combine(binDirectory, executableName);

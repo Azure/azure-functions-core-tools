@@ -40,7 +40,7 @@ public sealed class NewCommandTests : IDisposable
         _packages = Path.Combine(_root, "templates");
         _project = Path.Combine(_root, "project");
         Directory.CreateDirectory(_project);
-        _configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(HasProjectConfig: true));
+        _configuration.Read(Arg.Any<IDirectory>()).Returns(new ProjectStackSettings(HasProjectConfig: true));
     }
 
     public void Dispose()
@@ -132,7 +132,7 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(0, _interaction.AllOutput);
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
         await _projectResolver.Received(1).ResolveProjectAsync(
-            Arg.Is<ProjectResolutionContext>(context => context.WorkingDirectory.Info.FullName == _project),
+            Arg.Is<ProjectResolutionContext>(context => context.WorkingDirectory.FullName == _project),
             Arg.Any<CancellationToken>());
     }
 
@@ -143,7 +143,8 @@ public sealed class NewCommandTests : IDisposable
         await InstallAsync();
         ResolveProject();
         NewCommand command = CreateCommand();
-        command.OutputOption.DefaultValueFactory = _ => WorkingDirectory.FromExplicit(_project);
+        command.OutputOption.DefaultValueFactory = _ => CommandDirectory.FromExplicitPath(
+            _project, new Azure.Functions.Cli.IO.SystemFileSystem());
 
         int exitCode = await InvokeAsync(command, ["http", _project, "--name", "Orders"]);
 
@@ -208,7 +209,7 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal("ERROR: Not a Functions project.");
         await _projectResolver.Received(1).ResolveProjectAsync(
-            Arg.Is<ProjectResolutionContext>(context => context.WorkingDirectory.Info.FullName == _project),
+            Arg.Is<ProjectResolutionContext>(context => context.WorkingDirectory.FullName == _project),
             Arg.Any<CancellationToken>());
     }
 
@@ -281,7 +282,7 @@ public sealed class NewCommandTests : IDisposable
         TemplateFixtures.WriteFunctionTemplate(_packages, FSharpHttp, "F#");
         await InstallAsync();
         ResolveProject(language: null);
-        _configuration.Read(Arg.Any<DirectoryInfo>())
+        _configuration.Read(Arg.Any<IDirectory>())
             .Returns(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "dotnet", Language: "fsharp"));
 
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--format", "json", "--name", "Orders");
@@ -297,7 +298,7 @@ public sealed class NewCommandTests : IDisposable
     public async Task NullProjectLanguage_UnknownConfiguredLanguage_Fails()
     {
         ResolveProject(language: null);
-        _configuration.Read(Arg.Any<DirectoryInfo>())
+        _configuration.Read(Arg.Any<IDirectory>())
             .Returns(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "dotnet", Language: "cobol"));
 
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
@@ -1184,7 +1185,7 @@ public sealed class NewCommandTests : IDisposable
     private sealed class StubFunctionsProject(string directory, IProjectStack stack, LanguageDescriptor? language)
         : FunctionsProject
     {
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(directory);
 
         public override IProjectStack Stack { get; } = stack;
 

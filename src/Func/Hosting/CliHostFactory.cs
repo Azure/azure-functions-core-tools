@@ -72,7 +72,6 @@ internal static class CliHostFactory
         }
 
         IFileSystem fileSystem = new SystemFileSystem();
-        var workingDirectory = new DirectoryInfo(fileSystem.CurrentDirectory.FullName);
         var localSettingsProvider = new LocalSettingsProvider(fileSystem);
         var configurationPaths = new CliConfigurationPathsOptions();
         CliConfigurationProvider configurationProvider = new(localSettingsProvider, configurationPaths);
@@ -126,7 +125,8 @@ internal static class CliHostFactory
 
         builder.Services.AddSingleton<StartDashboardEventStreamFactory>();
 
-        builder.Configuration.AddConfiguration(configurationProvider.GetEffectiveConfiguration(workingDirectory));
+        builder.Configuration.AddConfiguration(
+            configurationProvider.GetEffectiveConfiguration(fileSystem.CurrentDirectory));
         builder.Services.AddSingleton<IConfigureOptions<StackOptions>, StackOptionsSetup>();
         builder.Services.AddSingleton<IConfigureOptions<HostStartupOptions>, HostStartupOptionsSetup>();
 

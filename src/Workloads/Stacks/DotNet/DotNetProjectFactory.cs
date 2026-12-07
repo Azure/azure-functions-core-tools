@@ -22,7 +22,7 @@ internal sealed class DotNetProjectFactory(IDotnetCliRunner dotnetCli, DotNetPro
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = context.WorkingDirectory.Info;
+        DirectoryInfo workingDirectory = new(context.WorkingDirectory.FullName);
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));

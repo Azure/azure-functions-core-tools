@@ -23,7 +23,9 @@ internal sealed class FunctionsProjectResolver(
 
         try
         {
-            ProjectStackSettings settings = context.SelectedStack is null ? _configuration.Read(context.WorkingDirectory.Info) : new();
+            ProjectStackSettings settings = context.SelectedStack is null
+                ? _configuration.Read(context.WorkingDirectory)
+                : new();
             IProjectStack? stack = _catalog.ResolveProjectStack(settings, context.SelectedStack);
             LanguageDescriptor? language = stack is not null && settings.Language is { } value
                 ? InstalledProjectStackCatalog.ResolveLanguage(stack, value, ProjectStackSettings.LanguageSource) : null;

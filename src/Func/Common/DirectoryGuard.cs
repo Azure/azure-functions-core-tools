@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
+
 namespace Azure.Functions.Cli.Common;
 
 /// <summary>
@@ -14,7 +16,7 @@ internal static class DirectoryGuard
     /// Returns <see langword="true"/> if the directory contains any file or
     /// any subdirectory other than <c>.git</c>.
     /// </summary>
-    internal static bool HasNonGitContent(DirectoryInfo directory)
+    internal static bool HasNonGitContent(IDirectory directory)
     {
         ArgumentNullException.ThrowIfNull(directory);
 
@@ -27,11 +29,11 @@ internal static class DirectoryGuard
     /// Deletes all files and subdirectories in <paramref name="directory"/>
     /// except a <c>.git</c> file or directory. Clears read-only attributes before deletion.
     /// </summary>
-    internal static void ClearExceptGit(DirectoryInfo directory)
+    internal static void ClearExceptGit(IDirectory directory)
     {
         ArgumentNullException.ThrowIfNull(directory);
 
-        foreach (FileInfo file in directory.EnumerateFiles())
+        foreach (IFile file in directory.EnumerateFiles())
         {
             if (string.Equals(file.Name, ".git", StringComparison.Ordinal))
             {
@@ -42,7 +44,7 @@ internal static class DirectoryGuard
             file.Delete();
         }
 
-        foreach (DirectoryInfo dir in directory.EnumerateDirectories())
+        foreach (IDirectory dir in directory.EnumerateDirectories())
         {
             if (string.Equals(dir.Name, ".git", StringComparison.Ordinal))
             {
@@ -58,9 +60,9 @@ internal static class DirectoryGuard
     /// Clears read-only attributes from all files in a directory tree so
     /// the directory can be deleted. Useful for git clone artifacts.
     /// </summary>
-    internal static void ClearReadOnlyRecursive(DirectoryInfo directory)
+    internal static void ClearReadOnlyRecursive(IDirectory directory)
     {
-        foreach (FileInfo file in directory.EnumerateFiles("*", SearchOption.AllDirectories))
+        foreach (IFile file in directory.EnumerateFiles("*", SearchOption.AllDirectories))
         {
             if (file.Attributes.HasFlag(FileAttributes.ReadOnly))
             {
@@ -73,7 +75,7 @@ internal static class DirectoryGuard
     /// Attempts to delete a directory and all contents. Clears read-only
     /// attributes first. Swallows exceptions for best-effort cleanup.
     /// </summary>
-    internal static void TryDelete(DirectoryInfo directory)
+    internal static void TryDelete(IDirectory directory)
     {
         try
         {

@@ -8,6 +8,7 @@ using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -59,8 +60,9 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         InstalledBundleScanner bundleScanner,
         InstalledProjectStackCatalog catalog,
         ITemplaterFactory templaterFactory,
-        IEnumerable<IProjectStack> stacks)
-        : base("init", "Initialize a new Azure Functions project.")
+        IEnumerable<IProjectStack> stacks,
+        IFileSystem fileSystem)
+        : base("init", "Initialize a new Azure Functions project.", fileSystem)
     {
         ArgumentNullException.ThrowIfNull(interaction);
         ArgumentNullException.ThrowIfNull(hintRenderer);

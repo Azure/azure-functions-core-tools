@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Configuration;
 
 namespace Azure.Functions.Cli.Configuration;
@@ -25,7 +26,8 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
     {
     }
 
-    internal CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider, DirectoryInfo userConfigurationDirectory)
+    internal CliConfigurationProvider(
+        ILocalSettingsProvider localSettingsProvider, IDirectory userConfigurationDirectory)
         : this(localSettingsProvider, CreateConfigurationPaths(userConfigurationDirectory))
     {
     }
@@ -45,25 +47,25 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
         }
     }
 
-    public IConfiguration GetProjectConfiguration(DirectoryInfo projectDirectory)
+    public IConfiguration GetProjectConfiguration(IDirectory projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
 
         string key = NormalizeProjectDirectory(projectDirectory);
-        DirectoryInfo normalizedProjectDirectory = new(key);
+        IDirectory normalizedProjectDirectory = projectDirectory.FileSystem.GetDirectory(key);
 
-        (CliConfigurationProvider Provider, DirectoryInfo ProjectDirectory) state = (this, normalizedProjectDirectory);
+        (CliConfigurationProvider Provider, IDirectory ProjectDirectory) state = (this, normalizedProjectDirectory);
         return _projectConfigurations.GetOrAdd(key, static (_, state) => state.Provider.BuildProjectConfiguration(state.ProjectDirectory), state);
     }
 
-    public IConfiguration GetEffectiveConfiguration(DirectoryInfo projectDirectory)
+    public IConfiguration GetEffectiveConfiguration(IDirectory projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
 
         string key = NormalizeProjectDirectory(projectDirectory);
-        DirectoryInfo normalizedProjectDirectory = new(key);
+        IDirectory normalizedProjectDirectory = projectDirectory.FileSystem.GetDirectory(key);
 
-        (CliConfigurationProvider Provider, DirectoryInfo ProjectDirectory) state = (this, normalizedProjectDirectory);
+        (CliConfigurationProvider Provider, IDirectory ProjectDirectory) state = (this, normalizedProjectDirectory);
         return _effectiveConfigurations.GetOrAdd(key, static (_, state) => state.Provider.BuildEffectiveConfiguration(state.ProjectDirectory), state);
     }
 
@@ -76,7 +78,7 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
         return builder.Build();
     }
 
-    private IConfigurationRoot BuildProjectConfiguration(DirectoryInfo projectDirectory)
+    private IConfigurationRoot BuildProjectConfiguration(IDirectory projectDirectory)
     {
         var builder = new ConfigurationBuilder();
         builder.Add(new LocalSettingsConfigurationSource(projectDirectory, _localSettingsProvider));
@@ -85,7 +87,7 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
         return builder.Build();
     }
 
-    private IConfigurationRoot BuildEffectiveConfiguration(DirectoryInfo projectDirectory)
+    private IConfigurationRoot BuildEffectiveConfiguration(IDirectory projectDirectory)
     {
         var builder = new ConfigurationBuilder();
         builder.AddConfiguration(GetUserConfiguration());
@@ -94,12 +96,12 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
         return builder.Build();
     }
 
-    private static CliConfigurationPathsOptions CreateConfigurationPaths(DirectoryInfo userConfigurationDirectory)
+    private static CliConfigurationPathsOptions CreateConfigurationPaths(IDirectory userConfigurationDirectory)
     {
         ArgumentNullException.ThrowIfNull(userConfigurationDirectory);
         return new CliConfigurationPathsOptions(userConfigurationDirectory.FullName);
     }
 
-    private static string NormalizeProjectDirectory(DirectoryInfo projectDirectory)
+    private static string NormalizeProjectDirectory(IDirectory projectDirectory)
         => Path.GetFullPath(projectDirectory.FullName);
 }

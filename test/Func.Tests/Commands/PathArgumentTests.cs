@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -24,7 +25,7 @@ public class PathArgumentTests
         workingDirectory.Should().NotBeNull();
         workingDirectory!.WasExplicit.Should().BeTrue();
         workingDirectory.OriginalPath.Should().Be("/tmp/some-project");
-        workingDirectory.Info.Name.Should().EndWith("some-project");
+        workingDirectory.Directory.Name.Should().EndWith("some-project");
     }
 
     [Fact]
@@ -38,7 +39,7 @@ public class PathArgumentTests
         workingDirectory.Should().NotBeNull();
         workingDirectory!.WasExplicit.Should().BeFalse();
         workingDirectory.OriginalPath.Should().BeNull();
-        workingDirectory.Info.FullName.Should().Be(Directory.GetCurrentDirectory());
+        workingDirectory.Directory.FullName.Should().Be(Directory.GetCurrentDirectory());
     }
 
     [Theory]
@@ -73,7 +74,7 @@ public class PathArgumentTests
     {
         public TestableCommand() : base("testable", "Testable command for [path] parsing.")
         {
-            AddPathArgument();
+            AddPathArgument(new SystemFileSystem());
         }
 
         protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
@@ -86,7 +87,7 @@ public class PathArgumentTests
             : base("unmatched", "Command that leaves unmatched tokens to its action.")
         {
             TreatUnmatchedTokensAsErrors = false;
-            AddPathArgument();
+            AddPathArgument(new SystemFileSystem());
         }
 
         protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)

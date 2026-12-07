@@ -4,6 +4,7 @@
 using System.Text;
 using System.Text.Json;
 using Azure.Functions.Cli.Bundles;
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
@@ -34,6 +35,7 @@ namespace Azure.Functions.Cli.Tests.Commands;
 public class StartInitializationTests : IDisposable
 {
     private readonly string _tempDir;
+    private static readonly SystemFileSystem _fileSystem = new();
 
     public StartInitializationTests()
     {
@@ -54,7 +56,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         FunctionsProject project = CreateProject(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             stackName: "dotnet-isolated",
             stackDisplayName: ".NET",
             supportsExtensionBundles: false);
@@ -64,7 +66,7 @@ public class StartInitializationTests : IDisposable
         var renderer = new RecordingStartInitializationRenderer();
         var runner = CreateRunner(projectResolver);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -97,13 +99,13 @@ public class StartInitializationTests : IDisposable
     public async Task DemoRunner_HostValidationAddsInstallStepBeforeStackResolution()
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
-        FunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(_tempDir));
+        FunctionsProject project = CreateProject(_fileSystem.GetDirectory(_tempDir));
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(project, "found .csproj"));
         var renderer = new RecordingStartInitializationRenderer();
         var runner = CreateRunner(projectResolver);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -124,7 +126,7 @@ public class StartInitializationTests : IDisposable
     public async Task DemoRunner_PreparesProjectHostRunBeforeStartingHost()
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
-        TestFunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(_tempDir));
+        TestFunctionsProject project = CreateProject(_fileSystem.GetDirectory(_tempDir));
         DirectoryInfo startupDirectory = new(Path.Combine(_tempDir, "bin"));
         project.PrepareAction = context => context.StartupDirectory = startupDirectory;
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
@@ -132,7 +134,7 @@ public class StartInitializationTests : IDisposable
         var renderer = new RecordingStartInitializationRenderer();
         var runner = CreateRunner(projectResolver);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -165,7 +167,7 @@ public class StartInitializationTests : IDisposable
 
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             stackName: "node",
             stackDisplayName: "Node.js");
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
@@ -184,7 +186,7 @@ public class StartInitializationTests : IDisposable
         var renderer = new RecordingStartInitializationRenderer();
         var runner = CreateRunner(projectResolver, workerResolverFactory: workerResolverFactory);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 1,
             demoSpeedMultiplier: 0.001,
@@ -202,7 +204,7 @@ public class StartInitializationTests : IDisposable
     public async Task Runner_RealMode_StartsHostProcessRunnerWithPreparedContext()
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
-        TestFunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(_tempDir));
+        TestFunctionsProject project = CreateProject(_fileSystem.GetDirectory(_tempDir));
         DirectoryInfo startupDirectory = new(Path.Combine(_tempDir, "bin"));
         project.PrepareAction = context =>
         {
@@ -226,7 +228,7 @@ public class StartInitializationTests : IDisposable
         var renderer = new RecordingStartInitializationRenderer();
         var runner = CreateRunner(projectResolver, hostWorkloadResolver: hostWorkloadResolver, hostProcessRunner: hostProcessRunner);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -254,7 +256,7 @@ public class StartInitializationTests : IDisposable
             ValidateHostWorkloadInitializationStep.HostContentRootEnvironmentVariable,
             contentRoot);
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
-        TestFunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(_tempDir));
+        TestFunctionsProject project = CreateProject(_fileSystem.GetDirectory(_tempDir));
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(project, "found .csproj"));
         IHostWorkloadResolver hostWorkloadResolver = Substitute.For<IHostWorkloadResolver>();
@@ -286,7 +288,7 @@ public class StartInitializationTests : IDisposable
             workloadInstaller: workloadInstaller,
             hostProcessRunner: hostProcessRunner);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -316,7 +318,7 @@ public class StartInitializationTests : IDisposable
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         var runner = CreateRunner(projectResolver);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -339,7 +341,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             stackName: "node",
             stackDisplayName: "Node.js",
             supportsExtensionBundles: false);
@@ -375,7 +377,7 @@ public class StartInitializationTests : IDisposable
         IFunctionsWorkerResolverFactory workerResolverFactory = CreateWorkerResolverFactory();
         var runner = CreateRunner(projectResolver, profileResolution, hostWorkloadResolver, workerResolverFactory: workerResolverFactory);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -391,7 +393,7 @@ public class StartInitializationTests : IDisposable
             Arg.Any<CancellationToken>());
         await projectResolver.Received(1).ResolveProjectAsync(
             Arg.Is<ProjectResolutionContext>(projectContext =>
-                projectContext.WorkingDirectory.Info.FullName == _tempDir),
+                projectContext.WorkingDirectory.FullName == _tempDir),
             Arg.Any<CancellationToken>());
         workerResolverFactory.Received(1).Create(
             Arg.Is<IReadOnlyDictionary<string, VersionRange>>(ranges =>
@@ -403,7 +405,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             stackName: "node",
             stackDisplayName: "Node.js");
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
@@ -433,7 +435,7 @@ public class StartInitializationTests : IDisposable
             workerResolverFactory: workerResolverFactory,
             hostProcessRunner: CreateSuccessfulHostProcessRunner());
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -459,7 +461,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             stackName: "go",
             stackDisplayName: "Go",
             workerReference: FunctionsWorkerReference.FromWorkload("go", workerRuntime: "native"));
@@ -489,7 +491,7 @@ public class StartInitializationTests : IDisposable
             workerResolverFactory: workerResolverFactory,
             hostProcessRunner: CreateSuccessfulHostProcessRunner());
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -514,7 +516,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             stackName: "node",
             stackDisplayName: "Node.js");
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
@@ -541,7 +543,7 @@ public class StartInitializationTests : IDisposable
             .Returns(hostResolution);
         var runner = CreateRunner(projectResolver, new ProfileResolution.Resolved(profile, []), hostWorkloadResolver);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -559,7 +561,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             stackName: "python",
             stackDisplayName: "Python");
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
@@ -600,7 +602,7 @@ public class StartInitializationTests : IDisposable
             workerResolverFactory: CreateWorkerResolverFactory(workerResolver),
             workerInstaller: workerInstaller);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -624,7 +626,7 @@ public class StartInitializationTests : IDisposable
         // The profile lists "dotnet-isolated" so it should pass validation via WorkerRuntime match.
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             stackName: "dotnet",
             stackDisplayName: ".NET",
             workerReference: FunctionsWorkerReference.FromWorkerInfo("dotnet", "dotnet-isolated", _tempDir));
@@ -652,7 +654,7 @@ public class StartInitializationTests : IDisposable
             .Returns(hostResolution);
         var runner = CreateRunner(projectResolver, new ProfileResolution.Resolved(profile, []), hostWorkloadResolver);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -676,7 +678,7 @@ public class StartInitializationTests : IDisposable
             hostWorkloadResolver: CreateInstalledHostWorkloadResolver(),
             workloadInstaller: workloadInstaller);
         StartInitializationContext context = CreateContext(
-            WorkingDirectory.FromExplicit(_tempDir),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_tempDir),
             cliVersion: "5.0.0-test",
             demoFunctionCount: 12,
             demoSpeedMultiplier: 0.001,
@@ -783,10 +785,11 @@ public class StartInitializationTests : IDisposable
         var runInfo = new DashboardRunInfo(CliVersion: "5.0.0-test", ProfileName: "flex", StackName: "Node.js");
         var eventStream = new InMemoryHostEventStream();
         FunctionsProject project = CreateProject(
-            WorkingDirectory.FromExplicit(Environment.CurrentDirectory),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(Environment.CurrentDirectory),
             stackName: "node",
             stackDisplayName: "Node.js");
-        FunctionsProjectHostRunContext hostRunContext = CreateHostRunContext(WorkingDirectory.FromExplicit(Environment.CurrentDirectory));
+        FunctionsProjectHostRunContext hostRunContext = CreateHostRunContext(
+            _fileSystem.GetDirectory(Environment.CurrentDirectory));
         IFunctionsWorker worker = CreateWorker("node", "node");
         var result = new StartInitializationResult(
             runInfo,
@@ -857,8 +860,9 @@ public class StartInitializationTests : IDisposable
         await renderer.OnEventAsync(installCompletedEvent, CancellationToken.None);
         var runInfo = new DashboardRunInfo(CliVersion: "5.0.0-test", ProfileName: "none", StackName: ".NET");
         var eventStream = new InMemoryHostEventStream();
-        FunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(Environment.CurrentDirectory));
-        FunctionsProjectHostRunContext hostRunContext = CreateHostRunContext(WorkingDirectory.FromExplicit(Environment.CurrentDirectory));
+        FunctionsProject project = CreateProject(_fileSystem.GetDirectory(Environment.CurrentDirectory));
+        FunctionsProjectHostRunContext hostRunContext = CreateHostRunContext(
+            _fileSystem.GetDirectory(Environment.CurrentDirectory));
         IFunctionsWorker worker = CreateWorker("dotnet-isolated", "dotnet-isolated");
         var result = new StartInitializationResult(
             runInfo,
@@ -1124,7 +1128,7 @@ public class StartInitializationTests : IDisposable
     }
 
     private static StartInitializationContext CreateContext(
-        WorkingDirectory workingDirectory,
+        IDirectory workingDirectory,
         string cliVersion,
         int demoFunctionCount,
         double demoSpeedMultiplier,
@@ -1134,7 +1138,7 @@ public class StartInitializationTests : IDisposable
         bool demoMode = true)
     {
         var options = new StartCommandOptions(
-            workingDirectory,
+            new CommandDirectory(workingDirectory, wasExplicit: false),
             Port: null,
             Cors: [],
             CorsCredentials: false,
@@ -1160,16 +1164,16 @@ public class StartInitializationTests : IDisposable
     }
 
     private static TestFunctionsProject CreateProject(
-        WorkingDirectory workingDirectory,
+        IDirectory workingDirectory,
         string stackName = "dotnet-isolated",
         string stackDisplayName = ".NET",
         bool supportsExtensionBundles = false,
         FunctionsWorkerReference? workerReference = null)
         => new(workingDirectory, stackName, stackDisplayName, supportsExtensionBundles, workerReference);
 
-    private static FunctionsProjectHostRunContext CreateHostRunContext(WorkingDirectory workingDirectory)
+    private static FunctionsProjectHostRunContext CreateHostRunContext(IDirectory workingDirectory)
         => new(
-            workingDirectory.Info,
+            new DirectoryInfo(workingDirectory.FullName),
             CreateWorker("dotnet-isolated", "dotnet-isolated"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -1180,8 +1184,9 @@ public class StartInitializationTests : IDisposable
     {
         var runInfo = new DashboardRunInfo(CliVersion: "5.0.0-test", ProfileName: "none", StackName: ".NET");
         var eventStream = new InMemoryHostEventStream();
-        FunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(Environment.CurrentDirectory));
-        FunctionsProjectHostRunContext hostRunContext = CreateHostRunContext(WorkingDirectory.FromExplicit(Environment.CurrentDirectory));
+        FunctionsProject project = CreateProject(_fileSystem.GetDirectory(Environment.CurrentDirectory));
+        FunctionsProjectHostRunContext hostRunContext = CreateHostRunContext(
+            _fileSystem.GetDirectory(Environment.CurrentDirectory));
         IFunctionsWorker worker = CreateWorker("dotnet-isolated", "dotnet-isolated");
         return new StartInitializationResult(
             runInfo,
@@ -1552,7 +1557,7 @@ public class StartInitializationTests : IDisposable
     }
 
     private sealed class TestFunctionsProject(
-        WorkingDirectory workingDirectory,
+        IDirectory workingDirectory,
         string stackName,
         string stackDisplayName,
         bool supportsExtensionBundles,
@@ -1564,7 +1569,7 @@ public class StartInitializationTests : IDisposable
 
         public Action<FunctionsProjectHostRunContext>? PrepareAction { get; set; }
 
-        public override WorkingDirectory WorkingDirectory => workingDirectory;
+        public override IDirectory WorkingDirectory => workingDirectory;
 
         public override IProjectStack Stack { get; } = new TestProjectStack(stackName, stackDisplayName);
 

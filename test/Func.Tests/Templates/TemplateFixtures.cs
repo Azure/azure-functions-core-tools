@@ -5,6 +5,7 @@ using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions.Installer;
@@ -319,7 +320,7 @@ internal static class TemplateFixtures
     /// </summary>
     public static async Task InstallAsync(string packageDirectory, string settingsLocation)
     {
-        TemplateEngineContext context = new(WorkingDirectory.FromExplicit(packageDirectory));
+        TemplateEngineContext context = new(new SystemFileSystem().GetDirectory(packageDirectory));
         using EngineEnvironmentSettings settings = new(
             new FuncTemplateEngineHost(context, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get()),
             settingsLocation: settingsLocation);

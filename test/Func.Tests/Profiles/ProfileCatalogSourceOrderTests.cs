@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Profiles;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -52,7 +53,7 @@ public class ProfileCatalogSourceOrderTests
         var builtInSource = new FakeProfileSource(_bundledRegistry, parser, "bundled registry");
 
         var catalog = new ProfileCatalog([remoteSource, builtInSource], NullLogger<ProfileCatalog>.Instance);
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
 
         // Act
         IReadOnlyList<ProfileSourceSnapshot> snapshots = await catalog.LoadAsync(context, CancellationToken.None);
@@ -73,7 +74,7 @@ public class ProfileCatalogSourceOrderTests
         var builtInSource = new FakeProfileSource(_bundledRegistry, parser, "bundled registry");
 
         var catalog = new ProfileCatalog([remoteSource, builtInSource], NullLogger<ProfileCatalog>.Instance);
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
 
         // Act
         IReadOnlyList<ProfileSourceSnapshot> snapshots = await catalog.LoadAsync(context, CancellationToken.None);
@@ -93,7 +94,7 @@ public class ProfileCatalogSourceOrderTests
         var builtInSource = new FakeProfileSource(_bundledRegistry, parser, "bundled registry");
 
         var catalog = new ProfileCatalog([remoteSource, builtInSource], NullLogger<ProfileCatalog>.Instance);
-        var context = new ProfileSourceContext(new DirectoryInfo(Path.GetTempPath()));
+        var context = new ProfileSourceContext(new SystemFileSystem().GetDirectory(Path.GetTempPath()));
 
         // Act
         IReadOnlyList<ProfileSourceSnapshot> snapshots = await catalog.LoadAsync(context, CancellationToken.None);
