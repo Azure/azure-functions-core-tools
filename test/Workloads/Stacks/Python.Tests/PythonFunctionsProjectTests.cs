@@ -669,7 +669,7 @@ public class PythonFunctionsProjectTests : IDisposable
 
         ex.IsUserError.Should().BeTrue();
         ex.Message.Should().Contain($"Python 3.9 is not supported by the Azure Functions Python worker on {DefaultRid}");
-        ex.Message.Should().Contain("uv python pin 3.13");
+        ex.Message.Should().Contain("uv python pin 3.14");
     }
 
     [Fact]

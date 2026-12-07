@@ -118,7 +118,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "pyproject.toml")).Should().Contain($"name = \"{expected}\"");
-        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, ".python-version")).Trim().Should().Be("3.13");
+        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, ".python-version")).Trim().Should().Be("3.14");
         AssertCleanOutput(result.OutputBaseDirectory!);
     }
 

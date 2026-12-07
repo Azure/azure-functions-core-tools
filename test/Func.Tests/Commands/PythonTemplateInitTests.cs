@@ -83,23 +83,24 @@ public sealed class PythonTemplateInitTests
     }
 
     [Theory]
-    [InlineData(null, "pip", 0, true, false, null, false)]
-    [InlineData("pip", "pip", 0, false, false, null, false)]
-    [InlineData("uv", "uv", 0, true, false, null, false)]
-    [InlineData("UV", "uv", 0, true, true, null, false)]
-    [InlineData("uv", "uv", -1, false, false, null, false)]
-    [InlineData("uv", "uv", 2, true, false, null, false)]
-    [InlineData("invalid", "invalid", 0, true, false, null, false)]
-    [InlineData("uv", "conflict", 0, true, false, null, false)]
-    [InlineData(null, "uv", 0, true, true, "uv.lock", false)]
-    [InlineData(null, "uv", 0, true, false, "pyproject.toml", true)]
-    [InlineData(null, "conflict", 0, true, false, "pyproject.toml", false)]
-    [InlineData("pip", "pip", 0, true, false, "uv.lock", false)]
-    [InlineData("pip", "pip", 0, true, false, "pyproject.toml", true)]
-    [InlineData(null, "pip", 0, true, false, "poetry.lock", false)]
-    [InlineData("uv", "uv", 0, true, false, "requirements.txt", false)]
+    [InlineData(null, "pip", 0, true, false, null, false, "3.15")]
+    [InlineData("pip", "pip", 0, false, false, null, false, "3.15")]
+    [InlineData("uv", "uv", 0, true, false, null, false, "3.15")]
+    [InlineData("uv", "uv", 0, true, false, null, false, null)]
+    [InlineData("UV", "uv", 0, true, true, null, false, "3.15")]
+    [InlineData("uv", "uv", -1, false, false, null, false, "3.15")]
+    [InlineData("uv", "uv", 2, true, false, null, false, "3.15")]
+    [InlineData("invalid", "invalid", 0, true, false, null, false, "3.15")]
+    [InlineData("uv", "conflict", 0, true, false, null, false, "3.15")]
+    [InlineData(null, "uv", 0, true, true, "uv.lock", false, "3.15")]
+    [InlineData(null, "uv", 0, true, false, "pyproject.toml", true, "3.15")]
+    [InlineData(null, "conflict", 0, true, false, "pyproject.toml", false, "3.15")]
+    [InlineData("pip", "pip", 0, true, false, "uv.lock", false, "3.15")]
+    [InlineData("pip", "pip", 0, true, false, "pyproject.toml", true, "3.15")]
+    [InlineData(null, "pip", 0, true, false, "poetry.lock", false, "3.15")]
+    [InlineData("uv", "uv", 0, true, false, "requirements.txt", false, "3.15")]
     public async Task Init_UsesShippedPythonTemplate(
-        string? choice, string expected, int restoreExit, bool runnerAvailable, bool named, string? evidence, bool reinitialize)
+        string? choice, string expected, int restoreExit, bool runnerAvailable, bool named, string? evidence, bool reinitialize, string? pythonVersion)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-python-{Guid.NewGuid():N}");
         string output = Path.Combine(root, "My App");
@@ -150,7 +151,8 @@ public sealed class PythonTemplateInitTests
             string[] options = choice is null ? [] : ["--package-manager", choice];
             string[] force = expected == "invalid" || reinitialize ? ["--force"] : [];
             string[] selection = named ? ["func-python"] : ["--stack", "python"];
-            int exit = await command.Parse(["init", .. selection, "--output", output, .. force, .. options, "--python-version", "3.15"])
+            string[] versionOption = pythonVersion is null ? [] : ["--python-version", pythonVersion];
+            int exit = await command.Parse(["init", .. selection, "--output", output, .. force, .. options, .. versionOption])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             if (expected is "invalid" or "conflict")
@@ -176,7 +178,7 @@ public sealed class PythonTemplateInitTests
 
             if (expected == "uv")
             {
-                File.ReadAllText(Path.Combine(output, ".python-version")).Trim().Should().Be("3.15");
+                File.ReadAllText(Path.Combine(output, ".python-version")).Trim().Should().Be(pythonVersion ?? "3.14");
                 File.ReadAllText(Path.Combine(output, "pyproject.toml")).Should().Contain("name = \"my-app\"");
                 runner!.ReceivedCalls().Should().ContainSingle()
                     .Which.GetArguments()[0].Should().Be(output);

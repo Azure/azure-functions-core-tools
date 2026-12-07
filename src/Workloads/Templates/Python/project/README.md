@@ -21,7 +21,7 @@ For pip, create a Python virtual environment, install `requirements.txt`, and ru
 `func run`.
 
 For uv, the template generates `pyproject.toml` and `.python-version` and runs `uv sync`.
-The default pin is Python 3.13; on Windows ARM64, add `--python-version 3.15`.
+The default pin is Python 3.14; on Windows ARM64, add `--python-version 3.15`.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first.
 Run `func run` or `uv run func run` to sync the uv environment and start the app.
 Non-root uv workspace members are not supported; use an independent project or

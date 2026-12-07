@@ -10,7 +10,7 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// </summary>
 internal class PythonSupportedVersions
 {
-    internal const string PreferredVersion = "3.13";
+    internal const string PreferredVersion = "3.14";
     internal const string WinArm64Rid = "win-arm64";
 
     // Mirrors the payloads shipped by the Python worker workload (src/Workloads/Workers/Python).

@@ -27,7 +27,7 @@ uv must already be installed.
 If uv restore finds the app is a non-root workspace member, initialization fails
 before `uv sync`; use an independent project or exclude the app from workspace
 membership. Scaffolded files remain in the destination if restore fails.
-The template pins Python 3.13 by default; pass `--python-version 3.15` on
+The template pins Python 3.14 by default; pass `--python-version 3.15` on
 Windows ARM64. These are template-owned options, not initializer options.
 Initialization refuses to overwrite existing files; `--force` clears the
 destination's non-Git contents. Retained lock files can still affect restoration
