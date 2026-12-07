@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
@@ -62,5 +63,21 @@ public sealed class ProjectStackConfigurationTests : IDisposable
 
         await write.Should().ThrowAsync<ProjectStackConfigurationException>();
         File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(Directory)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AddMissingLanguage_KeepsOtherConfiguration()
+    {
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(Directory);
+        System.IO.Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, """{"stack":{"runtime":"go"},"keep":"untouched"}""");
+        LanguageDescriptor first = new("first", "First");
+        IProjectStack stack = new TestProjectStack("go", "Go", languages: [first, new("second", "Second")]);
+
+        await _config.AddMissingLanguageAsync(Directory, stack, first, TestContext.Current.CancellationToken);
+
+        _config.Read(Directory).Language.Should().Be("first");
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        document.RootElement.GetProperty("keep").GetString().Should().Be("untouched");
     }
 }

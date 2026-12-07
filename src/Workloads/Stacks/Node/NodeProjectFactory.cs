@@ -10,15 +10,17 @@ namespace Azure.Functions.Cli.Workloads.Node;
 /// <summary>
 /// Creates Node Functions projects from Node-specific fingerprints.
 /// </summary>
-internal sealed class NodeProjectFactory(NodeProjectStack stack) : IFunctionsProjectFactory
+internal sealed class NodeProjectFactory(NodeProjectStack stack, INpmCliRunner npmCli) : IFunctionsProjectFactory
 {
     private readonly NodeProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
+    private readonly INpmCliRunner _npmCli = npmCli ?? throw new ArgumentNullException(nameof(npmCli));
 
     private const string FunctionsPackage = "@azure/functions";
 
     private static readonly string[] _sourceFilePatterns = ["*.js", "*.mjs", "*.cjs", "*.ts"];
 
-    public Task<ProjectCreationResult> TryCreateProjectAsync(ProjectCreationContext context, CancellationToken cancellationToken)
+    public Task<ProjectCreationResult> TryCreateProjectAsync(
+        ProjectCreationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
@@ -35,7 +37,7 @@ internal sealed class NodeProjectFactory(NodeProjectStack stack) : IFunctionsPro
             return Task.FromResult(NotCreated("no Node project fingerprint found"));
         }
 
-        FunctionsProject project = new NodeFunctionsProject(context.WorkingDirectory, _stack, language);
+        FunctionsProject project = new NodeFunctionsProject(context.WorkingDirectory, _stack, language, _npmCli);
         return Task.FromResult(Created(project, reason));
     }
 

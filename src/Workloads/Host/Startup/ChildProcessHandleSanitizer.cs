@@ -13,11 +13,11 @@ namespace Azure.Functions.Cli.Workloads.Host.Startup;
 /// The CLI launches the host with redirected stdin/stdout/stderr, so the host's pipe handles
 /// (and the C runtime's duplicates of them) are marked inheritable. The Functions host spawns
 /// each language worker with <c>bInheritHandles = TRUE</c> because it redirects the worker's
-/// streams, which leaks those host pipe handles into the worker. A leaked, shared, synchronous
-/// stdout pipe handle deadlocks CPython startup, which seeks stdout (<c>fflush</c>) during
-/// interpreter initialization. Clearing inheritance before any worker launches prevents the
-/// leak; .NET re-enables inheritance on the specific worker handles transiently while it starts
-/// each worker, so worker stdio still works.
+/// streams, which leaks those host pipe handles into the worker. Clearing inheritance before
+/// any worker launches prevents that leak; .NET passes each worker's standard handles
+/// explicitly, duplicating them as inheritable for that launch, so worker stdio still works.
+/// This does not change a worker's standard input; on Windows,
+/// <see cref="ChildProcessStandardInput"/> keeps the host's stdin pipe out of workers.
 /// </remarks>
 internal sealed class ChildProcessHandleSanitizer(INativeHandleApi nativeHandleApi)
 {

@@ -11,7 +11,7 @@ namespace Azure.Functions.Cli.Workloads.PowerShell;
 
 /// <summary>
 /// Entry-point for the PowerShell workload. Registers PowerShell-specific
-/// services (project initializer, project factory).
+/// stack metadata and project factory.
 /// </summary>
 public sealed class PowerShellWorkload(StackDescriptor descriptor) : Workload
 {
@@ -22,7 +22,6 @@ public sealed class PowerShellWorkload(StackDescriptor descriptor) : Workload
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
-        builder.Services.AddSingleton<IProjectInitializer, PowerShellProjectInitializer>();
         builder.AddProjectFactory(new PowerShellProjectFactory(_stack));
     }
 }

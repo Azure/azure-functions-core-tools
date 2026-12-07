@@ -60,7 +60,7 @@
 #### `func workload list`
 
 ```
-func workload list [--all-versions|-a] [--json]
+func workload list [--all-versions|-a] [--format default|json]
 ```
 
 Lists installed workloads with id, version, kind (`workload`,
@@ -72,14 +72,15 @@ Lists installed workloads with id, version, kind (`workload`,
   - Lists every installed version of every workload. Default: only the
     loaded version per workload is shown (the highest installed semver,
     see §6.2).
-- `--json`
-  - Emits machine-readable JSON output instead of the default
-    human-readable table. Required for scripting.
+- `--format default|json`
+  - Selects the output mode. `default` (the default) is the command's
+    human-readable table; `json` emits machine-readable JSON. Use `json`
+    for scripting.
 
 #### `func workload search`
 
 ```
-func workload search [<query>] [--source <path>] [--include-prereleases] [--json]
+func workload search [<query>] [--source <path>] [--include-prereleases] [--format default|json]
 ```
 
 Searches the configured workload catalog (NuGet feed by default) and
@@ -98,8 +99,9 @@ returns id, latest version, and description for matching packages.
     configured default catalog.
 - `--include-prereleases`
   - Includes pre-release versions in the results. Default: stable only.
-- `--json`
-  - Emits machine-readable JSON output.
+- `--format default|json`
+  - Selects the output mode. `default` (the default) is the command's
+    human-readable cards; `json` emits machine-readable JSON.
 
 #### `func workload install`
 
@@ -113,7 +115,7 @@ If any version of `<package>` is already installed, the CLI prompts:
 `<package> is already installed at <existing>. Run 'func workload
 update <package>' instead?` Pass `--force` to skip the prompt and add
 the new version side-by-side anyway. In non-interactive contexts (no
-TTY, `--json` upstream), the prompt is treated as decline and the CLI
+TTY, `--format json` upstream), the prompt is treated as decline and the CLI
 exits non-zero with the same hint.
 
 ##### Arguments
@@ -277,7 +279,7 @@ have left old versions on disk.
   If no stack can be resolved, `func new` lists templates from every
   installed workload and prompts the user (or errors in non-interactive
   mode) to disambiguate via `--stack`.
-- `func new --template <name> --name <fn>` materializes the template
+- `func new <name> --name <fn>` materializes the template
   identified by name. If multiple workloads expose the same template name,
   the Func CLI disambiguates by `--stack` or via an error listing the
   conflicts.

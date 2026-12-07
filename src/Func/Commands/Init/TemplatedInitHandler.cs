@@ -3,22 +3,21 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Templating;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Commands.Init;
 
 /// <summary>
-/// The template-based <c>func init</c> flow: creates projects from the installed <c>func-{stack}</c> project template,
-/// and adopts or completes existing projects.
+/// Executes selected templates for project creation and adoption.
 /// </summary>
 /// <remarks>
-/// Project content is owned by the template, which also owns the meaning of every option after the project path. The
-/// selected stack contributes only non-scaffolding setup through
-/// <see cref="IProjectInitializer.ConfigureProjectAsync"/>, and stack init options are never parsed in this flow.
+/// Project content and template-specific options are owned by the template.
 /// The stack and language are validated by <see cref="InitWorkflow.ResolveAsync"/> before this handler runs.
 /// </remarks>
 internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory)
@@ -28,59 +27,71 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         ?? throw new ArgumentNullException(nameof(templaterFactory));
 
     /// <summary>
-    /// Adopts a project that predates <c>.func/config.json</c>, or completes a config missing its language, without
-    /// creating project content.
+    /// Selects and preflights a template before persisting CLI configuration and running template creation.
     /// </summary>
-    /// <remarks>
-    /// The stack and language are resolved by <see cref="InitWorkflow.ResolveAsync"/>, which never auto-selects the
-    /// stack of an existing project. Completion adds only the missing language and preserves every other key in the
-    /// config.
-    /// </remarks>
-    public async Task<int> ReconcileExistingAsync(InitRequest request,
+    public async Task<int> ExecuteAsync(InitRequest request,
         InitResolution resolution, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(resolution);
-        DirectoryInfo directory = request.WorkingDirectory.Info;
-        switch (resolution.Mode)
+
+        bool creating = resolution.Mode == InitMode.Create;
+        string? identity = resolution.TemplateIdentity ?? await resolution.Stack.GetInitTemplateAsync(
+            new ProjectInitContext(creating ? ProjectInitOperation.Create : ProjectInitOperation.Adopt,
+                resolution.Language, request.WorkingDirectory, request.ProjectName), cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (identity is null && !creating)
         {
-            case InitMode.Complete:
-                await _workflow.Configuration.CompleteLanguageAsync(
-                    directory, resolution.Stack, resolution.Language, cancellationToken);
-                _workflow.WriteSuccess("Existing project completed for ", resolution.Stack);
-                return 0;
+            if (request.UnmatchedTokens.Count > 0)
+            {
+                return _workflow.RejectExistingProjectTokens(request);
+            }
 
-            case InitMode.Adopt:
-                await _workflow.Configuration.CreateAsync(
-                    directory, resolution.Stack, resolution.Language, cancellationToken);
-                _workflow.WriteConfigWritten();
-                _workflow.WriteSuccess("Existing project adopted for ", resolution.Stack);
-                return 0;
+            if (!await _workflow.SaveProjectConfigAsync(request, resolution, cancellationToken))
+            {
+                return 1;
+            }
 
-            default:
-                throw new ArgumentOutOfRangeException(nameof(resolution), resolution.Mode, null);
+            return await ReportSuccessAsync(request, resolution, cancellationToken);
         }
-    }
 
-    /// <summary>
-    /// Writes <c>.func/config.json</c>, then creates the project from the installed <c>func-{stack}</c> project
-    /// template for the resolved language.
-    /// </summary>
-    /// <returns>
-    /// The exit code, or <see langword="null"/> when no project template is installed for the resolved language.
-    /// </returns>
-    public async Task<int?> TryCreateAsync(InitRequest request,
-        InitResolution resolution, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(request);
-        ArgumentNullException.ThrowIfNull(resolution);
+        if (string.IsNullOrWhiteSpace(identity))
+        {
+            _workflow.Interaction.WriteError(
+                $"Stack '{resolution.Stack.Descriptor.Identifier}' did not select a valid template identity for {resolution.Mode}. " +
+                "Install a compatible stack workload.");
+            return 1;
+        }
 
-        IProjectInitializer initializer = resolution.Initializer;
         string stackId = resolution.Stack.Descriptor.Identifier;
         string language = TemplateLanguage.ToTemplateTag(resolution.Language);
+        IEnumerable<KeyValuePair<string, string>> attributes;
+        try
+        {
+            attributes = await resolution.Stack.ReadProjectAttributesAsync(request.WorkingDirectory.Info, cancellationToken);
+        }
+        catch (ProjectAttributeResolutionException ex)
+        {
+            _workflow.Interaction.WriteError(
+                $"Could not detect project attributes in '{request.WorkingDirectory.Info.FullName}': {ex.Message}");
+            return 1;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        IReadOnlyDictionary<string, string> validatedAttributes;
+        try
+        {
+            validatedAttributes = StackAttributeRules.Validate(attributes, $"stack '{stackId}'");
+        }
+        catch (ArgumentException ex)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return 1;
+        }
+
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             request.WorkingDirectory,
-            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language)));
+            new TemplateEngineProjectContext(request.WorkingDirectory, stackId, language, validatedAttributes)));
         IReadOnlyList<FuncTemplateInfo> candidates;
         try
         {
@@ -93,25 +104,51 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return 1;
         }
 
-        if (candidates.Count == 0)
-        {
-            return null;
-        }
-
-        // Once project templates exist for the language, failures never fall back to stack scaffolding.
-        string defaultShortName = $"func-{stackId}";
-        FuncTemplateInfo[] defaults = [.. candidates
-            .Where(template => template.ShortNameList.Contains(defaultShortName, StringComparer.OrdinalIgnoreCase))];
-        if (defaults.Length != 1)
+        FuncTemplateInfo[] matches = [.. candidates
+            .Where(template => string.Equals(template.Identity, identity, StringComparison.Ordinal))];
+        if (matches.Length != 1)
         {
             string identities = string.Join(", ", candidates.Select(template => template.Identity));
             _workflow.Interaction.WriteError(
-                $"Expected one default project template named '{defaultShortName}' for language '{language}', " +
-                $"but found {defaults.Length}. Matching templates: {identities}.");
+                $"Expected one installed project template with identity '{identity}' for stack '{stackId}' " +
+                $"and language '{language}', but found {matches.Length}. " +
+                $"Install a compatible template package with 'func templates install <package-id>'. Available templates: {identities}.");
             return 1;
         }
 
-        FuncTemplateInfo template = defaults[0];
+        FuncTemplateInfo template = matches[0];
+        if (request.TemplateName is { } templateName
+            && (!template.ShortNameList.Contains(templateName, StringComparer.OrdinalIgnoreCase)
+                || (template.TagsCollection.TryGetValue("stack", out string? templateStack)
+                    && !string.Equals(templateStack?.Trim(), stackId, StringComparison.OrdinalIgnoreCase))))
+        {
+            _workflow.Interaction.WriteError(
+                $"Project template '{templateName}' changed or is no longer compatible with stack '{stackId}'. Re-run 'func init'.");
+            return 1;
+        }
+
+        IReadOnlyList<TemplateConstraintResult> results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
+        TemplateConstraintResult[] failures = [.. results
+            .Where(result => result.EvaluationStatus != TemplateConstraintResult.Status.Allowed)];
+        if (failures.Length > 0)
+        {
+            foreach (TemplateConstraintResult failure in failures)
+            {
+                string? guidance = failure.CallToAction;
+                if (string.IsNullOrWhiteSpace(guidance)
+                    && failure.EvaluationStatus == TemplateConstraintResult.Status.NotEvaluated)
+                {
+                    guidance = "Report this to the template author.";
+                }
+
+                _workflow.Interaction.WriteError(
+                    $"Template '{template.Identity}': {failure.ConstraintType} ({failure.EvaluationStatus}): " +
+                    failure.LocalizedErrorMessage + (string.IsNullOrWhiteSpace(guidance) ? string.Empty : $" {guidance}"));
+            }
+
+            return 1;
+        }
+
         IReadOnlyDictionary<string, string> parameters;
         try
         {
@@ -131,20 +168,31 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return 1;
         }
 
-        InitContext context = new(request.WorkingDirectory, request.ProjectName, resolution.Language, request.Force);
         IProjectStack stack = resolution.Stack;
+        bool force = creating && request.Force;
         string outputPath = request.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
-            context.ProjectName, outputPath, parameters, context.Force, dryRun: true, cancellationToken);
-        if ((preflight.Status != CreationResultStatus.Success
-                && !(context.Force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
-            || (!context.Force && HasExistingFileChanges(preflight)))
+            request.ProjectName, outputPath, parameters, force, dryRun: true, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // The CLI owns .func/ and template output must stay in the project folder, even with --force. The engine passes
+        // "." and ".." segments through unresolved, so each planned path is resolved against the folder first.
+        if (DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
         {
-            _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, preflight));
+            _workflow.Interaction.WriteError(
+                $"Template '{template.Identity}' would write {disallowedOutput}. Report this to the template author.");
             return 1;
         }
 
-        if (!await _workflow.PrepareDestinationAsync(context, cancellationToken))
+        if ((preflight.Status != CreationResultStatus.Success
+                && !(force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
+            || (!force && HasExistingFileChanges(preflight)))
+        {
+            _workflow.Interaction.WriteError(DescribeCreationFailure(resolution, template, preflight, parameters));
+            return 1;
+        }
+
+        if (creating && !await _workflow.PrepareDestinationAsync(request, cancellationToken))
         {
             return 1;
         }
@@ -158,13 +206,13 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         try
         {
             result = await template.InstantiateAsync(
-                context.ProjectName, outputPath, parameters, context.Force, dryRun: false, cancellationToken);
+                request.ProjectName, outputPath, parameters, force, dryRun: false, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The engine reports generation failures in the result; outside it, only loading the template's files
             // from its package is expected to fail.
-            return _workflow.ReportCreationFailed(request, DescribeTemplateFailure(stack, template, ex.Message));
+            return _workflow.ReportCreationFailed(request, resolution, DescribeTemplateFailure(stack, template, ex.Message));
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -173,57 +221,82 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             // Files that appeared after the dry run block creation before any project file is written.
             if (IsConflict(result))
             {
-                _workflow.Interaction.WriteError(DescribeCreationFailure(stack, template, result));
+                _workflow.Interaction.WriteError(DescribeCreationFailure(resolution, template, result, parameters));
                 return 1;
             }
 
-            string reason = result.ErrorMessage ?? result.Status.ToString();
-            return _workflow.ReportCreationFailed(request, DescribeTemplateFailure(stack, template, reason));
+            return _workflow.ReportCreationFailed(request, resolution, DescribeCreationFailure(resolution, template, result, parameters));
         }
 
         PostActionExecutionStatus postActionStatus = await templater.ProcessPostActionsAsync(
-            template, result, isDryRun: false, cancellationToken);
+            template, result, isDryRun: false, request.AllowScripts, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
-        if (postActionStatus != PostActionExecutionStatus.Success)
+        if ((postActionStatus & PostActionExecutionStatus.Failure) != 0)
         {
             _workflow.Interaction.WriteError(
-                "The project was created, but post-creation actions did not complete successfully. " +
+                "The template ran, but post-creation actions did not complete successfully. " +
                 "Review the diagnostics and any manual instructions above.");
-        }
-
-        // Stack setup is independent of post-actions, so it still runs after an action fails; init then reports
-        // failure instead of success.
-        try
-        {
-            await initializer.ConfigureProjectAsync(context, cancellationToken);
-        }
-        catch (Exception ex) when (InitWorkflow.IsExpectedStackFailure(ex))
-        {
-            return _workflow.ReportCreationFailed(
-                request, $"Couldn't set up the {stack.Descriptor.DisplayName} project: {ex.Message}");
-        }
-
-        // Stack setup may observe cancellation and return normally; a cancelled init never reports success.
-        cancellationToken.ThrowIfCancellationRequested();
-
-        if (postActionStatus != PostActionExecutionStatus.Success)
-        {
             return 1;
         }
 
-        return await _workflow.ReportInitializedAsync(request.WorkingDirectory.Info, stack, cancellationToken);
+        return await ReportSuccessAsync(request, resolution, cancellationToken);
     }
 
-    private static string DescribeCreationFailure(IProjectStack stack, FuncTemplateInfo template,
-        ITemplateCreationResult result)
+    private async Task<int> ReportSuccessAsync(InitRequest request, InitResolution resolution, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (resolution.Mode == InitMode.Create)
+        {
+            return await _workflow.ReportInitializedAsync(request.WorkingDirectory.Info, resolution.Stack, cancellationToken);
+        }
+
+        _workflow.WriteSuccess(resolution.Mode == InitMode.Complete
+            ? "Existing project completed for " : "Existing project adopted for ", resolution.Stack);
+        return 0;
+    }
+
+    private static string DescribeCreationFailure(InitResolution resolution, FuncTemplateInfo template,
+        ITemplateCreationResult result, IReadOnlyDictionary<string, string> parameters)
+    {
+        IProjectStack stack = resolution.Stack;
         if (IsConflict(result))
         {
             string files = string.Join(", ", result.CreationEffects?.FileChanges
                 .Where(change => change.ChangeKind != ChangeKind.Create)
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
-                + "Use --force to replace the directory contents.";
+                + (resolution.Mode == InitMode.Create
+                    ? "Use --force to replace the directory contents."
+                    : "Choose an adoption template that only adds new files; existing project files must be preserved.");
+        }
+
+        if (result.Status == CreationResultStatus.InvalidParamValues && !string.IsNullOrWhiteSpace(result.ErrorMessage))
+        {
+            List<string> errors = [];
+            foreach (string name in result.ErrorMessage.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!template.ParameterDefinitions.TryGetValue(name, out ITemplateParameter? definition))
+                {
+                    return DescribeTemplateFailure(stack, template, result.ErrorMessage);
+                }
+
+                string option = template.HostData.SymbolInfo.TryGetValue(name, out FuncTemplateSymbol? symbol)
+                    && !string.IsNullOrEmpty(symbol.LongName) ? $"--{symbol.LongName}" : name;
+                string error = parameters.TryGetValue(name, out string? value)
+                    ? $"Invalid value '{value}' for '{option}'."
+                    : $"Invalid value for '{option}'.";
+                if (definition.Choices is { Count: > 0 } choices)
+                {
+                    error += $" Valid values: {string.Join(", ", choices.Keys)}.";
+                }
+
+                errors.Add(error);
+            }
+
+            if (errors.Count > 0)
+            {
+                return DescribeTemplateFailure(stack, template, string.Join(" ", errors));
+            }
         }
 
         return DescribeTemplateFailure(stack, template, result.ErrorMessage ?? result.Status.ToString());
@@ -237,4 +310,26 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
     private static bool HasExistingFileChanges(ITemplateCreationResult result)
         => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
+
+    private static string? DescribeDisallowedOutput(ITemplateCreationResult result, string projectPath)
+    {
+        foreach (string path in result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? [])
+        {
+            string relativePath = Path.GetRelativePath(projectPath, Path.GetFullPath(path.Replace('\\', '/'), projectPath));
+            if (Path.IsPathRooted(relativePath)
+                || relativePath == ".."
+                || relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            {
+                return $"'{path}' outside the project folder";
+            }
+
+            string folder = relativePath.Split(Path.DirectorySeparatorChar)[0];
+            if (string.Equals(folder, CliConfigurationNames.ProjectConfigFolderName, StringComparison.OrdinalIgnoreCase))
+            {
+                return $"'{path}' under .func/, which the CLI owns";
+            }
+        }
+
+        return null;
+    }
 }

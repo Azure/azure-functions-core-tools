@@ -46,10 +46,12 @@ internal sealed class FirstRunCoordinator(
     // inspection gesture, not a real first command. "update" must inspect its
     // installation metadata before any setup activity. "workload" covers every
     // `func workload ...` subcommand: a user reaching for those is already
-    // managing their setup directly. `init` still prompts, but the unavailable
-    // `new` command must report its failure without running setup.
+    // managing their setup directly. `init` still prompts, but `new` targets
+    // an existing project, so its own errors explain what to do instead of
+    // running setup first. Template package management is independent of
+    // workload setup.
     private static readonly HashSet<string> _skippedRootCommands =
-        [with(StringComparer.OrdinalIgnoreCase), "new", "setup", "update", "version", "workload"];
+        [with(StringComparer.OrdinalIgnoreCase), "new", "setup", "templates", "update", "version", "workload"];
 
     private static readonly HashSet<string> _skippedTokens =
         [with(StringComparer.OrdinalIgnoreCase), "--help", "-h", "-?", "/?", "--version", "-v"];

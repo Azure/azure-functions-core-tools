@@ -10,44 +10,39 @@ namespace Azure.Functions.Cli.Tests.Projects;
 public sealed class FunctionsProjectHostRunContextTests
 {
     [Fact]
-    public void Constructor_SetsWorkerRuntimeEnvironmentVariable()
+    public void Constructor_SetsWorkerAndWorkerRuntimeEnvironmentVariable()
     {
         Dictionary<string, string> environmentVariables = [];
+        IFunctionsWorker worker = new TestFunctionsWorker();
 
         var context = new FunctionsProjectHostRunContext(
             new DirectoryInfo(Environment.CurrentDirectory),
-            "dotnet-isolated",
+            worker,
             environmentVariables);
 
-        context.WorkerRuntime.Should().Be("dotnet-isolated");
+        context.Worker.Should().BeSameAs(worker);
         environmentVariables[FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable].Should().Be("dotnet-isolated");
     }
 
-    [Fact]
-    public void WorkerRuntime_Set_UpdatesEnvironmentVariable()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Constructor_SetsOfflinePolicy(bool offline)
     {
         var context = new FunctionsProjectHostRunContext(
             new DirectoryInfo(Environment.CurrentDirectory),
-            "dotnet-isolated",
-            new Dictionary<string, string>());
+            new TestFunctionsWorker(),
+            new Dictionary<string, string>(),
+            offline: offline);
 
-        context.WorkerRuntime = "python";
-
-        context.WorkerRuntime.Should().Be("python");
-        context.EnvironmentVariables[FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable].Should().Be("python");
+        context.Offline.Should().Be(offline);
     }
 
     [Fact]
-    public void WorkerRuntime_WhenRemoved_Throws()
+    public void Constructor_NullWorker_Throws()
     {
-        var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
-            "dotnet-isolated",
-            new Dictionary<string, string>());
-
-        context.EnvironmentVariables.Remove(FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable);
-
-        FluentActions.Invoking(() => context.WorkerRuntime).Should().ThrowExactly<InvalidOperationException>();
+        FluentActions.Invoking(() => new FunctionsProjectHostRunContext(new DirectoryInfo(Environment.CurrentDirectory), (IFunctionsWorker)null!, new Dictionary<string, string>()))
+            .Should().ThrowExactly<ArgumentNullException>();
     }
 
     [Fact]
@@ -55,7 +50,7 @@ public sealed class FunctionsProjectHostRunContextTests
     {
         var context = new FunctionsProjectHostRunContext(
             new DirectoryInfo(Environment.CurrentDirectory),
-            "dotnet-isolated",
+            new TestFunctionsWorker(),
             new Dictionary<string, string>());
 
         FluentActions.Invoking(() => context.StartupDirectory = null!).Should().ThrowExactly<ArgumentNullException>();
@@ -66,7 +61,7 @@ public sealed class FunctionsProjectHostRunContextTests
     {
         var context = new FunctionsProjectHostRunContext(
             new DirectoryInfo(Environment.CurrentDirectory),
-            "dotnet-isolated",
+            new TestFunctionsWorker(),
             new Dictionary<string, string>());
 
         context.Reporter.Should().NotBeNull();
@@ -78,7 +73,7 @@ public sealed class FunctionsProjectHostRunContextTests
     {
         var context = new FunctionsProjectHostRunContext(
             new DirectoryInfo(Environment.CurrentDirectory),
-            "dotnet-isolated",
+            new TestFunctionsWorker(),
             new Dictionary<string, string>());
 
         FluentActions.Invoking(() => context.Reporter = null!).Should().ThrowExactly<ArgumentNullException>();
@@ -99,7 +94,7 @@ public sealed class FunctionsProjectHostRunContextTests
         var project = new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
             project.WorkingDirectory.Info,
-            project.TestWorker.WorkerRuntime,
+            project.TestWorker,
             new Dictionary<string, string>());
         var completionContext = new FunctionsProjectHostRunCompletionContext(
             hostRunContext,

@@ -10,7 +10,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload list [--all-versions|-a] [--json] [--verbose]</c>.
+/// <c>func workload list [--all-versions|-a] [--format default|json] [--verbose]</c>.
 /// Default view is a compact 3-column table (Alias, Display Name, Version)
 /// showing only the loaded version per workload. <c>--verbose</c> switches
 /// to the same definition-list "card" layout as <c>func workload search</c>
@@ -32,9 +32,9 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         Description = "List every installed version of every workload. Default: loaded version only.",
     };
 
-    public Option<bool> JsonOption { get; } = new("--json")
+    public Option<WorkloadListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Emit machine-readable JSON instead of a table.",
+        Description = "Output format: default (table) or json.",
     };
 
     public WorkloadListCommand(IInteractionService interaction, IWorkloadProvider workloads, IWorkloadStore store)
@@ -45,13 +45,13 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         _store = store ?? throw new ArgumentNullException(nameof(store));
 
         Options.Add(AllVersionsOption);
-        Options.Add(JsonOption);
+        Options.Add(FormatOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         bool allVersions = parseResult.GetValue(AllVersionsOption);
-        bool json = parseResult.GetValue(JsonOption);
+        bool json = parseResult.GetValue(FormatOption) == WorkloadListFormat.Json;
         bool verbose = IsVerbose(parseResult);
 
         IReadOnlyList<ListRow> rows = allVersions
@@ -359,5 +359,11 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             HashCode.Combine(
                 StringComparer.OrdinalIgnoreCase.GetHashCode(obj.PackageId),
                 StringComparer.Ordinal.GetHashCode(obj.Version));
+    }
+
+    internal enum WorkloadListFormat
+    {
+        Default,
+        Json,
     }
 }

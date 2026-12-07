@@ -3,6 +3,8 @@
 
 using System.CommandLine;
 using System.CommandLine.Parsing;
+using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Commands.Templating;
 
@@ -10,15 +12,38 @@ namespace Azure.Functions.Cli.Commands.Templating;
 /// Base class for commands that accept options authored by an installed template.
 /// </summary>
 /// <remarks>
+/// The optional template name precedes template-authored options. The output directory defaults to the current directory.
 /// Template-authored options are only known after a template is selected, so unmatched tokens are not parse errors
 /// for these commands. The command binds the remaining tokens against the selected template and rejects leftovers.
 /// </remarks>
 internal abstract class TemplateCommand : FuncCliCommand
 {
-    protected TemplateCommand(string name, string description)
+    public Argument<string?> TemplateArgument { get; } = new("template-name")
+    {
+        Description = "The short name of the template to use.",
+        // Keep unknown template options and their values together for the selected template.
+        Arity = ArgumentArity.ZeroOrMore,
+        CustomParser = ParseTemplateName,
+    };
+
+    public OutputOption OutputOption { get; } = new();
+
+    /// <summary>
+    /// Creates the command with <see cref="OutputOption"/>. A command that declares its own template argument passes
+    /// <see langword="false"/> for <paramref name="addTemplateNameArgument"/>, so it has no
+    /// <see cref="TemplateArgument"/>.
+    /// </summary>
+    protected TemplateCommand(string name, string description, bool addTemplateNameArgument = true)
         : base(name, description)
     {
         TreatUnmatchedTokensAsErrors = false;
+        if (addTemplateNameArgument)
+        {
+            TemplateArgument.Validators.Add(ValidateTemplateArgument);
+            Arguments.Add(TemplateArgument);
+        }
+
+        Options.Add(OutputOption);
     }
 
     /// <summary>
@@ -50,7 +75,7 @@ internal abstract class TemplateCommand : FuncCliCommand
     }
 
     /// <summary>
-    /// Returns a diagnostic when the first token the parse left unconsumed is a value System.CommandLine rejected for
+    /// Returns a diagnostic when a token the parse left unconsumed is a value System.CommandLine rejected for
     /// the Boolean option immediately before it, such as <c>--flag=value</c>; otherwise <see langword="null"/>.
     /// </summary>
     /// <param name="parseResult">The parse result for a command whose options include the Boolean option.</param>
@@ -58,28 +83,70 @@ internal abstract class TemplateCommand : FuncCliCommand
     {
         ArgumentNullException.ThrowIfNull(parseResult);
 
-        // A Boolean option consumes the following argument token only when it parses as a Boolean, so a rejected
-        // value is the first unconsumed token and directly follows the option's identifier token.
-        int index = GetUnconsumedTokenIndexes(parseResult, []).FirstOrDefault(-1);
-        if (index <= 0)
+        // Template-owned tokens can precede the rejected value; inspect it before stripping built-in options.
+        foreach (int index in GetUnconsumedTokenIndexes(parseResult, []))
         {
-            return null;
+            if (index == 0)
+            {
+                continue;
+            }
+
+            Token value = parseResult.Tokens[index];
+            Token previous = parseResult.Tokens[index - 1];
+            if (value.Type == TokenType.Argument && !value.Value.StartsWith('-') && previous.Type == TokenType.Option
+                && parseResult.CommandResult.Command.Options.Any(option => option.ValueType == typeof(bool)
+                    && (option.Name == previous.Value || option.Aliases.Contains(previous.Value))))
+            {
+                return $"Invalid value '{value.Value}' for option '{previous.Value}'. Expected 'true' or 'false'.";
+            }
         }
 
-        Token value = parseResult.Tokens[index];
-        Token previous = parseResult.Tokens[index - 1];
-        if (value.Type != TokenType.Argument || value.Value.StartsWith('-') || previous.Type != TokenType.Option)
-        {
-            return null;
-        }
+        return null;
+    }
 
-        bool isBooleanOption = parseResult.CommandResult.Command.Options.Any(option =>
-            option.ValueType == typeof(bool)
-            && (string.Equals(option.Name, previous.Value, StringComparison.Ordinal)
-                || option.Aliases.Contains(previous.Value)));
-        return isBooleanOption
-            ? $"Invalid value '{value.Value}' for option '{previous.Value}'. Expected 'true' or 'false'."
-            : null;
+    internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
+    {
+        IReadOnlyList<Option> options = GetReservedOptions([]);
+        foreach (string token in originalTokens)
+        {
+            if (token == "--")
+            {
+                break;
+            }
+
+            int separator = token.IndexOfAny(['=', ':']);
+            if (separator < 0)
+            {
+                continue;
+            }
+
+            string name = token[..separator];
+            Option? option = options.FirstOrDefault(candidate => candidate.ValueType == typeof(bool)
+                && (candidate.Name == name || candidate.Aliases.Contains(name)));
+            if (option is not null && parseResult.GetResult(option) is not null
+                && !bool.TryParse(token.AsSpan(separator + 1), out _))
+            {
+                throw new CommandParsingException(
+                    $"Invalid value '{token[(separator + 1)..]}' for option '{name}'. Expected 'true' or 'false'.");
+            }
+        }
+    }
+
+    private static string? ParseTemplateName(ArgumentResult result)
+        => result.Tokens.Count == 0 || result.Tokens[0].Value.StartsWith('-')
+            ? null
+            : result.Tokens[0].Value;
+
+    private static void ValidateTemplateArgument(ArgumentResult result)
+    {
+        if (result.Tokens.Count > 0)
+        {
+            result.OnlyTake(result.Tokens[0].Value.StartsWith('-') ? 0 : 1);
+            if (result.Tokens.Count > 0 && string.IsNullOrWhiteSpace(result.Tokens[0].Value))
+            {
+                result.AddError("The template name cannot be empty.");
+            }
+        }
     }
 
     // Indexes into ParseResult.Tokens, in command-line order, of the tokens after this command that no option,
@@ -130,6 +197,21 @@ internal abstract class TemplateCommand : FuncCliCommand
             .Where(index => parseResult.Tokens[index] is var token
                 && !consumed.Contains(token)
                 && !(token.Type == TokenType.Option && consumedOptionNames.Contains(token.Value)));
+    }
+
+    /// <summary>
+    /// Creates the <c>--allow-scripts</c> option that sets the consent policy for template 'Run script' post actions.
+    /// </summary>
+    protected static Option<AllowRunScripts?> CreateAllowScriptsOption()
+    {
+        Option<AllowRunScripts?> option = new("--allow-scripts")
+        {
+            Description = "Allow template scripts: yes runs without asking, no skips, prompt asks before each script. " +
+                "Defaults to prompt on interactive consoles and no otherwise.",
+            HelpName = "yes|no|prompt",
+        };
+        option.AcceptOnlyFromAmong("yes", "no", "prompt");
+        return option;
     }
 
     /// <summary>

@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
+
 namespace Azure.Functions.Cli.Templates.PostActions;
 
 /// <summary>
@@ -22,10 +24,18 @@ public abstract class RestorePostAction : IPostActionProcessor
         cancellationToken.ThrowIfCancellationRequested();
 
         string outputDirectory = Path.GetFullPath(context.OutputBasePath);
-        IReadOnlyList<string> configuredFiles = context.GetConfiguredFiles("files");
-        IEnumerable<string> targets = configuredFiles.Count > 0
-            ? configuredFiles
-            : context.PrimaryOutputs;
+        bool hasConfiguredFiles = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> targets);
+        if (!hasConfiguredFiles && !TryFindTargets(context, out targets))
+        {
+            return false;
+        }
+
+        if (hasConfiguredFiles && targets.Count == 0)
+        {
+            context.Reporter.WriteLog(
+                "No generated files matched the configured 'files' patterns.", FunctionsReportSeverity.Error);
+            return false;
+        }
 
         StringComparer pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         List<string> validatedTargets = [];
@@ -53,6 +63,18 @@ public abstract class RestorePostAction : IPostActionProcessor
         }
 
         return allSucceeded;
+    }
+
+    /// <summary>
+    /// Finds restore targets when the <c>files</c> argument is absent or blank.
+    /// </summary>
+    /// <param name="context">The post-action context.</param>
+    /// <param name="targets">The target paths, relative to the output directory or absolute.</param>
+    /// <returns>False when discovery failed and the error was reported; otherwise, true.</returns>
+    protected virtual bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+    {
+        targets = context.PrimaryOutputs;
+        return true;
     }
 
     /// <summary>

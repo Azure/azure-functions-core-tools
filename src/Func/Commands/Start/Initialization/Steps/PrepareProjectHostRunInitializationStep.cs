@@ -58,9 +58,13 @@ internal sealed class PrepareProjectHostRunInitializationStep(
 
         var hostRunContext = new FunctionsProjectHostRunContext(
             project.WorkingDirectory.Info,
-            worker.WorkerRuntime,
+            worker,
             environmentVariables,
-            skipBuild: context.Options.NoBuild);
+            skipBuild: context.Options.NoBuild,
+            offline: context.Options.Offline)
+        {
+            Items = stackConfiguration is null ? new() : new(stackConfiguration.Items),
+        };
 
         await using var reporter = new FunctionsProjectHostRunReporter(context, cancellationToken);
         hostRunContext.Reporter = reporter;

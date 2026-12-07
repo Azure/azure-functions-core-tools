@@ -12,6 +12,7 @@ public class NodeProjectFactoryTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
     private readonly IFunctionsWorkerResolver _workerResolver = Substitute.For<IFunctionsWorkerResolver>();
+    private readonly INpmCliRunner _npmCli = Substitute.For<INpmCliRunner>();
 
     public NodeProjectFactoryTests()
     {
@@ -37,7 +38,7 @@ public class NodeProjectFactoryTests : IDisposable
     [Fact]
     public async Task Empty_directory_does_not_match()
     {
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>()
@@ -53,7 +54,7 @@ public class NodeProjectFactoryTests : IDisposable
     {
         WriteFile(fileName, "{}");
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>();
@@ -65,7 +66,7 @@ public class NodeProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("requirements.txt", string.Empty);
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -77,7 +78,7 @@ public class NodeProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("go.mod", "module example");
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -96,7 +97,7 @@ public class NodeProjectFactoryTests : IDisposable
         WriteFile(fileName, contents);
 
         var stack = new NodeProjectStack(new("comet", "comet-host", "Comet"));
-        ProjectCreationResult result = await new NodeProjectFactory(stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = result.Should().BeOfType<ProjectCreationResult.Created>().Subject;
@@ -119,7 +120,7 @@ public class NodeProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile(fileName, "{}");
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>().Which.Project.Language!.DisplayName.Should().Be(expectedLanguage);
@@ -132,7 +133,7 @@ public class NodeProjectFactoryTests : IDisposable
         WriteFile("package.json", "{}");
         WriteFile("tsconfig.json", "{}");
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>().Which.Project.Language!.DisplayName.Should().Be("TypeScript");
@@ -144,7 +145,7 @@ public class NodeProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("package.json", """{ "dependencies": { "@azure/functions": "^4.0.0" } }""");
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>()
@@ -157,7 +158,7 @@ public class NodeProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("package.json", """{ "devDependencies": { "@azure/functions": "^4.0.0" } }""");
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>()
@@ -170,7 +171,7 @@ public class NodeProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("package.json", """{ "dependencies": { "lodash": "^4.0.0" } }""");
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>().Which.Reason.Should().Be("found package.json");
@@ -182,7 +183,7 @@ public class NodeProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("package.json", "{ this is not valid json");
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>().Which.Reason.Should().Be("found package.json");
@@ -193,7 +194,7 @@ public class NodeProjectFactoryTests : IDisposable
     {
         WriteFile("host.json", "{}");
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -209,7 +210,7 @@ public class NodeProjectFactoryTests : IDisposable
         _workerResolver.ResolveWorkerAsync(Arg.Any<FunctionsWorkerId>(), Arg.Any<CancellationToken>())
             .Returns(FunctionsWorkerResolutionResults.NotResolved(failure));
 
-        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = result.Should().BeOfType<ProjectCreationResult.Created>().Subject;
@@ -223,7 +224,32 @@ public class NodeProjectFactoryTests : IDisposable
     [Fact]
     public async Task NullContext_throws()
     {
-        await FluentActions.Awaiting(() => new NodeProjectFactory(NodeWorkloadTests.Stack).TryCreateProjectAsync(null!, default)).Should().ThrowAsync<ArgumentNullException>();
+        await FluentActions.Awaiting(() => new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(null!, default))
+            .Should().ThrowAsync<ArgumentNullException>();
+    }
+
+    [Fact]
+    public async Task CreatedProject_UsesInjectedNpmRunner()
+    {
+        WriteFile("package.json", "{}");
+        ProjectCreationResult result = await new NodeProjectFactory(NodeWorkloadTests.Stack, _npmCli).TryCreateProjectAsync(
+            CreateContext(), TestContext.Current.CancellationToken);
+        FunctionsProject project = result.Should().BeOfType<ProjectCreationResult.Created>().Which.Project;
+        IFunctionsWorker worker = await ResolveWorkerAsync(project);
+
+        await project.PrepareForHostRunAsync(
+            new(_projectDir, worker, new Dictionary<string, string>()), TestContext.Current.CancellationToken);
+
+        await _npmCli.Received(1).RunStreamingAsync(
+            Arg.Is<IReadOnlyList<string>>(args => args.SequenceEqual(new[] { "install" })),
+            _projectDir.FullName, Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public void Constructor_NullDependencies_Throws()
+    {
+        FluentActions.Invoking(() => new NodeProjectFactory(null!, _npmCli)).Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => new NodeProjectFactory(NodeWorkloadTests.Stack, null!)).Should().Throw<ArgumentNullException>();
     }
 
     private void WriteFile(string name, string contents)

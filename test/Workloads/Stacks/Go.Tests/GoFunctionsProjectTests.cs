@@ -1,8 +1,11 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workers;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.Go.Tests;
 
@@ -116,7 +119,7 @@ public class GoFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_throws_graceful_when_go_not_installed()
     {
         GoFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromResult(0));
-        project.ReadGoVersion = _ => Task.FromResult<(int, int)?>(null);
+        project.ReadGoVersion = (_, _) => Task.FromResult<(int, int)?>(null);
 
         GracefulException ex = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(CreateContext(), default)).Should().ThrowAsync<GracefulException>()).Which;
 
@@ -128,7 +131,7 @@ public class GoFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_throws_graceful_when_go_too_old()
     {
         GoFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromResult(0));
-        project.ReadGoVersion = _ => Task.FromResult<(int, int)?>((1, 21));
+        project.ReadGoVersion = (_, _) => Task.FromResult<(int, int)?>((1, 21));
 
         GracefulException ex = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(CreateContext(), default)).Should().ThrowAsync<GracefulException>()).Which;
 
@@ -147,7 +150,7 @@ public class GoFunctionsProjectTests : IDisposable
             calls.Add("build");
             return Task.FromResult(0);
         });
-        project.RunGoModTidy = (root, _, _, _) =>
+        project.RunGoModTidy = (root, _, _, _, _) =>
         {
             calls.Add($"tidy:{root}");
             return Task.FromResult(0);
@@ -164,7 +167,7 @@ public class GoFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_throws_graceful_when_tidy_fails()
     {
         GoFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromResult(0));
-        project.RunGoModTidy = (_, _, onErr, _) =>
+        project.RunGoModTidy = (_, _, _, onErr, _) =>
         {
             onErr("module not found");
             return Task.FromResult(1);
@@ -186,7 +189,7 @@ public class GoFunctionsProjectTests : IDisposable
     {
         bool tidyInvoked = false;
         GoFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromResult(0));
-        project.RunGoModTidy = (_, _, _, _) =>
+        project.RunGoModTidy = (_, _, _, _, _) =>
         {
             tidyInvoked = true;
             return Task.FromResult(0);
@@ -197,16 +200,60 @@ public class GoFunctionsProjectTests : IDisposable
         tidyInvoked.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Offline_is_forwarded_to_all_go_operations()
+    {
+        var observed = new List<bool>();
+        GoFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromResult(0));
+        project.ReadGoVersion = (offline, _) => { observed.Add(offline); return Task.FromResult<(int, int)?>((1, 24)); };
+        project.RunGoModTidy = (_, offline, _, _, _) => { observed.Add(offline); return Task.FromResult(0); };
+        project.RunGoBuild = (_, _, offline, _, _, _) => { observed.Add(offline); return Task.FromResult(0); };
+
+        await project.PrepareForHostRunAsync(CreateContext(offline: true), TestContext.Current.CancellationToken);
+
+        observed.Should().Equal(true, true, true);
+    }
+
+    [Fact]
+    public void Offline_disables_module_vcs_checksum_and_toolchain_downloads()
+    {
+        var startInfo = new ProcessStartInfo("go");
+        startInfo.Environment["GONOPROXY"] = "*";
+        GoFunctionsProject.ApplyOfflineEnvironment(startInfo, true);
+
+        startInfo.Environment["GOTOOLCHAIN"].Should().Be("local");
+        startInfo.Environment["GOPROXY"].Should().Be("off");
+        startInfo.Environment["GONOPROXY"].Should().Be("none");
+        startInfo.Environment["GOSUMDB"].Should().Be("off");
+        startInfo.Environment["GOVCS"].Should().Be("*:off");
+    }
+
+    [Fact]
+    public async Task Offline_module_failure_explains_how_to_proceed()
+    {
+        GoFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromResult(0));
+        project.RunGoModTidy = (_, _, _, _, _) => Task.FromResult(1);
+
+        GracefulException ex = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(CreateContext(offline: true), default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Contain("modules").And.Contain("--offline");
+    }
+
     private GoFunctionsProject CreateProject(Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
         => new(WorkingDirectory.FromExplicit(_projectDir.FullName), GoWorkloadTests.Stack)
         {
-            RunGoBuild = runner,
-            ReadGoVersion = _ => Task.FromResult<(int, int)?>((1, 24)),
-            RunGoModTidy = (_, _, _, _) => Task.FromResult(0),
+            RunGoBuild = (root, output, _, onOut, onErr, token) => runner(root, output, onOut, onErr, token),
+            ReadGoVersion = (_, _) => Task.FromResult<(int, int)?>((1, 24)),
+            RunGoModTidy = (_, _, _, _, _) => Task.FromResult(0),
         };
 
-    private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false)
-        => new(_projectDir, "go", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild);
+    private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false, bool offline = false)
+    {
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("go");
+        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    }
 
     private sealed class CapturingReporter : IFunctionsReporter
     {

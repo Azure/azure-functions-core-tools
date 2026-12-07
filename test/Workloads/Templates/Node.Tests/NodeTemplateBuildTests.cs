@@ -4,6 +4,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using Azure.Functions.Cli.TestHelpers.Templates;
+using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Workloads.Templates.Node.Tests;
 
@@ -43,6 +46,20 @@ public sealed class NodeTemplateBuildTests : IDisposable
     public async Task TypeScript_Rebuild_RemovesDeletedFunctions()
     {
         string project = await CreateProjectAsync("typescript");
+        await using TemplateTestHost host = new(Path.Combine(AppContext.BaseDirectory, "content", "templates"));
+        string[] coreTriggers =
+        [
+            "blobtrigger", "eventgridblobtrigger", "queuetrigger", "eventgridtrigger",
+            "eventhubtrigger", "servicebusqueuetrigger", "servicebustopictrigger", "cosmosdbtrigger"
+        ];
+        foreach (string shortName in coreTriggers)
+        {
+            ITemplateInfo template = await host.GetTemplateAsync(shortName, "TypeScript", TestContext.Current.CancellationToken);
+            ITemplateCreationResult result = await host.InstantiateAsync(
+                template, shortName, outputDirectory: project, cancellationToken: TestContext.Current.CancellationToken);
+            result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        }
+
         const string SetupGuidance = "Install Node.js LTS with npm from https://nodejs.org/ and add node and npm to PATH. Verify 'node --version' and 'npm --version' work in this terminal.";
         await RunAsync("node", project, ["--version"], SetupGuidance);
         await RunAsync("npm", project, ["--version"], SetupGuidance);
@@ -60,6 +77,10 @@ public sealed class NodeTemplateBuildTests : IDisposable
         string output = Path.Combine(project, "dist", "src", "functions", "HelloWorld.js");
         await RunAsync("npm", project, ["run", "build"]);
         File.Exists(output).Should().BeTrue();
+        foreach (string shortName in coreTriggers)
+        {
+            File.Exists(Path.Combine(project, "dist", "src", "functions", $"{shortName}.js")).Should().BeTrue();
+        }
 
         File.Delete(source);
         await RunAsync("npm", project, ["run", "build"]);

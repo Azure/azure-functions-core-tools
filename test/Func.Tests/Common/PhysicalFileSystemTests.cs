@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Microsoft.Extensions.FileProviders;
 
 namespace Azure.Functions.Cli.Tests.Common;
 
@@ -49,6 +50,26 @@ public sealed class PhysicalFileSystemTests : IDisposable
 
         // Assert
         stream.Should().BeNull();
+    }
+
+    [Fact]
+    public void GetFileInfo_ExistingFile_ReturnsPhysicalPathAndFreshMetadata()
+    {
+        // Arrange
+        string path = Path.Combine(_tempDirectory, "package.nupkg");
+        File.WriteAllText(path, string.Empty);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-10));
+
+        // Act
+        IFileInfo first = _fileSystem.GetFileInfo(path);
+        DateTime firstLastModified = first.LastModified.UtcDateTime;
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-5));
+        IFileInfo second = _fileSystem.GetFileInfo(path);
+
+        // Assert
+        first.PhysicalPath.Should().Be(Path.GetFullPath(path));
+        firstLastModified.Should().BeBefore(second.LastModified.UtcDateTime);
+        second.LastModified.UtcDateTime.Should().Be(File.GetLastWriteTimeUtc(path));
     }
 
     [Fact]

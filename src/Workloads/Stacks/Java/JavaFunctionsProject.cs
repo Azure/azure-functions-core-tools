@@ -33,7 +33,7 @@ internal sealed class JavaFunctionsProject : FunctionsProject
     // Internal seams so tests can stub the Maven discovery/build without spawning real processes.
     internal Func<string, CancellationToken, Task<string?>> ResolveMavenCommand { get; set; } = DefaultResolveMavenCommandAsync;
 
-    internal Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> RunMavenPackage { get; set; } = DefaultRunMavenPackageAsync;
+    internal Func<string, string, bool, Action<string>, Action<string>, CancellationToken, Task<int>> RunMavenPackage { get; set; } = DefaultRunMavenPackageAsync;
 
     public override WorkingDirectory WorkingDirectory => _workingDirectory;
 
@@ -61,17 +61,28 @@ internal sealed class JavaFunctionsProject : FunctionsProject
                     isUserError: true);
             }
 
+            string launcher = Path.GetFileName(mavenCommand);
+            if (context.Offline && (launcher.Equals("mvnw", StringComparison.OrdinalIgnoreCase)
+                || launcher.Equals("mvnw.cmd", StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new GracefulException(
+                    "The Maven wrapper may download Maven and cannot be run with --offline. Build the project first and use --no-build, or remove --offline.",
+                    isUserError: true);
+            }
+
             context.Reporter.ReportStatus("Running mvn clean package");
             int exitCode = await RunMavenPackage(
                 root,
                 mavenCommand,
+                context.Offline,
                 line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Info),
                 line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error),
                 cancellationToken).ConfigureAwait(false);
             if (exitCode != 0)
             {
                 throw new GracefulException(
-                    $"'mvn clean package' failed (exit {exitCode}).",
+                    $"'mvn clean package' failed (exit {exitCode})."
+                    + (context.Offline ? " Ensure Maven and project dependencies are available locally, or remove --offline." : string.Empty),
                     isUserError: true);
             }
         }
@@ -153,10 +164,14 @@ internal sealed class JavaFunctionsProject : FunctionsProject
     private static Task<int> DefaultRunMavenPackageAsync(
         string workingDirectory,
         string mavenCommand,
+        bool offline,
         Action<string> onOutputLine,
         Action<string> onErrorLine,
         CancellationToken cancellationToken)
-        => RunProcessAsync(workingDirectory, mavenCommand, ["clean", "package", "-DskipTests"], onOutputLine, onErrorLine, cancellationToken);
+        => RunProcessAsync(workingDirectory, mavenCommand, MavenArguments(offline), onOutputLine, onErrorLine, cancellationToken);
+
+    internal static string[] MavenArguments(bool offline)
+        => offline ? ["--offline", "clean", "package", "-DskipTests"] : ["clean", "package", "-DskipTests"];
 
     // Streams each line of stdout and stderr to the callbacks as the process produces them,
     // waits for exit, and returns the exit code. Mirrors the Go stack's live-streaming runner.

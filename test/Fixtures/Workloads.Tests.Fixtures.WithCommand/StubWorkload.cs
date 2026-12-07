@@ -50,6 +50,9 @@ internal class FixtureStack(StackDescriptor descriptor) : IProjectStack
     public StackDescriptor Descriptor { get; } = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("fixture", "Fixture")];
+
+    public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
+        => new((string?)null);
 }
 
 /// <summary>

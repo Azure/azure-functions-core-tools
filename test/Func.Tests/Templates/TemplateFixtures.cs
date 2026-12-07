@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -145,9 +146,11 @@ internal static class TemplateFixtures
         string alternateIdentity = $"{InitProjectTemplateIdentity}.Alternative",
         string targetFrameworkAlias = "target-framework",
         string targetFrameworkShortName = "tfm",
-        bool alternateFirst = false,
         string? binding = null,
-        Guid? postActionId = null)
+        Guid? postActionId = null,
+        string? constraints = null,
+        string? extraOutput = null,
+        string target = "./")
     {
         string packageDirectory = Path.Combine(parentDirectory, "init-templates");
         string bindingSymbol = binding is null
@@ -165,9 +168,10 @@ internal static class TemplateFixtures
                   }
                 ]
                 """;
-        string templateDirectory = Path.Combine(packageDirectory, alternateFirst ? "z-project" : "project");
-        void WriteAlternativeTemplate() => WriteTemplate(
-            Path.Combine(packageDirectory, alternateFirst ? "a-project-alternative" : "project-alternative"),
+        string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
+        string templateDirectory = Path.Combine(packageDirectory, "project");
+        WriteTemplate(
+            Path.Combine(packageDirectory, "project-alternative"),
             $$"""
             {
               "identity": "{{alternateIdentity}}",
@@ -178,11 +182,6 @@ internal static class TemplateFixtures
             """,
             ("Alternative.txt", "Alternative project"));
 
-        if (alternateFirst)
-        {
-            WriteAlternativeTemplate();
-        }
-
         WriteTemplate(
             templateDirectory,
             $$"""
@@ -192,7 +191,7 @@ internal static class TemplateFixtures
               "name": "Func Tests Init Project",
               "shortName": "{{shortName}}",
               "sourceName": "FunctionsProject",
-              "tags": { "type": "project", "language": "{{language}}" },
+              "tags": { "type": "project", "language": "{{language}}" },{{constraintsJson}}
               "symbols": {
                 "TargetFramework": {
                   "type": "parameter",
@@ -215,7 +214,7 @@ internal static class TemplateFixtures
               "sources": [
                 {
                   "source": "./",
-                  "target": "./",
+                  "target": {{JsonSerializer.Serialize(target)}},
                   "exclude": [ ".template.config/**" ],
                   "modifiers": [ { "condition": "NoHttp", "exclude": [ "Http.txt" ] } ]
                 }
@@ -244,13 +243,75 @@ internal static class TemplateFixtures
             #endif
             await builder.Build().RunAsync();
             """);
-
-        if (!alternateFirst)
+        if (extraOutput is not null)
         {
-            WriteAlternativeTemplate();
+            string outputFile = Path.Combine(templateDirectory, extraOutput);
+            Directory.CreateDirectory(Path.GetDirectoryName(outputFile)!);
+            File.WriteAllText(outputFile, "{}");
         }
 
         return packageDirectory;
+    }
+
+    /// <summary>
+    /// Writes a language-tagged item template into its own folder under <paramref name="packageDirectory"/>.
+    /// </summary>
+    /// <remarks>
+    /// The template renames <c>Function1.cs</c> to the function name and replaces <c>AuthLevelValue</c> with its
+    /// <c>--auth-level</c> option. With <paramref name="authLevelChoices"/>, the option is a choice of those values,
+    /// in that order.
+    /// </remarks>
+    public static void WriteFunctionTemplate(
+        string packageDirectory,
+        string identity,
+        string language,
+        string name = "HTTP trigger",
+        string shortName = "http",
+        string? hostJson = null,
+        Guid? postActionId = null,
+        IReadOnlyList<string>? authLevelChoices = null,
+        string authLevelDataType = "text")
+    {
+        string authLevelType = authLevelChoices is null
+            ? $"\"datatype\": \"{authLevelDataType}\""
+            : "\"datatype\": \"choice\", \"choices\": [ "
+                + string.Join(", ", authLevelChoices.Select(choice => $"{{ \"choice\": \"{choice}\" }}")) + " ]";
+        string postActions = postActionId is null
+            ? string.Empty
+            : $$"""
+              ,
+              "postActions": [
+                {
+                  "actionId": "{{postActionId}}",
+                  "description": "Register the function",
+                  "manualInstructions": [ { "text": "Register the function manually." } ],
+                  "continueOnError": false
+                }
+              ]
+              """;
+        WriteTemplate(
+            Path.Combine(packageDirectory, identity),
+            $$"""
+            {
+              "identity": "{{identity}}",
+              "name": "{{name}}",
+              "shortName": "{{shortName}}",
+              "defaultName": "HttpFunction",
+              "sourceName": "Function1",
+              "tags": { "type": "item", "language": "{{language}}" },
+              "symbols": {
+                "AuthLevel": {
+                  "type": "parameter",
+                  {{authLevelType}},
+                  "defaultValue": "Function",
+                  "replaces": "AuthLevelValue"
+                }
+              }{{postActions}}
+            }
+            """,
+            ("Function1.cs", "class Function1 { AuthLevelValue }"),
+            ("func.host.json",
+                hostJson ?? """{"symbolInfo":{"AuthLevel":{"longName":"auth-level","shortName":"a"}}}"""));
     }
 
     /// <summary>

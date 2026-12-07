@@ -22,6 +22,7 @@ internal class TestInteractionService : IInteractionService
     public IReadOnlyList<string> Lines => _lines;
     public string AllOutput => string.Join(Environment.NewLine, _lines);
     public virtual bool IsInteractive => false;
+    public bool IsStandardOutputReserved { get; set; }
     public ITheme Theme { get; } = new DefaultTheme();
 
     // --- Plain output ---
@@ -138,7 +139,8 @@ internal class TestInteractionService : IInteractionService
         return Task.FromResult(IsInteractive ? defaultValue : whenInputUnavailable);
     }
 
-    public Task<string> PromptForSelectionAsync(string title, IEnumerable<string> choices, CancellationToken cancellationToken = default)
+    public virtual Task<string> PromptForSelectionAsync(
+        string title, IEnumerable<string> choices, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var choiceList = choices.ToList();
@@ -174,7 +176,8 @@ internal class TestInteractionService : IInteractionService
 
     public List<IReadOnlyList<MultiSelectionChoice>> MultiSelectionChoices { get; } = [];
 
-    public Task<string> PromptForInputAsync(string prompt, string? defaultValue = null, CancellationToken cancellationToken = default)
+    public virtual Task<string> PromptForInputAsync(
+        string prompt, string? defaultValue = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         _lines.Add($"INPUT: {prompt} (default: {defaultValue})");

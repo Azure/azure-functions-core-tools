@@ -9,4 +9,7 @@ internal sealed class TestProjectStack(string id, string displayName, string? wo
 {
     public StackDescriptor Descriptor { get; } = new(id, workerRuntime ?? id, displayName);
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = languages;
+
+    public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
+        => new(context.Operation == ProjectInitOperation.Adopt ? null : Templates.TemplateFixtures.InitProjectTemplateIdentity);
 }

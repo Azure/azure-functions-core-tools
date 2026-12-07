@@ -1,14 +1,13 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.CommandLine;
-using System.CommandLine.Parsing;
+using System.Text.Json;
 using Azure.Functions.Cli.Bundles;
-using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Workloads;
 
 namespace Azure.Functions.Cli.Commands.Init;
@@ -35,12 +34,9 @@ internal enum InitMode
 }
 
 /// <summary>
-/// The stack, language and mode <c>func init</c> resolved before any route writes.
+/// The stack, language, mode, and optional explicit template identity resolved before writes.
 /// </summary>
-internal sealed record InitResolution(IProjectInitializer Initializer, LanguageDescriptor Language, InitMode Mode)
-{
-    public IProjectStack Stack => Initializer.Stack;
-}
+internal sealed record InitResolution(IProjectStack Stack, LanguageDescriptor Language, InitMode Mode, string? TemplateIdentity = null);
 
 /// <summary>
 /// Steps shared by the <c>func init</c> routes: stack and language validation against the installed stack
@@ -55,7 +51,7 @@ internal sealed class InitWorkflow(
     IFunctionsProjectResolver projectResolver,
     IHostJsonBundleSectionReader bundleSectionReader,
     InstalledBundleScanner bundleScanner,
-    IReadOnlyList<IProjectInitializer> initializers)
+    ITemplaterFactory templaterFactory)
 {
     private readonly IInteractionService _interaction = interaction
         ?? throw new ArgumentNullException(nameof(interaction));
@@ -69,6 +65,8 @@ internal sealed class InitWorkflow(
         ?? throw new ArgumentNullException(nameof(bundleSectionReader));
     private readonly InstalledBundleScanner _bundleScanner = bundleScanner
         ?? throw new ArgumentNullException(nameof(bundleScanner));
+    private readonly ITemplaterFactory _templaterFactory = templaterFactory
+        ?? throw new ArgumentNullException(nameof(templaterFactory));
 
     public IInteractionService Interaction => _interaction;
 
@@ -78,16 +76,14 @@ internal sealed class InitWorkflow(
     public IProjectStackConfiguration Configuration { get; } = configuration
         ?? throw new ArgumentNullException(nameof(configuration));
 
-    public IReadOnlyList<IProjectInitializer> Initializers { get; } = initializers
-        ?? throw new ArgumentNullException(nameof(initializers));
-
     /// <summary>
     /// Validates the stack and language for <paramref name="request"/> and picks the mode, before any route writes.
     /// </summary>
     /// <returns>The resolution, or <see langword="null"/> after an error or hint has been written.</returns>
     /// <remarks>
     /// <para>
-    /// The stack comes from <c>--stack</c>, then from the project: <c>stack.runtime</c> in <c>.func/config.json</c>,
+    /// Named templates contribute stack and language metadata. Otherwise the stack comes from <c>--stack</c>,
+    /// then from the project: <c>stack.runtime</c> in <c>.func/config.json</c>,
     /// otherwise <c>FUNCTIONS_WORKER_RUNTIME</c> in <c>local.settings.json</c>, matched against each installed stack's
     /// worker runtime. A value that doesn't identify an installed stack, or that conflicts with <c>--stack</c>, is
     /// refused. With no signal, a sole installed stack is selected for a new project; otherwise the user is prompted
@@ -106,22 +102,26 @@ internal sealed class InitWorkflow(
         WorkingDirectory directory = request.WorkingDirectory;
         ProjectStackSettings settings = request.Force ? new() : Configuration.Read(directory.Info);
 
-        // No project content is created for an existing project, so options only a template or stack scaffolding
-        // consumes are rejected before any prompt or write.
-        if (settings.IsAdoptable && request.UnmatchedTokens.Count > 0)
+        if (request.TemplateName is { } templateName)
         {
-            RejectExistingProjectTokens(request);
-            return null;
+            if (settings.IsAdoptable || settings.HasProjectConfig)
+            {
+                _interaction.WriteError(
+                    "A named template cannot be applied to an existing project. Pass --force to re-initialize, " +
+                    "or omit the template name to adopt or repair an eligible project.");
+                return null;
+            }
+
+            return await ResolveNamedTemplateAsync(request, templateName, settings, cancellationToken);
         }
 
-        IProjectInitializer? initializer = await SelectInitializerAsync(
+        IProjectStack? stack = await SelectStackAsync(
             request.RequestedStack, settings, cancellationToken);
-        if (initializer is null)
+        if (stack is null)
         {
             return null;
         }
 
-        IProjectStack stack = initializer.Stack;
         string? explicitLanguage = request.Language;
         LanguageDescriptor? language = explicitLanguage is null
             ? null
@@ -136,9 +136,25 @@ internal sealed class InitWorkflow(
                     $"--language '{explicitLanguage}' conflicts with {ProjectStackSettings.LanguageSource} " +
                     $"'{persistedLanguage}'.");
             }
+
+            language ??= persisted;
         }
 
         bool complete = settings.HasProjectConfig && settings.Language is null && stack.SupportedLanguages.Count > 1;
+        if (settings.IsAdoptable || complete)
+        {
+            LanguageDescriptor? detected = await DetectLanguageAsync(directory, stack, cancellationToken);
+            if (language is not null && detected is not null && detected != language)
+            {
+                string source = explicitLanguage is null ? ProjectStackSettings.LanguageSource : "--language";
+                throw new ProjectStackResolutionException(
+                    $"{source} '{explicitLanguage ?? settings.Language}' conflicts with detected project language " +
+                    $"'{detected.LanguageIdentifier}' for stack '{stack.Descriptor.Identifier}'.");
+            }
+
+            language ??= detected;
+        }
+
         if (settings.HasProjectConfig && !complete)
         {
             _interaction.WriteError(
@@ -148,31 +164,166 @@ internal sealed class InitWorkflow(
             return null;
         }
 
-        if (complete && request.UnmatchedTokens.Count > 0)
-        {
-            RejectExistingProjectTokens(request);
-            return null;
-        }
-
-        if (settings.IsAdoptable || complete)
-        {
-            LanguageDescriptor? detected = await DetectProjectLanguageAsync(directory, stack, cancellationToken);
-            if (language is not null && detected is not null && detected != language)
-            {
-                throw new ProjectStackResolutionException(
-                    $"--language '{explicitLanguage}' conflicts with detected project language " +
-                    $"'{detected.LanguageIdentifier}' for stack '{stack.Descriptor.Identifier}'.");
-            }
-
-            language ??= detected;
-        }
-
         language ??= await SelectLanguageAsync(stack, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
         InitMode mode = complete ? InitMode.Complete : settings.IsAdoptable ? InitMode.Adopt : InitMode.Create;
-        return new InitResolution(initializer, language, mode);
+        return new InitResolution(stack, language, mode);
     }
+
+    private async Task<InitResolution?> ResolveNamedTemplateAsync(
+        InitRequest request, string name, ProjectStackSettings settings, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<NamedTemplateCandidate>? candidates = await FindNamedTemplateCandidatesAsync(request, name, cancellationToken);
+        if (candidates is null)
+        {
+            return null;
+        }
+
+        NamedTemplateCandidate selected;
+        if (candidates is [var only])
+        {
+            selected = only;
+        }
+        else if (!_interaction.IsInteractive)
+        {
+            string choices = string.Join("; ", candidates.Select(DescribeCandidate));
+            _interaction.WriteError(
+                $"Multiple project templates named '{name}' match: {choices}. Specify --stack and/or --language, " +
+                "choose interactively, or uninstall the unwanted template.");
+            return null;
+        }
+        else
+        {
+            selected = await _interaction.PromptForSelectionAsync(
+                $"Select a project template named '{name}':", candidates, DescribeCandidate, cancellationToken);
+        }
+
+        IProjectStack? stack = selected.TaggedStack is { } selectedStack
+            ? _catalog.ResolveProjectStack(settings, selectedStack)
+            : await SelectStackAsync(request.RequestedStack, settings, cancellationToken,
+                [.. _catalog.Stacks.Where(candidate => SupportsTemplateLanguage(candidate, selected.LanguageTag, request.Language))]);
+        if (stack is null)
+        {
+            return null;
+        }
+
+        List<LanguageDescriptor> compatibleLanguages = [.. stack.SupportedLanguages.Where(language =>
+            string.Equals(TemplateLanguage.ToTemplateTag(language), selected.LanguageTag, StringComparison.OrdinalIgnoreCase))];
+        LanguageDescriptor language;
+        if (request.Language is { } requestedLanguage)
+        {
+            language = InstalledProjectStackCatalog.ResolveLanguage(stack, requestedLanguage, "--language");
+            if (!compatibleLanguages.Contains(language))
+            {
+                throw new ProjectStackResolutionException(
+                    $"--language '{requestedLanguage}' conflicts with template '{name}' language '{selected.LanguageTag}'.");
+            }
+        }
+        else if (compatibleLanguages.Count == 0)
+        {
+            throw new ProjectStackResolutionException(
+                $"Template '{name}' language '{selected.LanguageTag}' is not supported by stack '{stack.Descriptor.Identifier}'.");
+        }
+        else
+        {
+            language = await SelectLanguageAsync(stack, cancellationToken, compatibleLanguages);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return new InitResolution(stack, language, InitMode.Create, selected.Identity);
+    }
+
+    private async Task<IReadOnlyList<NamedTemplateCandidate>?> FindNamedTemplateCandidatesAsync(
+        InitRequest request, string name, CancellationToken cancellationToken)
+    {
+        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(request.WorkingDirectory));
+        IReadOnlyList<FuncTemplateInfo> templates;
+        try
+        {
+            templates = (await templater.ListProjectTemplatesByNameAsync(name, cancellationToken)).Templates;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
+        {
+            _interaction.WriteError(ex.Message);
+            return null;
+        }
+
+        if (templates.Count == 0)
+        {
+            _interaction.WriteError(
+                $"No installed project template has the short name '{name}'. Check the name or install a template package " +
+                "with 'func templates install <package-id>'.");
+            return null;
+        }
+
+        IReadOnlyList<IProjectStack> installed = _catalog.Stacks;
+        if (installed.Count == 0)
+        {
+            RenderHint(WorkloadHintKind.NoWorkloadsInstalled);
+            return null;
+        }
+
+        IProjectStack? requestedStack = request.RequestedStack is null ? null : _catalog.FindStack(request.RequestedStack);
+        if (request.RequestedStack is not null && requestedStack is null)
+        {
+            RenderHint(WorkloadHintKind.NoMatchingStack, request.RequestedStack);
+            return null;
+        }
+
+        List<NamedTemplateCandidate> candidates = [];
+        foreach (FuncTemplateInfo template in templates)
+        {
+            template.TagsCollection.TryGetValue("stack", out string? stackTag);
+            template.TagsCollection.TryGetValue("language", out string? languageTag);
+            if (string.IsNullOrWhiteSpace(languageTag) || (stackTag is not null && string.IsNullOrWhiteSpace(stackTag)))
+            {
+                continue;
+            }
+
+            IProjectStack? taggedStack = stackTag is null ? null : _catalog.FindStack(stackTag);
+            if ((stackTag is not null && taggedStack is null)
+                || (taggedStack is not null && requestedStack is not null && taggedStack.Descriptor != requestedStack.Descriptor))
+            {
+                continue;
+            }
+
+            IProjectStack? matchingStack = taggedStack ?? requestedStack;
+            IEnumerable<IProjectStack> matchingStacks = matchingStack is null ? installed : [matchingStack];
+            if (matchingStacks.Any(stack => SupportsTemplateLanguage(stack, languageTag, request.Language)))
+            {
+                candidates.Add(new(template.Identity, template.Name, taggedStack, stackTag, languageTag));
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            string available = string.Join("; ", templates.Select(template =>
+            {
+                template.TagsCollection.TryGetValue("stack", out string? stackTag);
+                template.TagsCollection.TryGetValue("language", out string? languageTag);
+                return $"{template.Identity} (stack: {stackTag ?? "unspecified"}, language: {languageTag ?? "missing"})";
+            }));
+            _interaction.WriteError(
+                $"No project template named '{name}' is compatible with the installed stacks and the specified options. " +
+                $"Check the template's language and stack tags and --stack/--language, or run 'func workload search --stack'. " +
+                $"Matching templates: {available}.");
+            return null;
+        }
+
+        return candidates;
+    }
+
+    private static bool SupportsTemplateLanguage(IProjectStack stack, string languageTag, string? requestedLanguage)
+        => stack.SupportedLanguages.Any(language =>
+            string.Equals(TemplateLanguage.ToTemplateTag(language), languageTag, StringComparison.OrdinalIgnoreCase)
+            && (requestedLanguage is null || language.IsMatch(requestedLanguage)));
+
+    private static string DescribeCandidate(NamedTemplateCandidate candidate)
+        => $"{candidate.Name} ({candidate.Identity}, stack: {candidate.StackTag ?? "unspecified"}, language: {candidate.LanguageTag})";
+
+    private sealed record NamedTemplateCandidate(
+        string Identity, string Name, IProjectStack? TaggedStack, string? StackTag, string LanguageTag);
 
     /// <summary>
     /// Creates the project folder and, with <c>--force</c>, clears it after confirmation.
@@ -180,13 +331,13 @@ internal sealed class InitWorkflow(
     /// <returns>
     /// <see langword="true"/> when the folder is ready; otherwise <see langword="false"/> after an error or hint.
     /// </returns>
-    public async Task<bool> PrepareDestinationAsync(InitContext context, CancellationToken cancellationToken)
+    public async Task<bool> PrepareDestinationAsync(InitRequest request, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        DirectoryInfo directory = context.WorkingDirectory.Info;
+        ArgumentNullException.ThrowIfNull(request);
+        DirectoryInfo directory = request.WorkingDirectory.Info;
         try
         {
-            context.WorkingDirectory.CreateIfNotExists();
+            request.WorkingDirectory.CreateIfNotExists();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -195,7 +346,7 @@ internal sealed class InitWorkflow(
             return false;
         }
 
-        if (!context.Force)
+        if (!request.Force)
         {
             return true;
         }
@@ -224,7 +375,7 @@ internal sealed class InitWorkflow(
     }
 
     /// <summary>
-    /// Writes <c>.func/config.json</c> for a new project before a route creates any project content.
+    /// Creates or completes <c>.func/config.json</c> before template content is generated.
     /// </summary>
     /// <returns>
     /// <see langword="true"/> when the config was written; otherwise <see langword="false"/> after an error that says
@@ -238,7 +389,14 @@ internal sealed class InitWorkflow(
         DirectoryInfo directory = request.WorkingDirectory.Info;
         try
         {
-            await Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+            if (resolution.Mode == InitMode.Complete)
+            {
+                await Configuration.AddMissingLanguageAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+            }
+            else
+            {
+                await Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+            }
         }
         catch (Exception ex)
             when (ex is ProjectStackConfigurationException or IOException or UnauthorizedAccessException)
@@ -249,7 +407,9 @@ internal sealed class InitWorkflow(
                 : ex.Message;
             _interaction.WriteError(
                 $"Couldn't save '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}': {reason.TrimEnd('.')}.");
-            _interaction.WriteHint(request.Force
+            _interaction.WriteHint(resolution.Mode != InitMode.Create
+                ? "No template files were created. Fix the problem, then run the same command again."
+                : request.Force
                 ? "The folder was cleared, but no project files were created. Fix the problem, then run the same "
                     + "command again."
                 : "No project files were created. Fix the problem, then run the same command again.");
@@ -261,18 +421,27 @@ internal sealed class InitWorkflow(
     }
 
     /// <summary>
-    /// Reports a project creation or stack setup that failed after <c>.func/config.json</c> was written, and explains
-    /// how to start over with <c>--force</c>.
+    /// Reports a template failure after configuration was saved, with recovery guidance for the init operation.
     /// </summary>
     /// <param name="request">The request that failed.</param>
+    /// <param name="resolution">The resolved init operation.</param>
     /// <param name="failure">What failed, including the underlying reason.</param>
     /// <returns>The exit code, 1.</returns>
-    public int ReportCreationFailed(InitRequest request, string failure)
+    public int ReportCreationFailed(InitRequest request, InitResolution resolution, string failure)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(resolution);
         ArgumentException.ThrowIfNullOrEmpty(failure);
 
         _interaction.WriteError(failure);
+
+        if (resolution.Mode != InitMode.Create)
+        {
+            _interaction.WriteRawLine(
+                $"The existing project may contain added files and updated CLI configuration: {request.WorkingDirectory.Info.FullName}");
+            _interaction.WriteHint("Review the diagnostics and added files, then complete adoption manually. Existing project files were not overwritten.");
+            return 1;
+        }
 
         // Raw output keeps the path intact; the original command is not echoed because no quoting protects user
         // input in both cmd and PowerShell.
@@ -286,13 +455,8 @@ internal sealed class InitWorkflow(
     }
 
     /// <summary>
-    /// Whether <paramref name="exception"/> is a failure that stack-owned project creation or setup is expected to
-    /// throw: a file system error, or a <see cref="GracefulException"/> for a user-facing failure such as a failed
-    /// <c>dotnet new</c>. Anything else is a bug and goes to the CLI's unexpected-error handling.
+    /// Reports the CLI configuration write.
     /// </summary>
-    public static bool IsExpectedStackFailure(Exception exception)
-        => exception is IOException or UnauthorizedAccessException or GracefulException;
-
     public void WriteConfigWritten()
         => _interaction.WriteLine(l => l
             .Muted("· Wrote ")
@@ -319,49 +483,28 @@ internal sealed class InitWorkflow(
         string token = unmatchedTokens[0];
         _interaction.WriteError(token.StartsWith('-')
             ? $"Unrecognized option '{token}'."
-            : $"Unrecognized argument '{token}'. Specify the project path before template or stack options.");
+            : $"Unrecognized argument '{token}'. Specify the template name before template options.");
         return 1;
     }
 
-    private int RejectExistingProjectTokens(InitRequest request)
+    public int RejectExistingProjectTokens(InitRequest request)
     {
-        // Parse against the stack options only to name a stack option, including its inline '--option=value' form;
-        // nothing is bound for an existing project.
-        ParseResult stackParse = request.StackOptionsCommand.Parse(
-            ["init", .. request.UnmatchedTokens], TemplateCommand.TokenParserConfiguration);
-        Token? first = stackParse.Tokens.SkipWhile(token => token.Type == TokenType.Command).FirstOrDefault();
-        if (first?.Type != TokenType.Option)
+        string first = request.UnmatchedTokens[0];
+        if (!first.StartsWith('-'))
         {
             return RejectUnmatchedTokens(request.UnmatchedTokens);
         }
 
         _interaction.WriteError(
-            $"Option '{first.Value}' is not supported for an existing project because no project content is created. " +
+            $"Option '{first.Split('=')[0]}' is not supported for an existing project because no project template was selected. " +
             "Remove it, or pass --force to re-initialize.");
         return 1;
     }
 
-    private async Task<IProjectInitializer?> SelectInitializerAsync(string? requested,
-        ProjectStackSettings settings, CancellationToken cancellationToken)
+    private async Task<IProjectStack?> SelectStackAsync(string? requested,
+        ProjectStackSettings settings, CancellationToken cancellationToken, IReadOnlyList<IProjectStack>? eligible = null)
     {
-        // Check the installed inventory independently of this command's capabilities. An initializer must not hide
-        // a second package claiming its ID.
-        IReadOnlyList<IProjectStack> installed = _catalog.Stacks;
-        Dictionary<string, IProjectInitializer> eligible = [with(StringComparer.OrdinalIgnoreCase)];
-        foreach (IProjectInitializer initializer in Initializers)
-        {
-            string id = initializer.Stack.Descriptor.Identifier;
-            if (!eligible.TryAdd(id, initializer))
-            {
-                throw new ProjectStackResolutionException($"Multiple installed initializers claim the '{id}' stack.");
-            }
-
-            if (!installed.Any(owner => ReferenceEquals(owner, initializer.Stack)))
-            {
-                throw new ProjectStackResolutionException(
-                    $"The initializer for '{id}' does not reference its registered project stack.");
-            }
-        }
+        IReadOnlyList<IProjectStack> installed = eligible ?? _catalog.Stacks;
 
         IProjectStack? selected = null;
         if (requested is not null)
@@ -377,25 +520,19 @@ internal sealed class InitWorkflow(
         selected = _catalog.ResolveProjectStack(settings, selected);
         if (selected is not null)
         {
-            if (eligible.TryGetValue(selected.Descriptor.Identifier, out IProjectInitializer? initializer))
-            {
-                return initializer;
-            }
-
-            throw new ProjectStackResolutionException(
-                $"Stack '{selected.Descriptor.Identifier}' does not provide an initializer for 'func init'.");
+            return selected;
         }
 
-        if (eligible.Count == 0)
+        if (installed.Count == 0)
         {
             RenderHint(WorkloadHintKind.NoWorkloadsInstalled);
             return null;
         }
 
         // Writing the wrong stack into an existing project is worse than asking, so adoption never auto-selects.
-        if (!settings.IsAdoptable && Initializers is [var sole])
+        if (!settings.IsAdoptable && installed is [var sole])
         {
-            RenderHint(WorkloadHintKind.AutoSelectedSoleWorkload, sole.Stack.Descriptor.Identifier);
+            RenderHint(WorkloadHintKind.AutoSelectedSoleWorkload, sole.Descriptor.Identifier, installed);
             return sole;
         }
 
@@ -409,13 +546,13 @@ internal sealed class InitWorkflow(
             }
             else
             {
-                RenderHint(WorkloadHintKind.AmbiguousStackChoice);
+                RenderHint(WorkloadHintKind.AmbiguousStackChoice, stacks: installed);
             }
 
             return null;
         }
 
-        List<StackDescriptor> choices = [.. Initializers.Select(i => i.Stack.Descriptor)];
+        List<StackDescriptor> choices = [.. installed.Select(stack => stack.Descriptor)];
         StackDescriptor picked = await _interaction.PromptForSelectionAsync(
             settings.IsAdoptable ? "Adopting an existing project. Which stack is it?" : "Select a stack:",
             choices,
@@ -423,11 +560,11 @@ internal sealed class InitWorkflow(
                 ? $"{d.DisplayName} ({d.Identifier})"
                 : d.DisplayName,
             cancellationToken);
-        return eligible[picked.Identifier];
+        return installed.Single(stack => stack.Descriptor.Identifier == picked.Identifier);
     }
 
-    private async Task<LanguageDescriptor?> DetectProjectLanguageAsync(WorkingDirectory directory,
-        IProjectStack stack, CancellationToken cancellationToken)
+    private async Task<LanguageDescriptor?> DetectLanguageAsync(
+        WorkingDirectory directory, IProjectStack stack, CancellationToken cancellationToken)
     {
         ProjectResolutionResult result = await _projectResolver.ResolveProjectAsync(
             new ProjectResolutionContext(directory, stack), cancellationToken);
@@ -444,17 +581,19 @@ internal sealed class InitWorkflow(
                 $"'{project.Stack.Descriptor.Identifier}'.");
         }
 
-        return project.Language is not { } language
+        LanguageDescriptor? detected = project.Language is not { } language
             ? null
             : stack.SupportedLanguages.SingleOrDefault(l => l == language)
                 ?? throw new ProjectStackResolutionException(
                     $"Detected project language '{language.LanguageIdentifier}' is not supported by stack " +
                     $"'{stack.Descriptor.Identifier}'.");
+        return detected;
     }
 
-    private async Task<LanguageDescriptor> SelectLanguageAsync(IProjectStack stack, CancellationToken cancellationToken)
+    private async Task<LanguageDescriptor> SelectLanguageAsync(IProjectStack stack, CancellationToken cancellationToken,
+        IReadOnlyList<LanguageDescriptor>? supportedLanguages = null)
     {
-        IReadOnlyList<LanguageDescriptor> choices = stack.SupportedLanguages;
+        IReadOnlyList<LanguageDescriptor> choices = supportedLanguages ?? stack.SupportedLanguages;
         if (choices is [var only])
         {
             return only;
@@ -476,12 +615,12 @@ internal sealed class InitWorkflow(
             cancellationToken);
     }
 
-    private void RenderHint(WorkloadHintKind kind, string? requested = null)
+    private void RenderHint(WorkloadHintKind kind, string? requested = null, IReadOnlyList<IProjectStack>? stacks = null)
         => _hintRenderer.Render(new WorkloadHint(
             kind,
             "initialize a project",
             requested,
-            [.. Initializers.Select(i => i.Stack.Descriptor.Identifier)]));
+            [.. (stacks ?? _catalog.Stacks).Select(stack => stack.Descriptor.Identifier)]));
 
     // A fresh scaffold may pin a preview/experimental bundle channel (via `-c`).
     // Warn when no bundle workload for that channel is installed, pointing at
@@ -520,7 +659,7 @@ internal sealed class InitWorkflow(
         }
 
         _interaction.WriteWarning(
-            $"--force will delete all files in '{workingDirectory.FullName}' (except a .git directory) "
+            $"--force will delete all files in '{workingDirectory.FullName}' (except a .git file or directory) "
             + "before initializing.");
 
         return await _interaction.ConfirmAsync(
@@ -529,8 +668,8 @@ internal sealed class InitWorkflow(
 
     // Wipes everything in the working directory before a --force re-init so
     // leftover files from the prior stack (node_modules, requirements.txt,
-    // etc.) don't pollute the new project. Preserves a .git directory so the
-    // user doesn't lose history; a .git pointer file (worktree) is not preserved.
+    // etc.) don't pollute the new project. Preserve the .git entry by name so
+    // Git metadata and worktree or submodule pointers survive.
     private static void ClearDirectory(DirectoryInfo workingDirectory)
     {
         DirectoryGuard.ClearExceptGit(workingDirectory);

@@ -113,13 +113,17 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
                     targetSnapshots.Add((file, await File.ReadAllBytesAsync(file, cancellation.Token), File.GetLastWriteTimeUtc(file)));
                 }
 
+                string[] arguments = preview3Executable is not null
+                    ? ["workload", "list", "--json"]
+                    : ["workload", "list", "--format", "json"];
                 result = await runner.RunExecutableAsync(
-                    executable, directory, paths.Home, workloads.Home, project, ["workload", "list", "--json"], cancellation.Token);
+                    executable, directory, paths.Home, workloads.Home, project, arguments, cancellation.Token);
 
                 diagnostics.Lines.Should().Contain($"CLI explicit executable: {executable}");
                 diagnostics.Lines.Should().Contain($"CLI executable SHA-256: {Convert.ToHexString(SHA256.HashData(targetSnapshots[0].Bytes))}");
+                string expectedCommand = preview3Executable is not null ? "workload list --json" : "workload list --format json";
                 diagnostics.Lines.Should().Contain(
-                    $"Command: func workload list --json; host: {executable}; working directory: {project}");
+                    $"Command: func {expectedCommand}; host: {executable}; working directory: {project}");
                 diagnostics.Lines.Should().Contain(
                     $"CLI bundle extraction root: {Path.Combine(directory, CliProcessTestRunner.StateDirectoryName, "dotnet-bundle")}");
                 diagnostics.Lines.Should().ContainSingle(line => line.StartsWith("CLI artifact directory: ", StringComparison.Ordinal))
@@ -130,7 +134,7 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             else
             {
                 result = await runner.RunAsync(
-                    directory, paths.Home, workloads.Home, project, ["workload", "list", "--json"], cancellation.Token);
+                    directory, paths.Home, workloads.Home, project, ["workload", "list", "--format", "json"], cancellation.Token);
                 diagnostics.Lines.Should().NotContain(line => line.StartsWith("CLI bundle extraction root: ", StringComparison.Ordinal));
             }
 
@@ -186,7 +190,7 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
         {
             Func<Task> act = () => runner.RunExecutableAsync(
                 executable, directory, Path.Combine(directory, "home"), Path.Combine(directory, "workload-home"),
-                Path.Combine(directory, "project"), ["workload", "list", "--json"], CancellationToken.None);
+                Path.Combine(directory, "project"), ["workload", "list", "--format", "json"], CancellationToken.None);
 
             if (absolutePath)
             {
@@ -412,7 +416,7 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             string[] inventory = Directory.GetFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories);
 
             CliProcessTestRunner.CliResult result = await runner.RunAsync(
-                directory, paths.Home, workloads.Home, project, ["workload", "list", "--json"], cancellation.Token);
+                directory, paths.Home, workloads.Home, project, ["workload", "list", "--format", "json"], cancellation.Token);
 
             result.ExitCode.Should().Be(0);
             result.StandardError.Should().BeEmpty();

@@ -70,7 +70,7 @@ internal static class CliHostFactory
         var workingDirectory = new DirectoryInfo(Environment.CurrentDirectory);
         var localSettingsProvider = new LocalSettingsProvider();
         var configurationPaths = new CliConfigurationPathsOptions();
-        var configurationProvider = new CliConfigurationProvider(localSettingsProvider, configurationPaths);
+        CliConfigurationProvider configurationProvider = new(localSettingsProvider, configurationPaths);
         builder.Services.AddSingleton(localSettingsProvider);
         builder.Services.AddSingleton<ILocalSettingsProvider>(localSettingsProvider);
         builder.Services.AddSingleton(configurationPaths);

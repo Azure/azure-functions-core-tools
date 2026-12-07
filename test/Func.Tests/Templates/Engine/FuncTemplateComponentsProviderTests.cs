@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Edge.Installers.NuGet;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.Engine;
@@ -42,12 +43,31 @@ public sealed class FuncTemplateComponentsProviderTests
     }
 
     [Fact]
+    public async Task AddTemplating_RegistersRunScriptPostActionProcessor()
+    {
+        ServiceCollection services = new();
+        services.AddSingleton(Substitute.For<IInteractionService>());
+        services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
+        services.AddTemplating();
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        IEnumerable<ICoreTemplateComponent> components = provider.GetRequiredService<IFuncTemplateComponentProvider>().Get();
+
+        components.Should().ContainSingle(component =>
+            component.InterfaceType == typeof(ICorePostActionProcessor)
+            && component.Instance is ProcessStartPostActionProcessor
+            && ((ICorePostActionProcessor)component.Instance).Id == PostActionDispatcher.RunScriptActionId);
+    }
+
+    [Fact]
     public void Get_NoCustomComponents_IncludesEdgeComponents()
     {
         IReadOnlyList<ICoreTemplateComponent> components =
             new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get();
 
-        foreach ((Type type, IIdentifiedComponent instance) in Microsoft.TemplateEngine.Edge.Components.AllComponents)
+        components.Should().NotContain(component => component.Instance is NuGetInstallerFactory);
+        foreach ((Type type, IIdentifiedComponent instance) in Microsoft.TemplateEngine.Edge.Components.AllComponents
+            .Where(component => component.Instance is not NuGetInstallerFactory))
         {
             components.Should().Contain(component => component.InterfaceType == type && component.Instance.Id == instance.Id);
         }

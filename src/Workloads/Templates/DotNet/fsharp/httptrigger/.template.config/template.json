@@ -1,0 +1,80 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "HTTP" ],
+  "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.FSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.HttpTrigger",
+  "name": "Azure Functions HTTP trigger (F#)",
+  "description": "An HTTP trigger using ASP.NET Core integration.",
+  "shortName": "httptrigger",
+  "tags": {
+    "language": "F#",
+    "stack": "dotnet",
+    "type": "item"
+  },
+  "sourceName": "HttpFunction",
+  "symbols": {
+    "namespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "Company.Function",
+      "description": "The namespace for the function."
+    },
+    "FunctionNamespace": {
+      "type": "derived",
+      "valueSource": "namespace",
+      "valueTransform": "fsharpNamespace",
+      "replaces": "TemplateNamespace"
+    },
+    "AuthorizationLevel": {
+      "type": "parameter",
+      "datatype": "choice",
+      "defaultValue": "Function",
+      "description": "The authorization level for the HTTP trigger.",
+      "choices": [
+        { "choice": "Anonymous", "description": "No key is required." },
+        { "choice": "Function", "description": "A function or host key is required." },
+        { "choice": "Admin", "description": "The master key is required." }
+      ],
+      "replaces": "Function",
+      "onlyIf": [
+        { "after": "AuthorizationLevel." }
+      ]
+    }
+  },
+  "forms": {
+    "fsharpNamespace": {
+      "identifier": "chain",
+      "steps": [ "safe_namespace", "collapseNamespaceDots", "escapeNamespaceSegments" ]
+    },
+    "collapseNamespaceDots": {
+      "identifier": "replace",
+      "pattern": "\\.{2,}",
+      "replacement": "."
+    },
+    "escapeNamespaceSegments": {
+      "identifier": "replace",
+      "pattern": "[^.]+",
+      "replacement": "``$&``"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "HttpFunction.fs" }
+  ],
+  "postActions": [
+    {
+      "description": "Add the ASP.NET Core HTTP extension package.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore",
+        "version": "2.1.1",
+        "projectFileExtensions": ".fsproj"
+      },
+      "manualInstructions": [
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore version 2.1.1 to your .fsproj. Include the generated .fs file in a Compile item before Program.fs and ensure Program.fs calls ConfigureFunctionsWebApplication()." }
+      ]
+    }
+  ]
+}

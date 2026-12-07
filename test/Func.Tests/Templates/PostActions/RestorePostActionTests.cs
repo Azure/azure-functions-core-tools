@@ -81,7 +81,7 @@ public sealed class RestorePostActionTests
     }
 
     [Fact]
-    public async Task ProcessAsync_NoConfiguredMatches_RestoresPrimaryOutputs()
+    public async Task ProcessAsync_NoConfiguredMatches_FailsWithoutFallingBack()
     {
         IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
         matcher.MatchTargetPaths("missing.project").Returns([]);
@@ -96,16 +96,14 @@ public sealed class RestorePostActionTests
 
         bool result = await action.ProcessAsync(context, TestContext.Current.CancellationToken);
 
-        result.Should().BeTrue();
-        targets.Should().Equal(
-            Path.Combine(_outputDirectory, "first.project"),
-            Path.Combine(_outputDirectory, "second.project"));
+        result.Should().BeFalse();
+        targets.Should().BeEmpty();
     }
 
     [Theory]
     [InlineData("[]")]
     [InlineData("[42, null]")]
-    public async Task ProcessAsync_ArrayWithoutStrings_FallsBackToPrimaryOutputs(string files)
+    public async Task ProcessAsync_ArrayWithoutStrings_FailsWithoutFallingBack(string files)
     {
         IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
         matcher.MatchTargetPaths(files).Returns([]);
@@ -119,9 +117,25 @@ public sealed class RestorePostActionTests
 
         bool result = await action.ProcessAsync(context, TestContext.Current.CancellationToken);
 
-        result.Should().BeTrue();
-        targets.Should().Equal(Path.Combine(_outputDirectory, "primary.project"));
+        result.Should().BeFalse();
+        targets.Should().BeEmpty();
         matcher.Received(1).MatchTargetPaths(files);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_NoFilesArgument_UsesWorkloadFallback()
+    {
+        List<string> targets = [];
+        var action = new RecordingRestoreAction((_, path, _) =>
+        {
+            targets.Add(path);
+            return Task.FromResult(true);
+        }, ["custom.project"]);
+
+        bool result = await action.ProcessAsync(Context(["primary.project"]), TestContext.Current.CancellationToken);
+
+        result.Should().BeTrue();
+        targets.Should().Equal(Path.Combine(_outputDirectory, "custom.project"));
     }
 
     [Fact]
@@ -186,12 +200,24 @@ public sealed class RestorePostActionTests
         => new(Guid.Empty, arguments ?? new Dictionary<string, string>(), null, null, false, _outputDirectory, outputs, [],
             fileMatcher: matcher);
 
-    private sealed class RecordingRestoreAction(Func<PostActionContext, string, CancellationToken, Task<bool>> restore) : RestorePostAction
+    private sealed class RecordingRestoreAction(
+        Func<PostActionContext, string, CancellationToken, Task<bool>> restore, IReadOnlyList<string>? fallback = null) : RestorePostAction
     {
         private readonly Func<PostActionContext, string, CancellationToken, Task<bool>> _restore =
             restore ?? throw new ArgumentNullException(nameof(restore));
 
         public override bool CanProcess(PostActionSelectionContext context) => true;
+
+        protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+        {
+            if (fallback is null)
+            {
+                return base.TryFindTargets(context, out targets);
+            }
+
+            targets = fallback;
+            return true;
+        }
 
         protected override Task<bool> RestoreAsync(PostActionContext context, string targetPath, CancellationToken cancellationToken)
             => _restore(context, targetPath, cancellationToken);
