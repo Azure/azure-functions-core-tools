@@ -192,7 +192,7 @@ Put the project path before `--functions`. Repeated `--functions` options are
 also supported, with the same path-order requirement. For example, use
 `func run <path> --functions HttpFn --functions TimerFn`. Every following value
 is consumed as a function name until the next option. If a value names an
-existing folder, the CLI warns before initialization; it does not change the
+existing folder containing `host.json`, the CLI warns before initialization; it does not change the
 requested names. This host selection is separate from the compact dashboard's
 display-only function filter. The matching host workload applies the CLI list
 after binding `host.json`, replacing a longer configured list rather than

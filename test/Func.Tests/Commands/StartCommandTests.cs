@@ -293,6 +293,7 @@ public class StartCommandTests : IDisposable
         string path = relativePath ? "function project" : _tempDir;
         string warning = $"WARNING: '{path}' is a folder. If it is the project path, put it before --functions.";
         _fileSystem.DirectoryExists(path).Returns(true);
+        _fileSystem.FileExists(Path.Combine(path, "host.json")).Returns(true);
         var failure = new GracefulException("No project recognized.", isUserError: true);
         bool warnedBeforeInitialization = false;
         _initializationRunner.RunAsync(
@@ -344,7 +345,7 @@ public class StartCommandTests : IDisposable
         await _initializationRunner.Received(1).RunAsync(
             Arg.Is<StartInitializationContext>(context => context.Options.Functions.SequenceEqual(new[] { "HttpFn", "TimerFn" })),
             Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>());
-        _interaction.Lines.Count(line => line.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Be(directoryExists ? 1 : 0);
+        _interaction.Lines.Count(line => line.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Be(0);
     }
 
     [Theory]

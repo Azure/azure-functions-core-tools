@@ -241,7 +241,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         StartCommandOptions options = CreateStartOptions(parseResult, workingDirectory, mode, hostStartupOptions);
         foreach (string function in options.Functions)
         {
-            if (_fileSystem.DirectoryExists(function))
+            if (_fileSystem.DirectoryExists(function) && _fileSystem.FileExists(Path.Combine(function, "host.json")))
             {
                 _interaction.WriteWarning($"'{function}' is a folder. If it is the project path, put it before --functions.");
             }
