@@ -105,7 +105,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Create_FunctionFilter_OverridesPreparedSettingsOnlyWhenSupplied(bool filterSupplied)
+    public void Create_FunctionFilter_ForwardsCliConfigurationWithoutChangingEnvironment(bool filterSupplied)
     {
         HostProcessStartInfoFactory factory = new();
         Dictionary<string, string> environmentVariables = new()
@@ -118,27 +118,40 @@ public class HostProcessStartInfoFactoryTests : IDisposable
             ["azurefunctionscli:functions"] = "[\"InheritedAlias\"]",
         };
         string[] functions = filterSupplied ? ["HttpFn", "TimerFn"] : [];
-        var context = CreateContext(port: null, enableAuth: false, functions: functions, environmentVariables: environmentVariables);
+        Dictionary<string, string> cliConfiguration = [];
+        if (filterSupplied)
+        {
+            cliConfiguration["AzureFunctionsCli:Functions:0"] = "HttpFn";
+            cliConfiguration["AzureFunctionsCli:Functions:1"] = "TimerFn";
+        }
+        var context = CreateContext(port: null, enableAuth: false, functions: functions, environmentVariables: environmentVariables, cliConfiguration: cliConfiguration);
 
         HostProcessLaunchInfo launchInfo = factory.Create(context);
 
-        launchInfo.StartInfo.Environment["OTHER_SETTING"].Should().Be("preserved");
-        launchInfo.StartInfo.Environment.Should().NotContainKey("azurefunctionscli:functions");
-        if (filterSupplied)
+        foreach (KeyValuePair<string, string> setting in environmentVariables)
         {
-            launchInfo.StartInfo.Environment["AzureFunctionsCli__Functions"].Should().Be("[\"HttpFn\",\"TimerFn\"]");
-            launchInfo.StartInfo.Environment["AzureFunctionsJobHost__functions__0"].Should().Be("HttpFn");
-            launchInfo.StartInfo.Environment["AzureFunctionsJobHost__functions__1"].Should().Be("TimerFn");
-            launchInfo.StartInfo.Environment.Should().NotContainKey("AzureFunctionsJobHost__functions__2");
-            launchInfo.StartInfo.Environment.Should().NotContainKey("azurefunctionsjobhost:functions:3");
+            launchInfo.StartInfo.Environment[setting.Key].Should().Be(setting.Value);
         }
-        else
+        string[] expectedArguments = filterSupplied
+            ? ["--urls", "http://127.0.0.1:7071", "--AzureFunctionsCli:Functions:0=HttpFn", "--AzureFunctionsCli:Functions:1=TimerFn"]
+            : ["--urls", "http://127.0.0.1:7071"];
+        launchInfo.StartInfo.ArgumentList.Should().Equal(expectedArguments);
+    }
+
+    [Fact]
+    public void Create_CliConfiguration_PreservesValuesAsSingleArguments()
+    {
+        HostProcessStartInfoFactory factory = new();
+        Dictionary<string, string> cliConfiguration = new()
         {
-            launchInfo.StartInfo.Environment.Should().NotContainKey("AzureFunctionsCli__Functions");
-            launchInfo.StartInfo.Environment["AzureFunctionsJobHost__functions__0"].Should().Be("OldHttp");
-            launchInfo.StartInfo.Environment["AzureFunctionsJobHost__functions__2"].Should().Be("EventHubFn");
-            launchInfo.StartInfo.Environment["azurefunctionsjobhost:functions:3"].Should().Be("OldQueue");
-        }
+            ["AzureFunctionsCli:Functions:0"] = "a name=\"value\"",
+            ["AzureFunctionsCli:Functions:1"] = "--enable-auth",
+        };
+        var context = CreateContext(port: null, enableAuth: false, cliConfiguration: cliConfiguration);
+
+        HostProcessLaunchInfo launchInfo = factory.Create(context);
+
+        launchInfo.StartInfo.ArgumentList.Should().Equal("--urls", "http://127.0.0.1:7071", "--AzureFunctionsCli:Functions:0=a name=\"value\"", "--AzureFunctionsCli:Functions:1=--enable-auth");
     }
 
     [Theory]
@@ -268,12 +281,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         processFactory.DidNotReceive().Create(Arg.Any<ProcessStartInfo>());
     }
 
-    private HostProcessStartContext CreateContext(
-        int? port,
-        bool enableAuth,
-        IReadOnlyList<string>? cors = null,
-        IReadOnlyList<string>? functions = null,
-        IDictionary<string, string>? environmentVariables = null)
+    private HostProcessStartContext CreateContext(int? port, bool enableAuth, IReadOnlyList<string>? cors = null, IReadOnlyList<string>? functions = null, IDictionary<string, string>? environmentVariables = null, IReadOnlyDictionary<string, string>? cliConfiguration = null)
     {
         environmentVariables ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
@@ -300,7 +308,8 @@ public class HostProcessStartInfoFactoryTests : IDisposable
                 false,
                 0,
                 1.0,
-                true));
+                true),
+            cliConfiguration ?? new Dictionary<string, string>());
     }
 
     private ContentWorkloadInfo CreateHostWorkload()

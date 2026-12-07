@@ -38,7 +38,7 @@ public class RunInvocationPolicyTests
         IPlatform platform = Substitute.For<IPlatform>();
         StartCommand command = new(interaction, new FunctionPalette(), Substitute.For<ICliVersionProvider>(),
             Substitute.For<IStartInitializationRunner>(), Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
-            new CompactDashboardShortcutLabels(platform), platform, Substitute.For<IFileSystem>(), terminalFactory: factory);
+            new CompactDashboardShortcutLabels(platform), platform, terminalFactory: factory);
         RootCommand root = new() { Subcommands = { command } };
 
         ParseResult result = root.Parse(arguments);
@@ -57,7 +57,7 @@ public class RunInvocationPolicyTests
         IPlatform platform = Substitute.For<IPlatform>();
         StartCommand command = new(interaction, new FunctionPalette(), Substitute.For<ICliVersionProvider>(),
             Substitute.For<IStartInitializationRunner>(), Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
-            new CompactDashboardShortcutLabels(platform), platform, Substitute.For<IFileSystem>(), terminalFactory: factory);
+            new CompactDashboardShortcutLabels(platform), platform, terminalFactory: factory);
         RootCommand root = new() { Subcommands = { command } };
 
         command.UsesFullScreen(root.Parse("run --format=compact")).Should().BeFalse();

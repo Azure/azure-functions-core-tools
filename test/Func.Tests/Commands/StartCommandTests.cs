@@ -32,7 +32,6 @@ public class StartCommandTests : IDisposable
     private readonly IStartInitializationRunner _initializationRunner = Substitute.For<IStartInitializationRunner>();
     private readonly ICliVersionProvider _cliVersionProvider = Substitute.For<ICliVersionProvider>();
     private readonly IPlatform _platform = Substitute.For<IPlatform>();
-    private readonly IFileSystem _fileSystem = Substitute.For<IFileSystem>();
     private readonly CompactDashboardShortcutLabels _shortcutLabels;
 
     public StartCommandTests()
@@ -60,7 +59,6 @@ public class StartCommandTests : IDisposable
             Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
             _shortcutLabels,
             _platform,
-            _fileSystem,
             startOptionContributors: [new FakeStartHostOptionContributor()]);
 
         cmd.Options.Select(o => o.Name).Should().Contain("--fake-stack-option");
@@ -73,7 +71,7 @@ public class StartCommandTests : IDisposable
     {
         Action act = () => _ = new StartCommand(
             _interaction, _palette, _cliVersionProvider, _initializationRunner,
-            Substitute.For<IOptionsMonitor<HostStartupOptions>>(), _shortcutLabels, _platform, _fileSystem,
+            Substitute.For<IOptionsMonitor<HostStartupOptions>>(), _shortcutLabels, _platform,
             startOptionContributors: [new FakeStartHostOptionContributor(), new FakeStartHostOptionContributor(id: "FAKE")]);
 
         act.Should().Throw<InvalidOperationException>().WithMessage("*contributors*FAKE*");
@@ -90,7 +88,6 @@ public class StartCommandTests : IDisposable
             Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
             _shortcutLabels,
             _platform,
-            _fileSystem,
             startOptionContributors: [contributor]);
 
         cmd.GetOptionHelpStack(contributor.Option)!.DisplayName.Should().Be("Friendly stack");
@@ -245,8 +242,7 @@ public class StartCommandTests : IDisposable
             _initializationRunner,
             Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
             _shortcutLabels,
-            _platform,
-            _fileSystem);
+            _platform);
 
         var optionNames = cmd.Options.Select(o => o.Name).ToList();
 
@@ -280,72 +276,6 @@ public class StartCommandTests : IDisposable
 
         result.Errors.Should().BeEmpty();
         result.GetValue(command.FunctionsOption).Should().Equal("HttpFn", "EventGridFn", "QueueFn", "TimerFn");
-    }
-
-    [Theory]
-    [InlineData(false, false, "plain")]
-    [InlineData(true, false, "json")]
-    [InlineData(false, true, "json")]
-    [InlineData(true, true, "plain")]
-    public async Task StartCommand_FunctionFilter_WarnsAboutTrailingDirectoryBeforeInitialization(
-        bool repeatedOption, bool relativePath, string format)
-    {
-        string path = relativePath ? "function project" : _tempDir;
-        string warning = $"WARNING: '{path}' is a folder. If it is the project path, put it before --functions.";
-        _fileSystem.DirectoryExists(path).Returns(true);
-        _fileSystem.FileExists(Path.Combine(path, "host.json")).Returns(true);
-        var failure = new GracefulException("No project recognized.", isUserError: true);
-        bool warnedBeforeInitialization = false;
-        _initializationRunner.RunAsync(
-                Arg.Any<StartInitializationContext>(), Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>())
-            .Returns(_ =>
-            {
-                warnedBeforeInitialization = _interaction.Lines.Contains(warning);
-                return Task.FromException<StartInitializationResult>(failure);
-            });
-        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction, collection =>
-        {
-            collection.AddSingleton(_fileSystem);
-            collection.AddSingleton(_initializationRunner);
-        });
-        RootCommand root = Parser.CreateCommand(services);
-        string functions = repeatedOption ? "--functions HttpFn --functions TimerFn" : "--functions HttpFn TimerFn";
-        ParseResult result = root.Parse($"run {functions} \"{path}\" --format={format}");
-
-        Func<Task> action = () => result.InvokeAsync(
-            new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken);
-
-        (await action.Should().ThrowExactlyAsync<GracefulException>()).Which.Should().BeSameAs(failure);
-        warnedBeforeInitialization.Should().BeTrue();
-        _interaction.Lines.Should().ContainSingle(line => line == warning);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task StartCommand_FunctionFilter_PreservesNamesWhenFunctionDirectoryExists(bool directoryExists)
-    {
-        _fileSystem.DirectoryExists("HttpFn").Returns(directoryExists);
-        var source = new InMemoryHostEventStream();
-        source.Complete();
-        _initializationRunner.RunAsync(
-                Arg.Any<StartInitializationContext>(), Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>())
-            .Returns(CreateInitializationResult(source));
-        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction, collection =>
-        {
-            collection.AddSingleton(_fileSystem);
-            collection.AddSingleton(_initializationRunner);
-        });
-        RootCommand root = Parser.CreateCommand(services);
-
-        int exitCode = await root.Parse($"run \"{_tempDir}\" --functions HttpFn TimerFn --format=plain").InvokeAsync(
-            new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken);
-
-        exitCode.Should().Be(0);
-        await _initializationRunner.Received(1).RunAsync(
-            Arg.Is<StartInitializationContext>(context => context.Options.Functions.SequenceEqual(new[] { "HttpFn", "TimerFn" })),
-            Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>());
-        _interaction.Lines.Count(line => line.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Be(0);
     }
 
     [Theory]
@@ -579,8 +509,7 @@ public class StartCommandTests : IDisposable
             _initializationRunner,
             CreateHostStartupOptions(),
             _shortcutLabels,
-            _platform,
-            _fileSystem);
+            _platform);
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain --demo");
 
@@ -609,8 +538,7 @@ public class StartCommandTests : IDisposable
             .Returns(CreateInitializationResult(source));
         var options = Substitute.For<IOptionsMonitor<HostStartupOptions>>();
         options.Get(Arg.Any<string>()).Returns(new HostStartupOptions { Port = 9091 });
-        var cmd = new StartCommand(
-            _interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform, _fileSystem);
+        var cmd = new StartCommand(_interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform);
         var root = new RootCommand { cmd };
 
         int exitCode = await root.Parse([command, _tempDir, "--format", "plain", "--port", "0", "--no-build", "--no-azurite"])
@@ -645,8 +573,7 @@ public class StartCommandTests : IDisposable
             CorsCredentials = true,
         };
         options.Get(Arg.Any<string>()).Returns(startupOptions);
-        var cmd = new StartCommand(
-            _interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform, _fileSystem);
+        var cmd = new StartCommand(_interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform);
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain");
 
@@ -682,8 +609,7 @@ public class StartCommandTests : IDisposable
             .Returns(CreateInitializationResult(source));
         var options = Substitute.For<IOptionsMonitor<HostStartupOptions>>();
         options.Get(Arg.Any<string>()).Returns(new HostStartupOptions { Address = "192.0.2.1" });
-        var cmd = new StartCommand(
-            _interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform, _fileSystem);
+        var cmd = new StartCommand(_interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform);
         var root = new RootCommand { cmd };
 
         int exitCode = await root.Parse([command, _tempDir, "--format", "plain", "--port", "0", "--address", address])
@@ -715,8 +641,7 @@ public class StartCommandTests : IDisposable
             Port = 9092,
         };
         options.CurrentValue.Returns(startupOptions);
-        var cmd = new StartCommand(
-            _interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform, _fileSystem);
+        var cmd = new StartCommand(_interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform);
         var root = new RootCommand { cmd };
         string projectDirectory = Environment.CurrentDirectory;
         var result = root.Parse($"start \"{projectDirectory}\" --format=plain");
@@ -751,8 +676,7 @@ public class StartCommandTests : IDisposable
             _initializationRunner,
             CreateHostStartupOptions(),
             _shortcutLabels,
-            _platform,
-            _fileSystem);
+            _platform);
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain");
 
@@ -786,8 +710,7 @@ public class StartCommandTests : IDisposable
             _initializationRunner,
             CreateHostStartupOptions(),
             _shortcutLabels,
-            _platform,
-            _fileSystem);
+            _platform);
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain");
 
@@ -825,8 +748,7 @@ public class StartCommandTests : IDisposable
             _initializationRunner,
             CreateHostStartupOptions(),
             _shortcutLabels,
-            _platform,
-            _fileSystem);
+            _platform);
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain");
 

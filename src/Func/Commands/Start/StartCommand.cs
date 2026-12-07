@@ -133,7 +133,6 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
     private readonly StartDashboardEventStreamFactory _eventStreamFactory;
     private readonly IOptionsMonitor<HostStartupOptions> _hostStartupOptions;
     private readonly IReadOnlyList<IStartHostOptionContributor> _startOptionContributors;
-    private readonly IFileSystem _fileSystem;
     private readonly ITerminalSessionFactory? _terminalFactory;
     private readonly IClipboardWriter? _clipboard;
     private readonly ConsoleInterruptCoordinator? _interrupts;
@@ -146,7 +145,6 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         IOptionsMonitor<HostStartupOptions> hostStartupOptions,
         CompactDashboardShortcutLabels shortcutLabels,
         IPlatform platform,
-        IFileSystem fileSystem,
         IEnumerable<IStartHostOptionContributor>? startOptionContributors = null,
         StartDashboardEventStreamFactory? eventStreamFactory = null,
         ITerminalSessionFactory? terminalFactory = null,
@@ -167,7 +165,6 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         ArgumentNullException.ThrowIfNull(hostStartupOptions);
         ArgumentNullException.ThrowIfNull(shortcutLabels);
         ArgumentNullException.ThrowIfNull(platform);
-        ArgumentNullException.ThrowIfNull(fileSystem);
 
         _interaction = interaction;
         _palette = palette;
@@ -177,7 +174,6 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         _eventStreamFactory = eventStreamFactory ?? new StartDashboardEventStreamFactory();
         _hostStartupOptions = hostStartupOptions;
         _startOptionContributors = [.. startOptionContributors ?? []];
-        _fileSystem = fileSystem;
         _terminalFactory = terminalFactory;
         _clipboard = clipboard;
         _interrupts = interrupts;
@@ -239,14 +235,6 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         HostStartupOptions hostStartupOptions = GetHostStartupOptions(workingDirectory.Info);
         StartCommandOptions options = CreateStartOptions(parseResult, workingDirectory, mode, hostStartupOptions);
-        foreach (string function in options.Functions)
-        {
-            if (_fileSystem.DirectoryExists(function) && _fileSystem.FileExists(Path.Combine(function, "host.json")))
-            {
-                _interaction.WriteWarning($"'{function}' is a folder. If it is the project path, put it before --functions.");
-            }
-        }
-
         await using IDashboardEventSink? eventSink = CreateLogFileSink(options.LogFilePath);
 
         var initializationContext = new StartInitializationContext(

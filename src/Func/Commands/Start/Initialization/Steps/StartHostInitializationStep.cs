@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Globalization;
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Hosting.Dashboard.Demo;
 using Azure.Functions.Cli.Projects;
@@ -14,6 +15,9 @@ namespace Azure.Functions.Cli.Commands.Start.Initialization;
 internal sealed class StartHostInitializationStep(IHostProcessRunner hostProcessRunner, TimeProvider? timeProvider = null) : FuncStartInitializationStep
 {
     public const string StepId = "start_host";
+
+    // The matching host binds this private section separately from host.json and inherited environment settings.
+    private const string CliFunctionsConfigurationSection = "AzureFunctionsCli:Functions";
 
     private readonly IHostProcessRunner _hostProcessRunner = hostProcessRunner
         ?? throw new ArgumentNullException(nameof(hostProcessRunner));
@@ -59,7 +63,14 @@ internal sealed class StartHostInitializationStep(IHostProcessRunner hostProcess
                 }
             }
 
-            var startContext = new HostProcessStartContext(hostWorkload, hostRunContext, context.Options, outputInterceptor);
+            Dictionary<string, string> cliConfiguration = [];
+            for (int i = 0; i < context.Options.Functions.Count; i++)
+            {
+                string index = i.ToString(CultureInfo.InvariantCulture);
+                cliConfiguration[$"{CliFunctionsConfigurationSection}:{index}"] = context.Options.Functions[i];
+            }
+
+            var startContext = new HostProcessStartContext(hostWorkload, hostRunContext, context.Options, cliConfiguration, outputInterceptor);
             context.State.EventStream = await _hostProcessRunner.StartAsync(startContext, cancellationToken);
         }
 

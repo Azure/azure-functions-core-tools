@@ -197,8 +197,10 @@ public class StartInitializationTests : IDisposable
         env["languageWorkers__node__workerDirectory"].Should().Be(workerDir);
     }
 
-    [Fact]
-    public async Task Runner_RealMode_StartsHostProcessRunnerWithPreparedContext()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Runner_RealMode_StartsHostProcessRunnerWithPreparedContext(bool filterSupplied)
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(_tempDir));
@@ -231,6 +233,7 @@ public class StartInitializationTests : IDisposable
             demoSpeedMultiplier: 0.001,
             demoAutoExit: true,
             demoMode: false);
+        context = context with { Options = context.Options with { Functions = filterSupplied ? ["HttpFn", "TimerFn"] : [] } };
 
         StartInitializationResult result = await runner.RunAsync(context, renderer, CancellationToken.None);
 
@@ -241,7 +244,12 @@ public class StartInitializationTests : IDisposable
                 && ReferenceEquals(startContext.HostRunContext, result.HostRunContext)
                 && startContext.HostRunContext.StartupDirectory.FullName == startupDirectory.FullName
                 && startContext.HostRunContext.EnvironmentVariables["CUSTOM_ENV"] == "custom"
-                && !startContext.Options.DemoMode),
+                && !startContext.Options.DemoMode
+                && (filterSupplied
+                    ? startContext.CliConfiguration.Count == 2
+                        && startContext.CliConfiguration["AzureFunctionsCli:Functions:0"] == "HttpFn"
+                        && startContext.CliConfiguration["AzureFunctionsCli:Functions:1"] == "TimerFn"
+                    : startContext.CliConfiguration.Count == 0)),
             Arg.Any<CancellationToken>());
     }
 

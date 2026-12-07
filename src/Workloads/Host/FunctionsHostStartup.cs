@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Text.Json;
 using Azure.Functions.Cli.Workloads.Host.Security;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -13,18 +12,14 @@ using Microsoft.Azure.WebJobs.Script.WebHost.Controllers;
 using Microsoft.Azure.WebJobs.Script.WebHost.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Azure.Functions.Cli.Workloads.Host;
 
-internal sealed class FunctionsHostStartup(IConfiguration configuration, bool enableAuth, ScriptApplicationHostOptions hostOptions) : IStartup
+internal sealed class FunctionsHostStartup(IConfiguration configuration, bool enableAuth, ScriptApplicationHostOptions hostOptions, IConfiguration cliConfiguration) : IStartup
 {
-    /// <summary>
-    /// Carries the JSON array of function names written by the CLI and applied by the host after host.json to replace its functions list.
-    /// The CLI always removes inherited values and keeps indexed AzureFunctionsJobHost__functions__{i} keys only for older hosts.
-    /// </summary>
-    private const string CliFunctionsConfigurationKey = "AzureFunctionsCli:Functions";
-
     private readonly IConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+    private readonly IConfiguration _cliConfiguration = cliConfiguration ?? throw new ArgumentNullException(nameof(cliConfiguration));
     private readonly ScriptApplicationHostOptions _hostOptions = hostOptions ?? throw new ArgumentNullException(nameof(hostOptions));
 
     public IServiceProvider ConfigureServices(IServiceCollection services)
@@ -57,13 +52,10 @@ internal sealed class FunctionsHostStartup(IConfiguration configuration, bool en
             options.SecretsPath = _hostOptions.SecretsPath;
         });
 
-        string? functionsJson = _configuration[CliFunctionsConfigurationKey];
-        if (functionsJson is not null)
-        {
-            string[] functions = JsonSerializer.Deserialize<string[]>(functionsJson)
-                ?? throw new InvalidOperationException("The CLI function selection must be a JSON array.");
-            services.PostConfigure<ScriptJobHostOptions>(options => options.Functions = functions);
-        }
+        services.AddOptions<CliFunctionSelectionOptions>()
+            .Bind(_cliConfiguration.GetSection(CliFunctionSelectionOptions.SectionName))
+            .Validate(options => !options.Functions.Any(string.IsNullOrWhiteSpace), "Pass non-empty function names to --functions.");
+        services.AddSingleton<IPostConfigureOptions<ScriptJobHostOptions>, CliScriptJobHostOptionsSetup>();
 
         services.AddSingleton<IDependencyValidator, ThrowingDependencyValidator>();
 

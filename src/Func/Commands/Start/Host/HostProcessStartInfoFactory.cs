@@ -4,7 +4,6 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
-using System.Text.Json;
 using Azure.Functions.Cli.Common;
 
 namespace Azure.Functions.Cli.Commands.Start.Host;
@@ -18,13 +17,6 @@ internal sealed class HostProcessStartInfoFactory
     public const string WebsiteHostnameEnvironmentVariable = "WEBSITE_HOSTNAME";
     public const string AspNetCoreSuppressStatusMessagesEnvironmentVariable = "ASPNETCORE_SUPPRESSSTATUSMESSAGES";
     public const string HostingLifetimeLogLevelEnvironmentVariable = "Logging__LogLevel__Microsoft.Hosting.Lifetime";
-
-    /// <summary>
-    /// Carries the JSON array of function names written by the CLI and applied by the host after host.json to replace its functions list.
-    /// The CLI always removes inherited values and keeps indexed AzureFunctionsJobHost__functions__{i} keys only for older hosts.
-    /// </summary>
-    private const string CliFunctionsConfigurationKey = "AzureFunctionsCli:Functions";
-    private const string CliFunctionsEnvironmentVariable = "AzureFunctionsCli__Functions";
 
     public HostProcessLaunchInfo Create(HostProcessStartContext context)
     {
@@ -70,30 +62,14 @@ internal sealed class HostProcessStartInfoFactory
         startInfo.ArgumentList.Add("--urls");
         startInfo.ArgumentList.Add(listenUriText);
 
+        foreach (KeyValuePair<string, string> pair in context.CliConfiguration)
+        {
+            startInfo.ArgumentList.Add($"--{pair.Key}={pair.Value}");
+        }
+
         foreach (KeyValuePair<string, string> pair in context.HostRunContext.EnvironmentVariables)
         {
             startInfo.Environment[pair.Key] = pair.Value;
-        }
-
-        foreach (string key in startInfo.Environment.Keys.ToArray())
-        {
-            string configurationKey = key.Replace("__", ":", StringComparison.Ordinal);
-            bool isHostFilter = configurationKey.StartsWith("AzureFunctionsJobHost:functions:", StringComparison.OrdinalIgnoreCase);
-            if (configurationKey.Equals(CliFunctionsConfigurationKey, StringComparison.OrdinalIgnoreCase)
-                || (context.Options.Functions.Count > 0 && isHostFilter))
-            {
-                startInfo.Environment.Remove(key);
-            }
-        }
-
-        if (context.Options.Functions.Count > 0)
-        {
-            startInfo.Environment[CliFunctionsEnvironmentVariable] = JsonSerializer.Serialize(context.Options.Functions);
-            for (int i = 0; i < context.Options.Functions.Count; i++)
-            {
-                string index = i.ToString(CultureInfo.InvariantCulture);
-                startInfo.Environment[$"AzureFunctionsJobHost__functions__{index}"] = context.Options.Functions[i];
-            }
         }
 
         startInfo.Environment[ScriptRootEnvironmentVariable] = context.HostRunContext.StartupDirectory.FullName;

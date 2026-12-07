@@ -191,9 +191,14 @@ The schema remains documented in
 Put the project path before `--functions`. Repeated `--functions` options are
 also supported, with the same path-order requirement. For example, use
 `func run <path> --functions HttpFn --functions TimerFn`. Every following value
-is consumed as a function name until the next option. If a value names an
-existing folder containing `host.json`, the CLI warns before initialization; it does not change the
-requested names. This host selection is separate from the compact dashboard's
+is consumed as a function name until the next option.
+This host selection is separate from the compact dashboard's
 display-only function filter. The matching host workload applies the CLI list
 after binding `host.json`, replacing a longer configured list rather than
 leaving its extra entries enabled.
+
+The CLI sends the names as indexed configuration arguments in its own section,
+separate from `host.json` and inherited environment settings. The host binds and
+validates that section through options. Without `--functions`, the host's normal
+configuration applies. This requires a matching host workload; the CLI no longer
+writes `AzureFunctionsJobHost__functions__{i}` as a fallback for older hosts.
