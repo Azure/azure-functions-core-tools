@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics;
+using System.Net;
 using Azure.Functions.Cli.Telemetry;
 
 namespace Azure.Functions.Cli.Tests.Telemetry;
@@ -38,6 +39,100 @@ public class TelemetryTests
             telemetry.DurationMilliseconds.Should().Be(42);
             telemetry.WorkloadCount.Should().Be(3);
             telemetry.ErrorType.Should().Be("failure");
+        }
+
+        public class IngestionEndpointResolverTests
+        {
+            [Fact]
+            public void Resolve_GlobalEndpoint_ReplacesItWithTrustedRegionalRedirect()
+            {
+                StubHttpMessageHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.TemporaryRedirect)
+                {
+                    Headers =
+                    {
+                        Location = new Uri("https://westus-0.in.applicationinsights.azure.com/v2.1/track"),
+                    },
+                });
+                using HttpClient client = new(handler);
+                IngestionEndpointResolver resolver = new(client, TimeProvider.System);
+                string connectionString =
+                    "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://dc.services.visualstudio.com/;ApplicationId=app";
+
+                string result = resolver.Resolve(connectionString);
+
+                result.Should().Be(
+                    "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/;ApplicationId=app");
+                handler.RequestCount.Should().Be(1);
+            }
+
+            [Fact]
+            public void Resolve_GlobalEndpointWithUntrustedRedirect_Throws()
+            {
+                StubHttpMessageHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.TemporaryRedirect)
+                {
+                    Headers =
+                    {
+                        Location = new Uri("https://example.com/v2.1/track"),
+                    },
+                });
+                using HttpClient client = new(handler);
+                IngestionEndpointResolver resolver = new(client, TimeProvider.System);
+
+                Action act = () => resolver.Resolve(
+                    "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://dc.services.visualstudio.com/");
+
+                act.Should().Throw<InvalidOperationException>().WithMessage("*untrusted redirect*");
+            }
+
+            [Theory]
+            [InlineData(HttpStatusCode.RequestTimeout)]
+            [InlineData(HttpStatusCode.TooManyRequests)]
+            [InlineData(HttpStatusCode.ServiceUnavailable)]
+            public void Resolve_GlobalEndpointWithTransientFailure_ThrowsHttpRequestException(HttpStatusCode statusCode)
+            {
+                StubHttpMessageHandler handler = new(_ => new HttpResponseMessage(statusCode));
+                using HttpClient client = new(handler);
+                IngestionEndpointResolver resolver = new(client, TimeProvider.System);
+
+                Action act = () => resolver.Resolve(
+                    "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://dc.services.visualstudio.com/");
+
+                act.Should().Throw<HttpRequestException>()
+                    .Which.StatusCode.Should().Be(statusCode);
+            }
+
+            [Fact]
+            public void Resolve_RegionalEndpoint_DoesNotSendProbe()
+            {
+                StubHttpMessageHandler handler = new(_ => throw new InvalidOperationException("A regional endpoint must not be probed."));
+                using HttpClient client = new(handler);
+                IngestionEndpointResolver resolver = new(client, TimeProvider.System);
+
+                string result = resolver.Resolve(ConnectionString);
+
+                result.Should().Be(ConnectionString);
+                handler.RequestCount.Should().Be(0);
+            }
+
+            private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
+                : HttpMessageHandler
+            {
+                private readonly Func<HttpRequestMessage, HttpResponseMessage> _responseFactory =
+                    responseFactory ?? throw new ArgumentNullException(nameof(responseFactory));
+
+                public int RequestCount { get; private set; }
+
+                protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
+                {
+                    RequestCount++;
+                    return _responseFactory(request);
+                }
+
+                protected override Task<HttpResponseMessage> SendAsync(
+                    HttpRequestMessage request,
+                    CancellationToken cancellationToken) =>
+                    Task.FromResult(Send(request, cancellationToken));
+            }
         }
     }
 

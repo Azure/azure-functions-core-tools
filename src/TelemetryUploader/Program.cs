@@ -44,8 +44,19 @@ ServiceCollection services = new();
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<ITelemetryStorage, TelemetryStorage>();
 services.AddSingleton<ITelemetryFileLock, TelemetryFileLock>();
-services.AddSingleton<ITelemetryBatchExporterFactory>(
-    new AzureMonitorTelemetryExporterFactory(connectionString, exporterStorageDirectory));
+services.AddSingleton(new HttpClient(new HttpClientHandler
+{
+    AllowAutoRedirect = false,
+})
+{
+    Timeout = TimeSpan.FromSeconds(5),
+});
+services.AddSingleton<IIngestionEndpointResolver, IngestionEndpointResolver>();
+services.AddSingleton<ITelemetryBatchExporterFactory>(provider =>
+    new AzureMonitorTelemetryExporterFactory(
+        connectionString,
+        exporterStorageDirectory,
+        provider.GetRequiredService<IIngestionEndpointResolver>()));
 services.AddOptions<TelemetryStorageOptions>().Configure(options =>
 {
     options.StorageDirectory = storageDirectory;

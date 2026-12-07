@@ -16,12 +16,16 @@ namespace Azure.Functions.Cli.TelemetryUploader;
 
 internal sealed class AzureMonitorTelemetryExporterFactory(
     string connectionString,
-    string storageDirectory) : ITelemetryBatchExporterFactory
+    string storageDirectory,
+    IIngestionEndpointResolver endpointResolver) : ITelemetryBatchExporterFactory
 {
     private readonly string _connectionString = connectionString ?? throw new ArgumentNullException(nameof(connectionString));
     private readonly string _storageDirectory = storageDirectory ?? throw new ArgumentNullException(nameof(storageDirectory));
+    private readonly IIngestionEndpointResolver _endpointResolver =
+        endpointResolver ?? throw new ArgumentNullException(nameof(endpointResolver));
 
-    public ITelemetryBatchExporter Create() => new AzureMonitorTelemetryExporter(_connectionString, _storageDirectory);
+    public ITelemetryBatchExporter Create() =>
+        new AzureMonitorTelemetryExporter(_endpointResolver.Resolve(_connectionString), _storageDirectory);
 
     public bool HasPendingTelemetry()
     {

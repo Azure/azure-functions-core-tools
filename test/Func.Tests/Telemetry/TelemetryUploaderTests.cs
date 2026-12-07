@@ -124,6 +124,31 @@ public class TelemetryUploaderTests
     }
 
     [Fact]
+    public async Task DrainAsync_TransientExporterCreationFailure_RetriesWithoutDeletingTelemetry()
+    {
+        ITelemetryStorage storage = Substitute.For<ITelemetryStorage>();
+        TelemetryFile file = new("telemetry.json", CreateEnvelope());
+        int readCount = 0;
+        storage.ReadPending("storage").Returns(_ => readCount++ < 2 ? [file] : []);
+        storage.HasPendingTelemetry("storage").Returns(false);
+        ITelemetryFileLock fileLock = Substitute.For<ITelemetryFileLock>();
+        fileLock.TryAcquire("lock").Returns(Substitute.For<IDisposable>());
+        ITelemetryBatchExporter exporter = Substitute.For<ITelemetryBatchExporter>();
+        exporter.Export(Arg.Any<IReadOnlyList<TelemetryEnvelope>>()).Returns(true);
+        ITelemetryBatchExporterFactory exporterFactory = Substitute.For<ITelemetryBatchExporterFactory>();
+        exporterFactory.Create().Returns(
+            _ => throw new HttpRequestException(),
+            _ => exporter);
+        TelemetryUploader uploader = CreateUploader(storage, fileLock, exporterFactory);
+
+        await uploader.DrainAsync(TestContext.Current.CancellationToken);
+
+        exporterFactory.Received(2).Create();
+        exporter.Received(1).Export(Arg.Is<IReadOnlyList<TelemetryEnvelope>>(batch => batch.Count == 1));
+        storage.Received(1).Delete(file);
+    }
+
+    [Fact]
     public async Task DrainAsync_MaximumRuntimeElapsed_PreservesBacklogAndReleasesLock()
     {
         ITelemetryStorage storage = Substitute.For<ITelemetryStorage>();

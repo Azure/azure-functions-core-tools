@@ -52,7 +52,21 @@ internal sealed class TelemetryUploader(
                             break;
                         }
 
-                        exporter ??= _exporterFactory.Create();
+                        try
+                        {
+                            exporter ??= _exporterFactory.Create();
+                        }
+                        catch (HttpRequestException)
+                        {
+                            await DelayForRetryAsync(remaining, cancellationToken);
+                            continue;
+                        }
+                        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            await DelayForRetryAsync(remaining, cancellationToken);
+                            continue;
+                        }
+
                         if (exporter.Export(pending.Select(file => file.Envelope).ToArray()))
                         {
                             foreach (TelemetryFile file in pending)
@@ -64,10 +78,7 @@ internal sealed class TelemetryUploader(
                         if (_storage.HasPendingTelemetry(_options.StorageDirectory)
                             || _exporterFactory.HasPendingTelemetry())
                         {
-                            await Task.Delay(
-                                remaining < _options.RetryInterval ? remaining : _options.RetryInterval,
-                                _timeProvider,
-                                cancellationToken);
+                            await DelayForRetryAsync(remaining, cancellationToken);
                         }
                     }
                 }
@@ -90,4 +101,10 @@ internal sealed class TelemetryUploader(
         remaining = _options.MaximumRuntime - _timeProvider.GetElapsedTime(startedAt);
         return remaining > TimeSpan.Zero;
     }
+
+    private Task DelayForRetryAsync(TimeSpan remaining, CancellationToken cancellationToken) =>
+        Task.Delay(
+            remaining < _options.RetryInterval ? remaining : _options.RetryInterval,
+            _timeProvider,
+            cancellationToken);
 }
