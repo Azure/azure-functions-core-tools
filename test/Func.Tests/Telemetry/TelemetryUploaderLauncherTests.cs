@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
 using System.Security.Cryptography;
 using Azure.Functions.Cli.Telemetry;
 using Microsoft.Extensions.Options;
@@ -84,6 +85,33 @@ public class TelemetryUploaderLauncherTests
             finally
             {
                 Directory.Delete(root, recursive: true);
+            }
+        }
+
+        public class BackgroundProcessLauncherTests
+        {
+            [Fact]
+            public void Start_RedirectedCaller_DoesNotInheritStandardHandles()
+            {
+                TestBackgroundProcessLauncher launcher = new();
+
+                launcher.Start("func-telemetry", "storage", "home");
+
+                launcher.StartInfo.Should().NotBeNull();
+                launcher.StartInfo!.InheritedHandles.Should().BeEmpty();
+                launcher.StartInfo.StandardInputHandle.Should().NotBeNull();
+                launcher.StartInfo.StandardOutputHandle.Should().BeSameAs(launcher.StartInfo.StandardInputHandle);
+                launcher.StartInfo.StandardErrorHandle.Should().BeSameAs(launcher.StartInfo.StandardInputHandle);
+            }
+
+            private sealed class TestBackgroundProcessLauncher : BackgroundProcessLauncher
+            {
+                public ProcessStartInfo? StartInfo { get; private set; }
+
+                protected override void Start(ProcessStartInfo startInfo)
+                {
+                    StartInfo = startInfo;
+                }
             }
         }
 

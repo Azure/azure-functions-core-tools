@@ -3,10 +3,11 @@
 
 using System.Diagnostics;
 using Azure.Functions.Cli.Abstractions.Common;
+using Microsoft.Win32.SafeHandles;
 
 namespace Azure.Functions.Cli.Telemetry;
 
-internal sealed class BackgroundProcessLauncher : IBackgroundProcessLauncher
+internal class BackgroundProcessLauncher : IBackgroundProcessLauncher
 {
     public void Start(string executablePath, string workingDirectory, string funcHomeDirectory)
     {
@@ -24,6 +25,13 @@ internal sealed class BackgroundProcessLauncher : IBackgroundProcessLauncher
         };
         startInfo.Environment[Constants.FuncHomeEnvironmentVariable] = funcHomeDirectory;
 
-        Process.StartAndForget(startInfo);
+        using SafeFileHandle nullHandle = File.OpenNullHandle();
+        startInfo.InheritedHandles = [];
+        startInfo.StandardInputHandle = nullHandle;
+        startInfo.StandardOutputHandle = nullHandle;
+        startInfo.StandardErrorHandle = nullHandle;
+        Start(startInfo);
     }
+
+    protected virtual void Start(ProcessStartInfo startInfo) => Process.StartAndForget(startInfo);
 }
