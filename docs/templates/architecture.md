@@ -379,8 +379,10 @@ Creation proceeds as follows:
 1. Resolve the project and effective language. Call the stack's `ReadProjectAttributesAsync` once for the resolved
    project directory, validate and snapshot its returned facts, then discover installed item templates using native
    item-type and language filters. Facts come only from existing files, are never saved, and are read again next run.
-   Omitted facts stay unknown. `ProjectAttributeResolutionException` uses the existing plain/JSON failure paths;
-   cancellation and unexpected failures propagate.
+   Omitted facts stay unknown. `ProjectAttributeResolutionException` and attributes that break the shared rules use the
+   existing plain/JSON failure paths, as in `func init`. Because this read precedes selection, such a project stops
+   `func new` for every item template, including templates without constraints. Cancellation and unexpected failures
+   propagate.
 2. Match the template reference against eligible identities before short names; otherwise prompt with stable, unique
    display labels when interactive prompting is available. Without a template and without prompting (`--non-interactive`,
    JSON output, or no terminal), fail and list the available templates with an example such as `func new httptrigger`.

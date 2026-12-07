@@ -193,17 +193,14 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         IReadOnlyDictionary<string, string> attributes;
         try
         {
-            attributes = StackAttributeRules.Validate(
-                await stack.ReadProjectAttributesAsync(project.WorkingDirectory.Info, cancellationToken),
-                $"stack '{stack.Descriptor.Identifier}'");
+            attributes = await ReadValidatedProjectAttributesAsync(stack, project.WorkingDirectory.Info, cancellationToken);
         }
         catch (ProjectAttributeResolutionException ex)
         {
-            WriteError($"Could not detect project attributes in '{project.WorkingDirectory.Info.FullName}': {ex.Message}");
+            WriteError(ex.Message);
             return 1;
         }
 
-        cancellationToken.ThrowIfCancellationRequested();
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
             new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language, attributes)));

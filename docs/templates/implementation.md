@@ -39,7 +39,9 @@ The current CLI includes:
 - Real-engine discovery tests cover persistent cache reuse, source addition/removal, missing roots, active-version replacement, same-version timestamp refresh, native duplicate precedence, and aggregation with a managed provider. The cache persists across commands; the workload source list is cached for each engine instance.
 
 The project-template discovery path, post-action dispatcher, and native `func-stack` constraints are integrated with
-`func init`; selected-item constraint evaluation, creation and post-action dispatch are integrated with `func new`. Constraint-based filtering while listing item templates, selected-content integrity checks, and private rendering remain out of scope.
+`func init`; selected-item constraint evaluation, creation and post-action dispatch are integrated with `func new`.
+Constraint-based filtering while listing item templates, selected-content integrity checks, and private rendering remain
+out of scope.
 The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
 No separate constraint catalog, resolver, or evaluator is introduced.
 
@@ -74,10 +76,12 @@ are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of 
 directory, which may not exist yet. It has no side effects and never infers values from options, defaults, or language. The default is empty. `TemplatedInitHandler` invokes it for every template run, including explicit
 templates and adoption, validates the result, and captures an immutable snapshot before constraints or destination
 changes. Forced creation detects current attributes before cleanup. Configuration-only adoption skips detection.
-`NewCommand` likewise reads once per invocation from the resolved project's directory and snapshots the facts before
-selected-item evaluation; it neither reads nor writes saved attributes. Unknown values are not inferred.
-Only `ProjectAttributeResolutionException` is reported as a user-facing detection failure. Each future project
-template action must likewise refresh attributes; package install/update/uninstall actions have no project context.
+`NewCommand` likewise reads once per invocation from the resolved project's directory, before template selection, and
+snapshots the facts; it neither reads nor writes saved attributes. Unknown values are not inferred. Both commands read
+through `TemplateCommand.ReadValidatedProjectAttributesAsync`. A stack's `ProjectAttributeResolutionException`, or an
+attribute that breaks the shared rules, becomes a `ProjectAttributeResolutionException` whose message the command shows
+before exiting 1; other exceptions, including cancellation, propagate. Each future project template action must
+likewise refresh attributes; package install/update/uninstall actions have no project context.
 
 `IProjectStackConfiguration` reads and writes stack identity and language, not attributes.
 `TemplateEngineProjectContext` snapshots facts; `FuncTemplateEngineHost` adds `func:stack:attribute:<name>` to its

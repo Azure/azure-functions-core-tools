@@ -4,6 +4,8 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
@@ -68,6 +70,40 @@ internal abstract class TemplateCommand : FuncCliCommand
 
         return $"Template '{template.Identity}': {failure.ConstraintType} ({failure.EvaluationStatus}): " +
             failure.LocalizedErrorMessage + (string.IsNullOrWhiteSpace(guidance) ? string.Empty : $" {guidance}");
+    }
+
+    /// <summary>
+    /// Reads the stack's attributes from the existing files in <paramref name="projectDirectory"/> on every call and
+    /// validates them against the shared attribute rules. Nothing is changed or saved; attributes the stack can't
+    /// determine are left out.
+    /// </summary>
+    /// <exception cref="ProjectAttributeResolutionException">
+    /// The stack can't read its project files, or it returns an invalid or duplicate attribute. The message is ready
+    /// to show.
+    /// </exception>
+    internal static async Task<IReadOnlyDictionary<string, string>> ReadValidatedProjectAttributesAsync(
+        IProjectStack stack, DirectoryInfo projectDirectory, CancellationToken cancellationToken)
+    {
+        IEnumerable<KeyValuePair<string, string>> attributes;
+        try
+        {
+            attributes = await stack.ReadProjectAttributesAsync(projectDirectory, cancellationToken);
+        }
+        catch (ProjectAttributeResolutionException ex)
+        {
+            throw new ProjectAttributeResolutionException(
+                $"Could not detect project attributes in '{projectDirectory.FullName}': {ex.Message}", ex);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            return StackAttributeRules.Validate(attributes, $"stack '{stack.Descriptor.Identifier}'");
+        }
+        catch (ArgumentException ex) when (ex is not ArgumentNullException)
+        {
+            throw new ProjectAttributeResolutionException(ex.Message, ex);
+        }
     }
 
     /// <summary>

@@ -1167,13 +1167,35 @@ public sealed class NewCommandTests : IDisposable
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
         stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
-            .Returns<IEnumerable<KeyValuePair<string, string>>>(_ => throw new ProjectAttributeResolutionException("Cannot read model.txt."));
+            .Returns<IEnumerable<KeyValuePair<string, string>>>(_ =>
+                throw new ProjectAttributeResolutionException("Cannot read model.txt."));
         NewCommand command = CreateConstraintCommand();
 
         int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders", "--format", json ? "json" : "plain");
 
         exitCode.Should().Be(1);
         command.FailureMessage.Should().Be($"Could not detect project attributes in '{_project}': Cannot read model.txt.");
+        _interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvalidAttribute_UsesExistingErrorPathWithoutWriting(bool json)
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
+                new Dictionary<string, string> { ["programming model"] = "v4" }));
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders", "--format", json ? "json" : "plain");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().StartWith("Attribute 'programming model' in 'stack 'dotnet'' has an invalid name.");
         _interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
         AssertOnlyProjectConfig();
     }

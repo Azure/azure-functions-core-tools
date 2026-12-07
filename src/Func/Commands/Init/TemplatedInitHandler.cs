@@ -65,25 +65,13 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         string stackId = resolution.Stack.Descriptor.Identifier;
         string language = TemplateLanguage.ToTemplateTag(resolution.Language);
-        IEnumerable<KeyValuePair<string, string>> attributes;
-        try
-        {
-            attributes = await resolution.Stack.ReadProjectAttributesAsync(request.WorkingDirectory.Info, cancellationToken);
-        }
-        catch (ProjectAttributeResolutionException ex)
-        {
-            _workflow.Interaction.WriteError(
-                $"Could not detect project attributes in '{request.WorkingDirectory.Info.FullName}': {ex.Message}");
-            return 1;
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
         IReadOnlyDictionary<string, string> validatedAttributes;
         try
         {
-            validatedAttributes = StackAttributeRules.Validate(attributes, $"stack '{stackId}'");
+            validatedAttributes = await TemplateCommand.ReadValidatedProjectAttributesAsync(
+                resolution.Stack, request.WorkingDirectory.Info, cancellationToken);
         }
-        catch (ArgumentException ex)
+        catch (ProjectAttributeResolutionException ex)
         {
             _workflow.Interaction.WriteError(ex.Message);
             return 1;

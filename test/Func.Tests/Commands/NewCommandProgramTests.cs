@@ -138,7 +138,9 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 PackageId = "Test.DotNet",
                 PackageVersion = "1.0.0",
                 EntryPoint = new EntryPointSpec { AssemblyPath = assembly, Type = stack.FullName! },
-                Stack = detectionFailure ? new StackDescriptor("node", "node", "Node") : new StackDescriptor("dotnet", "dotnet-isolated", ".NET"),
+                Stack = detectionFailure
+                    ? new StackDescriptor("node", "node", "Node")
+                    : new StackDescriptor("dotnet", "dotnet-isolated", ".NET"),
                 TemplateRoot = "templates",
             };
             string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
@@ -149,7 +151,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             {
                 "os" => $$"""{ "platform": { "type": "os", "args": "{{os}}" } }""",
                 "unknown" => """{"rule":{"type":"not-registered"}}""",
-                "model" or "detection" => """{"rule":{"type":"func-stack","args":{"name":"dotnet","attributes":{"programmingModel":"v4"}}}}""",
+                "model" or "detection" =>
+                    """{"rule":{"type":"func-stack","args":{"name":"dotnet","attributes":{"programmingModel":"v4"}}}}""",
                 "multiple" => $$"""
                     {
                       "platform": { "type": "os", "args": "{{os}}" },
