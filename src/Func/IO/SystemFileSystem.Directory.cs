@@ -83,6 +83,10 @@ internal sealed partial class SystemFileSystem
         public void Create() => Directory.CreateDirectory(FullName);
 
         /// <inheritdoc />
+        [UnsupportedOSPlatform("windows")]
+        public void Create(UnixFileMode unixCreateMode) => Directory.CreateDirectory(FullName, unixCreateMode);
+
+        /// <inheritdoc />
         public IDirectory? ResolveFinalLinkTarget() =>
             Directory.ResolveLinkTarget(FullName, returnFinalTarget: true) is { } target
                 ? _fileSystem.GetDirectory(target.FullName)

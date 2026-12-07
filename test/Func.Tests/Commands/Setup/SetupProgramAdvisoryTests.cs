@@ -6,6 +6,7 @@ using System.Text.Json;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Update;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -43,7 +44,7 @@ public sealed class SetupProgramAdvisoryTests(ITestOutputHelper output)
             DateTime cacheTimestamp = File.GetLastWriteTimeUtc(paths.VersionCachePath);
 
             // If-needed host setup uses inventory without loading an assembly or consulting a feed.
-            WorkloadStore store = new(workloads);
+            WorkloadStore store = new(workloads, new SystemFileSystem());
             await store.SaveWorkloadAsync(new WorkloadEntry
             {
                 PackageId = SetupDependency.Host(null).PackageId,

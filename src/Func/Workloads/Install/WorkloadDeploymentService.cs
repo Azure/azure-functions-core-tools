@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Commands.Start.Host;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -11,13 +12,18 @@ using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Workloads.Install;
 
-internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadStore store, IWorkloadMetadataReader metadataReader)
+internal sealed class WorkloadDeploymentService(
+    IWorkloadPaths paths,
+    IWorkloadStore store,
+    IWorkloadMetadataReader metadataReader,
+    IFileSystem fileSystem)
     : IWorkloadDeploymentService
 {
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IWorkloadStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly IWorkloadMetadataReader _metadataReader =
         metadataReader ?? throw new ArgumentNullException(nameof(metadataReader));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<WorkloadEntry> GetUpdateTargetAsync(string packageId, NuGetVersion? targetInstalledVersion,
         WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default)
@@ -64,7 +70,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
 
         string packageRoot = GetPackageRoot(existing);
-        if (!Directory.Exists(packageRoot))
+        if (!_fileSystem.GetDirectory(packageRoot).Exists)
         {
             return null;
         }
@@ -112,7 +118,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             progress?.Report(new WorkloadInstallProgress(
                 WorkloadInstallPhase.Extracting,
                 $"Extracting workload '{packageId}' {version}"));
-            Directory.CreateDirectory(stagingPath);
+            _fileSystem.GetDirectory(stagingPath).Create();
             using (PackageArchiveReader reader = OpenPackage(package.Path))
             {
                 await ExtractPackageAsync(reader, stagingPath, cancellationToken);
@@ -179,7 +185,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         string stagingPath = finalPath + ".staging-" + Guid.NewGuid().ToString("N");
         try
         {
-            Directory.CreateDirectory(stagingPath);
+            _fileSystem.GetDirectory(stagingPath).Create();
             using (PackageArchiveReader reader = OpenPackage(package.Path))
             {
                 await ExtractPackageAsync(reader, stagingPath, cancellationToken);
@@ -346,7 +352,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
 
         string installPath = GetPackageRoot(existing);
-        if (!Directory.Exists(installPath))
+        if (!_fileSystem.GetDirectory(installPath).Exists)
         {
             return null;
         }
@@ -434,7 +440,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
     private bool IsExistingInstallationValid(WorkloadEntry entry, WorkloadMetadata expectedMetadata)
     {
         string installPath = GetPackageRoot(entry);
-        if (!Directory.Exists(installPath))
+        if (!_fileSystem.GetDirectory(installPath).Exists)
         {
             return false;
         }
@@ -521,9 +527,14 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         => left?.Identifier == right?.Identifier && left?.WorkerRuntime == right?.WorkerRuntime
             && left?.DisplayName == right?.DisplayName && left?.Description == right?.Description;
 
-    private static PackageArchiveReader OpenPackage(string nupkgPath)
+    private PackageArchiveReader OpenPackage(string nupkgPath)
     {
-        Stream stream = File.OpenRead(nupkgPath);
+        Stream stream = _fileSystem.GetFile(nupkgPath).Open(new FileStreamOptions
+        {
+            Mode = FileMode.Open,
+            Access = FileAccess.Read,
+            Share = FileShare.Read,
+        });
         try
         {
             return new PackageArchiveReader(stream);
@@ -542,7 +553,10 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
     }
 
-    private static async Task ExtractPackageAsync(PackageArchiveReader reader, string destination, CancellationToken cancellationToken)
+    private async Task ExtractPackageAsync(
+        PackageArchiveReader reader,
+        string destination,
+        CancellationToken cancellationToken)
     {
         string destinationPrefix = Path.GetFullPath(destination) + Path.DirectorySeparatorChar;
         StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -567,9 +581,9 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 continue;
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+            _fileSystem.GetFile(targetPath).Directory?.Create();
             using Stream entryStream = await reader.GetStreamAsync(packageFile, cancellationToken);
-            using FileStream output = File.Create(targetPath);
+            using Stream output = _fileSystem.GetFile(targetPath).Create();
             await entryStream.CopyToAsync(output, cancellationToken);
         }
     }
@@ -600,7 +614,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         return false;
     }
 
-    private static void EnsureHostExecutableBit(string installPath, string packageId, string? runtimeIdentifier)
+    private void EnsureHostExecutableBit(string installPath, string packageId, string? runtimeIdentifier)
     {
         if (OperatingSystem.IsWindows()
             || !packageId.StartsWith(HostWorkloadPackage.PackageIdPrefix, StringComparison.OrdinalIgnoreCase))
@@ -610,13 +624,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
         string hostBinary = Path.Combine(
             WorkloadPackageLayout.GetContentRoot(installPath, runtimeIdentifier), HostProcessStartInfoFactory.ExecutableBaseName);
-        if (!File.Exists(hostBinary))
+        IFile hostFile = _fileSystem.GetFile(hostBinary);
+        if (!hostFile.Exists)
         {
             return;
         }
 
-        UnixFileMode mode = File.GetUnixFileMode(hostBinary);
-        File.SetUnixFileMode(hostBinary, mode | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
+        hostFile.UnixFileMode |= UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
     }
 
     private static string GetDisplayName(WorkloadMetadata metadata, string? nuspecTitle, string packageId)
@@ -640,16 +654,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             $"Workload '{entry.PackageId}' version '{entry.PackageVersion}' has no package root.");
     }
 
-    private static void TryDeleteDirectory(string path)
+    private void TryDeleteDirectory(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
         try
         {
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, recursive: true);
-            }
+            _fileSystem.GetDirectory(path).Delete(recursive: true);
         }
         catch
         {
@@ -657,44 +668,49 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
     }
 
-    private static void DeleteInstallDirectory(string path)
+    private void DeleteInstallDirectory(string path)
     {
-        if (!Directory.Exists(path))
+        IDirectory directory = _fileSystem.GetDirectory(path);
+        if (!directory.Exists)
         {
             return;
         }
 
-        Directory.Delete(path, recursive: true);
+        directory.Delete(recursive: true);
 
         // Windows can report a successful delete while the directory lingers until the last handle closes.
-        if (Directory.Exists(path))
+        if (directory.Exists)
         {
             throw new IOException($"Failed to remove the existing install directory '{path}'.");
         }
     }
 
-    private static void MoveDirectory(string source, string destination)
+    private void MoveDirectory(string source, string destination)
     {
+        IDirectory sourceDirectory = _fileSystem.GetDirectory(source);
+        IDirectory destinationDirectory = _fileSystem.GetDirectory(destination);
         try
         {
-            Directory.Move(source, destination);
+            sourceDirectory.MoveTo(destination);
         }
         catch (IOException)
         {
-            Directory.CreateDirectory(destination);
-            foreach (string directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
+            destinationDirectory.Create();
+            foreach (IDirectory directory in sourceDirectory.EnumerateDirectories("*", SearchOption.AllDirectories))
             {
-                Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
+                string relativePath = Path.GetRelativePath(sourceDirectory.FullName, directory.FullName);
+                destinationDirectory.GetDirectory(relativePath).Create();
             }
 
-            foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+            foreach (IFile file in sourceDirectory.EnumerateFiles("*", SearchOption.AllDirectories))
             {
-                string target = Path.Combine(destination, Path.GetRelativePath(source, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Move(file, target, overwrite: true);
+                string relativePath = Path.GetRelativePath(sourceDirectory.FullName, file.FullName);
+                IFile target = destinationDirectory.GetFile(relativePath);
+                target.Directory?.Create();
+                file.MoveTo(target.FullName, overwrite: true);
             }
 
-            Directory.Delete(source, recursive: true);
+            sourceDirectory.Delete(recursive: true);
         }
     }
 }

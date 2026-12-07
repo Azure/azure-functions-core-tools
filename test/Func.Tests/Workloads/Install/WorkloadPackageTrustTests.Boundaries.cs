@@ -91,7 +91,7 @@ public sealed partial class WorkloadPackageTrustTests
         }
 
         List<WorkloadPackageSnapshot> snapshots = [];
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(),
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem),
             packageTrust: TrackSnapshots(new TestRootTrust(root), snapshots));
 
         WorkloadEntry entry = route switch
@@ -180,7 +180,7 @@ public sealed partial class WorkloadPackageTrustTests
             }
         });
         InvalidOperationException failure = new("test deployment failure");
-        WorkloadMetadataReader realReader = new();
+        WorkloadMetadataReader realReader = new(FileSystem);
         IWorkloadMetadataReader reader = Substitute.For<IWorkloadMetadataReader>();
         reader.Read(Arg.Any<string>()).Returns(call =>
         {
@@ -272,7 +272,7 @@ public sealed partial class WorkloadPackageTrustTests
         File.WriteAllText(marker, "historical unsigned payload");
         Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(update ? [current, historical] : [historical]);
         List<WorkloadPackageSnapshot> snapshots = [];
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(),
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem),
             packageTrust: TrackSnapshots(new TestRootTrust(root), snapshots));
 
         Func<Task<WorkloadEntry>> act = async () => update
@@ -320,7 +320,8 @@ public sealed partial class WorkloadPackageTrustTests
         File.WriteAllText(marker, "preserve");
         Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
             [new WorkloadEntry { PackageId = implementationId, PackageVersion = "1.1.0", RuntimeIdentifier = "win-x64" }]);
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), packageTrust: new TestRootTrust(root));
+        WorkloadInstaller installer = NewInstaller(
+            metadataReader: new WorkloadMetadataReader(FileSystem), packageTrust: new TestRootTrust(root));
         Func<Task> act = () => installer.InstallFromCatalogAsync(id, null, null, false, true, true);
 
         await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary NuGet author signature*");

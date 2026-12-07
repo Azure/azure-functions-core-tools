@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Install;
 using Microsoft.Extensions.Options;
 using Newtonsoft.Json.Linq;
@@ -18,6 +19,8 @@ namespace Azure.Functions.Cli.Tests.Workloads.Catalog;
 
 public sealed class WorkloadCatalogTests
 {
+    private static readonly IFileSystem _fileSystem = new SystemFileSystem();
+
     private static readonly PackageSource _defaultSource = new("https://default.test/v3/index.json", "default");
     private static readonly PackageSource _altSource = new("https://override.test/v3/index.json", "override");
 
@@ -80,7 +83,9 @@ public sealed class WorkloadCatalogTests
                     """)
                 : SearchResponse();
         });
-        var packages = new WorkloadPackageSource(NewCatalog((nuget, client)), Substitute.For<IWorkloadPackageInspector>(), Options.Create(new WorkloadCatalogOptions()));
+        var packages = new WorkloadPackageSource(
+            NewCatalog((nuget, client)), Substitute.For<IWorkloadPackageInspector>(),
+            Options.Create(new WorkloadCatalogOptions()), _fileSystem);
 
         var result = await packages.ResolveAsync("comet", null, nuget.Source, false, false, TestContext.Current.CancellationToken);
 
@@ -225,7 +230,9 @@ public sealed class WorkloadCatalogTests
             page["data"]![0]!["title"] = "Comet";
             return page;
         });
-        var source = new WorkloadPackageSource(NewCatalog((_defaultSource, client)), Substitute.For<IWorkloadPackageInspector>(), Options.Create(new WorkloadCatalogOptions()));
+        var source = new WorkloadPackageSource(
+            NewCatalog((_defaultSource, client)), Substitute.For<IWorkloadPackageInspector>(),
+            Options.Create(new WorkloadCatalogOptions()), _fileSystem);
 
         var act = () => source.ResolveAsync("comet", null, _defaultSource.Source, false, false, TestContext.Current.CancellationToken);
 
@@ -583,7 +590,7 @@ public sealed class WorkloadCatalogTests
             });
 
         WorkloadCatalog catalog = NewCatalog(
-            (_defaultSource, new NuGetProtocolSourceClient(TestRepository.Build(_defaultSource, find))));
+            (_defaultSource, new NuGetProtocolSourceClient(TestRepository.Build(_defaultSource, find), _fileSystem)));
 
         await using Stream result = await catalog.DownloadAsync(
             new ResolvedPackage("alpha", V("1.0.0"), _defaultSource), TestContext.Current.CancellationToken);
@@ -603,14 +610,15 @@ public sealed class WorkloadCatalogTests
             .Returns(Task.FromResult(false));
 
         WorkloadCatalog catalog = NewCatalog(
-            (_defaultSource, new NuGetProtocolSourceClient(TestRepository.Build(_defaultSource, find))));
+            (_defaultSource, new NuGetProtocolSourceClient(TestRepository.Build(_defaultSource, find), _fileSystem)));
 
         await FluentActions.Awaiting(() => catalog.DownloadAsync(new ResolvedPackage("alpha", V("1.0.0"), _defaultSource))).Should().ThrowAsync<WorkloadPackageNotFoundException>();
     }
 
     private static NuGetVersion V(string v) => NuGetVersion.Parse(v);
 
-    private sealed class FakeClient(SourceRepository repo, JObject? response, Func<Uri, JObject?>? getPage = null) : NuGetProtocolSourceClient(repo)
+    private sealed class FakeClient(SourceRepository repo, JObject? response, Func<Uri, JObject?>? getPage = null)
+        : NuGetProtocolSourceClient(repo, new SystemFileSystem())
     {
         public Uri? LastSearchUri { get; private set; }
 

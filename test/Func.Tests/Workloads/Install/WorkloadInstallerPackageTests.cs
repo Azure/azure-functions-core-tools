@@ -81,7 +81,8 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
     public async Task InstallFromPackage_StoresEachVersionsActualManifestDescriptorNotTheNuspec()
     {
         var token = TestContext.Current.CancellationToken;
-        var installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), store: new WorkloadStore(Paths));
+        var installer = NewInstaller(
+            metadataReader: new WorkloadMetadataReader(FileSystem), store: new WorkloadStore(Paths, FileSystem));
         string Package(string version, string title, string runtime)
         {
             string manifest = $$"""
@@ -102,7 +103,7 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
         registry.RootElement.GetProperty("workloads").EnumerateArray()
             .Select(entry => entry.GetProperty("stack").GetProperty("stackIdentifier").GetString()).Should().Equal("comet", "comet");
 
-        var entries = await new WorkloadStore(Paths).GetWorkloadsAsync(token);
+        var entries = await new WorkloadStore(Paths, FileSystem).GetWorkloadsAsync(token);
         entries.Should().HaveCount(2).And.OnlyContain(entry => entry.PackageId == "Contoso.DevKit");
         var stable = entries.Single(entry => entry.PackageVersion == "1.0.0");
         stable.Stack!.Identifier.Should().Be("comet");
@@ -288,7 +289,7 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
             """);
         _ = BuildRidImplementationNupkg("example.workload.win-x64", "1.0.0", "win-x64");
 
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
         WorkloadInstallResult result = await installer.InstallFromPackageAsync(
             pointerPath, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -312,7 +313,7 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
               "win-x64": "missing.workload.win-x64"
             }
             """);
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
 
         Func<Task> act = () => installer.InstallFromPackageAsync(pointerPath);
 
@@ -331,7 +332,7 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
             "1.0.0",
             "win-x64",
             WorkloadPackageTypes.Workload);
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
 
         Func<Task> act = () => installer.InstallFromPackageAsync(packagePath);
 
@@ -346,7 +347,7 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
             "example.workload.linux-x64",
             "1.0.0",
             "linux-x64");
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
 
         Func<Task> act = () => installer.InstallFromPackageAsync(packagePath);
 

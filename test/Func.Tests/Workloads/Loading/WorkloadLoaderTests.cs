@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Runtime.Loader;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Loading;
@@ -12,6 +13,8 @@ namespace Azure.Functions.Cli.Tests.Workloads.Loading;
 
 public class WorkloadLoaderTests
 {
+    private readonly IFileSystem _fileSystem = new SystemFileSystem();
+
     private const string FixturePackageId = "Azure.Functions.Cli.Workloads.Tests.Fixtures.Default";
     private const string FixtureAssemblyFile = "Azure.Functions.Cli.Workloads.Tests.Fixtures.Default.dll";
     private const string FixtureTypeName = "Azure.Functions.Cli.Workloads.Tests.Fixtures.Default.StubWorkload";
@@ -23,7 +26,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_ReturnsEmpty_WhenNoEntries()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
 
         var loaded = loader.Load([]);
 
@@ -33,7 +36,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_HydratesEntry_FromAssemblyOnDisk()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
 
         var loaded = loader.Load([FixtureEntry(FixturePackageId)]);
 
@@ -46,7 +49,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_Throws_WhenAssemblyFileMissing()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
         var entry = FixtureEntry(FixturePackageId, assemblyFileOverride: "DoesNotExist.dll");
 
         var ex = FluentActions.Invoking(() => loader.Load([entry])).Should().ThrowExactly<InvalidWorkloadException>().Which;
@@ -59,7 +62,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_Throws_WhenPackageRootIsMissing()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
         WorkloadEntry entry = FixtureEntry(FixturePackageId);
         entry.PackageRoot = string.Empty;
 
@@ -73,7 +76,7 @@ public class WorkloadLoaderTests
     {
         var runtimeIdentifierProvider = Substitute.For<IWorkloadRuntimeIdentifierProvider>();
         runtimeIdentifierProvider.Current.Returns("linux-x64");
-        var loader = new WorkloadLoader(runtimeIdentifierProvider);
+        var loader = CreateLoader(runtimeIdentifierProvider);
         WorkloadEntry entry = FixtureEntry(
             FixturePackageId,
             assemblyFileOverride: "DoesNotExist.dll",
@@ -98,7 +101,7 @@ public class WorkloadLoaderTests
     {
         var runtimeIdentifierProvider = Substitute.For<IWorkloadRuntimeIdentifierProvider>();
         runtimeIdentifierProvider.Current.Returns("win-x64");
-        var loader = new WorkloadLoader(runtimeIdentifierProvider);
+        var loader = CreateLoader(runtimeIdentifierProvider);
         WorkloadEntry entry = FixtureEntry(
             FixturePackageId,
             assemblyFileOverride: "DoesNotExist.dll",
@@ -114,7 +117,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_Throws_WhenTypeNotFoundInAssembly()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
         var entry = FixtureEntry(FixturePackageId, typeNameOverride: "Some.Missing.Type");
 
         var ex = FluentActions.Invoking(() => loader.Load([entry])).Should().ThrowExactly<InvalidWorkloadException>().Which;
@@ -127,7 +130,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_Throws_WhenTypeDoesNotDeriveFromWorkload()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
         var entry = FixtureEntry(
             FixturePackageId,
             typeNameOverride: "Azure.Functions.Cli.Workloads.Tests.Fixtures.Default.NotAWorkload");
@@ -143,7 +146,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_LoadsEachWorkloadInOwnAssemblyLoadContext()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
         var entries = new[]
         {
             FixtureEntry("fixture-a"),
@@ -164,7 +167,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_LoadContextIsCollectible()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
 
         var loaded = loader.Load([FixtureEntry("collectible-fixture")]);
 
@@ -176,7 +179,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_DelegatesAbstractionsAssemblyToDefaultContext()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
 
         var loaded = loader.Load([FixtureEntry("identity-fixture")]);
 
@@ -203,7 +206,7 @@ public class WorkloadLoaderTests
         // assemblies and the default context resolves them, distinct from the
         // defensive intercept path exercised by the sibling test using the
         // mis-packaged Workloads.Tests.Fixtures.Default fixture.
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
 
         var loaded = loader.Load([SdkFixtureEntry(SdkFixturePackageId)]);
 
@@ -241,7 +244,8 @@ public class WorkloadLoaderTests
     [Fact]
     public void Ctor_NullRuntimeIdentifierProvider_Throws()
     {
-        FluentActions.Invoking(() => new WorkloadLoader(null!)).Should().ThrowExactly<ArgumentNullException>();
+        FluentActions.Invoking(() => new WorkloadLoader(null!, _fileSystem))
+            .Should().ThrowExactly<ArgumentNullException>();
     }
 
     [Fact]
@@ -255,7 +259,7 @@ public class WorkloadLoaderTests
             Directory.CreateDirectory(tempDir);
             CopyFixtureToDirectory(FixtureAssemblyFile, tempDir);
 
-            var loader = new WorkloadLoader();
+            var loader = CreateLoader();
             var entry = FixtureEntry(FixturePackageId);
             entry.PackageRoot = tempDir;
 
@@ -284,7 +288,7 @@ public class WorkloadLoaderTests
             Directory.CreateDirectory(subDir);
             CopyFixtureToDirectory(FixtureAssemblyFile, subDir);
 
-            var loader = new WorkloadLoader();
+            var loader = CreateLoader();
             var entry = FixtureEntry(FixturePackageId, assemblyFileOverride: $"lib/{FixtureAssemblyFile}");
             entry.PackageRoot = tempDir;
 
@@ -314,7 +318,7 @@ public class WorkloadLoaderTests
             CopyFixtureToDirectory(FixtureAssemblyFile, tempDir);
             CopyFixtureToDirectory(FixtureAssemblyFile, toolsAny);
 
-            var loader = new WorkloadLoader();
+            var loader = CreateLoader();
             var entry = FixtureEntry(FixturePackageId);
             entry.PackageRoot = tempDir;
 
@@ -346,7 +350,7 @@ public class WorkloadLoaderTests
             // Place the DLL one level above the "install directory" to simulate escape.
             CopyFixtureToDirectory(FixtureAssemblyFile, tempDir);
 
-            var loader = new WorkloadLoader();
+            var loader = CreateLoader();
             var entry = FixtureEntry(FixturePackageId, assemblyFileOverride: $"../{FixtureAssemblyFile}");
             entry.PackageRoot = nested;
 
@@ -364,7 +368,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_ResolvesTemplateRoot_RelativeToPackageRoot()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
 
         var loaded = loader.Load([FixtureEntry(FixturePackageId, templateRoot: "templates/missing")]);
 
@@ -374,7 +378,7 @@ public class WorkloadLoaderTests
     [Fact]
     public void Load_LeavesTemplateRootNull_WhenNotDeclared()
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
 
         var loaded = loader.Load([FixtureEntry(FixturePackageId)]);
 
@@ -386,7 +390,7 @@ public class WorkloadLoaderTests
     [InlineData(".")]
     public void Load_Throws_WhenTemplateRootIsNotInsidePackageRoot(string templateRoot)
     {
-        var loader = new WorkloadLoader();
+        var loader = CreateLoader();
         WorkloadEntry entry = FixtureEntry(FixturePackageId, templateRoot: templateRoot);
 
         var ex = FluentActions.Invoking(() => loader.Load([entry])).Should().ThrowExactly<InvalidWorkloadException>().Which;
@@ -415,6 +419,9 @@ public class WorkloadLoaderTests
                 Type = typeNameOverride ?? FixtureTypeName,
             },
         };
+
+    private WorkloadLoader CreateLoader(IWorkloadRuntimeIdentifierProvider? runtimeIdentifierProvider = null)
+        => new(runtimeIdentifierProvider ?? new WorkloadRuntimeIdentifierProvider(), _fileSystem);
 
     private static WorkloadEntry SdkFixtureEntry(string packageId) => new()
     {

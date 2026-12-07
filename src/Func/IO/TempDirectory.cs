@@ -62,6 +62,10 @@ internal sealed class TempDirectory : IDirectory, IDisposable
     public void Create() => _directory.Create();
 
     /// <inheritdoc />
+    [UnsupportedOSPlatform("windows")]
+    public void Create(UnixFileMode unixCreateMode) => _directory.Create(unixCreateMode);
+
+    /// <inheritdoc />
     public IDirectory? ResolveFinalLinkTarget() => _directory.ResolveFinalLinkTarget();
 
     /// <inheritdoc />

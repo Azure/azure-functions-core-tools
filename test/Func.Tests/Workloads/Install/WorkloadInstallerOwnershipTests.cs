@@ -260,7 +260,7 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
         _catalog.DownloadAsync(pointerResolved, Arg.Any<CancellationToken>())
             .Returns(_ => File.OpenRead(pointerPath));
 
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
         WorkloadInstallResult result = await installer.InstallFromCatalogAsync(
             pointerId, version: null, source: null, includePrerelease: false, exact: true, force: false,
             cancellationToken: TestContext.Current.CancellationToken);
@@ -315,7 +315,7 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
         _catalog.DownloadAsync(pointerResolved, Arg.Any<CancellationToken>())
             .Returns(_ => File.OpenRead(pointerPath));
 
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
         WorkloadInstallResult result = await installer.InstallFromCatalogAsync(
             pointerId, version: null, source: null, includePrerelease: false, exact: true, force: false,
             cancellationToken: TestContext.Current.CancellationToken);
@@ -384,7 +384,7 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
                 pointerSource.Source,
                 Arg.Any<CancellationToken>())
             .Returns((ResolvedPackage?)null);
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
 
         Func<Task> act = () => installer.InstallFromCatalogAsync(
             pointerId, version: null, source: null, includePrerelease: false, exact: true, force: true);
@@ -429,7 +429,7 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
             },
         ]);
 
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
         WorkloadInstallResult result = await installer.InstallFromPackageAsync(
             pointerPath, cancellationToken: TestContext.Current.CancellationToken);
 
@@ -471,7 +471,7 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
             },
         ]);
 
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
         WorkloadInstallResult result = await installer.InstallFromPackageAsync(
             pointerPath, cancellationToken: TestContext.Current.CancellationToken);
 

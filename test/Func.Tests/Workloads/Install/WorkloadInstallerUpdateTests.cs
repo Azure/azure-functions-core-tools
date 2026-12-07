@@ -184,7 +184,7 @@ public sealed class WorkloadInstallerUpdateTests : WorkloadInstallerTestBase
                 },
             },
         ]);
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
 
         Func<Task> act = () => installer.UpdateAsync(
             pointerId, targetInstalledVersion: null, source: null,

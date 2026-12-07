@@ -5,6 +5,7 @@ using System.Text.Json;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Workloads.Discovery;
 
@@ -13,7 +14,7 @@ public class WorkloadMetadataReaderTests : IDisposable
     private const string SchemaUrl = WorkloadManifestSchema.PackageManifestV1Schema;
 
     private readonly string _tempDir;
-    private readonly WorkloadMetadataReader _reader = new();
+    private readonly WorkloadMetadataReader _reader = new(new SystemFileSystem());
 
     public WorkloadMetadataReaderTests()
     {

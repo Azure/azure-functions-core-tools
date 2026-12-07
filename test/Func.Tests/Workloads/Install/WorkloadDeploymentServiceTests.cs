@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
+using Azure.Functions.Cli.IO;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NuGet.Packaging;
@@ -19,6 +20,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("workload-lifecycle-").FullName;
     private readonly IWorkloadStore _store = Substitute.For<IWorkloadStore>();
     private readonly IWorkloadMetadataReader _metadataReader = Substitute.For<IWorkloadMetadataReader>();
+    private readonly IFileSystem _fileSystem = new SystemFileSystem();
     private readonly IWorkloadPaths _paths;
     private readonly WorkloadDeploymentService _deploymentService;
 
@@ -26,7 +28,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     {
         _paths = new WorkloadPathsOptions(Path.Combine(_root, ".azure-functions"));
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        _deploymentService = new WorkloadDeploymentService(_paths, _store, _metadataReader);
+        _deploymentService = new WorkloadDeploymentService(_paths, _store, _metadataReader, _fileSystem);
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
@@ -202,8 +204,8 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     [InlineData(true)]
     public async Task Deployment_ReplacementExtractsAllPayloadExceptNuGetBookkeeping(bool update)
     {
-        WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadStore store = new(_paths, _fileSystem);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(_fileSystem), _fileSystem);
         WorkloadInstallResult installed = await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata(null)),
             _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -269,8 +271,8 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     [InlineData(true, null, "templates/reinstalled")]
     public async Task Deployment_PersistsTemplateRootOnInstallAndReplacement(bool reinstall, string? initialRoot, string? newRoot)
     {
-        WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadStore store = new(_paths, _fileSystem);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(_fileSystem), _fileSystem);
         WorkloadMetadata initialMetadata = TemplateMetadata(initialRoot);
         InspectedWorkloadPackage initial = Package("1.0.0", initialMetadata, includeTemplates: true);
         WorkloadInstallResult installed = await deployment.InstallAsync(
@@ -327,8 +329,8 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     [InlineData(true, "_rels/../../escaped.txt")]
     public async Task Deployment_PackageEntryEscapesStaging_LeavesExistingInstallIntact(bool update, string entryPath)
     {
-        WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadStore store = new(_paths, _fileSystem);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(_fileSystem), _fileSystem);
         WorkloadInstallResult installed = await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true),
             _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -362,8 +364,8 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     [InlineData(true)]
     public async Task Deployment_InvalidTemplateRoot_DoesNotMutateRegistry(bool update)
     {
-        WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadStore store = new(_paths, _fileSystem);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(_fileSystem), _fileSystem);
         InspectedWorkloadPackage initial = Package("1.0.0", TemplateMetadata("templates"));
         WorkloadInstallResult installed = await deployment.InstallAsync(
             initial, _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -388,8 +390,8 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     [InlineData(true)]
     public async Task Deployment_ChangedTemplateRootSinceInspection_DoesNotMutateRegistry(bool update)
     {
-        WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadStore store = new(_paths, _fileSystem);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(_fileSystem), _fileSystem);
         WorkloadInstallResult installed = await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata("templates/original")),
             _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -416,8 +418,8 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     [InlineData("templates/stale")]
     public async Task InstallAsync_DifferentRegistryTemplateRoot_ReusesInstalledPayload(string? registeredRoot)
     {
-        WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadStore store = new(_paths, _fileSystem);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(_fileSystem), _fileSystem);
         InspectedWorkloadPackage package = Package("1.0.0", TemplateMetadata("templates/current"));
         await deployment.InstallAsync(
             package, _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,

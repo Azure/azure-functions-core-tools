@@ -4,6 +4,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Tests.Templates;
@@ -139,7 +140,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 "Test.Http",
                 "C#",
                 authLevelChoices: ["Anonymous", "Function", "Admin"]);
-            await new WorkloadStore(workloads).SaveWorkloadAsync(entry, token);
+            await new WorkloadStore(workloads, new SystemFileSystem()).SaveWorkloadAsync(entry, token);
             List<string> args = ["new", template, "--format=JSON"];
             if (authLevel is not null)
             {
@@ -206,7 +207,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
             Directory.CreateDirectory(paths.Home);
             await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
-            WorkloadStore store = new(workloads);
+            WorkloadStore store = new(workloads, new SystemFileSystem());
 
             Type stack = typeof(DotNetWorkload);
             string assembly = Path.GetFileName(stack.Assembly.Location);
@@ -370,7 +371,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                     ["redirectStandardOutput"] = "false",
                 };
             await File.WriteAllTextAsync(configPath, config.ToJsonString(), token);
-            await new WorkloadStore(workloads).SaveWorkloadAsync(entry, token);
+            await new WorkloadStore(workloads, new SystemFileSystem()).SaveWorkloadAsync(entry, token);
 
             CliProcessTestRunner.CliResult result = await new CliProcessTestRunner(output).RunAsync(
                 root.FullName, paths.Home, workloads.Home, project.FullName,

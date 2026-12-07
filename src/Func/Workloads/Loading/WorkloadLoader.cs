@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -14,14 +15,14 @@ namespace Azure.Functions.Cli.Workloads.Loading;
 /// collectible <see cref="WorkloadLoadContext"/> so dependency versions
 /// don't collide across workloads.
 /// </summary>
-internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider) : IWorkloadLoader
+internal sealed class WorkloadLoader(
+    IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider,
+    IFileSystem fileSystem)
+    : IWorkloadLoader
 {
     private readonly IWorkloadRuntimeIdentifierProvider _runtimeIdentifierProvider = runtimeIdentifierProvider
         ?? throw new ArgumentNullException(nameof(runtimeIdentifierProvider));
-
-    public WorkloadLoader() : this(new WorkloadRuntimeIdentifierProvider())
-    {
-    }
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     /// <inheritdoc />
     public IReadOnlyList<RuntimeWorkloadInfo> Load(IReadOnlyList<WorkloadEntry> entries)
@@ -81,7 +82,7 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
 
         string? templateRoot = ResolveTemplateRoot(entry, installPath);
 
-        if (!File.Exists(assemblyPath))
+        if (!_fileSystem.GetFile(assemblyPath).Exists)
         {
             throw new InvalidWorkloadException(
                 $"[{entry.PackageId}] Could not load workload: assembly '{entryPoint.AssemblyPath}' was not found at '{installPath}'.");
@@ -151,18 +152,18 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
     /// Resolves the entry-point assembly path, first relative to the install directory
     /// (where workload.json lives), then falling back to the legacy tools/any/ subdirectory.
     /// </summary>
-    private static string ResolveAssemblyPath(string installPath, string relativeAssemblyPath, string packageId)
+    private string ResolveAssemblyPath(string installPath, string relativeAssemblyPath, string packageId)
     {
         // Try resolving directly relative to the install root (workload.json location).
         string candidate = ResolvePackagePath(installPath, relativeAssemblyPath, packageId, "assembly path");
-        if (File.Exists(candidate))
+        if (_fileSystem.GetFile(candidate).Exists)
         {
             return candidate;
         }
 
         // Fall back to legacy tools/any/ layout.
         string legacyCandidate = ResolvePackagePath(installPath, Path.Combine("tools", "any", relativeAssemblyPath), packageId, "assembly path");
-        if (File.Exists(legacyCandidate))
+        if (_fileSystem.GetFile(legacyCandidate).Exists)
         {
             return legacyCandidate;
         }

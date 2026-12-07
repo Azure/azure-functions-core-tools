@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Globalization;
+using Azure.Functions.Cli.IO;
 using Newtonsoft.Json.Linq;
 using NuGet.Common;
 using NuGet.Protocol;
@@ -17,7 +18,7 @@ namespace Azure.Functions.Cli.Workloads.Catalog;
 /// filter) and version/download via <see cref="FindPackageByIdResource"/>,
 /// restricting search to the <c>FuncCliWorkload</c> package type.
 /// </summary>
-internal class NuGetProtocolSourceClient(SourceRepository repository)
+internal class NuGetProtocolSourceClient(SourceRepository repository, IFileSystem fileSystem)
 {
     // SearchFilter.PackageTypes is serialised by NuGet.Client as
     // 'packageTypeFilter=', which nuget.org silently ignores (verified via
@@ -32,6 +33,7 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
     private const int MaxClientFilteredHits = 1000;
 
     private readonly SourceRepository _repository = repository ?? throw new ArgumentNullException(nameof(repository));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public PackageSource Source => _repository.PackageSource;
 
@@ -146,8 +148,15 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
         // (transferring ownership), so we can't use `await using` here;
         // the try/catch guards against leaking the file if the download
         // fails before we hand it back.
-        string tempPath = Path.Combine(Path.GetTempPath(), $"funccli-workload-{Path.GetRandomFileName()}.nupkg");
-        FileStream fileStream = new(tempPath, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None, bufferSize: 4096, FileOptions.DeleteOnClose);
+        IFile tempFile = _fileSystem.TempDirectory.GetFile($"funccli-workload-{Path.GetRandomFileName()}.nupkg");
+        Stream fileStream = tempFile.Open(new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.ReadWrite,
+            Share = FileShare.None,
+            BufferSize = 4096,
+            Options = FileOptions.DeleteOnClose,
+        });
         try
         {
             FindPackageByIdResource resource = await GetRequiredResourceAsync<FindPackageByIdResource>(cancellationToken);

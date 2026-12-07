@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Workloads.Storage;
 
@@ -10,9 +11,10 @@ namespace Azure.Functions.Cli.Workloads.Storage;
 /// Filesystem-backed <see cref="IWorkloadStore"/>. Persists the registry as
 /// JSON at <see cref="IWorkloadPaths.WorkloadRegistryPath"/>.
 /// </summary>
-internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
+internal class WorkloadStore(IWorkloadPaths paths, IFileSystem fileSystem) : IWorkloadStore
 {
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<IReadOnlyList<WorkloadEntry>> GetWorkloadsAsync(CancellationToken cancellationToken = default)
     {
@@ -290,15 +292,22 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
     private async Task<WorkloadRegistry> ReadRegistryAsync(CancellationToken cancellationToken)
     {
         string path = _paths.WorkloadRegistryPath;
-        if (!File.Exists(path))
+        IFile file = _fileSystem.GetFile(path);
+        if (!file.Exists)
         {
             return new WorkloadRegistry();
         }
 
         try
         {
-            await using var stream = new FileStream(
-                path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
+            await using Stream stream = file.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read,
+                BufferSize = 4096,
+                Options = FileOptions.Asynchronous,
+            });
 
             WorkloadRegistry registry = await JsonSerializer.DeserializeAsync(
                 stream, WorkloadJsonContext.Default.WorkloadRegistry, cancellationToken)
@@ -338,29 +347,37 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
         HydratePackageRoots(registry);
 
         string path = _paths.WorkloadRegistryPath;
-        string directory = Path.GetDirectoryName(path)!;
-        Directory.CreateDirectory(directory);
+        IFile target = _fileSystem.GetFile(path);
+        IDirectory directory = target.Directory
+            ?? throw new InvalidOperationException($"Registry path '{path}' has no parent directory.");
+        directory.Create();
 
         // Serialize to a temp file first so a partial write (crash, power loss,
         // disk full, serialization exception) cannot corrupt the existing
-        // registry. The subsequent File.Move replaces the target atomically
+        // registry. The subsequent move replaces the target atomically
         // because the temp file lives in the same directory (rename(2) /
         // MoveFileEx with REPLACE_EXISTING are atomic within a filesystem).
-        string tempPath = Path.Combine(directory, $"{Guid.NewGuid():N}.json.tmp");
+        IFile tempFile = directory.GetFile($"{Guid.NewGuid():N}.json.tmp");
 
         try
         {
-            await using (var stream = new FileStream(
-                tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 4096, useAsync: true))
+            await using (Stream stream = tempFile.Open(new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+                BufferSize = 4096,
+                Options = FileOptions.Asynchronous,
+            }))
             {
                 await SerializeAsync(stream, registry, cancellationToken);
             }
 
-            File.Move(tempPath, path, overwrite: true);
+            tempFile.MoveTo(target.FullName, overwrite: true);
         }
         catch
         {
-            TryDelete(tempPath);
+            TryDelete(tempFile);
             throw;
         }
     }
@@ -386,14 +403,11 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
         => JsonSerializer.SerializeAsync(
             stream, registry, WorkloadJsonContext.Default.WorkloadRegistry, cancellationToken);
 
-    private static void TryDelete(string path)
+    private static void TryDelete(IFile file)
     {
         try
         {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
+            file.Delete();
         }
         catch
         {

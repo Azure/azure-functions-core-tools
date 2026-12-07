@@ -71,6 +71,10 @@ public sealed partial class InMemoryFileSystem
 
         public void Create() => _fileSystem._inner.Directory.CreateDirectory(FullName);
 
+        [UnsupportedOSPlatform("windows")]
+        public void Create(UnixFileMode unixCreateMode) =>
+            _fileSystem._inner.Directory.CreateDirectory(FullName, unixCreateMode);
+
         public IDirectory? ResolveFinalLinkTarget() =>
             _fileSystem._inner.Directory.ResolveLinkTarget(FullName, returnFinalTarget: true) is { } target
                 ? _fileSystem.GetDirectory(target.FullName)

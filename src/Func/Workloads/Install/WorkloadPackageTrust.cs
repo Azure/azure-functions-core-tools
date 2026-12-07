@@ -3,6 +3,7 @@
 
 using System.Security.Cryptography;
 using Azure.Functions.Cli.Workloads.Discovery;
+using Azure.Functions.Cli.IO;
 using NuGet.Common;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;
@@ -10,8 +11,10 @@ using NuGet.Packaging.Signing;
 
 namespace Azure.Functions.Cli.Workloads.Install;
 
-internal class WorkloadPackageTrust : IWorkloadPackageTrust
+internal class WorkloadPackageTrust(IFileSystem fileSystem) : IWorkloadPackageTrust
 {
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+
     private static readonly IReadOnlyList<string> _trustedPublisherFingerprints =
     [
         "3F9001EA83C560D712C24CF213C3D312CB3BFF51EE89435D3430BD06B5D0EECE",
@@ -34,37 +37,48 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
     public async Task<WorkloadPackageSnapshot> AcquireAsync(string path, bool allowUntrusted, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string directory = Path.Combine(Path.GetTempPath(), $"func-workload-trust-{Guid.NewGuid():N}");
-        string snapshotPath = Path.Combine(directory, "package.nupkg");
-        FileStream? guard = null;
+        IDirectory directory = _fileSystem.TempDirectory.GetDirectory($"func-workload-trust-{Guid.NewGuid():N}");
+        IFile snapshotFile = directory.GetFile("package.nupkg");
+        Stream? guard = null;
         try
         {
             if (OperatingSystem.IsWindows())
             {
-                Directory.CreateDirectory(directory);
+                directory.Create();
             }
             else
             {
-                Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+                // Use mkdir's restrictive mode; changing it afterward exposes a permissions window.
+                directory.Create(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
 
-            await using (FileStream source = new(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-            await using (FileStream destination = new(snapshotPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            await using (Stream source = _fileSystem.GetFile(path).Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read,
+            }))
+            await using (Stream destination = snapshotFile.Create(overwrite: false))
             {
                 await source.CopyToAsync(destination, cancellationToken);
             }
 
             // Keep the private copy alive and deny write/delete sharing while all consumers reopen it.
-            guard = new FileStream(snapshotPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            guard = snapshotFile.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read,
+            });
             await VerifyAsync(guard, allowUntrusted, cancellationToken);
 
             cancellationToken.ThrowIfCancellationRequested();
-            return new WorkloadPackageSnapshot(directory, snapshotPath, guard);
+            return new WorkloadPackageSnapshot(directory, snapshotFile, guard);
         }
         catch (Exception ex)
         {
             guard?.Dispose();
-            new WorkloadPackageSnapshot(directory, snapshotPath, Stream.Null).Dispose();
+            new WorkloadPackageSnapshot(directory, snapshotFile, Stream.Null).Dispose();
             if (ex is (IOException and not FileNotFoundException) or UnauthorizedAccessException)
             {
                 throw new InvalidWorkloadException($"Unable to read or stage workload archive '{path}': {ex.Message}", ex);

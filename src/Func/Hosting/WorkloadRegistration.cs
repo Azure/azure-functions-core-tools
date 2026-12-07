@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Workloads;
@@ -52,11 +53,13 @@ internal static class WorkloadRegistration
         IServiceCollection services,
         WorkloadPathsOptions paths,
         IInteractionService interaction,
+        IFileSystem fileSystem,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(interaction);
+        ArgumentNullException.ThrowIfNull(fileSystem);
 
         // The activity name doubles as the metric scope: WorkloadBootMetricListener
         // translates the stop event into cli.workload.boot_duration with the
@@ -64,7 +67,7 @@ internal static class WorkloadRegistration
         using Activity? activity = CliTelemetry.Trace.StartWorkloadBootActivity();
         try
         {
-            int loadedCount = await RegisterCoreAsync(services, paths, interaction, cancellationToken);
+            int loadedCount = await RegisterCoreAsync(services, paths, interaction, fileSystem, cancellationToken);
             activity?.SetTag(TelemetryConventions.CliWorkloadCount, loadedCount);
         }
         catch (Exception ex)
@@ -78,11 +81,12 @@ internal static class WorkloadRegistration
         IServiceCollection services,
         WorkloadPathsOptions paths,
         IInteractionService interaction,
+        IFileSystem fileSystem,
         CancellationToken cancellationToken)
     {
-        var store = new WorkloadStore(paths);
+        var store = new WorkloadStore(paths, fileSystem);
         var runtimeIdentifierProvider = new WorkloadRuntimeIdentifierProvider();
-        var loader = new WorkloadLoader(runtimeIdentifierProvider);
+        var loader = new WorkloadLoader(runtimeIdentifierProvider, fileSystem);
 
         IReadOnlyList<WorkloadEntry> allEntries = await store.GetWorkloadsAsync(cancellationToken);
         IReadOnlyList<WorkloadEntry> compatibleEntries = SelectRuntimeCompatibleEntries(

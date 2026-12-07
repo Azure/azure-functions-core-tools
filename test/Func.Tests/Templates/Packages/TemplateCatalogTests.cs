@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Tests.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -15,6 +16,7 @@ namespace Azure.Functions.Cli.Tests.Templates.Packages;
 
 public sealed class TemplateCatalogTests
 {
+    private static readonly IFileSystem _fileSystem = new SystemFileSystem();
     [Fact]
     public void Options_UseOnlyTemplateSource()
     {
@@ -40,7 +42,7 @@ public sealed class TemplateCatalogTests
     public void Source_UsesIndependentPrecedence(string? explicitSource, string? environmentSource, string expected)
     {
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions { Source = environmentSource }),
-            source => new NuGetProtocolSourceClient(TestRepository.Build(source)));
+            source => CreateClient(TestRepository.Build(source)));
 
         catalog.GetSource(explicitSource).Source.Should().Be(expected);
     }
@@ -67,7 +69,7 @@ public sealed class TemplateCatalogTests
     {
         var versions = Metadata(("1.0.0", true), ("2.0.0-preview.1", true), ("3.0.0", false), ("4.0.0-preview.1", false));
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()),
-            source => new NuGetProtocolSourceClient(TestRepository.Build(source, versions)));
+            source => CreateClient(TestRepository.Build(source, versions)));
 
         var result = await catalog.ResolveVersionAsync("test.templates", null, "https://feed.test/index.json", prerelease, CancellationToken.None);
 
@@ -98,7 +100,7 @@ public sealed class TemplateCatalogTests
                     await call.ArgAt<Stream>(2).WriteAsync(payload, call.ArgAt<CancellationToken>(5));
                     return true;
                 });
-            return new NuGetProtocolSourceClient(TestRepository.Build(source, resource, metadata));
+            return CreateClient(TestRepository.Build(source, resource, metadata));
         });
 
         var resolved = await catalog.ResolveVersionAsync("test.templates", null, explicitSource, false, TestContext.Current.CancellationToken);
@@ -119,7 +121,7 @@ public sealed class TemplateCatalogTests
         resource.CopyNupkgToStreamAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Any<Stream>(), Arg.Any<SourceCacheContext>(),
             Arg.Any<NuGet.Common.ILogger>(), Arg.Any<CancellationToken>()).Returns(false);
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()),
-            source => new NuGetProtocolSourceClient(TestRepository.Build(source, resource)));
+            source => CreateClient(TestRepository.Build(source, resource)));
 
         Func<Task> act = () => catalog.OpenPackageAsync("test.templates", NuGetVersion.Parse("1.0.0"), null, CancellationToken.None);
 
@@ -156,7 +158,7 @@ public sealed class TemplateCatalogTests
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()), source =>
         {
             sources.Add(source.Source);
-            return new NuGetProtocolSourceClient(TestRepository.Build(source, metadata, resource));
+            return CreateClient(TestRepository.Build(source, metadata, resource));
         });
 
         var resolved = await catalog.ResolveVersionAsync("test.templates", exactVersion ? "2.0.0" : null,
@@ -182,7 +184,7 @@ public sealed class TemplateCatalogTests
             Arg.Any<NuGet.Common.ILogger>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(false), Task.FromException<bool>(new FatalProtocolException("feed unavailable")));
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()),
-            source => new NuGetProtocolSourceClient(TestRepository.Build(source, resource)));
+            source => CreateClient(TestRepository.Build(source, resource)));
 
         Func<Task> act = () => catalog.OpenPackageAsync("test.templates", NuGetVersion.Parse("1.0.0"), null, TestContext.Current.CancellationToken);
 
@@ -204,7 +206,7 @@ public sealed class TemplateCatalogTests
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()), source =>
         {
             clients++;
-            return new NuGetProtocolSourceClient(TestRepository.Build(source, resource));
+            return CreateClient(TestRepository.Build(source, resource));
         });
 
         Func<Task> act = () => catalog.OpenPackageAsync("test.templates", NuGetVersion.Parse("1.0.0"), null, cancellation.Token);
@@ -243,7 +245,7 @@ public sealed class TemplateCatalogTests
     {
         var resource = Metadata(("1.0.0-preview.1", true));
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()),
-            source => new NuGetProtocolSourceClient(TestRepository.Build(source, resource)));
+            source => CreateClient(TestRepository.Build(source, resource)));
 
         Func<Task> act = () => catalog.ResolveVersionAsync("test.templates", null, null, false, CancellationToken.None);
 
@@ -267,7 +269,7 @@ public sealed class TemplateCatalogTests
         {
             requests++;
             source.Source.Should().Be("https://explicit.test/index.json");
-            return new NuGetProtocolSourceClient(TestRepository.Build(source, resource, metadata));
+            return CreateClient(TestRepository.Build(source, resource, metadata));
         });
 
         Func<Task> act = () => download
@@ -289,7 +291,7 @@ public sealed class TemplateCatalogTests
             .Returns(Task.FromException<IEnumerable<IPackageSearchMetadata>>(
                 new FatalProtocolException($"Request to {nestedUrl} failed.")));
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions { Source = source }),
-            feed => new NuGetProtocolSourceClient(TestRepository.Build(feed, metadata)));
+            feed => CreateClient(TestRepository.Build(feed, metadata)));
 
         Func<Task> act = () => catalog.ResolveVersionAsync("test.templates", null, null, false, TestContext.Current.CancellationToken);
 
@@ -346,7 +348,7 @@ public sealed class TemplateCatalogTests
     {
         var metadata = Metadata(("1.0.0", false), ("2.0.0-preview.1", false));
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()),
-            source => new NuGetProtocolSourceClient(TestRepository.Build(source, metadata)));
+            source => CreateClient(TestRepository.Build(source, metadata)));
 
         Func<Task> act = () => catalog.ResolveVersionAsync("test.templates", null, null, true, TestContext.Current.CancellationToken);
 
@@ -359,7 +361,7 @@ public sealed class TemplateCatalogTests
     public async Task CatalogOperations_MissingResourceReportsFeedFailure(bool download)
     {
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()),
-            source => new NuGetProtocolSourceClient(TestRepository.Build(source)));
+            source => CreateClient(TestRepository.Build(source)));
 
         Func<Task> act = () => download
             ? catalog.OpenPackageAsync("test.templates", NuGetVersion.Parse("1.0.0"), null, TestContext.Current.CancellationToken)
@@ -378,12 +380,14 @@ public sealed class TemplateCatalogTests
             Arg.Any<NuGet.Common.ILogger>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<IEnumerable<IPackageSearchMetadata>>(failure));
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()),
-            source => new NuGetProtocolSourceClient(TestRepository.Build(source, resource)));
+            source => CreateClient(TestRepository.Build(source, resource)));
 
         Func<Task> act = () => catalog.ResolveVersionAsync("test.templates", null, null, false, TestContext.Current.CancellationToken);
 
         (await act.Should().ThrowAsync<InvalidOperationException>()).Which.Should().BeSameAs(failure);
     }
+
+    private static NuGetProtocolSourceClient CreateClient(SourceRepository repository) => new(repository, _fileSystem);
 
     private static PackageMetadataResource Metadata(params (string Version, bool Listed)[] versions)
     {

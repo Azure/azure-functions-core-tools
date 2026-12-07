@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -485,7 +486,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     public async Task RegisterWorkloadsAsync_IsolatedWorkload_RegistersAndExecutesPublicContract(bool configureFails)
     {
         var paths = new WorkloadPathsOptions(Path.Combine(_root, "workloads"));
-        var store = new WorkloadStore(paths);
+        var store = new WorkloadStore(paths, new SystemFileSystem());
         const string fixtureName = "Azure.Functions.Cli.Workloads.Tests.Fixtures.Default";
         string installDirectory = paths.GetInstallDirectory("Fixture.PostActions", "1.0.0");
         Directory.CreateDirectory(installDirectory);
@@ -506,7 +507,8 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
             },
             TestContext.Current.CancellationToken);
         ServiceCollection services = Services();
-        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, _interaction, TestContext.Current.CancellationToken);
+        await WorkloadRegistration.RegisterWorkloadsAsync(
+            services, paths, _interaction, new SystemFileSystem(), TestContext.Current.CancellationToken);
         await using var provider = services.BuildServiceProvider();
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
         var result = Result();

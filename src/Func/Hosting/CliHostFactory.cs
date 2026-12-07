@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Console.Clipboard;
 using Azure.Functions.Cli.Console.Terminal;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Http;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Templates.Engine;
@@ -99,7 +100,7 @@ internal static class CliHostFactory
         }
 
         builder.Services.AddSingleton<IProcessEnvironment, ProcessEnvironment>();
-        builder.Services.AddSingleton<IO.IFileSystem, IO.SystemFileSystem>();
+        builder.Services.AddSingleton<IFileSystem>(new SystemFileSystem());
         builder.Services.AddSingleton<IProjectStackConfiguration, ProjectStackConfiguration>();
         builder.Services.AddSingleton<IInstallationMetadataReader, InstallationMetadataReader>();
         builder.Services.AddSingleton<FuncAliasNudge>();

@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Runtime.Versioning;
+
 namespace Azure.Functions.Cli.IO;
 
 /// <summary>
@@ -35,6 +37,18 @@ public interface IDirectory : IFileSystemEntry
     /// Creates the directory and any missing parents. Does nothing if it already exists.
     /// </summary>
     public void Create();
+
+    /// <summary>
+    /// Creates the directory with <paramref name="unixCreateMode"/>, and any missing parents with the default mode.
+    /// Does nothing if it already exists.
+    /// </summary>
+    /// <remarks>
+    /// The mode is applied at creation, so the directory is never visible with broader permissions.
+    /// An existing directory keeps its current mode.
+    /// </remarks>
+    /// <param name="unixCreateMode">The directory's permissions, filtered by the process umask.</param>
+    [UnsupportedOSPlatform("windows")]
+    public void Create(UnixFileMode unixCreateMode);
 
     /// <summary>
     /// Follows the chain of symbolic links from this directory to the final target.

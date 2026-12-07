@@ -2,19 +2,21 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Options;
 using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Workloads.Install;
 
 internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadPackageInspector packageInspector,
-    IOptions<WorkloadCatalogOptions> catalogOptions) : IWorkloadPackageSource
+    IOptions<WorkloadCatalogOptions> catalogOptions, IFileSystem fileSystem) : IWorkloadPackageSource
 {
     private readonly IWorkloadCatalog _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     private readonly IWorkloadPackageInspector _packageInspector =
         packageInspector ?? throw new ArgumentNullException(nameof(packageInspector));
     private readonly WorkloadCatalogOptions _catalogOptions =
         catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<ResolvedPackage> ResolveAsync(string packageId, NuGetVersion? version, string? source,
         bool? includePrerelease, bool exact, CancellationToken cancellationToken = default)
@@ -79,27 +81,29 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeIdentifier);
 
-        string directory = Path.GetDirectoryName(pointerPath)!;
+        IFile pointerFile = _fileSystem.GetFile(pointerPath);
+        IDirectory directory = pointerFile.Directory
+            ?? throw new InvalidOperationException($"Package path '{pointerPath}' has no parent directory.");
         string expectedFileName = $"{packageId}.{version}.nupkg";
-        IOrderedEnumerable<string> candidates = Directory
-            .EnumerateFiles(directory, "*.nupkg", SearchOption.TopDirectoryOnly)
-            .OrderByDescending(c => string.Equals(Path.GetFileName(c), expectedFileName, StringComparison.OrdinalIgnoreCase));
-        foreach (string candidate in candidates)
+        IOrderedEnumerable<IFile> candidates = directory.EnumerateFiles("*.nupkg")
+            .OrderByDescending(candidate =>
+                string.Equals(candidate.Name, expectedFileName, StringComparison.OrdinalIgnoreCase));
+        foreach (IFile candidate in candidates)
         {
-            if (string.Equals(candidate, pointerPath, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(candidate.FullName, pointerFile.FullName, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            if (_packageInspector.MatchesIdentity(candidate, packageId, version))
+            if (_packageInspector.MatchesIdentity(candidate.FullName, packageId, version))
             {
-                return candidate;
+                return candidate.FullName;
             }
         }
 
         throw new FileNotFoundException(
-            $"Local RID pointer '{Path.GetFileName(pointerPath)}' requires implementation '{packageId}' {version} for RID " +
-            $"'{runtimeIdentifier}' in directory '{directory}'. No configured feed was searched.");
+            $"Local RID pointer '{pointerFile.Name}' requires implementation '{packageId}' {version} for RID " +
+            $"'{runtimeIdentifier}' in directory '{directory.FullName}'. No configured feed was searched.");
     }
 
     public async Task<TemporaryWorkloadPackageFile> DownloadAsync(ResolvedPackage package, IProgress<WorkloadInstallProgress>? progress = null, CancellationToken cancellationToken = default)
@@ -109,17 +113,17 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         progress?.Report(new WorkloadInstallProgress(
             WorkloadInstallPhase.Downloading,
             $"Downloading '{package.PackageId}' {package.Version.ToNormalizedString()}"));
-        string path = Path.Combine(Path.GetTempPath(), $"func-workload-{Guid.NewGuid():N}.nupkg");
+        IFile file = _fileSystem.TempDirectory.GetFile($"func-workload-{Guid.NewGuid():N}.nupkg");
         try
         {
             await using Stream packageStream = await _catalog.DownloadAsync(package, cancellationToken);
-            await using FileStream tempStream = File.Create(path);
+            await using Stream tempStream = file.Create(overwrite: false);
             await packageStream.CopyToAsync(tempStream, cancellationToken);
-            return new TemporaryWorkloadPackageFile(path);
+            return new TemporaryWorkloadPackageFile(file);
         }
         catch
         {
-            TryDeleteFile(path);
+            TryDeleteFile(file);
             throw;
         }
     }
@@ -167,14 +171,11 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
     private bool IncludePrerelease(bool? includePrerelease)
         => includePrerelease ?? _catalogOptions.IncludePrerelease;
 
-    private static void TryDeleteFile(string path)
+    private static void TryDeleteFile(IFile file)
     {
         try
         {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
+            file.Delete();
         }
         catch
         {

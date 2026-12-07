@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -105,7 +106,8 @@ public sealed class CliHostFactoryTests : IDisposable
         var services = new ServiceCollection();
         services.AddSingleton<InstalledProjectStackCatalog>();
 
-        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, new TestInteractionService(), token);
+        await WorkloadRegistration.RegisterWorkloadsAsync(
+            services, paths, new TestInteractionService(), new SystemFileSystem(), token);
 
         using var provider = services.BuildServiceProvider();
         var stacks = provider.GetServices<IProjectStack>().ToDictionary(s => s.Descriptor.Identifier);
@@ -404,7 +406,7 @@ public sealed class CliHostFactoryTests : IDisposable
     private async Task StageWorkloadAsync(string id, string type, StackDescriptor? stack, CancellationToken cancellationToken)
     {
         StageFixtureWorkload(id, "1.0.0", type);
-        var store = new WorkloadStore(new WorkloadPathsOptions(_home));
+        var store = new WorkloadStore(new WorkloadPathsOptions(_home), new SystemFileSystem());
         await store.SaveWorkloadAsync(new WorkloadEntry
         {
             PackageId = id,

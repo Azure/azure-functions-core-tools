@@ -118,8 +118,8 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
     {
         const string id = "Contoso.DevKit";
         var token = TestContext.Current.CancellationToken;
-        var store = new WorkloadStore(_paths);
-        var installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), store: store);
+        var store = new WorkloadStore(_paths, FileSystem);
+        var installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem), store: store);
         await installer.InstallFromPackageAsync(BuildStackPackage(id, "1.0.0", "node"), cancellationToken: token);
         byte[] registry = await File.ReadAllBytesAsync(_paths.WorkloadRegistryPath, token);
         string activeManifest = Path.Combine(_paths.GetInstallDirectory(id, "1.0.0"), "workload.json");
@@ -145,8 +145,8 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
         const string id = "Contoso.DevKit";
         const string impl = "Contoso.DevKit.win-x64";
         var token = TestContext.Current.CancellationToken;
-        var store = new WorkloadStore(_paths);
-        var installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), store: store);
+        var store = new WorkloadStore(_paths, FileSystem);
+        var installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem), store: store);
         await installer.InstallFromPackageAsync(BuildStackPackage(id, "1.0.0", "node"), cancellationToken: token);
         string physicalPackage = BuildStackPackage(impl, "2.0.0", implementationStack, rid: "win-x64");
         if (alreadyOnDisk)
@@ -172,7 +172,8 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
     {
         const string id = "Contoso.DevKit";
         var token = TestContext.Current.CancellationToken;
-        var installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), store: new WorkloadStore(_paths));
+        var installer = NewInstaller(
+            metadataReader: new WorkloadMetadataReader(FileSystem), store: new WorkloadStore(_paths, FileSystem));
         var target = ServePackage(id, BuildStackPackage(id, "2.0.0", "node"));
         var required = new WorkloadStackRequirement("NODE", "win-x64");
         var installed = await installer.InstallFromCatalogAsync(id, target.Version, null, false, true, false, requiredStack: required, cancellationToken: token);
@@ -444,7 +445,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
         _catalog.DownloadAsync(implementationResolved, Arg.Any<CancellationToken>())
             .Returns(_ => File.OpenRead(implementationPath));
 
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
         WorkloadInstallResult result = await installer.InstallFromCatalogAsync(
             "example", version: null, source: null,
             includePrerelease: false, exact: false, force: false,
@@ -477,7 +478,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
             .Returns(resolved);
         _catalog.DownloadAsync(resolved, Arg.Any<CancellationToken>())
             .Returns(_ => File.OpenRead(pointerPath));
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
 
         Func<Task> act = () => installer.InstallFromCatalogAsync(
             "example.workload", version: null, source: null,
@@ -510,7 +511,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
                 resolved.Source.Source,
                 Arg.Any<CancellationToken>())
             .Returns((ResolvedPackage?)null);
-        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(FileSystem));
 
         Func<Task> act = () => installer.InstallFromCatalogAsync(
             "example.workload", version: null, source: null,

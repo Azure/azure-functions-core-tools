@@ -386,6 +386,28 @@ public sealed class SystemFileSystemTests : IDisposable
     }
 
     [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void CreateWithUnixFileMode_AppliesModeToNewDirectoryOnly()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix file modes are not supported on Windows.");
+        }
+
+        const UnixFileMode Private = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        IDirectory existing = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "existing"));
+        existing.Create();
+        UnixFileMode existingMode = existing.UnixFileMode;
+        IDirectory directory = existing.GetDirectory(Path.Combine("parent", "child"));
+
+        directory.Create(Private);
+        existing.Create(Private);
+
+        directory.UnixFileMode.Should().Be(Private);
+        existing.UnixFileMode.Should().Be(existingMode);
+    }
+
+    [Fact]
     public void CreateTempSubDirectory_CreatesUniqueChildAndDeletesContentsOnDispose()
     {
         IDirectory parent = _fileSystem.GetDirectory(_root.FullName).GetDirectory("missing-parent");

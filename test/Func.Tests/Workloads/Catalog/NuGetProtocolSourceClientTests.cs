@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.IO;
 using Newtonsoft.Json.Linq;
 using NSubstitute;
 using NuGet.Common;
@@ -238,7 +239,7 @@ public sealed class NuGetProtocolSourceClientTests
     private static NuGetProtocolSourceClient NewClient(FindPackageByIdResource? findResource = null)
     {
         SourceRepository repo = TestRepository.Build(_source, findResource);
-        return new NuGetProtocolSourceClient(repo);
+        return new NuGetProtocolSourceClient(repo, new SystemFileSystem());
     }
 
     [Fact]

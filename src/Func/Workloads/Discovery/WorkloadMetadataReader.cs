@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Workloads.Discovery;
@@ -12,8 +13,10 @@ namespace Azure.Functions.Cli.Workloads.Discovery;
 /// <c>workload.json</c> from the package root and deserializes it through
 /// the source-generated <see cref="WorkloadJsonContext"/>.
 /// </summary>
-internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
+internal sealed class WorkloadMetadataReader(IFileSystem fileSystem) : IWorkloadMetadataReader
 {
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+
     /// <summary>
     /// Conventional file name for the per-workload manifest at the root of
     /// every workload's NuGet package.
@@ -32,14 +35,16 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
 
-        if (!Directory.Exists(packageDirectory))
+        IDirectory directory = _fileSystem.GetDirectory(packageDirectory);
+        if (!directory.Exists)
         {
             throw new DirectoryNotFoundException(
                 $"Workload package directory '{packageDirectory}' does not exist.");
         }
 
-        string metadataPath = Path.Combine(packageDirectory, MetadataFileName);
-        if (!File.Exists(metadataPath))
+        IFile metadataFile = directory.GetFile(MetadataFileName);
+        string metadataPath = metadataFile.FullName;
+        if (!metadataFile.Exists)
         {
             throw new InvalidWorkloadException(
                 $"No {MetadataFileName} found in '{packageDirectory}'.");
@@ -48,7 +53,12 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
         WorkloadMetadata? metadata;
         try
         {
-            using FileStream stream = File.OpenRead(metadataPath);
+            using Stream stream = metadataFile.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read,
+            });
             metadata = JsonSerializer.Deserialize(
                 stream,
                 WorkloadJsonContext.Default.WorkloadMetadata);

@@ -2,16 +2,21 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Workloads.Discovery;
+using Azure.Functions.Cli.IO;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;
 
 namespace Azure.Functions.Cli.Workloads.Install;
 
-internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataReader, WorkloadRidPackageSelector ridPackageSelector)
+internal sealed class WorkloadPackageInspector(
+    IWorkloadMetadataReader metadataReader,
+    WorkloadRidPackageSelector ridPackageSelector,
+    IFileSystem fileSystem)
     : IWorkloadPackageInspector
 {
     private readonly IWorkloadMetadataReader _metadataReader = metadataReader ?? throw new ArgumentNullException(nameof(metadataReader));
     private readonly WorkloadRidPackageSelector _ridPackageSelector = ridPackageSelector ?? throw new ArgumentNullException(nameof(ridPackageSelector));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<InspectedWorkloadPackage> InspectAsync(string path, CancellationToken cancellationToken = default)
     {
@@ -28,12 +33,13 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
             nuspec.GetTitle(),
             nuspec.GetDescription());
 
-        string inspectionDirectory = Path.Combine(Path.GetTempPath(), $"func-workload-inspect-{Guid.NewGuid():N}");
+        IDirectory inspectionDirectory = _fileSystem.TempDirectory.GetDirectory(
+            $"func-workload-inspect-{Guid.NewGuid():N}");
         try
         {
-            Directory.CreateDirectory(inspectionDirectory);
+            inspectionDirectory.Create();
             await ExtractMetadataAsync(reader, inspectionDirectory, cancellationToken);
-            WorkloadMetadata metadata = _metadataReader.Read(inspectionDirectory);
+            WorkloadMetadata metadata = _metadataReader.Read(inspectionDirectory.FullName);
             IReadOnlyList<string> files = [.. await reader.GetFilesAsync(cancellationToken)];
             WorkloadPackageRole role = ValidatePackage(identity, metadata, files);
             return new InspectedWorkloadPackage(path, identity, metadata, role);
@@ -163,9 +169,14 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
         }
     }
 
-    private static PackageArchiveReader OpenPackage(string path)
+    private PackageArchiveReader OpenPackage(string path)
     {
-        FileStream stream = File.OpenRead(path);
+        Stream stream = _fileSystem.GetFile(path).Open(new FileStreamOptions
+        {
+            Mode = FileMode.Open,
+            Access = FileAccess.Read,
+            Share = FileShare.Read,
+        });
         try
         {
             return new PackageArchiveReader(stream);
@@ -182,10 +193,16 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
         }
     }
 
-    private static Task ExtractMetadataAsync(PackageArchiveReader reader, string destination, CancellationToken cancellationToken)
+    private Task ExtractMetadataAsync(
+        PackageArchiveReader reader,
+        IDirectory destination,
+        CancellationToken cancellationToken)
         => ExtractPackageFilesAsync(reader, destination, IsMetadataFile, cancellationToken);
 
-    private static async Task ExtractPackageFilesAsync(PackageArchiveReader reader, string destination, Func<string, bool> include,
+    private async Task ExtractPackageFilesAsync(
+        PackageArchiveReader reader,
+        IDirectory destination,
+        Func<string, bool> include,
         CancellationToken cancellationToken)
     {
         foreach (string packageFile in await reader.GetFilesAsync(cancellationToken))
@@ -196,10 +213,10 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
                 continue;
             }
 
-            string targetPath = Path.Combine(destination, packageFile.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+            IFile target = destination.GetFile(packageFile);
+            target.Directory?.Create();
             using Stream entryStream = await reader.GetStreamAsync(packageFile, cancellationToken);
-            using FileStream output = File.Create(targetPath);
+            using Stream output = target.Create();
             await entryStream.CopyToAsync(output, cancellationToken);
         }
     }
@@ -210,14 +227,11 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
     private static bool IsPayloadFile(string packageFile)
         => packageFile.StartsWith("tools/", StringComparison.OrdinalIgnoreCase);
 
-    private static void TryDeleteDirectory(string path)
+    private static void TryDeleteDirectory(IDirectory directory)
     {
         try
         {
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, recursive: true);
-            }
+            directory.Delete(recursive: true);
         }
         catch
         {

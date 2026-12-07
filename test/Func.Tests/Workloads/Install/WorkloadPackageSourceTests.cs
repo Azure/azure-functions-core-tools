@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NuGet.Configuration;
@@ -238,7 +239,10 @@ public sealed class WorkloadPackageSourceTests : IDisposable
     }
 
     private WorkloadPackageSource NewSource(bool includePrerelease = false)
-        => new(_catalog, _packageInspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }));
+        => new(
+            _catalog, _packageInspector,
+            Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }),
+            new SystemFileSystem());
 
     private static ResolvedPackage Package(string packageId, string version)
         => new(packageId, NuGetVersion.Parse(version), new PackageSource("https://example.test/v3/index.json"));

@@ -3,13 +3,19 @@
 
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Discovery;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Storage;
 using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Workloads.Install;
 
-internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IWorkloadPackageInspector packageInspector,
-    WorkloadRidPackageSelector ridPackageSelector, IWorkloadDeploymentService deploymentService, IWorkloadPackageTrust packageTrust) : IWorkloadInstaller
+internal sealed class WorkloadInstaller(
+    IWorkloadPackageSource packageSource,
+    IWorkloadPackageInspector packageInspector,
+    WorkloadRidPackageSelector ridPackageSelector,
+    IWorkloadDeploymentService deploymentService,
+    IWorkloadPackageTrust packageTrust,
+    IFileSystem fileSystem) : IWorkloadInstaller
 {
     private readonly IWorkloadPackageSource _packageSource =
         packageSource ?? throw new ArgumentNullException(nameof(packageSource));
@@ -21,18 +27,20 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         deploymentService ?? throw new ArgumentNullException(nameof(deploymentService));
     private readonly IWorkloadPackageTrust _packageTrust =
         packageTrust ?? throw new ArgumentNullException(nameof(packageTrust));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<WorkloadInstallResult> InstallFromPackageAsync(string nupkgPath, bool force = false,
         IProgress<WorkloadInstallProgress>? progress = null, bool allowUntrusted = false, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(nupkgPath);
 
-        if (!File.Exists(nupkgPath))
+        IFile packageFile = _fileSystem.GetFile(nupkgPath);
+        if (!packageFile.Exists)
         {
             throw new FileNotFoundException($"Package file '{nupkgPath}' does not exist.", nupkgPath);
         }
 
-        string fullPath = Path.GetFullPath(nupkgPath);
+        string fullPath = packageFile.FullName;
         using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(fullPath, allowUntrusted, cancellationToken);
         InspectedWorkloadPackage package = await _packageInspector.InspectAsync(snapshot.Path, cancellationToken);
 

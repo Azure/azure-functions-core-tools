@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
 
@@ -19,7 +20,7 @@ public class WorkloadManifestSchemaTests : IDisposable
     {
         _tempHome = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         var paths = new WorkloadPathsOptions(_tempHome);
-        _store = new WorkloadStore(paths);
+        _store = new WorkloadStore(paths, new SystemFileSystem());
         _registryPath = paths.WorkloadRegistryPath;
     }
 

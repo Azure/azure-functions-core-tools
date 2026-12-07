@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -35,9 +36,11 @@ internal static class HostApplicationBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
 
         IInteractionService interaction = ResolveSingletonInstance<IInteractionService>(builder);
+        IFileSystem fileSystem = ResolveSingletonInstance<IFileSystem>(builder);
         WorkloadPathsOptions paths = TryResolveSingletonInstance<WorkloadPathsOptions>(builder)
             ?? new WorkloadPathsOptions();
-        return WorkloadRegistration.RegisterWorkloadsAsync(builder.Services, paths, interaction, cancellationToken);
+        return WorkloadRegistration.RegisterWorkloadsAsync(
+            builder.Services, paths, interaction, fileSystem, cancellationToken);
     }
 
     /// <summary>

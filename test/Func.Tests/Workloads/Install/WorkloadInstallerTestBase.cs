@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
+using Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NuGet.Frameworks;
@@ -24,6 +25,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
     private readonly IWorkloadCatalog _catalog = Substitute.For<IWorkloadCatalog>();
     private readonly IWorkloadRuntimeIdentifierProvider _runtimeIdentifierProvider =
         Substitute.For<IWorkloadRuntimeIdentifierProvider>();
+    private readonly IFileSystem _fileSystem = new SystemFileSystem();
     private readonly IWorkloadPaths _paths;
 
     protected WorkloadInstallerTestBase()
@@ -74,6 +76,8 @@ public abstract class WorkloadInstallerTestBase : IDisposable
 
     private protected IWorkloadPaths Paths => _paths;
 
+    private protected IFileSystem FileSystem => _fileSystem;
+
     private protected WorkloadEntry ExistingEntry(string id, string version) => new()
     {
         PackageId = id,
@@ -93,18 +97,22 @@ public abstract class WorkloadInstallerTestBase : IDisposable
     {
         IWorkloadMetadataReader reader = metadataReader ?? _metadataReader;
         WorkloadRidPackageSelector selector = new(_runtimeIdentifierProvider);
-        WorkloadPackageInspector inspector = new(reader, selector);
+        WorkloadPackageInspector inspector = new(reader, selector, _fileSystem);
         WorkloadPackageSource packageSource =
-            new(_catalog, inspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }));
-        WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader);
+            new(
+                _catalog, inspector,
+                Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }),
+                _fileSystem);
+        WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader, _fileSystem);
         IWorkloadPackageTrust trust = packageTrust ?? Substitute.For<IWorkloadPackageTrust>();
         if (packageTrust is null)
         {
             trust.AcquireAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-                .Returns(call => new WorkloadPackageTrust().AcquireAsync(call.Arg<string>(), true, call.Arg<CancellationToken>()));
+                .Returns(call => new WorkloadPackageTrust(_fileSystem).AcquireAsync(
+                    call.Arg<string>(), true, call.Arg<CancellationToken>()));
         }
 
-        return new WorkloadInstaller(packageSource, inspector, selector, deploymentService, trust);
+        return new WorkloadInstaller(packageSource, inspector, selector, deploymentService, trust, _fileSystem);
     }
 
     private protected string BuildNupkg(string? tags = null, bool includeFuncCliWorkloadType = true, string version = "1.0.0",

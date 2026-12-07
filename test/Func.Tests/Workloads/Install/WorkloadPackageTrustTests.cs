@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Security.Cryptography.Pkcs;
 using System.Security.Cryptography.X509Certificates;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -29,7 +30,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
     {
         string package = BuildNupkg(id: id);
         MetadataReader.ClearReceivedCalls();
-        WorkloadInstaller installer = NewInstaller(packageTrust: new WorkloadPackageTrust());
+        WorkloadInstaller installer = NewInstaller(packageTrust: new WorkloadPackageTrust(FileSystem));
 
         Func<Task> act = () => installer.InstallFromPackageAsync(package);
 
@@ -42,7 +43,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
     [Fact]
     public async Task Bypass_AllowsUnsignedUnofficialPackageButStillValidatesFormat()
     {
-        WorkloadInstaller installer = NewInstaller(packageTrust: new WorkloadPackageTrust());
+        WorkloadInstaller installer = NewInstaller(packageTrust: new WorkloadPackageTrust(FileSystem));
         string valid = BuildNupkg();
         string invalid = BuildNupkg(includeFuncCliWorkloadType: false);
 
@@ -60,7 +61,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
     {
         string source = BuildNupkg();
         byte[] original = await File.ReadAllBytesAsync(source, TestContext.Current.CancellationToken);
-        WorkloadPackageTrust trust = new();
+        WorkloadPackageTrust trust = new(FileSystem);
         string snapshotPath;
         using (WorkloadPackageSnapshot snapshot = await trust.AcquireAsync(source, true, TestContextToken()))
         {
@@ -99,7 +100,8 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         string source = BuildNupkg();
         Func<Task> act = async () =>
         {
-            using var snapshot = await new WorkloadPackageTrust().AcquireAsync(source, false, cancellation.Token);
+            using var snapshot = await new WorkloadPackageTrust(FileSystem)
+                .AcquireAsync(source, false, cancellation.Token);
         };
 
         await act.Should().ThrowAsync<OperationCanceledException>();
@@ -145,7 +147,8 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         string signed = await SignAsync(BuildNupkg(id: OfficialId), root, author);
         Func<Task> act = async () =>
         {
-            using var snapshot = await new WorkloadPackageTrust().AcquireAsync(signed, false, TestContextToken());
+            using var snapshot = await new WorkloadPackageTrust(FileSystem)
+                .AcquireAsync(signed, false, TestContextToken());
         };
 
         await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*not trusted*");
@@ -186,7 +189,8 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
 
         Func<Task> act = async () =>
         {
-            using var snapshot = await new WorkloadPackageTrust().AcquireAsync(signed, true, TestContextToken());
+            using var snapshot = await new WorkloadPackageTrust(FileSystem)
+                .AcquireAsync(signed, true, TestContextToken());
         };
 
         await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*integrity*");
@@ -263,7 +267,8 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         }
 
         Store.ClearReceivedCalls();
-        WorkloadInstaller installer = NewInstaller(metadataReader: pointer ? new WorkloadMetadataReader() : null,
+        WorkloadInstaller installer = NewInstaller(
+            metadataReader: pointer ? new WorkloadMetadataReader(FileSystem) : null,
             packageTrust: new TestRootTrust(root));
         Func<Task> act = route switch
         {
@@ -334,7 +339,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         var resolved = NewResolved(current.PackageId, current.PackageVersion);
         Catalog.ResolveLatestVersionAsync(current.PackageId, Arg.Any<bool?>(), null, true, null,
             Arg.Any<CancellationToken>()).Returns(resolved);
-        WorkloadInstaller installer = NewInstaller(packageTrust: new WorkloadPackageTrust());
+        WorkloadInstaller installer = NewInstaller(packageTrust: new WorkloadPackageTrust(FileSystem));
 
         var result = await installer.InstallFromCatalogAsync(
             current.PackageId, null, null, false, true, false,
@@ -364,7 +369,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         };
         await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary NuGet author signature*");
 
-        using WorkloadPackageSnapshot bypassed = await new WorkloadPackageTrust().AcquireAsync(
+        using WorkloadPackageSnapshot bypassed = await new WorkloadPackageTrust(FileSystem).AcquireAsync(
             signed, allowUntrusted: true, cancellationToken: CancellationToken.None);
         File.Exists(bypassed.Path).Should().BeTrue();
     }
@@ -393,7 +398,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
     [Fact]
     public void VerificationSettings_RequireOnlineCertificateStatus()
     {
-        SignedPackageVerifierSettings settings = new WorkloadPackageTrust().CreateVerifierSettings();
+        SignedPackageVerifierSettings settings = new WorkloadPackageTrust(FileSystem).CreateVerifierSettings();
 
         settings.AllowUntrusted.Should().BeFalse();
         settings.AllowUnknownRevocation.Should().BeFalse();
@@ -408,7 +413,8 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
     {
         Func<Task> act = async () =>
         {
-            using var snapshot = await new WorkloadPackageTrust().AcquireAsync(Root, false, CancellationToken.None);
+            using var snapshot = await new WorkloadPackageTrust(FileSystem)
+                .AcquireAsync(Root, false, CancellationToken.None);
         };
 
         var exception = await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*Unable to read or stage*");
@@ -534,7 +540,10 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         return signed;
     }
 
-    private sealed class TestRootTrust(X509Certificate2 root, Action? onLoad = null, string? trustedPublisherFingerprint = null) : WorkloadPackageTrust
+    private sealed class TestRootTrust(
+        X509Certificate2 root,
+        Action? onLoad = null,
+        string? trustedPublisherFingerprint = null) : WorkloadPackageTrust(new SystemFileSystem())
     {
         protected override PackageSignatureVerifier CreateVerifier(PrimarySignature signature)
         {

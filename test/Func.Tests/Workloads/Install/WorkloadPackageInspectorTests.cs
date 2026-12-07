@@ -4,6 +4,7 @@
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
+using Azure.Functions.Cli.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Workloads.Install;
@@ -18,7 +19,8 @@ public sealed class WorkloadPackageInspectorTests : IDisposable
         IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider = Substitute.For<IWorkloadRuntimeIdentifierProvider>();
         runtimeIdentifierProvider.Current.Returns("win-x64");
         WorkloadRidPackageSelector selector = new(runtimeIdentifierProvider);
-        _inspector = new WorkloadPackageInspector(Substitute.For<IWorkloadMetadataReader>(), selector);
+        _inspector = new WorkloadPackageInspector(
+            Substitute.For<IWorkloadMetadataReader>(), selector, new SystemFileSystem());
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);

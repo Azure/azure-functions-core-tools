@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
@@ -19,7 +20,7 @@ public class WorkloadStoreTests : IDisposable
     {
         _tempHome = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         _paths = new WorkloadPathsOptions(_tempHome);
-        _store = new WorkloadStore(_paths);
+        _store = new WorkloadStore(_paths, new SystemFileSystem());
     }
 
     public void Dispose()
@@ -72,7 +73,7 @@ public class WorkloadStoreTests : IDisposable
         paths.WorkloadRegistryPath.Returns(_paths.WorkloadRegistryPath);
         paths.GetInstallDirectory(Arg.Any<string>(), Arg.Any<string>())
             .Returns(call => Path.Combine(_tempHome, "current-home", call.ArgAt<string>(0), call.ArgAt<string>(1)));
-        WorkloadStore store = new(paths);
+        WorkloadStore store = new(paths, new SystemFileSystem());
 
         IReadOnlyList<WorkloadEntry> entries = await store.GetWorkloadsAsync(TestContext.Current.CancellationToken);
 
@@ -676,13 +677,15 @@ public class WorkloadStoreTests : IDisposable
             InstallRefCount = 1,
         };
 
-    private sealed class ThrowingSerializeStore(IWorkloadPaths paths) : WorkloadStore(paths)
+    private sealed class ThrowingSerializeStore(IWorkloadPaths paths)
+        : WorkloadStore(paths, new SystemFileSystem())
     {
         internal override Task SerializeAsync(Stream stream, WorkloadRegistry registry, CancellationToken cancellationToken)
             => throw new InvalidOperationException("boom");
     }
 
-    private sealed class CountingSerializeStore(IWorkloadPaths paths) : WorkloadStore(paths)
+    private sealed class CountingSerializeStore(IWorkloadPaths paths)
+        : WorkloadStore(paths, new SystemFileSystem())
     {
         public int SerializeCount { get; private set; }
 
