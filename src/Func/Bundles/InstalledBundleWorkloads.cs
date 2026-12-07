@@ -33,7 +33,7 @@ internal sealed class InstalledBundleWorkloads(IWorkloadStore store, IWorkloadUs
                     continue;
                 }
 
-                if (!string.IsNullOrWhiteSpace(entry.PackageRoot) && !await _usageLeases.AcquireAsync(entry.PackageRoot, cancellationToken))
+                if (!string.IsNullOrWhiteSpace(entry.PackageRoot) && !await TryLeaseAsync(entry.PackageRoot, cancellationToken))
                 {
                     allLeased = false;
                     continue;
@@ -47,6 +47,19 @@ internal sealed class InstalledBundleWorkloads(IWorkloadStore store, IWorkloadUs
             {
                 return result;
             }
+        }
+    }
+
+    // A directory another process is retiring is treated like a replaced one, so the registry is read again.
+    private async Task<bool> TryLeaseAsync(string installDirectory, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _usageLeases.AcquireAsync(installDirectory, cancellationToken);
+        }
+        catch (WorkloadBusyException)
+        {
+            return false;
         }
     }
 }

@@ -122,7 +122,7 @@ public class WorkloadStoreTests : IDisposable
     [Fact]
     public async Task SaveWorkloadAsync_PersistsInstallDirectoryAndResolvesPackageRootFromIt()
     {
-        string installDirectory = "1.0.0_" + Guid.NewGuid().ToString("N");
+        string installDirectory = WorkloadInstallDirectory.CreateUniqueName("1.0.0");
         WorkloadEntry entry = new()
         {
             PackageId = "pkg",
@@ -144,10 +144,10 @@ public class WorkloadStoreTests : IDisposable
     [Theory]
     [InlineData("../escaped")]
     [InlineData(@"..\escaped")]
-    [InlineData("2.0.0_0123456789abcdef0123456789abcdef")]
-    [InlineData("1.0.0_0123456789ABCDEF0123456789ABCDEF")]
+    [InlineData("2.0.0_0123abcd")]
+    [InlineData("1.0.0_0123ABCD")]
     [InlineData("1.0.0_0123456789abcdef")]
-    [InlineData("1.0.0_0123456789abcdef0123456789abcdef/..")]
+    [InlineData("1.0.0_0123abcd/..")]
     [InlineData(".staging-0123456789abcdef0123456789abcdef")]
     [InlineData("")]
     public async Task GetWorkloadsAsync_InvalidInstallDirectory_UsesVersionDirectory(string installDirectory)

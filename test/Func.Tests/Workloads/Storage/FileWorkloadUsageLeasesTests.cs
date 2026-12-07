@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
 using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Tests.Workloads.Storage;
@@ -43,7 +44,7 @@ public sealed class FileWorkloadUsageLeasesTests : IDisposable
     [Fact]
     public void TryRetire_UniqueDirectory_DeletesLeaseFile()
     {
-        string unique = Directory.CreateDirectory(Path.Combine(_packageDirectory, "1.0.0_" + Guid.NewGuid().ToString("N"))).FullName;
+        string unique = Directory.CreateDirectory(Path.Combine(_packageDirectory, WorkloadInstallDirectory.CreateUniqueName("1.0.0"))).FullName;
         using FileWorkloadUsageLeases leases = new();
         leases.EnableLeases(unique);
 
@@ -77,6 +78,40 @@ public sealed class FileWorkloadUsageLeasesTests : IDisposable
         Func<Task> act = () => reader.AcquireAsync(_install, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowExactlyAsync<WorkloadBusyException>();
+    }
+
+    [Fact]
+    public async Task TryRetire_LeaseHeldByAnotherProcess_KeepsDirectoryUntilItExits()
+    {
+        string? flock = OperatingSystem.IsWindows() ? null : new[] { "/usr/bin/flock", "/bin/flock" }.FirstOrDefault(File.Exists);
+        Assert.SkipUnless(OperatingSystem.IsWindows() || flock is not null, "Needs PowerShell on Windows or the flock utility on Unix to hold a lease from another process.");
+        using FileWorkloadUsageLeases retiring = new();
+        retiring.EnableLeases(_install);
+        string leasePath = FileWorkloadUsageLeases.GetLeasePath(_install);
+
+        // The child opens the lease file with the same shared read access the CLI uses, then waits for stdin to close.
+        ProcessStartInfo startInfo = OperatingSystem.IsWindows()
+            ? new("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+                $"$s = [IO.File]::Open('{leasePath}', 'Open', 'Read', 'ReadWrite'); [Console]::Out.WriteLine('held'); [Console]::Out.Flush(); [void][Console]::In.ReadLine()"])
+            : new(flock!, ["-s", leasePath, "-c", "echo held; read line"]);
+        startInfo.RedirectStandardInput = true;
+        startInfo.RedirectStandardOutput = true;
+        using Process holder = Process.Start(startInfo)!;
+        try
+        {
+            (await holder.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken).AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).Should().Be("held");
+
+            retiring.TryRetire(_install, _trash).Should().BeFalse();
+            Directory.Exists(_install).Should().BeTrue();
+        }
+        finally
+        {
+            holder.StandardInput.Close();
+            await holder.WaitForExitAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        }
+
+        retiring.TryRetire(_install, _trash).Should().BeTrue();
     }
 
     [Fact]
@@ -132,7 +167,7 @@ public sealed class FileWorkloadUsageLeasesTests : IDisposable
     {
         using FileWorkloadUsageLeases leases = new();
         leases.EnableLeases(_install);
-        string staleUnique = FileWorkloadUsageLeases.GetLeasePath(Path.Combine(_packageDirectory, "0.9.0_" + Guid.NewGuid().ToString("N")));
+        string staleUnique = FileWorkloadUsageLeases.GetLeasePath(Path.Combine(_packageDirectory, WorkloadInstallDirectory.CreateUniqueName("0.9.0")));
         string staleVersion = FileWorkloadUsageLeases.GetLeasePath(Path.Combine(_packageDirectory, "0.9.0"));
         File.WriteAllText(staleUnique, string.Empty);
         File.WriteAllText(staleVersion, string.Empty);

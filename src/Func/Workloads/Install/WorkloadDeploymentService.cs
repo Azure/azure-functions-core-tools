@@ -394,10 +394,17 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         HashSet<string> referenced = new(cleanup.KeptPaths, StringComparer.OrdinalIgnoreCase);
         referenced.UnionWith(installed.Where(entry => !string.IsNullOrEmpty(entry.PackageRoot)).Select(entry => Path.GetFullPath(entry.PackageRoot)));
 
+        // An entry whose directory is missing may have lost installDirectory to an older CLI's registry write. Its unique
+        // directories are kept so the payload survives until a reinstall repairs the entry.
+        HashSet<string> unresolvedVersionPaths = new(
+            referenced.Where(path => !Directory.Exists(path)), StringComparer.OrdinalIgnoreCase);
+
         HashSet<string> candidates = new(cleanup.RetiredPaths, StringComparer.OrdinalIgnoreCase);
         foreach (string packageDirectory in cleanup.PackageDirectories)
         {
-            candidates.UnionWith(EnumerateDirectoriesOrEmpty(packageDirectory, "*").Where(IsOwnedLeftover).Select(Path.GetFullPath));
+            candidates.UnionWith(EnumerateDirectoriesOrEmpty(packageDirectory, "*")
+                .Where(directory => IsOwnedLeftover(directory) && !unresolvedVersionPaths.Contains(GetVersionPath(directory)))
+                .Select(Path.GetFullPath));
         }
 
         foreach (string directory in candidates.Where(candidate => !referenced.Contains(candidate)))
@@ -451,6 +458,14 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
 
         return WorkloadInstallDirectory.IsUniqueInstallDirectoryName(name) || File.Exists(GetRetireMarkerPath(directory));
+    }
+
+    // The plain version directory a unique install directory belongs to; other names map to themselves.
+    private static string GetVersionPath(string directory)
+    {
+        string name = Path.GetFileName(directory);
+        int separator = name.IndexOf('_', StringComparison.Ordinal);
+        return Path.GetFullPath(separator < 0 ? directory : Path.Combine(Path.GetDirectoryName(directory)!, name[..separator]));
     }
 
     private static string GetRetireMarkerPath(string installDirectory)
@@ -517,10 +532,19 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             && string.Equals(Path.GetFullPath(entry.PackageRoot), Path.GetFullPath(versionPath), StringComparison.OrdinalIgnoreCase));
         string installPath = versionReferenced
             || !_usageLeases.TryRetire(versionPath, Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateTrashName()))
-            ? Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateUniqueName(version))
+            ? CreateUnusedPath(packageDirectory, () => WorkloadInstallDirectory.CreateUniqueName(version))
             : versionPath;
 
-        MoveDirectory(stagingPath, installPath);
+        try
+        {
+            MoveDirectory(stagingPath, installPath);
+        }
+        catch
+        {
+            // A move that fell back to copying may have left a partial, unregistered directory.
+            TryDeleteDirectory(installPath);
+            throw;
+        }
         if (string.Equals(installPath, versionPath, StringComparison.Ordinal))
         {
             TryDeleteFile(GetRetireMarkerPath(versionPath));
@@ -535,7 +559,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         IProgress<WorkloadInstallProgress>? progress, CancellationToken cancellationToken)
     {
         string packageId = package.Identity.PackageId;
-        string stagingPath = Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateStagingName());
+        string stagingPath = CreateUnusedPath(packageDirectory, WorkloadInstallDirectory.CreateStagingName);
         try
         {
             progress?.Report(new WorkloadInstallProgress(
@@ -556,6 +580,20 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         {
             TryDeleteDirectory(stagingPath);
             throw;
+        }
+    }
+
+    // Generated names are short, so check they aren't in use. Skipping names that still have a lease file also keeps a
+    // unique name from ever being reused.
+    private static string CreateUnusedPath(string packageDirectory, Func<string> createName)
+    {
+        while (true)
+        {
+            string path = Path.Combine(packageDirectory, createName());
+            if (!Directory.Exists(path) && !File.Exists(FileWorkloadUsageLeases.GetLeasePath(path)))
+            {
+                return path;
+            }
         }
     }
 

@@ -85,6 +85,24 @@ public class InstalledBundleWorkloadsTests
         await leases.Received(1).AcquireAsync(replacement.PackageRoot, Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task BundleBeingRetiredByAnotherProcess_RereadsInsteadOfFailing()
+    {
+        IWorkloadStore store = Substitute.For<IWorkloadStore>();
+        WorkloadEntry original = Bundle("/home/workloads/bundles/4.35.0");
+        WorkloadEntry replacement = Bundle("/home/workloads/bundles/4.35.0_0123abcd");
+        store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([original], [replacement]);
+        IWorkloadUsageLeases leases = Substitute.For<IWorkloadUsageLeases>();
+        leases.AcquireAsync(original.PackageRoot, Arg.Any<CancellationToken>())
+            .Returns<Task<bool>>(_ => throw new WorkloadBusyException("busy"));
+        leases.AcquireAsync(replacement.PackageRoot, Arg.Any<CancellationToken>()).Returns(true);
+
+        IReadOnlyList<InstalledBundleWorkload> result = await new InstalledBundleWorkloads(store, leases).ListInstalledAsync(
+            TestContext.Current.CancellationToken);
+
+        result.Should().ContainSingle().Which.InstallDirectory.Should().Be(replacement.PackageRoot);
+    }
+
     private static WorkloadEntry Bundle(string packageRoot) => new()
     {
         PackageId = IInstalledBundleWorkloads.BundleWorkloadPackageId,
