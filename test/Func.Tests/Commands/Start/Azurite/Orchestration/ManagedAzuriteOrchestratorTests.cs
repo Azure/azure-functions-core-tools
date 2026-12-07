@@ -117,15 +117,20 @@ public class ManagedAzuriteOrchestratorTests
 
         ManagedAzuriteResult.Disabled skipped = result.Should().BeOfType<ManagedAzuriteResult.Disabled>().Subject;
         skipped.Reason.Should().ContainAll(
-            "AzureWebJobsStorage", "local.settings.json", "Timer", "Blob", "Queue", "--no-azurite", "file secrets",
-            "identity-based settings may still be configured");
+            "AzureWebJobsStorage is not set.", "local.settings.json", "Timer", "Blob", "Queue", "UseDevelopmentStorage=true");
+        skipped.Reason.Should().NotContain("identity-based").And.NotContain("file secrets");
         if (disabled)
         {
             skipped.Reason.Should().StartWith("--no-azurite was specified. ");
+            skipped.Reason.Should().Contain("--no-azurite only stops the CLI from starting Azurite.");
             _logger.ReceivedCalls().Should().ContainSingle(call =>
                 call.GetMethodInfo().Name == nameof(ILogger.Log)
                 && Equals(call.GetArguments()[0], LogLevel.Information)
                 && Convert.ToString(call.GetArguments()[2]) == "Managed Azurite disabled via --no-azurite.");
+        }
+        else
+        {
+            skipped.Reason.Should().NotContain("--no-azurite");
         }
 
         _classifier.DidNotReceive().Classify(Arg.Any<string?>());

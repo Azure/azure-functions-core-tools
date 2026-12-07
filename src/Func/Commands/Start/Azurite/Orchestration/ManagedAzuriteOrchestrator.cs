@@ -51,17 +51,18 @@ internal sealed class ManagedAzuriteOrchestrator : IManagedAzuriteOrchestrator
         ArgumentNullException.ThrowIfNull(request);
 
         string? storageGuidance = string.IsNullOrWhiteSpace(request.StorageConnectionString) && !request.HasIdentityBasedStorageSettings
-            ? "No AzureWebJobsStorage connection string is set; identity-based settings may still be configured. "
-                + "Timer, Blob and Queue triggers need reachable storage. Configure AzureWebJobsStorage in local.settings.json "
-                + "or the environment for Azurite or Azure Storage. --no-azurite only disables automatic Azurite startup; "
-                + "file secrets do not remove storage requirements for triggers."
+            ? "AzureWebJobsStorage is not set. Timer, Blob and Queue triggers need storage. "
+                + "Set AzureWebJobsStorage in local.settings.json or the environment "
+                + "(for example, UseDevelopmentStorage=true to use Azurite)."
             : null;
 
         if (request.Disabled)
         {
             _logger.LogInformation("Managed Azurite disabled via --no-azurite.");
-            return new ManagedAzuriteResult.Disabled(
-                storageGuidance is null ? "--no-azurite was specified." : $"--no-azurite was specified. {storageGuidance}");
+            string reason = storageGuidance is null
+                ? "--no-azurite was specified."
+                : $"--no-azurite was specified. {storageGuidance} --no-azurite only stops the CLI from starting Azurite.";
+            return new ManagedAzuriteResult.Disabled(reason);
         }
 
         if (storageGuidance is not null)
