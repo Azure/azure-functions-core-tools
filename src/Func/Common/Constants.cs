@@ -63,9 +63,9 @@ internal static class Constants
     public const string ProfilesCdnBaseUrlEnvironmentVariable = "FUNC_CLI_PROFILES_CDN_BASE_URL";
 
     /// <summary>
-    /// The telemetry instrumentation key, injected at build time via Telemetry.props.
+    /// The telemetry connection string, injected at build time via Telemetry.props.
     /// </summary>
-    public static readonly string TelemetryInstrumentationKey =
-        typeof(Constants).Assembly.GetCustomAttribute<TelemetryInstrumentationKeyAttribute>()?.Value
-        ?? Telemetry.TelemetryConfiguration.EmptyInstrumentationKey;
+    public static readonly string TelemetryConnectionString =
+        typeof(Constants).Assembly.GetCustomAttribute<TelemetryConnectionStringAttribute>()?.Value
+        ?? Telemetry.TelemetryConfiguration.EmptyConnectionString;
 }

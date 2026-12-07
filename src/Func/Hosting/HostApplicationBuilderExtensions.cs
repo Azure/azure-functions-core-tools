@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -37,7 +38,8 @@ internal static class HostApplicationBuilderExtensions
         IInteractionService interaction = ResolveSingletonInstance<IInteractionService>(builder);
         WorkloadPathsOptions paths = TryResolveSingletonInstance<WorkloadPathsOptions>(builder)
             ?? new WorkloadPathsOptions();
-        return WorkloadRegistration.RegisterWorkloadsAsync(builder.Services, paths, interaction, cancellationToken);
+        WorkloadBootTelemetry telemetry = ResolveSingletonInstance<WorkloadBootTelemetry>(builder);
+        return WorkloadRegistration.RegisterWorkloadsAsync(builder.Services, paths, interaction, cancellationToken, telemetry);
     }
 
     /// <summary>

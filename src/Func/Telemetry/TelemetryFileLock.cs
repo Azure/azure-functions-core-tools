@@ -18,6 +18,15 @@ internal sealed class TelemetryFileLock : ITelemetryFileLock
         if (!string.IsNullOrEmpty(directory))
         {
             Directory.CreateDirectory(directory);
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+            {
+                return null;
+            }
+
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
         }
 
         try

@@ -8,19 +8,37 @@ namespace Azure.Functions.Cli.Tests.Telemetry;
 
 public class TelemetryTests
 {
-    private const string InstrumentationKey = "11111111-1111-1111-1111-111111111111";
-    private const string ExpectedConnectionString = "InstrumentationKey=11111111-1111-1111-1111-111111111111";
+    private const string ConnectionString =
+        "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://west.example/";
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("00000000-0000-0000-0000-000000000000")]
-    public void TryGetConnectionString_UnconfiguredKey_ReturnsFalse(string? key)
+    [InlineData(TelemetryConfiguration.EmptyConnectionString)]
+    public void TryGetConnectionString_UnconfiguredValue_ReturnsFalse(string? configuredValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(key, null, null, out var connectionString);
+        bool result = CliTelemetry.TryGetConnectionString(configuredValue, null, null, out var connectionString);
 
         result.Should().BeFalse();
         connectionString.Should().BeNull();
+    }
+
+    public class WorkloadBootTelemetryTests
+    {
+        [Fact]
+        public void Record_CompletedWorkloadRegistration_StoresHandoffValues()
+        {
+            DateTimeOffset startedAt = DateTimeOffset.UtcNow;
+            WorkloadBootTelemetry telemetry = new();
+
+            telemetry.Record(startedAt, durationMilliseconds: 42, workloadCount: 3, errorType: "failure");
+
+            telemetry.HasValue.Should().BeTrue();
+            telemetry.StartTimeUtc.Should().Be(startedAt);
+            telemetry.DurationMilliseconds.Should().Be(42);
+            telemetry.WorkloadCount.Should().Be(3);
+            telemetry.ErrorType.Should().Be("failure");
+        }
     }
 
     [Theory]
@@ -30,10 +48,10 @@ public class TelemetryTests
     [InlineData("", "")]
     public void TryGetConnectionString_OptOutUnsetOrEmpty_ReturnsConnectionString(string? optOutValue, string? legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, out var connectionString);
 
         result.Should().BeTrue();
-        connectionString.Should().Be(ExpectedConnectionString);
+        connectionString.Should().Be(ConnectionString);
     }
 
     [Theory]
@@ -56,19 +74,19 @@ public class TelemetryTests
     [InlineData("false", "off")]
     public void TryGetConnectionString_OptOutFalseSentinels_ReturnsConnectionString(string? optOutValue, string? legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, out var connectionString);
 
         result.Should().BeTrue();
-        connectionString.Should().Be(ExpectedConnectionString);
+        connectionString.Should().Be(ConnectionString);
     }
 
     [Fact]
     public void TryGetConnectionString_TabAndNewlinePaddedFalseSentinels_ReturnsConnectionString()
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, "\tFALSE\n", "\r\nOff\t", out var connectionString);
+        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, "\tFALSE\n", "\r\nOff\t", out var connectionString);
 
         result.Should().BeTrue();
-        connectionString.Should().Be(ExpectedConnectionString);
+        connectionString.Should().Be(ConnectionString);
     }
 
     [Theory]
@@ -86,7 +104,7 @@ public class TelemetryTests
     [InlineData(null, " ")]
     public void TryGetConnectionString_OptOutTruthyValues_ReturnsFalse(string? optOutValue, string? legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, out var connectionString);
 
         result.Should().BeFalse();
         connectionString.Should().BeNull();
@@ -98,27 +116,10 @@ public class TelemetryTests
     [InlineData("true", "true")]
     public void TryGetConnectionString_EitherVariableOptsOut_ReturnsFalse(string optOutValue, string legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, out var connectionString);
 
         result.Should().BeFalse();
         connectionString.Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData(null, null, null, false)]
-    [InlineData("", "", "", false)]
-    [InlineData("role", null, null, true)]
-    [InlineData(null, "instance", null, true)]
-    [InlineData(null, null, "version", true)]
-    public void HasApplicationIdentity_ReturnsExpectedResult(
-        string? cloudRoleName,
-        string? cloudRoleInstance,
-        string? componentVersion,
-        bool expected)
-    {
-        bool result = TelemetryConfiguration.HasApplicationIdentity(cloudRoleName, cloudRoleInstance, componentVersion);
-
-        result.Should().Be(expected);
     }
 
     [Fact]
@@ -189,8 +190,8 @@ public class TelemetryTests
         activity.Fail(ex);
 
         activity.Status.Should().Be(ActivityStatusCode.Error);
-        activity.StatusDescription.Should().BeNull();
-        activity.Events.Should().BeEmpty();
+        activity.StatusDescription.Should().Be("boom");
+        activity.Events.Should().ContainSingle();
     }
 
     [Fact]

@@ -80,17 +80,20 @@ internal static class CliHostFactory
         // Bridge the cli.workload.boot activity to the boot-duration histogram
         // so callers only need to start the activity. Idempotent.
         WorkloadBootMetricListener.EnsureRegistered();
+        WorkloadBootTelemetry workloadBootTelemetry = new();
+        builder.Services.AddSingleton(workloadBootTelemetry);
 
         string uploaderFileName = OperatingSystem.IsWindows() ? "func-telemetry.exe" : "func-telemetry";
         builder.Services.AddSingleton<TelemetryDirectoryProvider>();
         builder.Services.AddOptions<TelemetryStorageOptions>().Configure(options =>
         {
-            options.UploaderExecutablePath = Path.Combine(AppContext.BaseDirectory, uploaderFileName);
+            options.SourceUploaderExecutablePath = Path.Combine(AppContext.BaseDirectory, uploaderFileName);
         });
         builder.Services.AddSingleton<CliTelemetryManager>();
         builder.Services.AddSingleton<ITelemetryStorage, TelemetryStorage>();
         builder.Services.AddSingleton<ITelemetryFileLock, TelemetryFileLock>();
         builder.Services.AddSingleton<IBackgroundProcessLauncher, BackgroundProcessLauncher>();
+        builder.Services.AddSingleton<TelemetryUploaderExecutable>();
         builder.Services.AddSingleton<TelemetryUploaderLauncher>();
 
         builder.Services.AddSingleton<IProcessEnvironment, ProcessEnvironment>();

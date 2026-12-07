@@ -52,7 +52,9 @@ internal static class WorkloadRegistration
         IServiceCollection services,
         WorkloadPathsOptions paths,
         IInteractionService interaction,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        WorkloadBootTelemetry? telemetry = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(paths);
@@ -61,16 +63,30 @@ internal static class WorkloadRegistration
         // The activity name doubles as the metric scope: WorkloadBootMetricListener
         // translates the stop event into cli.workload.boot_duration with the
         // same count tag and, on failure, the same error.type tag.
+        TimeProvider clock = timeProvider ?? TimeProvider.System;
+        DateTimeOffset startedAt = clock.GetUtcNow();
+        long startedTimestamp = clock.GetTimestamp();
         using Activity? activity = CliTelemetry.Trace.StartWorkloadBootActivity();
+        int loadedCount = 0;
+        string? errorType = null;
         try
         {
-            int loadedCount = await RegisterCoreAsync(services, paths, interaction, cancellationToken);
+            loadedCount = await RegisterCoreAsync(services, paths, interaction, cancellationToken);
             activity?.SetTag(TelemetryConventions.CliWorkloadCount, loadedCount);
         }
         catch (Exception ex)
         {
+            errorType = ex.GetType().FullName;
             activity?.Fail(ex);
             throw;
+        }
+        finally
+        {
+            telemetry?.Record(
+                startedAt,
+                (long)clock.GetElapsedTime(startedTimestamp).TotalMilliseconds,
+                loadedCount,
+                errorType);
         }
     }
 

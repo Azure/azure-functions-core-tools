@@ -31,7 +31,7 @@ public class TelemetryDirectoryProviderTests
             bool result = provider.TryCreateRoot(out string? telemetryRoot);
 
             result.Should().BeTrue();
-            telemetryRoot.Should().Be(Path.Combine(userProfile, ".azure-functions", "telemetry"));
+            telemetryRoot.Should().Be(Path.Combine(userProfile, "telemetry"));
             Directory.Exists(telemetryRoot).Should().BeTrue();
         }
         finally
@@ -42,6 +42,6 @@ public class TelemetryDirectoryProviderTests
 
     private sealed class TestTelemetryDirectoryProvider(string userProfile) : TelemetryDirectoryProvider
     {
-        protected override string GetUserProfilePath() => userProfile;
+        protected override string GetFuncHomePath() => userProfile;
     }
 }

@@ -39,8 +39,6 @@ jobs:
       itemPattern: |
         **/func
         **/func.exe
-        **/func-telemetry
-        **/func-telemetry.exe
         **/install.ps1
         **/install.sh
     - input: pipelineArtifact

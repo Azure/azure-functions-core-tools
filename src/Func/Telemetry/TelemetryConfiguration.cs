@@ -7,27 +7,29 @@ namespace Azure.Functions.Cli.Telemetry;
 
 internal static class TelemetryConfiguration
 {
-    public const string DisableStatsbeatEnvironmentVariable = "APPLICATIONINSIGHTS_STATSBEAT_DISABLED";
-    public const string DisableSdkStatsEnvironmentVariable = "APPLICATIONINSIGHTS_SDKSTATS_DISABLED";
     public const string CloudRoleNameEnvironmentVariable = "APPLICATIONINSIGHTS_CLOUD_ROLE_NAME";
     public const string CloudRoleInstanceEnvironmentVariable = "APPLICATIONINSIGHTS_CLOUD_ROLE_INSTANCE";
     public const string ComponentVersionEnvironmentVariable = "APPLICATIONINSIGHTS_COMPONENT_VERSION";
+    public const string OtelResourceAttributesEnvironmentVariable = "OTEL_RESOURCE_ATTRIBUTES";
+    public const string OtelServiceNameEnvironmentVariable = "OTEL_SERVICE_NAME";
     public const string OptOutEnvironmentVariable = "FUNC_CLI_TELEMETRY_OPTOUT";
     public const string LegacyOptOutEnvironmentVariable = "FUNCTIONS_CORE_TOOLS_TELEMETRY_OPTOUT";
-    public const string EmptyInstrumentationKey = "00000000-0000-0000-0000-000000000000";
+    public const string EmptyConnectionString =
+        "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://dc.services.visualstudio.com/";
 
     private static readonly HashSet<string> _optOutFalseSentinels =
         [with(StringComparer.OrdinalIgnoreCase), "no", "n", "0", "false", "off"];
 
     public static bool TryGetConnectionString(
-        string? key,
+        string? configuredConnectionString,
         string? optOutValue,
         string? legacyOptOutValue,
         [NotNullWhen(true)] out string? connectionString)
     {
         connectionString = null;
 
-        if (string.IsNullOrEmpty(key) || key == EmptyInstrumentationKey)
+        if (string.IsNullOrWhiteSpace(configuredConnectionString)
+            || string.Equals(configuredConnectionString, EmptyConnectionString, StringComparison.Ordinal))
         {
             return false;
         }
@@ -37,14 +39,9 @@ internal static class TelemetryConfiguration
             return false;
         }
 
-        connectionString = $"InstrumentationKey={key}";
+        connectionString = configuredConnectionString;
         return true;
     }
-
-    public static bool HasApplicationIdentity(string? cloudRoleName, string? cloudRoleInstance, string? componentVersion) =>
-        !string.IsNullOrEmpty(cloudRoleName)
-        || !string.IsNullOrEmpty(cloudRoleInstance)
-        || !string.IsNullOrEmpty(componentVersion);
 
     private static bool IsOptedOut(string? value)
     {

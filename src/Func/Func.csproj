@@ -34,7 +34,7 @@
 
   <Target Name="PublishTelemetryUploader"
           BeforeTargets="VerifySingleFilePublish"
-          Condition="'$(PublishTelemetryUploader)' != 'false' AND '$(_PublishTelemetryUploaderForCurrentOS)' == 'true' AND '$(IsPublishable)' == 'true' AND '$(PublishSingleFile)' == 'true' AND '$(RuntimeIdentifier)' != ''">
+          Condition="'$(PublishTelemetryUploader)' == 'true' AND '$(_PublishTelemetryUploaderForCurrentOS)' == 'true' AND '$(IsPublishable)' == 'true' AND '$(PublishSingleFile)' == 'true' AND '$(RuntimeIdentifier)' != ''">
     <PropertyGroup>
       <_TelemetryUploaderPublishDir>$(IntermediateOutputPath)telemetry-uploader/$(RuntimeIdentifier)/</_TelemetryUploaderPublishDir>
       <_TelemetryUploaderExecutable Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-'))">func-telemetry.exe</_TelemetryUploaderExecutable>
@@ -42,10 +42,10 @@
     </PropertyGroup>
     <MSBuild Projects="../TelemetryUploader/TelemetryUploader.csproj"
              Targets="Restore"
-             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier)" />
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);IsPublishable=true" />
     <MSBuild Projects="../TelemetryUploader/TelemetryUploader.csproj"
              Targets="Publish"
-             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);PublishDir=$(_TelemetryUploaderPublishDir)" />
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);IsPublishable=true;PublishDir=$(_TelemetryUploaderPublishDir)" />
     <Copy SourceFiles="$(_TelemetryUploaderPublishDir)$(_TelemetryUploaderExecutable)"
           DestinationFolder="$(PublishDir)" />
   </Target>
@@ -63,7 +63,6 @@
     <PackageReference Include="System.CommandLine" />
     <PackageReference Include="Spectre.Console" />
     <PackageReference Include="OpenTelemetry" />
-    <PackageReference Include="Azure.Monitor.OpenTelemetry.Exporter" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />

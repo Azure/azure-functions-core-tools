@@ -9,6 +9,12 @@ parameters:
   type: string
 - name: artifactName
   type: string
+- name: poolName
+  type: string
+  default: 1es-pool-azfunc
+- name: isRelease
+  type: boolean
+  default: true
 - name: runtimes
   type: object
 
@@ -17,7 +23,7 @@ jobs:
   displayName: ${{ parameters.displayName }}
 
   pool:
-    name: 1es-pool-azfunc
+    name: ${{ parameters.poolName }}
     image: ${{ parameters.image }}
     os: ${{ parameters.os }}
 
@@ -49,10 +55,20 @@ jobs:
       displayName: Install Linux ARM64 cross-compilation toolchain
 
   - ${{ each runtime in parameters.runtimes }}:
-    - script: >-
-        dotnet publish src/TelemetryUploader/TelemetryUploader.csproj
-        -c release -r ${{ runtime }} -v m
-        -p:IsReleaseCI=true
-        -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
-        -p:PublishDir="$(Build.ArtifactStagingDirectory)/telemetry/${{ runtime }}/"
-      displayName: Publish telemetry uploader (${{ runtime }})
+    - ${{ if eq(parameters.isRelease, true) }}:
+      - script: >-
+          dotnet publish src/TelemetryUploader/TelemetryUploader.csproj
+          -c release -r ${{ runtime }} -v m
+          -p:IsPublishable=true
+          -p:IsReleaseCI=true
+          -p:PublishDir="$(Build.ArtifactStagingDirectory)/telemetry/${{ runtime }}/"
+        displayName: Publish telemetry uploader (${{ runtime }})
+        env:
+          TelemetryConnectionString: $(TELEMETRY_CONNECTION_STRING)
+    - ${{ else }}:
+      - script: >-
+          dotnet publish src/TelemetryUploader/TelemetryUploader.csproj
+          -c release -r ${{ runtime }} -v m
+          -p:IsPublishable=true
+          -p:PublishDir="$(Build.ArtifactStagingDirectory)/telemetry/${{ runtime }}/"
+        displayName: Publish telemetry uploader (${{ runtime }})

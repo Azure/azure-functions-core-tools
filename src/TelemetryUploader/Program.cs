@@ -4,23 +4,15 @@
 using System.Reflection;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Telemetry;
-using Azure.Monitor.OpenTelemetry.Exporter;
+using Azure.Functions.Cli.TelemetryUploader;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
-using OpenTelemetry;
-using OpenTelemetry.Metrics;
-using OpenTelemetry.Trace;
 
-string? instrumentationKey = Assembly.GetExecutingAssembly()
-    .GetCustomAttribute<TelemetryInstrumentationKeyAttribute>()
+string? configuredConnectionString = Assembly.GetExecutingAssembly()
+    .GetCustomAttribute<TelemetryConnectionStringAttribute>()
     ?.Value;
-if (instrumentationKey is null
-    || TelemetryConfiguration.HasApplicationIdentity(
-        Environment.GetEnvironmentVariable(TelemetryConfiguration.CloudRoleNameEnvironmentVariable),
-        Environment.GetEnvironmentVariable(TelemetryConfiguration.CloudRoleInstanceEnvironmentVariable),
-        Environment.GetEnvironmentVariable(TelemetryConfiguration.ComponentVersionEnvironmentVariable))
-    || !TelemetryConfiguration.TryGetConnectionString(
-    instrumentationKey,
+if (!TelemetryConfiguration.TryGetConnectionString(
+    configuredConnectionString,
     Environment.GetEnvironmentVariable(TelemetryConfiguration.OptOutEnvironmentVariable),
     Environment.GetEnvironmentVariable(TelemetryConfiguration.LegacyOptOutEnvironmentVariable),
     out string? connectionString))
@@ -34,44 +26,26 @@ if (!directories.TryCreateRoot(out string? telemetryRoot))
     return 0;
 }
 
-string storageDirectory = TelemetryStoragePath.CreatePartition(telemetryRoot, instrumentationKey);
-string lockFilePath = TelemetryStoragePath.CreateLockPath(telemetryRoot, instrumentationKey);
-string? statsbeatDisabled = Environment.GetEnvironmentVariable(TelemetryConfiguration.DisableStatsbeatEnvironmentVariable);
-string? sdkStatsDisabled = Environment.GetEnvironmentVariable(TelemetryConfiguration.DisableSdkStatsEnvironmentVariable);
-Environment.SetEnvironmentVariable(TelemetryConfiguration.DisableStatsbeatEnvironmentVariable, bool.TrueString);
-Environment.SetEnvironmentVariable(TelemetryConfiguration.DisableSdkStatsEnvironmentVariable, bool.TrueString);
-TracerProvider? tracerProvider = null;
-MeterProvider? meterProvider = null;
-try
-{
-    TelemetryExporterConfiguration.ConfigureUploaderProcess();
-    tracerProvider = Sdk.CreateTracerProviderBuilder()
-        .AddSource("azure.functions.cli")
-        .AddAzureMonitorTraceExporter(options =>
-            TelemetryExporterConfiguration.Configure(options, connectionString, storageDirectory))
-        .Build();
-    meterProvider = Sdk.CreateMeterProviderBuilder()
-        .AddMeter("azure.functions.cli")
-        .AddAzureMonitorMetricExporter(options =>
-            TelemetryExporterConfiguration.Configure(options, connectionString, storageDirectory))
-        .Build();
-}
-catch
-{
-    tracerProvider?.Dispose();
-    meterProvider?.Dispose();
-    throw;
-}
-finally
-{
-    Environment.SetEnvironmentVariable(TelemetryConfiguration.DisableStatsbeatEnvironmentVariable, statsbeatDisabled);
-    Environment.SetEnvironmentVariable(TelemetryConfiguration.DisableSdkStatsEnvironmentVariable, sdkStatsDisabled);
-}
+string storageDirectory = TelemetryStoragePath.CreatePartition(telemetryRoot, connectionString);
+string lockFilePath = TelemetryStoragePath.CreateLockPath(telemetryRoot, connectionString, "drain");
+string exporterStorageDirectory = Path.Combine(storageDirectory, "exporter");
+
+// The helper is an isolated process. Remove application-owned resource overrides
+// before constructing exporters so CLI telemetry cannot inherit app attribution.
+Environment.SetEnvironmentVariable(TelemetryConfiguration.CloudRoleNameEnvironmentVariable, null);
+Environment.SetEnvironmentVariable(TelemetryConfiguration.CloudRoleInstanceEnvironmentVariable, null);
+Environment.SetEnvironmentVariable(TelemetryConfiguration.ComponentVersionEnvironmentVariable, null);
+Environment.SetEnvironmentVariable(TelemetryConfiguration.OtelResourceAttributesEnvironmentVariable, null);
+Environment.SetEnvironmentVariable(TelemetryConfiguration.OtelServiceNameEnvironmentVariable, null);
+Environment.SetEnvironmentVariable("APPLICATIONINSIGHTS_STATSBEAT_DISABLED", bool.TrueString);
+Environment.SetEnvironmentVariable("APPLICATIONINSIGHTS_SDKSTATS_DISABLED", bool.TrueString);
 
 ServiceCollection services = new();
 services.AddSingleton(TimeProvider.System);
 services.AddSingleton<ITelemetryStorage, TelemetryStorage>();
 services.AddSingleton<ITelemetryFileLock, TelemetryFileLock>();
+services.AddSingleton<ITelemetryBatchExporterFactory>(
+    new AzureMonitorTelemetryExporterFactory(connectionString, exporterStorageDirectory));
 services.AddOptions<TelemetryStorageOptions>().Configure(options =>
 {
     options.StorageDirectory = storageDirectory;
@@ -80,18 +54,6 @@ services.AddOptions<TelemetryStorageOptions>().Configure(options =>
 services.AddSingleton<TelemetryUploader>();
 
 using ServiceProvider serviceProvider = services.BuildServiceProvider();
-ITelemetryFileLock fileLock = serviceProvider.GetRequiredService<ITelemetryFileLock>();
-IDisposable? lease = fileLock.TryAcquire(lockFilePath);
-if (lease is null)
-{
-    return 0;
-}
-
-using (tracerProvider)
-using (meterProvider)
-{
-    TelemetryUploader uploader = serviceProvider.GetRequiredService<TelemetryUploader>();
-    await uploader.DrainAsync(lease, CancellationToken.None);
-}
-
+TelemetryUploader uploader = serviceProvider.GetRequiredService<TelemetryUploader>();
+await uploader.DrainAsync(CancellationToken.None);
 return 0;

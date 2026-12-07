@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics.CodeAnalysis;
+using Azure.Functions.Cli.Abstractions.Common;
 
 namespace Azure.Functions.Cli.Telemetry;
 
@@ -10,30 +11,23 @@ internal class TelemetryDirectoryProvider
     public bool TryCreateRoot([NotNullWhen(true)] out string? telemetryRoot)
     {
         telemetryRoot = null;
-        string userProfile = GetUserProfilePath();
-        if (string.IsNullOrWhiteSpace(userProfile) || !Path.IsPathFullyQualified(userProfile))
+        string funcHome = GetFuncHomePath();
+        if (string.IsNullOrWhiteSpace(funcHome) || !Path.IsPathFullyQualified(funcHome))
         {
             return false;
         }
 
-        string functionsDirectory = Path.Combine(userProfile, ".azure-functions");
-        string candidate = Path.Combine(functionsDirectory, "telemetry");
+        string candidate = Path.Combine(funcHome, "telemetry");
 
         try
         {
-            Directory.CreateDirectory(candidate);
-            if (IsReparsePoint(functionsDirectory) || IsReparsePoint(candidate))
+            Directory.CreateDirectory(funcHome);
+            if (IsReparsePoint(funcHome))
             {
                 return false;
             }
 
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(
-                    candidate,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            }
-
+            CreatePrivateDirectory(candidate);
             telemetryRoot = candidate;
             return true;
         }
@@ -47,9 +41,22 @@ internal class TelemetryDirectoryProvider
         }
     }
 
-    protected virtual string GetUserProfilePath() =>
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+    protected virtual string GetFuncHomePath() => FuncHomeResolver.Resolve();
 
     private static bool IsReparsePoint(string path) =>
         (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+
+    private static void CreatePrivateDirectory(string path)
+    {
+        Directory.CreateDirectory(path);
+        if (IsReparsePoint(path))
+        {
+            throw new IOException($"Telemetry directory '{path}' cannot be a reparse point.");
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
 }

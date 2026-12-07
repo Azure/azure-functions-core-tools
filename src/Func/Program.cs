@@ -55,7 +55,9 @@ bool newJsonResultWritten = false;
 string? newJsonError = null;
 
 var stopwatch = Stopwatch.StartNew();
+DateTimeOffset commandStartedAt = DateTimeOffset.UtcNow;
 int exitCode = 0;
+string? errorType = null;
 
 // Best-effort fallback for the metric tag when we fail before the parse
 // resolves a command path (e.g. host startup blows up). The activity gets
@@ -64,115 +66,174 @@ int exitCode = 0;
 string commandName = "unknown";
 
 FuncAliasNudge? aliasNudge = null;
-using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
+Activity? activity = CliTelemetry.Trace.StartCommandActivity();
+CliTelemetryManager? telemetryManager = null;
+TelemetryUploaderLauncher? telemetryUploader = null;
+WorkloadBootTelemetry? workloadBootTelemetry = null;
+FuncRootCommand? rootCommand = null;
+ParseResult? commandParseResult = null;
+IHost? host = null;
+try
 {
-    FuncRootCommand? rootCommand = null;
-    ParseResult? commandParseResult = null;
+    host = await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
+    telemetryManager = host.Services.GetRequiredService<CliTelemetryManager>();
+    telemetryUploader = host.Services.GetRequiredService<TelemetryUploaderLauncher>();
+    workloadBootTelemetry = host.Services.GetRequiredService<WorkloadBootTelemetry>();
     try
     {
-        using IHost host = await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
-        await host.StartAsync(cts.Token);
+        telemetryManager.Initialize();
+    }
+    catch (Exception)
+    {
+        telemetryManager = null;
+        telemetryUploader = null;
+    }
 
-        // Capture nudge before host disposal so it can run after the
-        // version notice. Its dependencies (interaction, version
-        // provider) are stateless singletons that outlive the host.
-        aliasNudge = host.Services.GetRequiredService<FuncAliasNudge>();
+    await host.StartAsync(cts.Token);
 
-        rootCommand = Parser.CreateCommand(host.Services);
-        string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
+    // Capture nudge before host disposal so it can run after the
+    // version notice. Its dependencies (interaction, version
+    // provider) are stateless singletons that outlive the host.
+    aliasNudge = host.Services.GetRequiredService<FuncAliasNudge>();
 
-        commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
-        commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
-        newJson = commandParseResult.CommandResult.Command is NewCommand newCommand
-            && FuncCliCommand.UsesJsonFormat(commandParseResult, newCommand.FormatOption);
-        if (newJson)
+    rootCommand = Parser.CreateCommand(host.Services);
+    string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
+
+    commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
+    commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
+    newJson = commandParseResult.CommandResult.Command is NewCommand newCommand
+        && FuncCliCommand.UsesJsonFormat(commandParseResult, newCommand.FormatOption);
+    if (newJson)
+    {
+        interaction.RedirectTextToStandardError();
+    }
+
+    allowAdvisories = !newJson && !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
+        && !SetupCommand.ShouldSuppressAdvisories(commandParseResult)
+        && !TemplatesListCommand.ShouldSuppressAdvisories(commandParseResult);
+    if (allowAdvisories)
+    {
+        versionCheckTask = VersionChecker.CheckForUpdateAsync(cts.Token);
+    }
+
+    activity?.SetCommandName(commandName);
+
+    if (newJson && commandParseResult.Errors.Count > 0)
+    {
+        // The default parse-error action also prints human-readable help on stdout.
+        throw new CommandParsingException(
+            string.Join(Environment.NewLine, commandParseResult.Errors.Select(error => error.Message)));
+    }
+
+    IFirstRunCoordinator firstRunCoordinator = host.Services.GetRequiredService<IFirstRunCoordinator>();
+    int? firstRunExitCode = await firstRunCoordinator.EnsureFirstRunPromptedAsync(commandName, commandParseResult, cts.Token);
+    if (firstRunExitCode is int firstRunResult)
+    {
+        exitCode = firstRunResult;
+    }
+    else
+    {
+        var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
+        bool ownsTerminal = commandParseResult.CommandResult.Command is StartCommand startCommand
+            && startCommand.UsesFullScreen(commandParseResult);
+        if (ownsTerminal)
         {
-            interaction.RedirectTextToStandardError();
+            config.ProcessTerminationTimeout = null;
         }
 
-        allowAdvisories = !newJson && !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
-            && !SetupCommand.ShouldSuppressAdvisories(commandParseResult)
-            && !TemplatesListCommand.ShouldSuppressAdvisories(commandParseResult);
-        if (allowAdvisories)
-        {
-            versionCheckTask = VersionChecker.CheckForUpdateAsync(cts.Token);
-        }
-
-        activity?.SetCommandName(commandName);
-
-        if (newJson && commandParseResult.Errors.Count > 0)
-        {
-            // The default parse-error action also prints human-readable help on stdout.
-            throw new CommandParsingException(
-                string.Join(Environment.NewLine, commandParseResult.Errors.Select(error => error.Message)));
-        }
-
-        IFirstRunCoordinator firstRunCoordinator = host.Services.GetRequiredService<IFirstRunCoordinator>();
-        int? firstRunExitCode = await firstRunCoordinator.EnsureFirstRunPromptedAsync(commandName, commandParseResult, cts.Token);
-        if (firstRunExitCode is int firstRunResult)
-        {
-            exitCode = firstRunResult;
-        }
-        else
-        {
-            var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
-            bool ownsTerminal = commandParseResult.CommandResult.Command is StartCommand startCommand
-                && startCommand.UsesFullScreen(commandParseResult);
-            if (ownsTerminal)
+        using PosixSignalRegistration? termination = ownsTerminal
+            ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
             {
-                config.ProcessTerminationTimeout = null;
-            }
-
-            using PosixSignalRegistration? termination = ownsTerminal
-                ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
-                {
-                    context.Cancel = true;
-                    interrupts.RequestStop(143);
-                })
-                : null;
-            exitCode = await commandParseResult.InvokeAsync(config, cts.Token);
-        }
+                context.Cancel = true;
+                interrupts.RequestStop(143);
+            })
+            : null;
+        exitCode = await commandParseResult.InvokeAsync(config, cts.Token);
     }
-    catch (OperationCanceledException)
+}
+catch (OperationCanceledException)
+{
+    // SIGINT — not a failure to record on the activity.
+    exitCode = 130;
+    newJsonError = "The operation was cancelled.";
+}
+catch (GracefulException ex)
+{
+    errorType = ex.GetType().FullName;
+    activity?.Fail(ex);
+    interaction.WriteError(ex.Message);
+    newJsonError = ex.Message;
+
+    if (!newJson && ex.VerboseMessage is not null
+        && rootCommand is not null
+        && commandParseResult?.GetValue(rootCommand.VerboseOption) is true)
     {
-        // SIGINT — not a failure to record on the activity.
-        exitCode = 130;
-        newJsonError = "The operation was cancelled.";
+        interaction.WriteHint(ex.VerboseMessage);
     }
-    catch (GracefulException ex)
+
+    exitCode = 1;
+}
+catch (Exception ex)
+{
+    errorType = ex.GetType().FullName;
+    activity?.Fail(ex);
+    newJsonError = unexpectedErrors.Report(
+        ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
+    exitCode = 1;
+}
+finally
+{
+    if (commandParseResult?.CommandResult.Command is NewCommand executedNew)
     {
-        activity?.Fail(ex);
-        interaction.WriteError(ex.Message);
-        newJsonError = ex.Message;
+        newJsonResultWritten = executedNew.JsonResultWritten;
+        newJsonError ??= executedNew.FailureMessage;
+    }
 
-        if (!newJson && ex.VerboseMessage is not null
-            && rootCommand is not null
-            && commandParseResult?.GetValue(rootCommand.VerboseOption) is true)
-        {
-            interaction.WriteHint(ex.VerboseMessage);
-        }
-
-        exitCode = 1;
+    try
+    {
+        host?.Dispose();
     }
     catch (Exception ex)
     {
+        errorType = ex.GetType().FullName;
         activity?.Fail(ex);
         newJsonError = unexpectedErrors.Report(
             ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
         exitCode = 1;
     }
-    finally
-    {
-        if (commandParseResult?.CommandResult.Command is NewCommand executedNew)
-        {
-            newJsonResultWritten = executedNew.JsonResultWritten;
-            newJsonError ??= executedNew.FailureMessage;
-        }
 
-        stopwatch.Stop();
-        CliTelemetry.Metric.RecordCommand(commandName, exitCode, stopwatch.ElapsedMilliseconds);
+    stopwatch.Stop();
+    CliTelemetry.Metric.RecordCommand(commandName, exitCode, stopwatch.ElapsedMilliseconds);
+    activity?.Dispose();
+
+    try
+    {
+        if (telemetryManager?.IsEnabled is true)
+        {
+            telemetryManager.Persist(new TelemetryEnvelope
+            {
+                StartTimeUtc = commandStartedAt,
+                DurationMilliseconds = stopwatch.ElapsedMilliseconds,
+                CommandName = commandName,
+                ExitCode = exitCode,
+                ErrorType = errorType,
+                WorkloadBootStartTimeUtc = workloadBootTelemetry?.HasValue is true
+                    ? workloadBootTelemetry.StartTimeUtc
+                    : null,
+                WorkloadBootDurationMilliseconds = workloadBootTelemetry?.HasValue is true
+                    ? workloadBootTelemetry.DurationMilliseconds
+                    : null,
+                WorkloadCount = workloadBootTelemetry?.WorkloadCount ?? 0,
+                WorkloadBootErrorType = workloadBootTelemetry?.ErrorType,
+            });
+            await telemetryUploader!.EnsureRunningAsync(CancellationToken.None);
+        }
     }
-} // activity disposed (and stopped) here, before host shutdown flushes
+    catch (Exception)
+    {
+        // Telemetry is best effort and must not change CLI behavior.
+    }
+}
 
 // Keep failure diagnostics on stderr and a single machine-readable outcome on stdout.
 if (newJson && exitCode != 0 && !newJsonResultWritten)
@@ -193,9 +254,6 @@ if (allowAdvisories && exitCode != 130)
     aliasNudge?.TryPrint(exitCode, commandName);
 }
 
-// Container disposal (triggered by `using var host` going out of scope)
-// disposes the OTel providers, which flushes pending telemetry. No explicit
-// flush needed here.
 return exitCode;
 
 /// <summary>

@@ -5,59 +5,89 @@ using Microsoft.Extensions.Options;
 
 namespace Azure.Functions.Cli.Telemetry;
 
+internal interface ITelemetryBatchExporter : IDisposable
+{
+    public bool Export(IReadOnlyList<TelemetryEnvelope> envelopes);
+}
+
+internal interface ITelemetryBatchExporterFactory
+{
+    public ITelemetryBatchExporter Create();
+
+    public bool HasPendingTelemetry();
+}
+
 internal sealed class TelemetryUploader(
     ITelemetryStorage storage,
     ITelemetryFileLock fileLock,
+    ITelemetryBatchExporterFactory exporterFactory,
     TimeProvider timeProvider,
     IOptions<TelemetryStorageOptions> options)
 {
     private readonly ITelemetryStorage _storage = storage ?? throw new ArgumentNullException(nameof(storage));
     private readonly ITelemetryFileLock _fileLock = fileLock ?? throw new ArgumentNullException(nameof(fileLock));
+    private readonly ITelemetryBatchExporterFactory _exporterFactory =
+        exporterFactory ?? throw new ArgumentNullException(nameof(exporterFactory));
     private readonly TimeProvider _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     private readonly TelemetryStorageOptions _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
 
     public async Task DrainAsync(CancellationToken cancellationToken)
     {
-        IDisposable? lease = _fileLock.TryAcquire(_options.LockFilePath);
-        if (lease is null)
-        {
-            return;
-        }
-
-        await DrainAsync(lease, cancellationToken);
-    }
-
-    public async Task DrainAsync(IDisposable initialLease, CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(initialLease);
-
         long startedAt = _timeProvider.GetTimestamp();
-        IDisposable? lease = initialLease;
-        do
+        IDisposable? lease = _fileLock.TryAcquire(_options.LockFilePath);
+        while (lease is not null)
         {
             using (lease)
             {
-                while (_storage.HasPendingTelemetry(_options.StorageDirectory))
+                ITelemetryBatchExporter? exporter = null;
+                try
                 {
-                    TimeSpan remaining = _options.MaximumRuntime - _timeProvider.GetElapsedTime(startedAt);
-                    if (remaining <= TimeSpan.Zero)
+                    while (TryGetRemaining(startedAt, out TimeSpan remaining))
                     {
-                        return;
-                    }
+                        IReadOnlyList<TelemetryFile> pending = _storage.ReadPending(_options.StorageDirectory)
+                            .Take(_options.MaximumBatchSize)
+                            .ToArray();
+                        if (pending.Count == 0 && !_exporterFactory.HasPendingTelemetry())
+                        {
+                            break;
+                        }
 
-                    await Task.Delay(
-                        remaining < _options.PollInterval ? remaining : _options.PollInterval,
-                        _timeProvider,
-                        cancellationToken);
+                        exporter ??= _exporterFactory.Create();
+                        if (exporter.Export(pending.Select(file => file.Envelope).ToArray()))
+                        {
+                            foreach (TelemetryFile file in pending)
+                            {
+                                _storage.Delete(file);
+                            }
+                        }
+
+                        if (_storage.HasPendingTelemetry(_options.StorageDirectory)
+                            || _exporterFactory.HasPendingTelemetry())
+                        {
+                            await Task.Delay(
+                                remaining < _options.RetryInterval ? remaining : _options.RetryInterval,
+                                _timeProvider,
+                                cancellationToken);
+                        }
+                    }
+                }
+                finally
+                {
+                    exporter?.Dispose();
                 }
             }
 
-            // A producer racing shutdown either starts a successor after the lease is released
-            // or leaves work that this re-check observes.
-            lease = _storage.HasPendingTelemetry(_options.StorageDirectory)
+            lease = (_storage.HasPendingTelemetry(_options.StorageDirectory)
+                    || _exporterFactory.HasPendingTelemetry())
+                && TryGetRemaining(startedAt, out _)
                 ? _fileLock.TryAcquire(_options.LockFilePath)
                 : null;
         }
-        while (lease is not null);
+    }
+
+    private bool TryGetRemaining(long startedAt, out TimeSpan remaining)
+    {
+        remaining = _options.MaximumRuntime - _timeProvider.GetElapsedTime(startedAt);
+        return remaining > TimeSpan.Zero;
     }
 }

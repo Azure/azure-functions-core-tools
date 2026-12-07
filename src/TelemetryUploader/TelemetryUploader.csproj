@@ -11,15 +11,14 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <SelfContained>true</SelfContained>
     <PublishAot>true</PublishAot>
-    <PublishSingleFile>true</PublishSingleFile>
     <OptimizationPreference>Size</OptimizationPreference>
     <IsPackable>false</IsPackable>
-    <IsPublishable>true</IsPublishable>
+    <IsPublishable Condition="'$(IsPublishable)' == ''">false</IsPublishable>
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="../Func/Common/TelemetryInstrumentationKeyAttribute.cs" Link="Common/TelemetryInstrumentationKeyAttribute.cs" />
-    <Compile Include="../Func/Telemetry/TelemetryExporterConfiguration.cs" Link="Telemetry/TelemetryExporterConfiguration.cs" />
+    <Compile Include="../Func/Common/TelemetryConnectionStringAttribute.cs" Link="Common/TelemetryConnectionStringAttribute.cs" />
+    <Compile Include="../Func/Telemetry/TelemetryConventions.cs" Link="Telemetry/TelemetryConventions.cs" />
     <Compile Include="../Func/Telemetry/TelemetryConfiguration.cs" Link="Telemetry/TelemetryConfiguration.cs" />
     <Compile Include="../Func/Telemetry/TelemetryDirectoryProvider.cs" Link="Telemetry/TelemetryDirectoryProvider.cs" />
     <Compile Include="../Func/Telemetry/TelemetryFileLock.cs" Link="Telemetry/TelemetryFileLock.cs" />
@@ -30,9 +29,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Azure.Monitor.OpenTelemetry.Exporter" />
+    <ProjectReference Include="../Abstractions/Abstractions.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Azure.Monitor.OpenTelemetry.Exporter" VersionOverride="1.10.0" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
-    <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="OpenTelemetry" VersionOverride="1.21.0" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" VersionOverride="1.21.0" />
   </ItemGroup>
 
 </Project>

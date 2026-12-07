@@ -12,10 +12,10 @@ public class TelemetryStoragePathTests
     {
         string firstStorage = TelemetryStoragePath.CreatePartition("root", "key");
         string secondStorage = TelemetryStoragePath.CreatePartition("root", "key");
-        string lockPath = TelemetryStoragePath.CreateLockPath("root", "key");
+        string lockPath = TelemetryStoragePath.CreateLockPath("root", "key", "drain");
 
         firstStorage.Should().Be(secondStorage);
-        Path.GetFileNameWithoutExtension(lockPath).Should().Be(Path.GetFileName(firstStorage));
+        Path.GetFileNameWithoutExtension(lockPath).Should().Be($"{Path.GetFileName(firstStorage)}.drain");
         Path.GetDirectoryName(lockPath).Should().Be(Path.Combine("root", "locks"));
     }
 
@@ -24,6 +24,15 @@ public class TelemetryStoragePathTests
     {
         string first = TelemetryStoragePath.CreatePartition("root", "first");
         string second = TelemetryStoragePath.CreatePartition("root", "second");
+
+        first.Should().NotBe(second);
+    }
+
+    [Fact]
+    public void CreatePartition_DifferentIngestionEndpoints_UsesDifferentPartition()
+    {
+        string first = TelemetryStoragePath.CreatePartition("root", "InstrumentationKey=key;IngestionEndpoint=https://west.example");
+        string second = TelemetryStoragePath.CreatePartition("root", "InstrumentationKey=key;IngestionEndpoint=https://east.example");
 
         first.Should().NotBe(second);
     }

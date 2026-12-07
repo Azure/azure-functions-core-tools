@@ -55,7 +55,8 @@ extends:
           projects: |
             src/Func/Func.csproj
             test/Func.Tests/Func.Tests.csproj
-          build_args: -p:IsReleaseCI=true -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)" -p:PublishTelemetryUploader=false
+          build_args: -p:IsReleaseCI=true
+          telemetryConnectionString: $(TELEMETRY_CONNECTION_STRING)
 
       - template: /eng/ci/templates/jobs/publish-telemetry-uploader.yml@self
         parameters:

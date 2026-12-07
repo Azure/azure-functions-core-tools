@@ -10,10 +10,4 @@ internal sealed class ProcessEnvironment : IProcessEnvironment
         ArgumentException.ThrowIfNullOrEmpty(name);
         return Environment.GetEnvironmentVariable(name);
     }
-
-    public void Set(string name, string? value)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(name);
-        Environment.SetEnvironmentVariable(name, value);
-    }
 }

@@ -59,19 +59,7 @@ internal static class CliTelemetry
     /// </summary>
     public static ResourceBuilder CreateResourceBuilder()
     {
-        return ResourceBuilder.CreateEmpty()
-            .AddService(serviceName: SourceName, serviceVersion: CliVersion)
-            .AddAttributes(GetResourceAttributes());
-    }
-
-    /// <summary>
-    /// Applies the standard CLI service / OS / runtime attributes to an
-    /// existing <see cref="ResourceBuilder"/>. Used by the OTel hosting
-    /// integration via <c>ConfigureResource</c>.
-    /// </summary>
-    public static ResourceBuilder ConfigureResource(ResourceBuilder builder)
-    {
-        return builder
+        return ResourceBuilder.CreateDefault()
             .AddService(serviceName: SourceName, serviceVersion: CliVersion)
             .AddAttributes(GetResourceAttributes());
     }
@@ -84,7 +72,7 @@ internal static class CliTelemetry
     public static bool TryGetConnectionString([NotNullWhen(true)] out string? connectionString)
     {
         return TryGetConnectionString(
-            Constants.TelemetryInstrumentationKey,
+            Constants.TelemetryConnectionString,
             Environment.GetEnvironmentVariable(Constants.TelemetryOptOutEnvVar),
             Environment.GetEnvironmentVariable(Constants.LegacyTelemetryOptOutEnvVar),
             out connectionString);

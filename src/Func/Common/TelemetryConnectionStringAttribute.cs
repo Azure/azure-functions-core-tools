@@ -4,7 +4,7 @@
 namespace Azure.Functions.Cli.Common;
 
 [AttributeUsage(AttributeTargets.Assembly)]
-internal sealed class TelemetryInstrumentationKeyAttribute(string value) : Attribute
+internal sealed class TelemetryConnectionStringAttribute(string value) : Attribute
 {
     public string Value => value;
 }

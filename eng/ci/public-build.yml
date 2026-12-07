@@ -57,7 +57,18 @@ extends:
           parameters:
             projects: Azure.Functions.Cli.slnx
             sign: false
-            build_args: -p:PublishTelemetryUploader=false
+
+        - template: /eng/ci/templates/jobs/publish-telemetry-uploader.yml@self
+          parameters:
+            jobName: telemetry_linux_x64
+            displayName: Validate telemetry uploader (Linux x64)
+            image: 1es-ubuntu-24.04
+            os: linux
+            artifactName: drop_telemetry_validation
+            poolName: 1es-pool-azfunc-public
+            isRelease: false
+            runtimes:
+            - linux-x64
 
         - template: /eng/ci/templates/jobs/e2e-dotnet-windows.yml@self
 
