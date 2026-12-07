@@ -25,7 +25,7 @@ internal static class WorkloadInstallRegistration
         services.AddSingleton<IWorkloadDeploymentService, WorkloadDeploymentService>();
         services.AddSingleton<WorkloadInstaller>();
         services.AddSingleton<IWorkloadInstaller>(sp => new LeasingWorkloadInstaller(
-            sp.GetRequiredService<WorkloadInstaller>(), sp.GetRequiredService<IWorkloadUsageLeases>()));
+            sp.GetRequiredService<WorkloadInstaller>(), sp.GetRequiredService<IWorkloadUsageLeases>(), sp.GetRequiredService<IWorkloadStore>()));
 
         return services;
     }

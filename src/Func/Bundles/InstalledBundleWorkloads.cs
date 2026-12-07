@@ -11,6 +11,8 @@ namespace Azure.Functions.Cli.Bundles;
 /// </summary>
 /// <remarks>
 /// Leases each returned install directory, so another CLI process can't retire a bundle this process passes to the host.
+/// Rows come from a registry read taken after leasing, because another process can replace a bundle and reuse its
+/// directory before the lease is taken.
 /// </remarks>
 internal sealed class InstalledBundleWorkloads(IWorkloadStore store, IWorkloadUsageLeases usageLeases) : IInstalledBundleWorkloads
 {
@@ -23,32 +25,32 @@ internal sealed class InstalledBundleWorkloads(IWorkloadStore store, IWorkloadUs
     {
         for (int attempt = 1; ; attempt++)
         {
-            List<InstalledBundleWorkload> result = [];
-            bool allLeased = true;
-            foreach (WorkloadEntry entry in await _store.GetWorkloadsAsync(cancellationToken))
+            HashSet<string> leased = [with(StringComparer.OrdinalIgnoreCase)];
+            foreach (WorkloadEntry entry in Bundles(await _store.GetWorkloadsAsync(cancellationToken)))
             {
-                if (entry.Kind != WorkloadKind.Content
-                    || !string.Equals(entry.PackageId, IInstalledBundleWorkloads.BundleWorkloadPackageId, StringComparison.OrdinalIgnoreCase))
+                if (!string.IsNullOrWhiteSpace(entry.PackageRoot) && await TryLeaseAsync(entry.PackageRoot, cancellationToken))
                 {
-                    continue;
+                    leased.Add(Path.GetFullPath(entry.PackageRoot));
                 }
-
-                if (!string.IsNullOrWhiteSpace(entry.PackageRoot) && !await TryLeaseAsync(entry.PackageRoot, cancellationToken))
-                {
-                    allLeased = false;
-                    continue;
-                }
-
-                result.Add(new InstalledBundleWorkload(entry.PackageVersion, entry.PackageRoot));
             }
 
-            // A directory missing after re-reading is a broken install rather than a replacement, so it is skipped.
-            if (allLeased || attempt == MaxAttempts)
+            WorkloadEntry[] confirmed = Bundles(await _store.GetWorkloadsAsync(cancellationToken));
+            InstalledBundleWorkload[] result = [.. confirmed
+                .Where(entry => string.IsNullOrWhiteSpace(entry.PackageRoot) || leased.Contains(Path.GetFullPath(entry.PackageRoot)))
+                .Select(entry => new InstalledBundleWorkload(entry.PackageVersion, entry.PackageRoot))];
+
+            // A directory still missing or unleased after re-reading is a broken install or one still being replaced, so
+            // it is skipped rather than passed to the host unprotected.
+            if (result.Length == confirmed.Length || attempt == MaxAttempts)
             {
                 return result;
             }
         }
     }
+
+    private static WorkloadEntry[] Bundles(IReadOnlyList<WorkloadEntry> entries)
+        => [.. entries.Where(entry => entry.Kind == WorkloadKind.Content
+            && string.Equals(entry.PackageId, IInstalledBundleWorkloads.BundleWorkloadPackageId, StringComparison.OrdinalIgnoreCase))];
 
     // A directory another process is retiring is treated like a replaced one, so the registry is read again.
     private async Task<bool> TryLeaseAsync(string installDirectory, CancellationToken cancellationToken)

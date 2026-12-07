@@ -10,6 +10,7 @@ using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Hosting;
 
@@ -161,6 +162,35 @@ public sealed class CliHostFactoryTests : IDisposable
         using var provider = services.BuildServiceProvider();
         provider.GetServices<WorkloadInfo>().Should().NotContain(workload => workload.PackageId == content.PackageId);
         interaction.Lines.Should().Contain(line => line.Contains("another Azure Functions CLI process is changing it", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_DirectoryReusedBeforeLease_UsesRegistryEntryReadAfterLeasing()
+    {
+        var paths = new WorkloadPathsOptions(_home);
+        var token = TestContext.Current.CancellationToken;
+        var store = new WorkloadStore(paths);
+        await store.SaveWorkloadAsync(
+            new WorkloadEntry { PackageId = "Contoso.Content", PackageVersion = "1.0.0", Kind = WorkloadKind.Content, DisplayName = "Old payload" }, token);
+        Directory.CreateDirectory(paths.GetInstallDirectory("Contoso.Content", "1.0.0"));
+
+        // While this process leases the directory, another process replaces the payload in the same directory.
+        var leases = Substitute.For<IWorkloadUsageLeases>();
+        leases.AcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(async _ =>
+        {
+            await store.SaveWorkloadAsync(
+                new WorkloadEntry { PackageId = "Contoso.Content", PackageVersion = "1.0.0", Kind = WorkloadKind.Content, DisplayName = "New payload" }, token);
+            return true;
+        });
+        var services = new ServiceCollection();
+        services.AddSingleton<InstalledProjectStackCatalog>();
+        services.AddSingleton(leases);
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, new TestInteractionService(), token);
+
+        using var provider = services.BuildServiceProvider();
+        provider.GetServices<WorkloadInfo>().Should().ContainSingle(workload => workload.PackageId == "Contoso.Content")
+            .Which.DisplayName.Should().Be("New payload");
     }
 
     [Theory]

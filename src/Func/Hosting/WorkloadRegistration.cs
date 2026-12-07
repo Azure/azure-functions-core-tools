@@ -183,51 +183,53 @@ internal static class WorkloadRegistration
         return created;
     }
 
-    // Leases every installed payload this process may use. A payload that disappeared after the registry was read was
-    // replaced by another process, so the registry is read again to find its replacement.
+    // Leases every installed payload this process may use, then reads the registry again: another process can replace a
+    // payload and reuse its directory before the lease is taken, so only the second read describes what was leased.
     private static async Task<IReadOnlyList<WorkloadEntry>> ReadAndLeaseAsync(
         WorkloadStore store, IWorkloadUsageLeases usageLeases, IInteractionService interaction, CancellationToken cancellationToken)
     {
         const int maxAttempts = 3;
         for (int attempt = 1; ; attempt++)
         {
-            IReadOnlyList<WorkloadEntry> entries = await store.GetWorkloadsAsync(cancellationToken);
-            List<WorkloadEntry> busy = [];
-            bool allLeased = true;
-            foreach (WorkloadEntry entry in entries)
+            HashSet<string> leased = [with(StringComparer.OrdinalIgnoreCase)];
+            bool busy = false;
+            foreach (WorkloadEntry entry in (await store.GetWorkloadsAsync(cancellationToken)).Where(HasPayload))
             {
-                if (entry.Kind is not (WorkloadKind.Workload or WorkloadKind.Content) || string.IsNullOrWhiteSpace(entry.PackageRoot))
-                {
-                    continue;
-                }
-
                 LeaseOutcome outcome = await TryLeaseAsync(usageLeases, entry.PackageRoot, cancellationToken);
-                allLeased &= outcome == LeaseOutcome.Leased;
-                if (outcome == LeaseOutcome.Busy)
+                busy |= outcome == LeaseOutcome.Busy;
+                if (outcome == LeaseOutcome.Leased)
                 {
-                    busy.Add(entry);
+                    leased.Add(Path.GetFullPath(entry.PackageRoot));
                 }
             }
 
-            if (allLeased)
+            IReadOnlyList<WorkloadEntry> confirmed = await store.GetWorkloadsAsync(cancellationToken);
+
+            // A payload that is missing is a broken install, which loading reports; any other unleased payload is being
+            // changed by another process, and loading it would let that process move it.
+            WorkloadEntry[] unprotected = [.. confirmed.Where(entry => HasPayload(entry)
+                && !leased.Contains(Path.GetFullPath(entry.PackageRoot))
+                && Directory.Exists(entry.PackageRoot))];
+            if (!busy && unprotected.Length == 0)
             {
-                return entries;
+                return confirmed;
             }
 
             if (attempt == maxAttempts)
             {
-                // A payload still being retired can't be leased, so loading it would let the retiring process move it.
-                // A payload that is missing is a broken install, which loading reports.
-                foreach (WorkloadEntry entry in busy)
+                foreach (WorkloadEntry entry in unprotected)
                 {
                     interaction.WriteWarning(
                         $"Workload '{entry.PackageId}@{entry.PackageVersion}' was not loaded because another Azure Functions CLI process is changing it. Run the command again.");
                 }
 
-                return [.. entries.Except(busy)];
+                return [.. confirmed.Except(unprotected)];
             }
         }
     }
+
+    private static bool HasPayload(WorkloadEntry entry)
+        => entry.Kind is WorkloadKind.Workload or WorkloadKind.Content && !string.IsNullOrWhiteSpace(entry.PackageRoot);
 
     private static async Task<LeaseOutcome> TryLeaseAsync(IWorkloadUsageLeases usageLeases, string installDirectory, CancellationToken cancellationToken)
     {

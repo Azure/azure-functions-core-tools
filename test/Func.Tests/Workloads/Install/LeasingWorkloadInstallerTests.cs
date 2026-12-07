@@ -13,12 +13,14 @@ public sealed class LeasingWorkloadInstallerTests
 {
     private readonly IWorkloadInstaller _inner = Substitute.For<IWorkloadInstaller>();
     private readonly IWorkloadUsageLeases _leases = Substitute.For<IWorkloadUsageLeases>();
+    private readonly IWorkloadStore _store = Substitute.For<IWorkloadStore>();
     private readonly WorkloadEntry _entry = new() { PackageId = "host", PackageVersion = "4.0.0", PackageRoot = Path.Combine("home", "host", "4.0.0") };
 
     public LeasingWorkloadInstallerTests()
     {
         _inner.InstallFromCatalogAsync("host", Arg.Any<NuGetVersion?>(), null, null, true, false, null, false, null, Arg.Any<CancellationToken>())
             .Returns(new WorkloadInstallResult(_entry, AlreadyInstalled: true));
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([_entry]);
     }
 
     [Fact]
@@ -54,5 +56,31 @@ public sealed class LeasingWorkloadInstallerTests
         await _leases.DidNotReceive().AcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
-    private LeasingWorkloadInstaller Installer() => new(_inner, _leases);
+    [Fact]
+    public async Task InstallFromCatalogAsync_DirectoryReusedByAnotherInstall_ReturnsRegistryEntryForLeasedDirectory()
+    {
+        _leases.AcquireAsync(_entry.PackageRoot, Arg.Any<CancellationToken>()).Returns(true);
+        WorkloadEntry current = new() { PackageId = "host", PackageVersion = "4.0.0", PackageRoot = _entry.PackageRoot, TemplateRoot = "templates/new" };
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([current]);
+
+        WorkloadInstallResult result = await Installer().InstallFromCatalogAsync(
+            "host", null, null, null, exact: true, force: false, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.Should().BeSameAs(current, "another process may have placed a new payload in the same directory");
+    }
+
+    [Fact]
+    public async Task InstallFromCatalogAsync_RegistryNoLongerReferencesLeasedDirectory_ThrowsBusy()
+    {
+        _leases.AcquireAsync(_entry.PackageRoot, Arg.Any<CancellationToken>()).Returns(true);
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+            [new WorkloadEntry { PackageId = "host", PackageVersion = "4.0.0", PackageRoot = _entry.PackageRoot + "_0123abcd" }]);
+
+        Func<Task> act = () => Installer().InstallFromCatalogAsync(
+            "host", null, null, null, exact: true, force: false, cancellationToken: TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<WorkloadBusyException>();
+    }
+
+    private LeasingWorkloadInstaller Installer() => new(_inner, _leases, _store);
 }
