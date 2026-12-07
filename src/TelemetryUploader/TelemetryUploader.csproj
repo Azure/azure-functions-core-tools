@@ -23,7 +23,6 @@
     <Compile Include="../Func/Telemetry/TelemetryDirectoryProvider.cs" Link="Telemetry/TelemetryDirectoryProvider.cs" />
     <Compile Include="../Func/Telemetry/TelemetryFileLock.cs" Link="Telemetry/TelemetryFileLock.cs" />
     <Compile Include="../Func/Telemetry/TelemetryStorage.cs" Link="Telemetry/TelemetryStorage.cs" />
-    <Compile Include="../Func/Telemetry/TelemetryStorageOptions.cs" Link="Telemetry/TelemetryStorageOptions.cs" />
     <Compile Include="../Func/Telemetry/TelemetryStoragePath.cs" Link="Telemetry/TelemetryStoragePath.cs" />
     <Compile Include="../Func/Telemetry/TelemetryUploader.cs" Link="Telemetry/TelemetryUploader.cs" />
   </ItemGroup>
