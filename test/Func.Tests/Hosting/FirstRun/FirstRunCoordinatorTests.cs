@@ -158,8 +158,7 @@ public sealed class FirstRunCoordinatorTests
                 TestContext.Current.CancellationToken);
 
             exitCode.Should().Be(1);
-            _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
-                .And.Contain(args.Contains("--list") ? "temporarily unavailable" : "Run 'func init'");
+            _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:").And.Contain("Run 'func init'");
             Directory.GetFileSystemEntries(directory.FullName).Should().Equal(file);
             File.ReadAllText(file).Should().Be("<Project />");
             _interaction.ConfirmCalls.Should().Be(0);

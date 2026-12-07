@@ -360,7 +360,7 @@ Diagnose readable malformed CLI configuration without force. Explicit force may 
 ## `func new`
 
 `func new` skips first-run setup. It resolves the target as an initialized Functions project and fails without
-initializing or modifying an unrecognized project. `--list` remains temporarily unavailable.
+initializing or modifying an unrecognized project. `--list` writes the project's visible item templates (see below).
 
 The implemented `func new` path adds a function to an existing, initialized Functions project. It uses
 `project.Language`, or the stack's language when the project language is null and that stack declares exactly one
@@ -371,7 +371,13 @@ The command surface is `func new [template]` with `--output`/`-o`, `--name`, `--
 `--output` is the same option `func init` uses; for `func new` it names the existing project directory and defaults to
 the current directory. The template is named only by the positional argument, which leaves `--template` and `-t` free
 for template-defined options. A token that starts with `-` is never read as the template. It
-validates `--format` before discovery or writes. Supported formats are `plain` and `json`; listing remains unavailable.
+validates `--format` before discovery or writes. Supported formats are `plain` and `json`, for creation and `--list`.
+
+`--list` runs the same initialization check, project resolution, language selection and item-type filter as creation,
+omits `isHidden` templates, and writes the remaining templates sorted by name: a table of name, short names and
+identity, or in JSON mode `success`, `exit_code`, `language` and `templates` (`identity`, `name`, `short_names`). It
+writes no files. It rejects a template argument or template options, and fails like the picker when no template is
+available.
 
 Creation proceeds as follows:
 
