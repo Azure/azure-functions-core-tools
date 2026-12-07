@@ -314,17 +314,24 @@ public sealed class CliUpdaterTests
     [Fact]
     public async Task UpdateAsync_VerificationFailure_RollsBackAllFiles()
     {
-        // Arrange — archive contains a binary and a native dependency.
         string targetLib = Path.Combine(_fakeInstallDir, "libgrpc.so");
         string backupLib = targetLib + ".old";
-        byte[] archiveBytes = CreateArchiveBytes(("func", "updated binary"), ("libgrpc.so", "updated library"));
+        string newLib = Path.Combine(_fakeInstallDir, "subdir", "new-lib.so");
+        byte[] archiveBytes = CreateArchiveBytes(
+            ("func", "updated binary"), ("libgrpc.so", "updated library"), ("subdir/new-lib.so", "new library"));
         Release release = CreateRelease(archiveBytes);
 
         (CliUpdater updater, InMemoryFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             SuccessDownloadHandler(archiveBytes));
 
-        processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>())
-            .Returns(OkOutcome("4.0.0\n"));
+        bool newLibWasInstalled = false;
+        processRunner.RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>()).Returns(
+            _ => Task.FromResult(OkOutcome("5.0.0\n")),
+            _ =>
+            {
+                newLibWasInstalled = fileSystem.GetFile(newLib).Exists;
+                return Task.FromResult(OkOutcome("4.0.0\n"));
+            });
 
         fileSystem.AddFile(_fakeProcessPath, "old binary");
         fileSystem.AddFile(targetLib, "old library");
@@ -337,6 +344,8 @@ public sealed class CliUpdaterTests
         (await fileSystem.GetFile(targetLib).ReadAllTextAsync(CancellationToken.None)).Should().Be("old library");
         fileSystem.GetFile(_fakeBackupPath).Exists.Should().BeFalse();
         fileSystem.GetFile(backupLib).Exists.Should().BeFalse();
+        newLibWasInstalled.Should().BeTrue();
+        fileSystem.GetFile(newLib).Exists.Should().BeFalse();
         await processRunner.Received(2).RunAsync(Arg.Any<ProcessRunRequest>(), Arg.Any<CancellationToken>());
     }
 

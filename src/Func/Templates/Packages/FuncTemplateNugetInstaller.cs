@@ -68,13 +68,13 @@ internal sealed class FuncTemplateNugetInstaller(
             await _verifier.VerifyAsync(archive, installRequest.PackageIdentifier, version, cancellationToken);
 
             using TempDirectory staging = _fileSystem.GetDirectory(_installPath).CreateTempSubDirectory();
-            string stagedPath = Path.Combine(staging.FullName, $"{installRequest.PackageIdentifier}.{version}.nupkg");
-            await _fileSystem.GetFile(stagedPath).WriteAsync(archive, cancellationToken);
+            IFile stagedFile = staging.GetFile($"{installRequest.PackageIdentifier}.{version}.nupkg");
+            await stagedFile.WriteAsync(archive, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
-            string path = GetPackagePath(installRequest.PackageIdentifier, version);
             // Replace orphaned files from interrupted installs, not registered packages.
-            _fileSystem.GetFile(stagedPath).MoveTo(path, overwrite: true);
-            TemplateNuGetPackage package = new(this, provider, _fileSystem.GetFile(path),
+            IFile packageFile = stagedFile.MoveTo(
+                GetPackagePath(installRequest.PackageIdentifier, version), overwrite: true);
+            TemplateNuGetPackage package = new(this, provider, packageFile,
                 installRequest.PackageIdentifier, version.ToNormalizedString(), source);
             return InstallResult.CreateSuccess(installRequest, package, []);
         }

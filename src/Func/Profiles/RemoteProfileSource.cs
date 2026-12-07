@@ -40,17 +40,17 @@ internal sealed class RemoteProfileSource(
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        string cacheDir = Path.Combine(_configurationPaths.Home, CacheDirectoryName);
-        string cachePath = Path.Combine(cacheDir, CacheFileName);
-        string cacheChecksumPath = Path.Combine(cacheDir, CacheChecksumFileName);
-        string cacheMetaPath = Path.Combine(cacheDir, CacheMetaFileName);
+        IDirectory cacheDirectory = _fileSystem.GetDirectory(_configurationPaths.Home).GetDirectory(CacheDirectoryName);
+        IFile cacheFile = cacheDirectory.GetFile(CacheFileName);
+        IFile checksumFile = cacheDirectory.GetFile(CacheChecksumFileName);
+        IFile metaFile = cacheDirectory.GetFile(CacheMetaFileName);
 
         // Try cached registry first (within TTL, checksum-validated)
-        string? cachedJson = await TryLoadValidatedCacheAsync(cachePath, cacheChecksumPath, cacheMetaPath, cancellationToken);
+        string? cachedJson = await TryLoadValidatedCacheAsync(cacheFile, checksumFile, metaFile, cancellationToken);
         if (cachedJson is not null)
         {
-            var cacheSource = new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "cached registry", cachePath);
-            ProfileSourceSnapshot? cached = TryParseRegistry(cachedJson, cacheSource, cachePath, cacheChecksumPath, cacheMetaPath);
+            ProfileSourceInfo source = new(ProfileSourceKind.BuiltIn, "cached registry", cacheFile.FullName);
+            ProfileSourceSnapshot? cached = TryParseRegistry(cachedJson, source, cacheFile, checksumFile, metaFile);
             if (cached is not null)
             {
                 _logger.LogDebug("Using cached profile registry (within TTL).");
@@ -59,11 +59,11 @@ internal sealed class RemoteProfileSource(
         }
 
         // Try remote fetch
-        string? remoteJson = await TryFetchRemoteAsync(cachePath, cacheChecksumPath, cacheMetaPath, cancellationToken);
+        string? remoteJson = await TryFetchRemoteAsync(cacheFile, checksumFile, metaFile, cancellationToken);
         if (remoteJson is not null)
         {
-            var remoteSource = new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "remote registry", cachePath);
-            ProfileSourceSnapshot? remote = TryParseRegistry(remoteJson, remoteSource, cachePath, cacheChecksumPath, cacheMetaPath);
+            ProfileSourceInfo source = new(ProfileSourceKind.BuiltIn, "remote registry", cacheFile.FullName);
+            ProfileSourceSnapshot? remote = TryParseRegistry(remoteJson, source, cacheFile, checksumFile, metaFile);
             if (remote is not null)
             {
                 return remote;
@@ -71,14 +71,14 @@ internal sealed class RemoteProfileSource(
         }
 
         // Fall back to stale cache (beyond TTL but still checksum-valid)
-        string? staleCachedJson = await TryLoadValidatedCacheContentAsync(cachePath, cacheChecksumPath, cancellationToken);
+        string? staleCachedJson = await TryLoadValidatedCacheContentAsync(cacheFile, checksumFile, cancellationToken);
         if (staleCachedJson is not null)
         {
-            var staleCacheSource = new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "cached registry (stale)", cachePath);
-            ProfileSourceSnapshot? stale = TryParseRegistry(staleCachedJson, staleCacheSource, cachePath, cacheChecksumPath, cacheMetaPath);
+            ProfileSourceInfo source = new(ProfileSourceKind.BuiltIn, "cached registry (stale)", cacheFile.FullName);
+            ProfileSourceSnapshot? stale = TryParseRegistry(staleCachedJson, source, cacheFile, checksumFile, metaFile);
             if (stale is not null)
             {
-                DateTimeOffset? fetchTime = await ReadFetchTimestampAsync(cacheMetaPath, cancellationToken);
+                DateTimeOffset? fetchTime = await ReadFetchTimestampAsync(metaFile, cancellationToken);
                 if (fetchTime is not null)
                 {
                     TimeSpan age = DateTimeOffset.UtcNow - fetchTime.Value;
@@ -102,7 +102,8 @@ internal sealed class RemoteProfileSource(
     /// <summary>
     /// Attempts to parse the registry JSON; on failure logs the error, invalidates the cache, and returns null.
     /// </summary>
-    private ProfileSourceSnapshot? TryParseRegistry(string json, ProfileSourceInfo source, string cachePath, string cacheChecksumPath, string cacheMetaPath)
+    private ProfileSourceSnapshot? TryParseRegistry(
+        string json, ProfileSourceInfo source, IFile cacheFile, IFile checksumFile, IFile metaFile)
     {
         try
         {
@@ -111,18 +112,18 @@ internal sealed class RemoteProfileSource(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _logger.LogWarning(ex, "Profile registry content is malformed; invalidating cache.");
-            InvalidateCache(cachePath, cacheChecksumPath, cacheMetaPath);
+            InvalidateCache(cacheFile, checksumFile, metaFile);
             return null;
         }
     }
 
-    private void InvalidateCache(string cachePath, string cacheChecksumPath, string cacheMetaPath)
+    private void InvalidateCache(IFile cacheFile, IFile checksumFile, IFile metaFile)
     {
         try
         {
-            _fileSystem.GetFile(cachePath).Delete();
-            _fileSystem.GetFile(cacheChecksumPath).Delete();
-            _fileSystem.GetFile(cacheMetaPath).Delete();
+            cacheFile.Delete();
+            checksumFile.Delete();
+            metaFile.Delete();
         }
         catch (Exception ex)
         {
@@ -131,9 +132,10 @@ internal sealed class RemoteProfileSource(
         }
     }
 
-    private async Task<string?> TryLoadValidatedCacheAsync(string cachePath, string checksumPath, string metaPath, CancellationToken cancellationToken)
+    private async Task<string?> TryLoadValidatedCacheAsync(
+        IFile cacheFile, IFile checksumFile, IFile metaFile, CancellationToken cancellationToken)
     {
-        DateTimeOffset? fetchTime = await ReadFetchTimestampAsync(metaPath, cancellationToken);
+        DateTimeOffset? fetchTime = await ReadFetchTimestampAsync(metaFile, cancellationToken);
         if (fetchTime is null)
         {
             return null;
@@ -144,18 +146,19 @@ internal sealed class RemoteProfileSource(
             return null;
         }
 
-        return await TryLoadValidatedCacheContentAsync(cachePath, checksumPath, cancellationToken);
+        return await TryLoadValidatedCacheContentAsync(cacheFile, checksumFile, cancellationToken);
     }
 
-    private async Task<string?> TryLoadValidatedCacheContentAsync(string cachePath, string checksumPath, CancellationToken cancellationToken)
+    private async Task<string?> TryLoadValidatedCacheContentAsync(
+        IFile cacheFile, IFile checksumFile, CancellationToken cancellationToken)
     {
-        string? json = await ReadAllTextIfExistsAsync(cachePath, cancellationToken);
+        string? json = await cacheFile.ReadAllTextIfExistsAsync(cancellationToken);
         if (json is null)
         {
             return null;
         }
 
-        string? expectedChecksum = await ReadAllTextIfExistsAsync(checksumPath, cancellationToken);
+        string? expectedChecksum = await checksumFile.ReadAllTextIfExistsAsync(cancellationToken);
         if (expectedChecksum is null)
         {
             _logger.LogDebug("Cached profile registry has no checksum file; discarding.");
@@ -173,10 +176,7 @@ internal sealed class RemoteProfileSource(
     }
 
     private async Task<string?> TryFetchRemoteAsync(
-        string cachePath,
-        string cacheChecksumPath,
-        string cacheMetaPath,
-        CancellationToken cancellationToken)
+        IFile cacheFile, IFile checksumFile, IFile metaFile, CancellationToken cancellationToken)
     {
         try
         {
@@ -212,10 +212,10 @@ internal sealed class RemoteProfileSource(
 
             // Persist to cache atomically: write to temp files then rename so
             // concurrent CLI processes never see a half-written cache.
-            await WriteAllTextAsync(cachePath, registryJson, cancellationToken);
-            await WriteAllTextAsync(cacheChecksumPath, expectedChecksum, cancellationToken);
+            await cacheFile.EnsureDirectory().WriteAllTextAsync(registryJson, cancellationToken);
+            await checksumFile.EnsureDirectory().WriteAllTextAsync(expectedChecksum, cancellationToken);
             // Meta written last: a partial write looks like an expired cache (safe).
-            await WriteAllTextAsync(cacheMetaPath, DateTimeOffset.UtcNow.ToString("O"), cancellationToken);
+            await metaFile.EnsureDirectory().WriteAllTextAsync(DateTimeOffset.UtcNow.ToString("O"), cancellationToken);
 
             _logger.LogDebug("Profile registry fetched and cached from CDN.");
             return registryJson;
@@ -233,9 +233,9 @@ internal sealed class RemoteProfileSource(
         }
     }
 
-    private async Task<DateTimeOffset?> ReadFetchTimestampAsync(string metaPath, CancellationToken cancellationToken)
+    private static async Task<DateTimeOffset?> ReadFetchTimestampAsync(IFile file, CancellationToken cancellationToken)
     {
-        string? meta = await ReadAllTextIfExistsAsync(metaPath, cancellationToken);
+        string? meta = await file.ReadAllTextIfExistsAsync(cancellationToken);
         if (meta is null)
         {
             return null;
@@ -243,10 +243,4 @@ internal sealed class RemoteProfileSource(
 
         return DateTimeOffset.TryParse(meta.Trim(), out DateTimeOffset ts) ? ts : null;
     }
-
-    private Task<string?> ReadAllTextIfExistsAsync(string path, CancellationToken cancellationToken) =>
-        _fileSystem.GetFile(path).ReadAllTextIfExistsAsync(cancellationToken);
-
-    private Task WriteAllTextAsync(string path, string contents, CancellationToken cancellationToken) =>
-        _fileSystem.GetFile(path).EnsureDirectory().WriteAllTextAsync(contents, cancellationToken);
 }

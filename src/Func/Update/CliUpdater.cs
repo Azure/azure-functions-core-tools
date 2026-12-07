@@ -55,26 +55,27 @@ internal sealed partial class CliUpdater(
 
         // Stage the download on the same volume as the install directory so
         // File.Move never crosses volume boundaries.
-        using IO.TempDirectory tempWorkDir = _fileSystem.GetDirectory(installDir).CreateTempSubDirectory();
-        string archivePath = Path.Combine(tempWorkDir.FullName, $"func-update.{Release.ArchiveExtension}");
-        using IO.TempDirectory extractDir = _fileSystem.GetDirectory(installDir).CreateTempSubDirectory();
+        IDirectory installDirectory = _fileSystem.GetDirectory(installDir);
+        using IO.TempDirectory tempWorkDir = installDirectory.CreateTempSubDirectory();
+        IFile archiveFile = tempWorkDir.GetFile($"func-update.{Release.ArchiveExtension}");
+        using IO.TempDirectory extractDir = installDirectory.CreateTempSubDirectory();
 
         // Tracks files that were successfully swapped so we can roll them back.
-        List<(string TargetPath, string BackupPath)> swappedFiles = [];
+        List<(IFile Target, IFile Backup)> swappedFiles = [];
 
         try
         {
             Log.DownloadingVersion(_logger, release.Version);
             progress?.Report(new UpdateProgress(UpdatePhase.Downloading));
-            await DownloadAsync(release, archivePath, progress, cancellationToken);
+            await DownloadAsync(release, archiveFile, progress, cancellationToken);
 
-            await VerifyChecksumAsync(release, archivePath, cancellationToken);
+            await VerifyChecksumAsync(release, archiveFile, cancellationToken);
 
             Log.ExtractingUpdatePackage(_logger);
             progress?.Report(new UpdateProgress(UpdatePhase.Extracting));
             try
             {
-                ExtractArchive(archivePath, extractDir.FullName);
+                ExtractArchive(archiveFile, extractDir);
             }
             catch (InvalidDataException ex)
             {
@@ -84,7 +85,7 @@ internal sealed partial class CliUpdater(
                     isUserError: true);
             }
 
-            IFile[] extractedFiles = [.. _fileSystem.GetDirectory(extractDir.FullName).EnumerateFiles(searchOption: SearchOption.AllDirectories)];
+            IFile[] extractedFiles = [.. extractDir.EnumerateFiles(searchOption: SearchOption.AllDirectories)];
             if (extractedFiles.Length == 0)
             {
                 throw new GracefulException(
@@ -111,24 +112,21 @@ internal sealed partial class CliUpdater(
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
-                string targetPath = Path.Combine(installDir, relativePath);
-                string backupPath = targetPath + OldFileSuffix;
+                IFile targetFile = installDirectory.GetFile(relativePath);
+                IFile backupFile = _fileSystem.GetFile(targetFile.FullName + OldFileSuffix);
 
                 // Ensure the target subdirectory exists (archive may contain nested structure)
-                if (Path.GetDirectoryName(targetPath) is { } targetDir)
-                {
-                    _fileSystem.GetDirectory(targetDir).Create();
-                }
+                targetFile.EnsureDirectory();
 
-                if (_fileSystem.GetFile(targetPath).Exists)
+                if (targetFile.Exists)
                 {
-                    _fileSystem.GetFile(targetPath).MoveTo(backupPath, overwrite: true);
+                    targetFile.MoveTo(backupFile.FullName, overwrite: true);
                 }
 
                 // Track before CopyFile so rollback can restore the backup even
                 // if the copy fails (e.g. disk full).
-                swappedFiles.Add((targetPath, backupPath));
-                extractedFile.CopyTo(targetPath, overwrite: true);
+                swappedFiles.Add((targetFile, backupFile));
+                extractedFile.CopyTo(targetFile.FullName, overwrite: true);
             }
 
             progress?.Report(new UpdateProgress(UpdatePhase.Verifying));
@@ -136,9 +134,9 @@ internal sealed partial class CliUpdater(
 
             // Best-effort removal of backups; on Windows the running exe may
             // still be locked, in which case it gets overwritten on the next update.
-            foreach ((string _, string backupPath) in swappedFiles)
+            foreach ((IFile _, IFile backupFile) in swappedFiles)
             {
-                TryDeleteFile(backupPath);
+                TryDeleteFile(backupFile);
             }
 
             Log.InstalledSuccessfully(_logger, release.Version);
@@ -154,30 +152,27 @@ internal sealed partial class CliUpdater(
         }
     }
 
-    private void TryRollback(List<(string TargetPath, string BackupPath)> swappedFiles, string installDir)
+    private void TryRollback(List<(IFile Target, IFile Backup)> swappedFiles, string installDir)
     {
         bool anyFailed = false;
 
-        foreach ((string targetPath, string backupPath) in swappedFiles)
+        foreach ((IFile targetFile, IFile backupFile) in swappedFiles)
         {
             try
             {
                 // Remove the new file that was copied in
-                if (_fileSystem.GetFile(targetPath).Exists)
-                {
-                    _fileSystem.GetFile(targetPath).Delete();
-                }
+                targetFile.Delete();
 
                 // Restore the backup if one was created
-                if (_fileSystem.GetFile(backupPath).Exists)
+                if (backupFile.Exists)
                 {
-                    _fileSystem.GetFile(backupPath).MoveTo(targetPath);
+                    backupFile.MoveTo(targetFile.FullName);
                 }
             }
             catch (Exception ex)
             {
                 anyFailed = true;
-                Log.RollbackFileFailed(_logger, ex, targetPath);
+                Log.RollbackFileFailed(_logger, ex, targetFile.FullName);
             }
         }
 
@@ -191,7 +186,8 @@ internal sealed partial class CliUpdater(
         }
     }
 
-    private async Task DownloadAsync(Release release, string zipPath, IProgress<UpdateProgress>? progress, CancellationToken cancellationToken)
+    private async Task DownloadAsync(
+        Release release, IFile archiveFile, IProgress<UpdateProgress>? progress, CancellationToken cancellationToken)
     {
         try
         {
@@ -214,7 +210,7 @@ internal sealed partial class CliUpdater(
                 ? content
                 : new ProgressReadStream(content, totalBytes, progress);
 
-            await _fileSystem.GetFile(zipPath).WriteAsync(source, cancellationToken);
+            await archiveFile.WriteAsync(source, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -232,9 +228,9 @@ internal sealed partial class CliUpdater(
         }
     }
 
-    private async Task VerifyChecksumAsync(Release release, string filePath, CancellationToken cancellationToken)
+    private async Task VerifyChecksumAsync(Release release, IFile archiveFile, CancellationToken cancellationToken)
     {
-        string actual = Convert.ToHexStringLower(await _fileSystem.GetFile(filePath).GetHashAsync(cancellationToken));
+        string actual = Convert.ToHexStringLower(await archiveFile.GetHashAsync(cancellationToken));
 
         if (!string.Equals(actual, release.Sha256Checksum, StringComparison.OrdinalIgnoreCase))
         {
@@ -277,35 +273,35 @@ internal sealed partial class CliUpdater(
         return false;
     }
 
-    private void ExtractArchive(string archivePath, string destinationDirectory)
+    private static void ExtractArchive(IFile archiveFile, IDirectory destinationDirectory)
     {
-        if (archivePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        if (archiveFile.FullName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
         {
-            ZipFile.ExtractToDirectory(_fileSystem.GetFile(archivePath), _fileSystem.GetDirectory(destinationDirectory), overwriteFiles: true);
+            ZipFile.ExtractToDirectory(archiveFile, destinationDirectory, overwriteFiles: true);
         }
-        else if (archivePath.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
+        else if (archiveFile.FullName.EndsWith(".tar.gz", StringComparison.OrdinalIgnoreCase))
         {
-            TarFile.ExtractToDirectory(_fileSystem.GetFile(archivePath), _fileSystem.GetDirectory(destinationDirectory), overwriteFiles: true);
+            TarFile.ExtractToDirectory(archiveFile, destinationDirectory, overwriteFiles: true);
         }
         else
         {
             throw new GracefulException(
-                $"Unsupported archive format: '{Path.GetFileName(archivePath)}'. Expected .zip or .tar.gz.",
+                $"Unsupported archive format: '{archiveFile.Name}'. Expected .zip or .tar.gz.",
                 isUserError: true);
         }
     }
 
-    private void TryDeleteFile(string path)
+    private void TryDeleteFile(IFile file)
     {
         try
         {
-            _fileSystem.GetFile(path).Delete();
+            file.Delete();
         }
         catch (Exception ex)
         {
             // On Windows the running exe may be locked; it'll be overwritten
             // on the next update via MoveFile with overwrite: true.
-            Log.CouldNotRemoveOldFile(_logger, ex, path);
+            Log.CouldNotRemoveOldFile(_logger, ex, file.FullName);
         }
     }
 

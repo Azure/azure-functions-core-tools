@@ -58,6 +58,7 @@ public class RemoteProfileSourceTests
         // Verify cache was written
         string cachePath = Path.Combine(configPaths.Home, "profiles", "registry.json");
         Assert.True(fileSystem.GetFile(cachePath).Exists);
+        Assert.Equal(cachePath, snapshot.Source.Path);
     }
 
     [Fact]
@@ -97,6 +98,7 @@ public class RemoteProfileSourceTests
         ProfileSourceSnapshot snapshot = await source.LoadAsync(context, CancellationToken.None);
 
         Assert.Contains("flex", snapshot.Profiles.Keys);
+        Assert.Equal(Path.Combine(cacheDir, "registry.json"), snapshot.Source.Path);
     }
 
     [Fact]
@@ -121,6 +123,7 @@ public class RemoteProfileSourceTests
 
         Assert.Contains("flex", snapshot.Profiles.Keys);
         Assert.Contains("stale", snapshot.Source.DisplayName);
+        Assert.Equal(Path.Combine(cacheDir, "registry.json"), snapshot.Source.Path);
     }
 
     [Fact]
