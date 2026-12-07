@@ -354,13 +354,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         string runtime = failure.GetAttribute<string>(HostLogAttributeKeys.WorkerRuntime) ?? "language";
         string message = $"The {runtime} worker failed and could not be restarted, so the host stopped.";
 
-        HostLogExceptionDetails? cause = failure.ExceptionDetails;
-        while (cause?.InnerException is not null)
-        {
-            cause = cause.InnerException;
-        }
-
-        string? causeText = cause?.Message;
+        string? causeText = failure.ExceptionDetails?.FormatSummary();
         return causeText switch
         {
             null or "" => message,
