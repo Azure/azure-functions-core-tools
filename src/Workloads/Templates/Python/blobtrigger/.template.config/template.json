@@ -6,24 +6,28 @@
   "name": "Azure Functions Blob trigger (Python)",
   "description": "A Blob Storage trigger that runs when a blob is added or updated in a container.",
   "shortName": "blobtrigger",
+  "defaultName": "BlobTrigger",
   "tags": {
     "language": "Python",
     "stack": "python",
     "type": "item"
   },
   "symbols": {
-    "RuntimeName": {
-      "type": "derived",
-      "valueSource": "FunctionName",
-      "valueTransform": "runtimeName",
-      "replaces": "RuntimeName"
-    },
     "FunctionName": {
       "type": "derived",
       "valueSource": "name",
-      "valueTransform": "pythonName",
+      "valueTransform": "functionName",
       "replaces": "FunctionName",
       "fileRename": "FunctionName"
+    },
+    "FunctionNameIsValid": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "name",
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$"
+      }
     },
     "Connection": {
       "type": "parameter",
@@ -41,18 +45,24 @@
     }
   },
   "forms": {
-    "runtimeName": {
+    "functionName": {
       "identifier": "replace",
-      "pattern": "^(?=[^a-zA-Z]|(?i:host)$)",
-      "replacement": "function_"
-    },
-    "pythonName": {
-      "identifier": "replace",
-      "pattern": "[^a-zA-Z0-9_]",
-      "replacement": "_"
+      "pattern": "(?s)^(?![a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$).*",
+      "replacement": "BlobTrigger"
     }
   },
   "primaryOutputs": [
     { "path": "functions/function_FunctionName.py" }
+  ],
+  "postActions": [
+    {
+      "condition": "(!FunctionNameIsValid)",
+      "description": "Function Name is not valid.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true,
+      "manualInstructions": [
+        { "text": "Using the default name 'BlobTrigger'. Names start with a letter, end with a letter or digit, and use 2-128 letters, digits, or underscores." }
+      ]
+    }
   ]
 }
