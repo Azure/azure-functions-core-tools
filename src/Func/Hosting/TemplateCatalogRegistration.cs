@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Net;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.Extensions.DependencyInjection;
@@ -20,6 +21,10 @@ internal static class TemplateCatalogRegistration
         services.AddOptions<TemplateCatalogOptions>();
         services.AddSingleton<IConfigureOptions<TemplateCatalogOptions>, TemplateCatalogOptionsSetup>();
         services.AddSingleton<TemplateCatalog>();
+        services.AddOptions<TemplateSearchOptions>();
+        services.AddSingleton<IConfigureOptions<TemplateSearchOptions>, TemplateSearchOptionsSetup>();
+        services.AddHttpClient(TemplateSearch.HttpClientName)
+            .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All });
         services.AddSingleton<TemplateSearch>();
         services.AddSingleton<TemplatePackageVerifier>();
         services.AddTemplateComponent<IInstallerFactory, TemplateNuGetInstallerFactory>();
