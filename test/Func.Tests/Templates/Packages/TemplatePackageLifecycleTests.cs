@@ -10,6 +10,7 @@ using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions.Installer;
+using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using NSubstitute;
 using NuGet.Versioning;
@@ -465,8 +466,10 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         _catalog.Downloads.Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task Update_WorkloadTemplatesAreNotManagedUpdateTargets()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Update_WorkloadTemplatesAreNotManagedUpdateTargets(bool checkOnly)
     {
         string workloadRoot = Directory.CreateDirectory(Path.Combine(_root, "workload-templates")).FullName;
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
@@ -475,14 +478,14 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             .Create(new(WorkingDirectory.FromExplicit(_root)));
 
         List<TemplatePackageUpdateResult> results = [];
-        await foreach (var result in templater.UpdatePackagesAsync(null, TestContext.Current.CancellationToken))
+        await foreach (var result in templater.UpdatePackagesAsync(null, checkOnly, TestContext.Current.CancellationToken))
         {
             results.Add(result);
         }
 
         async Task UpdateWorkloadAsync()
         {
-            await foreach (var result in templater.UpdatePackagesAsync("workload.templates", TestContext.Current.CancellationToken))
+            await foreach (var result in templater.UpdatePackagesAsync("workload.templates", checkOnly, TestContext.Current.CancellationToken))
             {
                 results.Add(result);
             }
@@ -493,6 +496,108 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         _catalog.Resolutions.Should().BeEmpty();
         _catalog.Downloads.Should().BeEmpty();
         Directory.Exists(workloadRoot).Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Update_CheckOnlyReadsRealRegistrationsWithoutHiveWrites(bool removeHostVersionDirectory)
+    {
+        await InstallAsync();
+        _catalog.LatestVersion = "2.0.0";
+        string settingsDirectory = Path.Combine(_root, "templates");
+        string[] registrationFiles = Directory.GetFiles(settingsDirectory, "packages.json", SearchOption.AllDirectories);
+        registrationFiles.Should().ContainSingle();
+        string registrationFile = registrationFiles[0];
+        FileAttributes originalAttributes = File.GetAttributes(registrationFile);
+        File.SetAttributes(registrationFile, originalAttributes | FileAttributes.ReadOnly);
+
+        try
+        {
+            if (removeHostVersionDirectory)
+            {
+                using Templater templater = CreateTemplater();
+                Directory.Delete(templater.Settings.Paths.HostVersionSettingsDir, recursive: true);
+            }
+
+            IFileSystem fileSystem = CreateReadOnlyFileSystem();
+            ReadOnlyTrackingPhysicalFileSystem engineFileSystem = new();
+            await using ServiceProvider checkServices = CreateServices(_root, fileSystem, engineFileSystem);
+            ITemplaterFactory factory = checkServices.GetRequiredService<ITemplaterFactory>();
+            using Templater check = factory.CreateForCheckOnly(new(WorkingDirectory.FromExplicit(_root)));
+
+            List<TemplatePackageUpdateResult> results = [];
+            await foreach (TemplatePackageUpdateResult result in check.UpdatePackagesAsync(
+                null, checkOnly: true, TestContext.Current.CancellationToken))
+            {
+                results.Add(result);
+            }
+
+            results.Should().ContainSingle().Which.Should().BeEquivalentTo(
+                new TemplatePackageUpdateResult("test.templates", "1.0.0", "2.0.0", null));
+            engineFileSystem.WriteAttempts.Should().BeEmpty();
+            AssertNoFileSystemWrites(fileSystem);
+            (File.GetAttributes(registrationFile) & FileAttributes.ReadOnly).Should().Be(FileAttributes.ReadOnly);
+        }
+        finally
+        {
+            File.SetAttributes(registrationFile, originalAttributes);
+        }
+    }
+
+    [Fact]
+    public async Task Update_CheckOnlyDoesNotCreateAMissingHive()
+    {
+        IFileSystem fileSystem = CreateReadOnlyFileSystem();
+        ReadOnlyTrackingPhysicalFileSystem engineFileSystem = new();
+        await using ServiceProvider checkServices = CreateServices(_root, fileSystem, engineFileSystem);
+        ITemplaterFactory factory = checkServices.GetRequiredService<ITemplaterFactory>();
+        using Templater check = factory.CreateForCheckOnly(new(WorkingDirectory.FromExplicit(_root)));
+
+        List<TemplatePackageUpdateResult> results = [];
+        await foreach (TemplatePackageUpdateResult result in check.UpdatePackagesAsync(
+            null, checkOnly: true, TestContext.Current.CancellationToken))
+        {
+            results.Add(result);
+        }
+
+        results.Should().BeEmpty();
+        Directory.Exists(Path.Combine(_root, "templates")).Should().BeFalse();
+        engineFileSystem.WriteAttempts.Should().BeEmpty();
+        AssertNoFileSystemWrites(fileSystem);
+    }
+
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    public async Task Update_MissingArchiveStatusReflectsOperationStart(
+        bool checkOnly, bool failRepair, bool expectedRepaired)
+    {
+        await InstallAsync();
+        using (Templater templater = CreateTemplater())
+        {
+            TemplateNuGetPackage package = (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
+                .OfType<TemplateNuGetPackage>().Single();
+            File.Delete(package.MountPointUri);
+        }
+
+        if (failRepair)
+        {
+            _catalog.FailDownload = true;
+        }
+
+        using Templater check = CreateTemplater();
+        List<TemplatePackageUpdateResult> results = [];
+        await foreach (TemplatePackageUpdateResult updateResult in check.UpdatePackagesAsync(
+            "test.templates", checkOnly, TestContext.Current.CancellationToken))
+        {
+            results.Add(updateResult);
+        }
+
+        TemplatePackageUpdateResult result = results.Should().ContainSingle().Subject;
+        result.MissingArchive.Should().BeTrue();
+        result.Repaired.Should().Be(expectedRepaired);
     }
 
     [Fact]
@@ -728,9 +833,11 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameter);
     }
 
-    private ServiceProvider CreateServices(string home)
+    private ServiceProvider CreateServices(
+        string home, IFileSystem? fileSystem = null, IPhysicalFileSystem? templateFileSystem = null)
         => new ServiceCollection()
-            .AddSingleton<IFileSystem>(_fileSystem)
+            .AddSingleton(fileSystem ?? _fileSystem)
+            .AddSingleton<IPhysicalFileSystem>(templateFileSystem ?? new Microsoft.TemplateEngine.Utils.PhysicalFileSystem())
             .AddSingleton(_workloads)
             .AddSingleton(new CliConfigurationPathsOptions(home))
             .AddSingleton(Substitute.For<IInteractionService>())
@@ -738,6 +845,35 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             .AddSingleton<TemplateCatalog>(_catalog)
             .AddTemplating()
             .BuildServiceProvider();
+
+    private IFileSystem CreateReadOnlyFileSystem()
+    {
+        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.GetFileInfo(Arg.Any<string>())
+            .Returns(call => _fileSystem.GetFileInfo(call.Arg<string>()));
+        return fileSystem;
+    }
+
+    private static void AssertNoFileSystemWrites(IFileSystem fileSystem)
+    {
+        string[] writeMethods =
+        [
+            nameof(IFileSystem.WriteAllTextAsync),
+            nameof(IFileSystem.SaveStreamToFileAsync),
+            nameof(IFileSystem.MoveFile),
+            nameof(IFileSystem.CopyFile),
+            nameof(IFileSystem.DeleteFile),
+            nameof(IFileSystem.DeleteFileIfExistsAsync),
+            nameof(IFileSystem.CreateDirectory),
+            nameof(IFileSystem.CreateTempDirectory),
+            nameof(IFileSystem.CopyDirectory),
+            nameof(IFileSystem.DeleteDirectory),
+            nameof(IFileSystem.ExtractZip),
+            nameof(IFileSystem.ExtractTarGz),
+        ];
+
+        fileSystem.ReceivedCalls().Should().NotContain(call => writeMethods.Contains(call.GetMethodInfo().Name));
+    }
 
     private Templater CreateTemplater() => _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
 
@@ -816,6 +952,52 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             }
 
             return Task.FromResult<Stream>(new MemoryStream(Archive, writable: false));
+        }
+    }
+
+    private sealed class ReadOnlyTrackingPhysicalFileSystem : IPhysicalFileSystem
+    {
+        private readonly IPhysicalFileSystem _inner = new Microsoft.TemplateEngine.Utils.PhysicalFileSystem();
+
+        internal List<string> WriteAttempts { get; } = [];
+
+        public bool DirectoryExists(string directory) => _inner.DirectoryExists(directory);
+        public bool FileExists(string file) => _inner.FileExists(file);
+        public string GetCurrentDirectory() => _inner.GetCurrentDirectory();
+        public IEnumerable<string> EnumerateFileSystemEntries(string directoryName, string pattern, SearchOption searchOption)
+            => _inner.EnumerateFileSystemEntries(directoryName, pattern, searchOption);
+        public string ReadAllText(string path) => _inner.ReadAllText(path);
+        public byte[] ReadAllBytes(string path) => _inner.ReadAllBytes(path);
+        public IEnumerable<string> EnumerateDirectories(string path, string pattern, SearchOption searchOption)
+            => _inner.EnumerateDirectories(path, pattern, searchOption);
+        public IEnumerable<string> EnumerateFiles(string path, string pattern, SearchOption searchOption)
+            => _inner.EnumerateFiles(path, pattern, searchOption);
+        public Stream OpenRead(string path) => _inner.OpenRead(path);
+        public FileAttributes GetFileAttributes(string file) => _inner.GetFileAttributes(file);
+        public IDisposable WatchFileChanges(string filePath, FileSystemEventHandler fileChanged)
+            => _inner.WatchFileChanges(filePath, fileChanged);
+        public DateTime GetLastWriteTimeUtc(string file) => _inner.GetLastWriteTimeUtc(file);
+        public string PathRelativeTo(string target, string relativeTo) => _inner.PathRelativeTo(target, relativeTo);
+
+        public Stream CreateFile(string path) => RejectWrite("CreateFile");
+        public void CreateDirectory(string path) => RejectWriteVoid("CreateDirectory");
+        public void FileCopy(string sourcePath, string targetPath, bool overwrite) => RejectWriteVoid("FileCopy");
+        public void DirectoryDelete(string path, bool recursive) => RejectWriteVoid("DirectoryDelete");
+        public void WriteAllText(string path, string value) => RejectWriteVoid("WriteAllText");
+        public void FileDelete(string path) => RejectWriteVoid("FileDelete");
+        public void SetFileAttributes(string file, FileAttributes attributes) => RejectWriteVoid("SetFileAttributes");
+        public void SetLastWriteTimeUtc(string file, DateTime lastWriteTimeUtc) => RejectWriteVoid("SetLastWriteTimeUtc");
+
+        private Stream RejectWrite(string operation)
+        {
+            WriteAttempts.Add(operation);
+            throw new InvalidOperationException($"Unexpected template hive write: {operation}.");
+        }
+
+        private void RejectWriteVoid(string operation)
+        {
+            WriteAttempts.Add(operation);
+            throw new InvalidOperationException($"Unexpected template hive write: {operation}.");
         }
     }
 }

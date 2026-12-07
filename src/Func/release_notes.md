@@ -9,6 +9,7 @@
 - Discover workload-provided template roots and load template host metadata. (#5902, #5903, #5910, #5952)
 - Bundle .NET project and function templates with the .NET stack workload and surface .NET build errors during `func run`. (#5936, #5938, #5954)
 - Add `func templates update` to update one or all managed template packages from their recorded NuGet feeds.
+- Add `--check-only` (`--dry-run`) to `func templates update` to report available updates without changing the template hive. (#6114)
 
 ## 5.0.0-preview.6
 

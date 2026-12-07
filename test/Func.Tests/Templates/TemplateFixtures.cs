@@ -42,7 +42,8 @@ internal static class TemplateFixtures
         dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction));
+            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction),
+            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
     }
 
     /// <summary>
@@ -321,7 +322,9 @@ internal static class TemplateFixtures
     {
         TemplateEngineContext context = new(WorkingDirectory.FromExplicit(packageDirectory));
         using EngineEnvironmentSettings settings = new(
-            new FuncTemplateEngineHost(context, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get()),
+            new FuncTemplateEngineHost(context,
+                new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get(),
+                new Microsoft.TemplateEngine.Utils.PhysicalFileSystem()),
             settingsLocation: settingsLocation);
         using TemplatePackageManager packageManager = new(settings);
 
