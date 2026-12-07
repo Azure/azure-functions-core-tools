@@ -354,15 +354,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         string runtime = failure.GetAttribute<string>(HostLogAttributeKeys.WorkerRuntime) ?? "language";
         string message = $"The {runtime} worker failed and could not be restarted, so the host stopped.";
 
-        string? causeText = failure.ExceptionDetails?.FormatSummary();
-        return causeText switch
-        {
-            null or "" => message,
-            _ when causeText.Contains("filename or extension is too long", StringComparison.OrdinalIgnoreCase)
-                => $"{message} Cause: {causeText} A file path in the workloads directory is too long for the operating system. "
-                    + $"Set {Constants.WorkloadsHomeEnvironmentVariable} to a shorter path, run 'func setup', then run 'func run' again.",
-            _ => $"{message} Cause: {causeText}",
-        };
+        return failure.ExceptionDetails is { } cause ? $"{message} Cause: {cause.FormatSummary()}" : message;
     }
 
     private HostStartupOptions GetHostStartupOptions(DirectoryInfo projectDirectory)
