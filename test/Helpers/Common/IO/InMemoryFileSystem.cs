@@ -50,6 +50,10 @@ public sealed partial class InMemoryFileSystem : IFileSystem
     /// </summary>
     public IEnumerable<string> AllPaths => _inner.AllPaths;
 
+    public IDirectory CurrentDirectory => GetDirectory(_inner.Directory.GetCurrentDirectory());
+
+    public IDirectory TempDirectory => GetDirectory(".temp");
+
     /// <summary>
     /// Creates or replaces a file, creating parent directories as needed.
     /// </summary>

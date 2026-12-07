@@ -3,20 +3,10 @@
 
 namespace Azure.Functions.Cli.IO;
 
-internal static class TempDirectoryExtensions
+internal static class TemporaryDirectoryExtensions
 {
     extension(IFileSystem fileSystem)
     {
-        /// <summary>
-        /// Gets the directory for temporary files.
-        /// </summary>
-        /// <returns>The system temporary directory.</returns>
-        internal IDirectory GetTempDirectory()
-        {
-            ArgumentNullException.ThrowIfNull(fileSystem);
-            return fileSystem.GetDirectory(Path.GetTempPath());
-        }
-
         /// <summary>
         /// Creates a uniquely named temporary directory.
         /// </summary>
@@ -25,7 +15,7 @@ internal static class TempDirectoryExtensions
         internal TempDirectory CreateTempDirectory(string? prefix = null)
         {
             ArgumentNullException.ThrowIfNull(fileSystem);
-            return fileSystem.GetTempDirectory().CreateTempSubDirectory(prefix);
+            return fileSystem.TempDirectory.CreateTempSubDirectory(prefix);
         }
     }
 

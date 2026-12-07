@@ -781,8 +781,10 @@ Azure.Functions.Cli.IO.IFile.ReadAllTextAsync(System.Threading.CancellationToken
 Azure.Functions.Cli.IO.IFile.WriteAllTextAsync(string! contents, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Azure.Functions.Cli.IO.IFile.WriteAllTextAsync(string! contents, bool overwrite, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
 Azure.Functions.Cli.IO.IFileSystem
+Azure.Functions.Cli.IO.IFileSystem.CurrentDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.IO.IFileSystem.GetDirectory(string! path) -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.IO.IFileSystem.GetFile(string! path) -> Azure.Functions.Cli.IO.IFile!
+Azure.Functions.Cli.IO.IFileSystem.TempDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.IO.IFileSystemEntry
 Azure.Functions.Cli.IO.IFileSystemEntry.Attributes.get -> System.IO.FileAttributes
 Azure.Functions.Cli.IO.IFileSystemEntry.Attributes.set -> void

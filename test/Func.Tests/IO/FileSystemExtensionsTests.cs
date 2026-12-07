@@ -19,7 +19,7 @@ public sealed class FileSystemExtensionsTests : IDisposable
     public void TemporaryDirectoryApis_AreNotPublic()
     {
         typeof(TempDirectory).IsNotPublic.Should().BeTrue();
-        typeof(TempDirectoryExtensions).IsNotPublic.Should().BeTrue();
+        typeof(TemporaryDirectoryExtensions).IsNotPublic.Should().BeTrue();
         typeof(FileSystemExtensions).GetMethod("GetTempDirectory").Should().BeNull();
         typeof(FileSystemExtensions).GetMethod("CreateTempDirectory").Should().BeNull();
         typeof(FileSystemExtensions).GetMethod("CreateTempSubDirectory").Should().BeNull();

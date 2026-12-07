@@ -418,9 +418,18 @@ public sealed class SystemFileSystemTests : IDisposable
     }
 
     [Fact]
-    public void GetTempDirectory_ReturnsSystemTempPath()
+    public void CurrentDirectory_ReturnsProcessWorkingDirectory()
     {
-        IDirectory temp = _fileSystem.GetTempDirectory();
+        IDirectory current = _fileSystem.CurrentDirectory;
+
+        current.FullName.Should().Be(Path.TrimEndingDirectorySeparator(Environment.CurrentDirectory));
+        current.FileSystem.Should().BeSameAs(_fileSystem);
+    }
+
+    [Fact]
+    public void TempDirectory_ReturnsSystemTempPath()
+    {
+        IDirectory temp = _fileSystem.TempDirectory;
 
         temp.FullName.Should().Be(Path.TrimEndingDirectorySeparator(Path.GetTempPath()));
         temp.FileSystem.Should().BeSameAs(_fileSystem);
@@ -434,7 +443,7 @@ public sealed class SystemFileSystemTests : IDisposable
 
         temp.Exists.Should().BeTrue();
         temp.Name.Should().StartWith("func-");
-        temp.Parent!.FullName.Should().Be(_fileSystem.GetTempDirectory().FullName);
+        temp.Parent!.FullName.Should().Be(_fileSystem.TempDirectory.FullName);
         temp.Dispose();
 
         Directory.Exists(path).Should().BeFalse();

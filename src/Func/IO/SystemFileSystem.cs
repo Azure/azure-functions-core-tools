@@ -9,6 +9,12 @@ namespace Azure.Functions.Cli.IO;
 internal sealed partial class SystemFileSystem : IFileSystem
 {
     /// <inheritdoc />
+    public IDirectory CurrentDirectory => GetDirectory(Environment.CurrentDirectory);
+
+    /// <inheritdoc />
+    public IDirectory TempDirectory => GetDirectory(Path.GetTempPath());
+
+    /// <inheritdoc />
     public IFile GetFile(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);

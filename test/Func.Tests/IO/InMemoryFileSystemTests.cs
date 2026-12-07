@@ -132,6 +132,21 @@ public sealed class InMemoryFileSystemTests
     }
 
     [Fact]
+    public void SpecialDirectories_AreVirtualAndBoundToTheFileSystem()
+    {
+        string currentDirectory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        InMemoryFileSystem fileSystem = new(new Dictionary<string, InMemoryFileData>(), currentDirectory);
+
+        fileSystem.CurrentDirectory.FullName.Should().Be(fileSystem.GetDirectory(currentDirectory).FullName);
+        fileSystem.TempDirectory.FullName.Should().Be(fileSystem.GetDirectory(".temp").FullName);
+        fileSystem.CurrentDirectory.FileSystem.Should().BeSameAs(fileSystem);
+        fileSystem.TempDirectory.FileSystem.Should().BeSameAs(fileSystem);
+        fileSystem.TempDirectory.Create();
+        fileSystem.TempDirectory.Exists.Should().BeTrue();
+        Directory.Exists(fileSystem.TempDirectory.FullName).Should().BeFalse();
+    }
+
+    [Fact]
     public void ResolveFinalLinkTarget_RegularFile_ReturnsNull()
     {
         InMemoryFileSystem fileSystem = new();

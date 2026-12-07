@@ -14,6 +14,16 @@ namespace Azure.Functions.Cli.IO;
 public interface IFileSystem
 {
     /// <summary>
+    /// Gets the process's current working directory.
+    /// </summary>
+    public IDirectory CurrentDirectory { get; }
+
+    /// <summary>
+    /// Gets the directory for temporary files.
+    /// </summary>
+    public IDirectory TempDirectory { get; }
+
+    /// <summary>
     /// Gets the file at <paramref name="path"/>. The file does not need to exist.
     /// </summary>
     /// <param name="path">An absolute path, or a path relative to the current directory.</param>
