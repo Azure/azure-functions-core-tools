@@ -32,7 +32,7 @@ internal static class DotNetPostActionExtensions
             {
                 await dotnetCli.RunStreamingAsync(
                     arguments,
-                    Path.GetFullPath(context.OutputBasePath),
+                    Path.GetFullPath(context.Outputs.BasePath),
                     line => context.Reporter.WriteLog(line),
                     line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error),
                     cancellationToken);

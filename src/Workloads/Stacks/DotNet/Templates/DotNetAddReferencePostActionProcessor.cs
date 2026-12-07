@@ -38,7 +38,7 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
         ArgumentNullException.ThrowIfNull(context);
         targets = [];
         HashSet<string> extensions = [with(StringComparer.Ordinal)];
-        if (context.Arguments.TryGetValue("projectFileExtensions", out string? projectFileExtensions))
+        if (context.Action.Args.TryGetValue("projectFileExtensions", out string? projectFileExtensions))
         {
             if (projectFileExtensions.IndexOfAny(['/', '\\', '*']) >= 0)
             {
@@ -53,7 +53,7 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
         }
 
         IReadOnlyList<string> projects = _projectFileLocator.FindProjectFilesAtOrAbove(
-            Path.GetFullPath(context.OutputBasePath), extensions);
+            Path.GetFullPath(context.Outputs.BasePath), extensions);
         if (projects.Count > 1)
         {
             StringBuilder message = new(
@@ -77,7 +77,7 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
         PostActionReference reference,
         CancellationToken cancellationToken)
     {
-        string target = Path.GetRelativePath(Path.GetFullPath(context.OutputBasePath), targetPath);
+        string target = Path.GetRelativePath(Path.GetFullPath(context.Outputs.BasePath), targetPath);
         context.Reporter.ReportStatus(reference.Version is { Length: > 0 } version
             ? $"Adding package reference '{reference.Reference}' version '{version}' to '{target}'."
             : $"Adding package reference '{reference.Reference}' to '{target}'.");
@@ -97,10 +97,11 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
         CancellationToken cancellationToken)
     {
         // Templates reference source paths; follow sourceName renames to the generated project when there is one match.
-        IReadOnlyList<string> renamed = context.FileMatcher?.MatchTargetPaths(reference.Reference) ?? [];
+        string[] renamed = [.. context.Outputs.FileChanges.MatchSourcePattern(reference.Reference)
+            .Select(change => change.TargetRelativePath)];
         string projectPath = Path.GetFullPath(
-            renamed.Count == 1 ? renamed[0] : reference.Reference, Path.GetFullPath(context.OutputBasePath));
-        string target = Path.GetRelativePath(Path.GetFullPath(context.OutputBasePath), targetPath);
+            renamed.Length == 1 ? renamed[0] : reference.Reference, Path.GetFullPath(context.Outputs.BasePath));
+        string target = Path.GetRelativePath(Path.GetFullPath(context.Outputs.BasePath), targetPath);
         context.Reporter.ReportStatus($"Adding project reference '{reference.Reference}' to '{target}'.");
         return _dotnetCli.TryRunPostActionAsync(
             context, ["add", targetPath, "reference", projectPath], "dotnet add reference", cancellationToken);
