@@ -16,6 +16,12 @@ namespace Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 /// </summary>
 internal sealed class PlainRenderer(IInteractionService interaction, IAnsiConsole? console = null) : IDashboardRenderer
 {
+    // Fits the longest label, "[function discovered]", so every name and message starts in one column.
+    private const int LabelWidth = 21;
+
+    // Indents continuation lines four columns past the message column: "HH:mm:ss  " + label + " ".
+    private static readonly string _continuationIndent = new(' ', 10 + LabelWidth + 1 + 4);
+
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
     private readonly IAnsiConsole _console = console ?? AnsiConsole.Console;
     private bool _bannerPrinted;
@@ -77,12 +83,12 @@ internal sealed class PlainRenderer(IInteractionService interaction, IAnsiConsol
                 _ => "[log]",
             };
             string line = function is not null
-                ? $"{FormatTimestamp(entry.Timestamp)}  {tag,-18} {function}  {message}"
-                : $"{FormatTimestamp(entry.Timestamp)}  {tag,-18} {message}";
+                ? $"{FormatPrefix(entry.Timestamp, tag)}{function}  {message}"
+                : $"{FormatPrefix(entry.Timestamp, tag)}{message}";
             _interaction.WriteLine(line);
             if (!string.IsNullOrWhiteSpace(entry.Message) && entry.ExceptionDetails is not null)
             {
-                _interaction.WriteLine($"                                 {entry.ExceptionDetails.FormatSummary()}");
+                _interaction.WriteLine($"{_continuationIndent}{entry.ExceptionDetails.FormatSummary()}");
             }
         }
 
@@ -147,7 +153,7 @@ internal sealed class PlainRenderer(IInteractionService interaction, IAnsiConsol
     public Task OnSummaryAsync(SummaryEvent summary, CancellationToken cancellationToken)
     {
         var uptime = TimeSpan.FromSeconds(summary.UptimeSeconds);
-        string line = string.Create(CultureInfo.InvariantCulture, $"{FormatTimestamp(summary.Timestamp)}  [shutdown]         Stopped after {uptime:hh\\:mm\\:ss} · {summary.FunctionCount} functions · {summary.TotalInvocations} invocations · {summary.ErrorCount} error{(summary.ErrorCount == 1 ? string.Empty : "s")}");
+        string line = string.Create(CultureInfo.InvariantCulture, $"{FormatPrefix(summary.Timestamp, "[shutdown]")}Stopped after {uptime:hh\\:mm\\:ss} · {summary.FunctionCount} functions · {summary.TotalInvocations} invocations · {summary.ErrorCount} error{(summary.ErrorCount == 1 ? string.Empty : "s")}");
         _interaction.WriteLine(line);
         return Task.CompletedTask;
     }
@@ -187,14 +193,15 @@ internal sealed class PlainRenderer(IInteractionService interaction, IAnsiConsol
                 // OSC 8 sequence reaches the terminal intact and so the
                 // line doesn't get hard-wrapped at Spectre's profile
                 // width when stdout is redirected.
+                string prefix = FormatPrefix(fd.Timestamp, "[function discovered]");
                 _console.Profile.Out.Writer.WriteLine(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"{FormatTimestamp(fd.Timestamp)}  [function loaded]  {fd.Function.Name,-22} {fd.Function.TriggerType,-8} {displayRoute}"));
+                    $"{prefix}{fd.Function.Name,-22} {fd.Function.TriggerType,-8} {displayRoute}"));
                 break;
             }
 
             case FunctionRemovedEvent fr:
-                _interaction.WriteLine($"{FormatTimestamp(fr.Timestamp)}  [function removed] {fr.Name}");
+                _interaction.WriteLine($"{FormatPrefix(fr.Timestamp, "[function removed]")}{fr.Name}");
                 break;
 
             case HostStateChangedEvent hs:
@@ -209,13 +216,14 @@ internal sealed class PlainRenderer(IInteractionService interaction, IAnsiConsol
                     (_, HostLifecycleState.Stopped) => "Host stopped",
                     _ => $"Host {hs.To.ToString().ToLowerInvariant()}",
                 };
-                _interaction.WriteLine($"{FormatTimestamp(hs.Timestamp)}  [host]             {desc}");
+                _interaction.WriteLine($"{FormatPrefix(hs.Timestamp, "[host]")}{desc}");
                 break;
             }
 
             case InvocationStartedEvent inv:
             {
-                _interaction.WriteLine($"{FormatTimestamp(inv.Timestamp)}  [invocation start] {inv.Function}  (id={ShortId(inv.InvocationId)})");
+                string prefix = FormatPrefix(inv.Timestamp, "[invocation start]");
+                _interaction.WriteLine($"{prefix}{inv.Function}  (id={ShortId(inv.InvocationId)})");
                 break;
             }
 
@@ -225,19 +233,20 @@ internal sealed class PlainRenderer(IInteractionService interaction, IAnsiConsol
                     ? $"{((long)d).ToString(CultureInfo.InvariantCulture)}ms"
                     : "?";
                 string verb = string.Equals(inv.Result, "failed", StringComparison.OrdinalIgnoreCase) ? "failed" : "succeeded";
-                _interaction.WriteLine($"{FormatTimestamp(inv.Timestamp)}  [invocation end]   {inv.Function}  {verb} in {dur} (id={ShortId(inv.InvocationId)})");
+                string prefix = FormatPrefix(inv.Timestamp, "[invocation end]");
+                _interaction.WriteLine($"{prefix}{inv.Function}  {verb} in {dur} (id={ShortId(inv.InvocationId)})");
                 if (verb == "failed" && !string.IsNullOrEmpty(inv.ErrorSummary))
                 {
-                    _interaction.WriteLine($"                                 {inv.ErrorSummary}");
+                    _interaction.WriteLine($"{_continuationIndent}{inv.ErrorSummary}");
                 }
                 break;
             }
 
             case CliDiagnosticEvent diag:
-                _interaction.WriteLine($"{FormatTimestamp(diag.Timestamp)}  [diagnostic]       {diag.Code}: {diag.Message}");
+                _interaction.WriteLine($"{FormatPrefix(diag.Timestamp, "[diagnostic]")}{diag.Code}: {diag.Message}");
                 if (!string.IsNullOrEmpty(diag.Recommendation))
                 {
-                    _interaction.WriteLine($"                                 → {diag.Recommendation}");
+                    _interaction.WriteLine($"{_continuationIndent}→ {diag.Recommendation}");
                 }
                 break;
         }
@@ -245,6 +254,9 @@ internal sealed class PlainRenderer(IInteractionService interaction, IAnsiConsol
 
     private static string FormatTimestamp(DateTimeOffset ts)
         => ts.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+
+    private static string FormatPrefix(DateTimeOffset ts, string label)
+        => $"{FormatTimestamp(ts)}  {label,-LabelWidth} ";
 
     private static string ShortId(string id)
         => id.Length > 8 ? id[..8] : id;
