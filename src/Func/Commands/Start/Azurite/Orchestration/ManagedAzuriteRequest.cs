@@ -25,6 +25,13 @@ namespace Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 internal sealed record ManagedAzuriteRequest(string? StorageConnectionString, string ProjectRoot, bool Disabled, TimeSpan StartupTimeout)
 {
     /// <summary>
+    /// Reports whether any <c>AzureWebJobsStorage__*</c> setting name is present in the process environment
+    /// or prepared settings, including <c>local.settings.json</c> Values.
+    /// Checks name presence only, not setting values or authenticated access.
+    /// </summary>
+    public bool HasIdentityBasedStorageSettings { get; init; }
+
+    /// <summary>
     /// Default readiness timeout per design §9.4.
     /// </summary>
     public static TimeSpan DefaultStartupTimeout { get; } = TimeSpan.FromSeconds(30);
