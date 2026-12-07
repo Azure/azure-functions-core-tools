@@ -3,7 +3,6 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
-using IO = Azure.Functions.Cli.IO;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
@@ -52,7 +51,6 @@ internal static class UpdateRegistration
                 client.Timeout = options.HttpTimeout;
             });
 
-        services.TryAddSingleton<IO.IFileSystem, IO.SystemFileSystem>();
         services.TryAddSingleton<IProcessRunner, ProcessRunner>();
         services.TryAddSingleton<IUpdateLockProvider, FileUpdateLockProvider>();
         services.AddSingleton<IReleaseFeed, CdnReleaseFeed>();

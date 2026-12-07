@@ -49,6 +49,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddTemplateCatalog()
             .AddSingleton(_catalog)
+            .AddSingleton<Azure.Functions.Cli.IO.IFileSystem, Azure.Functions.Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider();
         _factory = _services.GetRequiredService<ITemplaterFactory>();

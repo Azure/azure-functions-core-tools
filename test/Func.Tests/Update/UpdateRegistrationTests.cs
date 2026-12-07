@@ -85,6 +85,7 @@ public sealed class UpdateRegistrationTests
         services.AddLogging();
         services.AddSingleton(environment);
         services.AddOptions<CliEnvironmentOptions>();
+        services.AddSingleton<Azure.Functions.Cli.IO.IFileSystem, Azure.Functions.Cli.IO.SystemFileSystem>();
         services.AddCliUpdate();
         return services.BuildServiceProvider();
     }

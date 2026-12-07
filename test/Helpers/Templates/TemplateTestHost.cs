@@ -47,6 +47,7 @@ public sealed class TemplateTestHost : IAsyncDisposable
             .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(Root, "home")))
             .AddSingleton<IInteractionService>(new SpectreInteractionService(new DefaultTheme()))
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
+            .AddSingleton<Azure.Functions.Cli.IO.IFileSystem, Azure.Functions.Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider();
 

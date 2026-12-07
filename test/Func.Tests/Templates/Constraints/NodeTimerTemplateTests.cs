@@ -28,6 +28,7 @@ public sealed class NodeTimerTemplateTests : IAsyncDisposable
             .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.FullName, "home")))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
+            .AddSingleton<Azure.Functions.Cli.IO.IFileSystem, Azure.Functions.Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider();
     }

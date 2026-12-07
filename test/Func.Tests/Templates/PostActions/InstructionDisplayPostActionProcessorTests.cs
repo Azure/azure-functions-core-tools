@@ -130,6 +130,7 @@ public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
         ServiceCollection services = new();
         services.AddSingleton<IInteractionService>(_interaction);
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
+        services.AddSingleton<Azure.Functions.Cli.IO.IFileSystem, Azure.Functions.Cli.IO.SystemFileSystem>();
         services.AddTemplating();
         await using ServiceProvider provider = services.BuildServiceProvider();
         using Templater templater = new(

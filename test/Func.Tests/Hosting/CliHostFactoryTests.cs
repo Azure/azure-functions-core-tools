@@ -56,6 +56,15 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
+    public void CreateBuilder_RegistersOneFileSystem()
+    {
+        HostApplicationBuilder builder = CliHostFactory.CreateBuilder(new TestInteractionService());
+
+        builder.Services.Count(descriptor => descriptor.ServiceType == typeof(Azure.Functions.Cli.IO.IFileSystem))
+            .Should().Be(1);
+    }
+
+    [Fact]
     public void CreateBuilder_RegistersInstalledProjectStackCatalog()
     {
         var interaction = new TestInteractionService();

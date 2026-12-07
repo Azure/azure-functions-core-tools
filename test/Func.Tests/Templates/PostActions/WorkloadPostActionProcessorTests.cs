@@ -666,6 +666,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         services.AddSingleton(_interaction);
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
         services.AddSingleton(new CliConfigurationPathsOptions(_root));
+        services.AddSingleton<Azure.Functions.Cli.IO.IFileSystem, Azure.Functions.Cli.IO.SystemFileSystem>();
         services.AddTemplating();
         return services;
     }
