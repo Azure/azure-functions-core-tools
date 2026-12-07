@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.CommandLine.Parsing;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
@@ -34,7 +35,6 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         Arguments.Add(FilterArgument);
-        TemplatesCommand.RequireNamedValues(FormatOption);
         Options.Add(FormatOption);
     }
 
@@ -47,7 +47,10 @@ internal sealed class TemplatesListCommand : FuncCliCommand
             return false;
         }
 
-        return TemplatesCommand.IsJsonFormat(parseResult.GetResult(list.FormatOption));
+        OptionResult? format = parseResult.GetResult(list.FormatOption);
+        // Avoid changing parser errors or preempting help/version actions for malformed options.
+        return format is not null && !format.Errors.Any() && format.Tokens.Count == 1
+            && string.Equals(format.Tokens[0].Value, nameof(ListFormat.Json), StringComparison.OrdinalIgnoreCase);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)

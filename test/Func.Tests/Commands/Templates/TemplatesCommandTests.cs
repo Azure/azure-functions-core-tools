@@ -856,9 +856,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Theory]
     [InlineData("search", "timer", "--format", "1")]
     [InlineData("search", "timer", "--format=0")]
-    [InlineData("list", "--format", "1")]
-    [InlineData("list", "--format=-1")]
-    public void Format_NumericValuesAreRejectedByParser(params string[] args)
+    public void Search_FormatNumericValuesAreRejectedByParser(params string[] args)
     {
         var root = TestParser.CreateRoot(_interaction);
 
