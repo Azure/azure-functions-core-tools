@@ -99,7 +99,7 @@
       "continueOnError": false,
       "args": { "files": [ "pyproject.toml" ] },
       "manualInstructions": [
-        { "text": "Install uv and run 'uv sync' in the generated project directory." }
+        { "text": "Resolve any errors above, install uv if needed, and then run 'uv sync' in the generated project directory." }
       ]
     }
   ]

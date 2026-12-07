@@ -130,6 +130,36 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
             directory, Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), cancellation.Token);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ProcessAsync_RejectsWorkspaceMembersButAllowsExcludedProjects(bool excluded)
+    {
+        string directory = Directory.CreateDirectory(Path.Combine(_root, "apps", "my-app")).FullName;
+        string exclusion = excluded ? "exclude = ['apps/my-app']\n" : string.Empty;
+        File.WriteAllText(Path.Combine(_root, "pyproject.toml"),
+            $"[tool.uv.workspace]\nmembers = ['apps/*']\n{exclusion}");
+        File.WriteAllText(Path.Combine(directory, "pyproject.toml"), "[project]\nname = 'my-app'\n[tool.uv]\n");
+        _runner.RunAsync(Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult((0, true)));
+
+        bool success = await Processor().ProcessAsync(
+            Context(["apps/my-app/pyproject.toml"]), TestContext.Current.CancellationToken);
+
+        success.Should().Be(excluded);
+        await _runner.Received(excluded ? 1 : 0).RunAsync(
+            directory, Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>());
+        if (!excluded)
+        {
+            _reporter.Received().WriteLog(
+                Arg.Is<string>(message => message.Contains(directory)
+                    && message.Contains("non-root member of a uv workspace")
+                    && message.Contains("independent uv project outside the workspace")
+                    && message.Contains("exclude the app in [tool.uv.workspace]")),
+                FunctionsReportSeverity.Error);
+        }
+    }
+
     [Fact]
     public async Task ProcessAsync_ReportsAttributeDetectionFailuresWithoutRunningUv()
     {

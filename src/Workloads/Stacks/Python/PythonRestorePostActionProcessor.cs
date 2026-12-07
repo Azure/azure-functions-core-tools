@@ -40,6 +40,16 @@ internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonP
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (attributes.IsUvWorkspaceMember)
+            {
+                context.Reporter.WriteLog(
+                    $"The Functions app '{directory}' is a non-root member of a uv workspace. "
+                    + "Workspace-member apps are not supported. Use an independent uv project outside the workspace "
+                    + "or explicitly exclude the app in [tool.uv.workspace].",
+                    FunctionsReportSeverity.Error);
+                return false;
+            }
+
             isUvManifest = File.Exists(targetPath) && attributes.PackageManager == PythonPackageManager.Uv;
         }
 

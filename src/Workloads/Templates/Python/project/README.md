@@ -25,8 +25,10 @@ The default pin is Python 3.13; on Windows ARM64, add `--python-version 3.15`.
 Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first.
 Run `func run` or `uv run func run` to sync the uv environment and start the app.
 Non-root uv workspace members are not supported; use an independent project or
-exclude the app from workspace membership. `func run --offline` stops before
-dependency synchronization; `uv run` may access the network before func starts.
+exclude the app from workspace membership. `func init` also rejects a non-root
+workspace member before running `uv sync`; if restore fails, the scaffolded
+files remain in place. `func run --offline` stops before dependency
+synchronization; `uv run` may access the network before func starts.
 
 Timer triggers require `AzureWebJobsStorage`; the local setting uses
 Azurite by default. Keep `local.settings.json` out of source control.

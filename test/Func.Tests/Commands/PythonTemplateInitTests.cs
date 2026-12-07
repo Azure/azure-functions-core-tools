@@ -14,6 +14,74 @@ namespace Azure.Functions.Cli.Tests.Commands;
 
 public sealed class PythonTemplateInitTests
 {
+    [Fact]
+    public async Task Init_UvProjectInParentWorkspace_FailsAfterScaffoldingWithoutSync()
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-python-workspace-{Guid.NewGuid():N}");
+        string output = Path.Combine(root, "apps", "my-app");
+        TestInteractionService interaction = new();
+        RuntimeWorkloadInfo python = TestWorkloads.CreateInfo("Azure.Functions.Cli.Workloads.Python") with
+        {
+            Instance = new PythonWorkload(new StackDescriptor("python", "python", "Python")),
+            TemplateRoot = Path.Combine(AppContext.BaseDirectory, "test-templates", "python"),
+        };
+        IWorkloadProvider workloads = Substitute.For<IWorkloadProvider>();
+        workloads.GetRuntimeWorkloads().Returns([python]);
+        IFunctionsProjectResolver resolver = Substitute.For<IFunctionsProjectResolver>();
+        resolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(ProjectResolutionResults.Unrecognized("no project"));
+        object? runner = null;
+        ITemplaterFactory? templaterFactory = null;
+        try
+        {
+            Directory.CreateDirectory(root);
+            string workspaceManifest = "[tool.uv.workspace]\nmembers = [\"apps/*\"]\n";
+            File.WriteAllText(Path.Combine(root, "pyproject.toml"), workspaceManifest);
+
+            FuncRootCommand command = TestParser.CreateRootWithWorkload(interaction, python, builder =>
+            {
+                python.Instance.Configure(builder);
+                Type runnerType = builder.Services.Single(service => service.ServiceType.Name == "IUvSyncRunner").ServiceType;
+                runner = Substitute.For([runnerType], []);
+                builder.Services.AddSingleton(runnerType, runner);
+                builder.Services.AddSingleton(workloads);
+                builder.Services.AddSingleton(resolver);
+                builder.Services.AddSingleton(new CliConfigurationPathsOptions(Path.Combine(root, "home")));
+                builder.Services.AddTemplating();
+                builder.Services.AddSingleton<ITemplaterFactory>(services =>
+                    templaterFactory = ActivatorUtilities.CreateInstance<TemplaterFactory>(services));
+            });
+
+            int exit = await command.Parse([
+                "init", "--stack", "python", "--output", output, "--package-manager", "uv", "--python-version", "3.15",
+            ]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+            exit.Should().NotBe(0, interaction.AllOutput);
+            File.ReadAllText(Path.Combine(root, "pyproject.toml")).Should().Be(workspaceManifest);
+            File.Exists(Path.Combine(output, "function_app.py")).Should().BeTrue();
+            File.Exists(Path.Combine(output, "host.json")).Should().BeTrue();
+            File.Exists(Path.Combine(output, ".func", "config.json")).Should().BeTrue();
+            File.ReadAllText(Path.Combine(output, "pyproject.toml")).Should().Contain("name = \"my-app\"");
+            File.ReadAllText(Path.Combine(output, ".python-version")).Trim().Should().Be("3.15");
+            runner!.ReceivedCalls().Should().BeEmpty();
+            interaction.AllOutput.Should().Contain("non-root member of a uv workspace")
+                .And.Contain("independent uv project")
+                .And.Contain("exclude")
+                .And.Contain("[tool.uv.workspace]");
+            string manualInstructions = interaction.Lines.Single(line => line.StartsWith("Manual instructions:", StringComparison.Ordinal));
+            manualInstructions.Should().StartWith("Manual instructions: Resolve any errors above")
+                .And.Contain("uv sync");
+        }
+        finally
+        {
+            (templaterFactory as IDisposable)?.Dispose();
+            if (Directory.Exists(root))
+            {
+                Directory.Delete(root, recursive: true);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(null, "pip", 0, true, false, null, false)]
     [InlineData("pip", "pip", 0, false, false, null, false)]

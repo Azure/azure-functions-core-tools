@@ -24,6 +24,9 @@ destination is detected as uv-managed; otherwise it creates a pip project.
 Pass `--package-manager pip` or `--package-manager uv` to override detection.
 uv projects generate `pyproject.toml` and `.python-version` and restore dependencies with `uv sync`.
 uv must already be installed.
+If uv restore finds the app is a non-root workspace member, initialization fails
+before `uv sync`; use an independent project or exclude the app from workspace
+membership. Scaffolded files remain in the destination if restore fails.
 The template pins Python 3.13 by default; pass `--python-version 3.15` on
 Windows ARM64. These are template-owned options, not initializer options.
 Initialization refuses to overwrite existing files; `--force` clears the
@@ -47,8 +50,9 @@ in a verified, non-symlink project-local `.venv`.
 Python versions are checked against the installed worker payload for the
 current platform, with a built-in fallback when the payload is unavailable.
 Non-root uv workspace members and unreadable manifests fail before host
-startup. Shared uv configuration such as `[[tool.uv.index]]` currently selects
-uv even for a requirements-managed project.
+startup; use an independent project or exclude the app from workspace
+membership. Shared uv configuration such as `[[tool.uv.index]]` currently
+selects uv even for a requirements-managed project.
 
 The stack's `IProjectStack.ReadProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
 when project manifests or lock files establish the manager, and `uvWorkspace`
