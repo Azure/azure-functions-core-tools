@@ -9,30 +9,44 @@ namespace Azure.Functions.Cli.Bundles;
 /// <summary>
 /// Adapter over <see cref="IWorkloadStore"/> that surfaces only the installed bundle workload rows.
 /// </summary>
-internal sealed class InstalledBundleWorkloads(IWorkloadStore store) : IInstalledBundleWorkloads
+/// <remarks>
+/// Leases each returned install directory, so another CLI process can't retire a bundle this process passes to the host.
+/// </remarks>
+internal sealed class InstalledBundleWorkloads(IWorkloadStore store, IWorkloadUsageLeases usageLeases) : IInstalledBundleWorkloads
 {
+    private const int MaxAttempts = 3;
+
     private readonly IWorkloadStore _store = store ?? throw new ArgumentNullException(nameof(store));
+    private readonly IWorkloadUsageLeases _usageLeases = usageLeases ?? throw new ArgumentNullException(nameof(usageLeases));
 
     public async Task<IReadOnlyList<InstalledBundleWorkload>> ListInstalledAsync(CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<WorkloadEntry> entries = await _store.GetWorkloadsAsync(cancellationToken);
-
-        List<InstalledBundleWorkload> result = [];
-        foreach (WorkloadEntry entry in entries)
+        for (int attempt = 1; ; attempt++)
         {
-            if (entry.Kind != WorkloadKind.Content)
+            List<InstalledBundleWorkload> result = [];
+            bool allLeased = true;
+            foreach (WorkloadEntry entry in await _store.GetWorkloadsAsync(cancellationToken))
             {
-                continue;
+                if (entry.Kind != WorkloadKind.Content
+                    || !string.Equals(entry.PackageId, IInstalledBundleWorkloads.BundleWorkloadPackageId, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(entry.PackageRoot) && !await _usageLeases.AcquireAsync(entry.PackageRoot, cancellationToken))
+                {
+                    allLeased = false;
+                    continue;
+                }
+
+                result.Add(new InstalledBundleWorkload(entry.PackageVersion, entry.PackageRoot));
             }
 
-            if (!string.Equals(entry.PackageId, IInstalledBundleWorkloads.BundleWorkloadPackageId, StringComparison.OrdinalIgnoreCase))
+            // A directory missing after re-reading is a broken install rather than a replacement, so it is skipped.
+            if (allLeased || attempt == MaxAttempts)
             {
-                continue;
+                return result;
             }
-
-            result.Add(new InstalledBundleWorkload(entry.PackageVersion, entry.PackageRoot));
         }
-
-        return result;
     }
 }

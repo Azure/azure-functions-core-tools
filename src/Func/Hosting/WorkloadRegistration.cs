@@ -190,7 +190,7 @@ internal static class WorkloadRegistration
             {
                 if (entry.Kind is WorkloadKind.Workload or WorkloadKind.Content
                     && !string.IsNullOrWhiteSpace(entry.PackageRoot)
-                    && !await usageLeases.AcquireAsync(entry.PackageRoot, cancellationToken))
+                    && !await TryLeaseAsync(usageLeases, entry.PackageRoot, cancellationToken))
                 {
                     allLeased = false;
                 }
@@ -201,6 +201,19 @@ internal static class WorkloadRegistration
             {
                 return entries;
             }
+        }
+    }
+
+    // A directory another process is retiring is treated like a replaced one, so startup re-reads instead of failing.
+    private static async Task<bool> TryLeaseAsync(IWorkloadUsageLeases usageLeases, string installDirectory, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await usageLeases.AcquireAsync(installDirectory, cancellationToken);
+        }
+        catch (WorkloadBusyException)
+        {
+            return false;
         }
     }
 

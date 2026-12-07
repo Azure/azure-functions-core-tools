@@ -36,7 +36,47 @@ public sealed class FileWorkloadUsageLeasesTests : IDisposable
         retiring.TryRetire(_install, _trash).Should().BeTrue();
         Directory.Exists(_install).Should().BeFalse();
         File.ReadAllText(Path.Combine(_trash, "payload.txt")).Should().Be("payload");
-        File.Exists(FileWorkloadUsageLeases.GetLeasePath(_install)).Should().BeFalse();
+        File.Exists(FileWorkloadUsageLeases.GetLeasePath(_install)).Should().BeTrue(
+            "a reused version name keeps its lease file, so a reader holding it still blocks the next retirement");
+    }
+
+    [Fact]
+    public void TryRetire_UniqueDirectory_DeletesLeaseFile()
+    {
+        string unique = Directory.CreateDirectory(Path.Combine(_packageDirectory, "1.0.0_" + Guid.NewGuid().ToString("N"))).FullName;
+        using FileWorkloadUsageLeases leases = new();
+        leases.EnableLeases(unique);
+
+        leases.TryRetire(unique, _trash).Should().BeTrue();
+
+        File.Exists(FileWorkloadUsageLeases.GetLeasePath(unique)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AcquireAsync_VersionDirectoryReusedAfterRetire_LeaseBlocksNextRetire()
+    {
+        using FileWorkloadUsageLeases writer = new();
+        writer.EnableLeases(_install);
+        writer.TryRetire(_install, _trash).Should().BeTrue();
+        Directory.CreateDirectory(_install);
+        using FileWorkloadUsageLeases reader = new();
+
+        (await reader.AcquireAsync(_install, TestContext.Current.CancellationToken)).Should().BeTrue();
+
+        writer.TryRetire(_install, Path.Combine(_packageDirectory, ".trash-second")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AcquireAsync_RetireHoldsLeaseFilePastWaitLimit_ThrowsBusy()
+    {
+        using FileWorkloadUsageLeases writer = new();
+        writer.EnableLeases(_install);
+        using FileWorkloadUsageLeases reader = new(TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(10));
+        using FileStream retiring = new(FileWorkloadUsageLeases.GetLeasePath(_install), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+        Func<Task> act = () => reader.AcquireAsync(_install, TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<WorkloadBusyException>();
     }
 
     [Fact]
@@ -88,15 +128,17 @@ public sealed class FileWorkloadUsageLeasesTests : IDisposable
     }
 
     [Fact]
-    public void DeleteStaleLeases_RemovesOnlyLeasesWithoutDirectory()
+    public void DeleteStaleLeases_RemovesOnlyUniqueLeasesWithoutDirectory()
     {
         using FileWorkloadUsageLeases leases = new();
         leases.EnableLeases(_install);
-        string stale = FileWorkloadUsageLeases.GetLeasePath(Path.Combine(_packageDirectory, "0.9.0"));
-        File.WriteAllText(stale, string.Empty);
+        string staleUnique = FileWorkloadUsageLeases.GetLeasePath(Path.Combine(_packageDirectory, "0.9.0_" + Guid.NewGuid().ToString("N")));
+        string staleVersion = FileWorkloadUsageLeases.GetLeasePath(Path.Combine(_packageDirectory, "0.9.0"));
+        File.WriteAllText(staleUnique, string.Empty);
+        File.WriteAllText(staleVersion, string.Empty);
 
         leases.DeleteStaleLeases(_packageDirectory);
 
-        Directory.EnumerateFiles(_packageDirectory).Should().Equal(FileWorkloadUsageLeases.GetLeasePath(_install));
+        Directory.EnumerateFiles(_packageDirectory).Should().BeEquivalentTo([FileWorkloadUsageLeases.GetLeasePath(_install), staleVersion]);
     }
 }

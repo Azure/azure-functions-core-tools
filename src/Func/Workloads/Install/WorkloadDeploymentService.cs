@@ -216,6 +216,14 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 cleanup.Keep(installPath);
                 cleanup.Collect(packageDirectory);
                 cleanup.Retire(GetPackageRoot(currentEntry));
+
+                // Updating to a version that is already installed replaces that version's payload too.
+                if (FindEntry(installed, package.Identity.PackageId, package.Identity.Version) is { } previousTarget
+                    && !string.IsNullOrEmpty(previousTarget.PackageRoot))
+                {
+                    cleanup.Retire(previousTarget.PackageRoot);
+                }
+
                 return moved.Entry;
             }, cancellationToken);
         }
@@ -395,19 +403,27 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         foreach (string directory in candidates.Where(candidate => !referenced.Contains(candidate)))
         {
             string packageDirectory = Path.GetDirectoryName(directory)!;
-            if (Path.GetFileName(directory).StartsWith(WorkloadInstallDirectory.StagingPrefix, StringComparison.Ordinal))
+            string name = Path.GetFileName(directory);
+            if (name.StartsWith(WorkloadInstallDirectory.StagingPrefix, StringComparison.Ordinal))
             {
                 TryMoveToTrash(packageDirectory, directory);
             }
-            else
+            else if (_usageLeases.TryRetire(directory, Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateTrashName())))
             {
-                _usageLeases.TryRetire(directory, Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateTrashName()));
+                TryDeleteFile(GetRetireMarkerPath(directory));
+            }
+            else if (!WorkloadInstallDirectory.IsUniqueInstallDirectoryName(name))
+            {
+                // Unique directories are always recognized as leftovers; a version directory needs its ownership recorded
+                // so a later change can retire it once no process uses it.
+                MarkForRetirement(directory);
             }
         }
 
         foreach (string packageDirectory in cleanup.PackageDirectories)
         {
             _usageLeases.DeleteStaleLeases(packageDirectory);
+            DeleteStaleRetireMarkers(packageDirectory);
         }
 
         // New installs, and installs from an older CLI, get a lease file once a committed change to their package succeeds.
@@ -434,7 +450,57 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             }
         }
 
-        return WorkloadInstallDirectory.IsUniqueInstallDirectoryName(name);
+        return WorkloadInstallDirectory.IsUniqueInstallDirectoryName(name) || File.Exists(GetRetireMarkerPath(directory));
+    }
+
+    private static string GetRetireMarkerPath(string installDirectory)
+        => Path.Combine(Path.GetDirectoryName(installDirectory)!, WorkloadInstallDirectory.RetireMarkerPrefix + Path.GetFileName(installDirectory));
+
+    private static void MarkForRetirement(string installDirectory)
+    {
+        try
+        {
+            using FileStream marker = new(GetRetireMarkerPath(installDirectory), FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Without the marker only a later install of the same version reclaims the directory.
+        }
+    }
+
+    private static void DeleteStaleRetireMarkers(string packageDirectory)
+    {
+        IEnumerable<string> markers;
+        try
+        {
+            markers = Directory.Exists(packageDirectory)
+                ? [.. Directory.EnumerateFiles(packageDirectory, WorkloadInstallDirectory.RetireMarkerPrefix + "*")]
+                : [];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (string marker in markers)
+        {
+            if (!Directory.Exists(Path.Combine(packageDirectory, Path.GetFileName(marker)[WorkloadInstallDirectory.RetireMarkerPrefix.Length..])))
+            {
+                TryDeleteFile(marker);
+            }
+        }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // A leftover marker is removed by a later change.
+        }
     }
 
     /// <summary>
@@ -455,6 +521,10 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             : versionPath;
 
         MoveDirectory(stagingPath, installPath);
+        if (string.Equals(installPath, versionPath, StringComparison.Ordinal))
+        {
+            TryDeleteFile(GetRetireMarkerPath(versionPath));
+        }
 
         // Before the commit, so a reader that sees the new entry can always lease it.
         _usageLeases.EnableLeases(installPath);

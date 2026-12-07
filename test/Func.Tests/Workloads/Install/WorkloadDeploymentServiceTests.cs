@@ -571,7 +571,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         unloaded.IsAlive.Should().BeFalse("the assembly must be unloaded before checking deferred cleanup");
         (await deployment.UninstallAsync("example.workload", "1.0.0", WorkloadOwnershipKind.Explicit,
             TestContext.Current.CancellationToken)).Should().BeTrue();
-        Directory.EnumerateFileSystemEntries(packageDirectory).Should().BeEmpty("a later change deletes trash once nothing holds it open");
+        Directory.EnumerateDirectories(packageDirectory).Should().BeEmpty("a later change deletes trash once nothing holds it open");
         Directory.Delete(home, recursive: true);
     }
 
@@ -604,7 +604,53 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
 
         Directory.Exists(installed.Entry.PackageRoot).Should().BeFalse("the registry recorded the replaced install, so it is retired");
         Directory.EnumerateDirectories(packageDirectory).Should().BeEquivalentTo([.. kept, result.Entry.PackageRoot]);
-        Directory.EnumerateFiles(packageDirectory).Should().Equal(FileWorkloadUsageLeases.GetLeasePath(result.Entry.PackageRoot));
+        Directory.EnumerateFiles(packageDirectory).Should().BeEquivalentTo(
+            [FileWorkloadUsageLeases.GetLeasePath(result.Entry.PackageRoot), FileWorkloadUsageLeases.GetLeasePath(installed.Entry.PackageRoot)]);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_TargetVersionAlreadyInstalled_RetiresItsPreviousPayload()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), new FileWorkloadRegistryLock(_paths), new FileWorkloadUsageLeases());
+        WorkloadInstallResult current = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        WorkloadInstallResult target = await deployment.InstallAsync(
+            Package("1.1.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        WorkloadEntry updated = await deployment.UpdateAsync(
+            current.Entry, Package("1.1.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        updated.PackageRoot.Should().NotBe(target.Entry.PackageRoot);
+        Directory.EnumerateDirectories(Path.GetDirectoryName(updated.PackageRoot)!).Should().Equal(updated.PackageRoot);
+    }
+
+    [Fact]
+    public async Task Uninstall_AfterLeasedVersionDirectoryWasReleased_RetiresIt()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), new FileWorkloadRegistryLock(_paths), new FileWorkloadUsageLeases());
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string versionDirectory = installed.Entry.PackageRoot;
+        FileWorkloadUsageLeases otherProcess = new();
+        (await otherProcess.AcquireAsync(versionDirectory, TestContext.Current.CancellationToken)).Should().BeTrue();
+        WorkloadInstallResult replaced = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Directory.Exists(versionDirectory).Should().BeTrue("another process still uses it");
+        otherProcess.Dispose();
+
+        (await deployment.UninstallAsync(replaced.Entry.PackageId, replaced.Entry.PackageVersion, WorkloadOwnershipKind.Explicit,
+            TestContext.Current.CancellationToken)).Should().BeTrue();
+
+        Directory.EnumerateDirectories(Path.GetDirectoryName(versionDirectory)!).Should().BeEmpty(
+            "the deferred retirement is recorded, so a later change reclaims the released directory");
+        Directory.EnumerateFiles(Path.GetDirectoryName(versionDirectory)!, WorkloadInstallDirectory.RetireMarkerPrefix + "*").Should().BeEmpty();
     }
 
     [Fact]

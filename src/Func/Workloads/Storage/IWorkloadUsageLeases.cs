@@ -16,6 +16,7 @@ internal interface IWorkloadUsageLeases
     /// process read the registry. The caller should re-read the registry. An install without a lease file, such as one from
     /// an older CLI, is used without a lease.
     /// </returns>
+    /// <exception cref="WorkloadBusyException">Another process kept the lease file locked while retiring the directory.</exception>
     public Task<bool> AcquireAsync(string installDirectory, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -36,7 +37,10 @@ internal interface IWorkloadUsageLeases
     public void EnableLeases(string installDirectory);
 
     /// <summary>
-    /// Deletes lease files in <paramref name="packageDirectory"/> whose install directory no longer exists.
+    /// Deletes lease files in <paramref name="packageDirectory"/> for unique install directories that no longer exist.
     /// </summary>
+    /// <remarks>
+    /// Lease files for version directories are kept, because the name can be reused and a reader may still hold the file.
+    /// </remarks>
     public void DeleteStaleLeases(string packageDirectory);
 }

@@ -18,6 +18,9 @@ internal static class WorkloadInstallDirectory
     internal const string StagingPrefix = ".staging-";
     internal const string TrashPrefix = ".trash-";
 
+    // Marks a version directory the registry stopped referencing while another process still used it.
+    internal const string RetireMarkerPrefix = ".retire-";
+
     private const int UniqueIdLength = 32;
 
     public static string CreateUniqueName(string version) => version + "_" + Guid.NewGuid().ToString("N");

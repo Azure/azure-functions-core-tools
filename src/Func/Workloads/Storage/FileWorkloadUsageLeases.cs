@@ -91,7 +91,9 @@ internal sealed class FileWorkloadUsageLeases : IWorkloadUsageLeases, IDisposabl
             // Leased by another process, the lease can't be checked, or the move failed; keep the directory in place.
         }
 
-        if (moved)
+        // A reused name must keep its lease file: on Unix a reader could still hold a deleted file and believe it leases
+        // the directory recreated under that name. Unique names are never reused, so their lease files can go.
+        if (moved && IsNeverReused(path))
         {
             TryDeleteFile(leasePath);
         }
@@ -130,7 +132,8 @@ internal sealed class FileWorkloadUsageLeases : IWorkloadUsageLeases, IDisposabl
 
         foreach (string lease in leases)
         {
-            if (Directory.Exists(Path.Combine(packageDirectory, Path.GetFileName(lease)[LeasePrefix.Length..])))
+            string installDirectory = Path.Combine(packageDirectory, Path.GetFileName(lease)[LeasePrefix.Length..]);
+            if (Directory.Exists(installDirectory) || !IsNeverReused(installDirectory))
             {
                 continue;
             }
@@ -159,6 +162,8 @@ internal sealed class FileWorkloadUsageLeases : IWorkloadUsageLeases, IDisposabl
     internal static string GetLeasePath(string installDirectory)
         => Path.Combine(Path.GetDirectoryName(installDirectory)!, LeasePrefix + Path.GetFileName(installDirectory));
 
+    private static bool IsNeverReused(string installDirectory) => WorkloadInstallDirectory.IsUniqueInstallDirectoryName(Path.GetFileName(installDirectory));
+
     private static void TryDeleteFile(string path)
     {
         try
@@ -181,14 +186,24 @@ internal sealed class FileWorkloadUsageLeases : IWorkloadUsageLeases, IDisposabl
             {
                 return new FileStream(leasePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
             }
-            catch (IOException ex) when (FileContention.IsHeldByAnotherHandle(ex) && Stopwatch.GetElapsedTime(start) < _waitLimit)
+            catch (IOException ex) when (FileContention.IsHeldByAnotherHandle(ex))
             {
                 // Another process holds the lease file exclusively only while it retires the directory.
+                if (Stopwatch.GetElapsedTime(start) >= _waitLimit)
+                {
+                    throw new WorkloadBusyException(
+                        "Another Azure Functions CLI process is changing workloads. Wait for it to finish, then try again.", ex);
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException)
             {
-                // No lease file: an install from an older CLI, or a directory just retired. The caller still checks that the
-                // directory exists, and using it unleased is no worse than before leases existed.
+                // No lease file (an install from an older CLI, or a directory just retired) or no access to it. The caller
+                // still checks that the directory exists, and using it unleased is no worse than before leases existed.
+                return null;
+            }
+            catch (IOException)
+            {
+                // Any other failure to open the lease degrades the same way rather than stopping the CLI from starting.
                 return null;
             }
 
