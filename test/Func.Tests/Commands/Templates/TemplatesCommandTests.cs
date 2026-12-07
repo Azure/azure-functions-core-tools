@@ -663,6 +663,26 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Update_CheckOnlyChecksCancellationAfterVersionResolution()
+    {
+        await InstallForUpdateAsync("test.templates", "1.0.0");
+        using CancellationTokenSource cancellation = new();
+        _catalog.ResolveVersionAsync("test.templates", null, Feed, false, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            cancellation.Cancel();
+            return Task.FromResult(NuGetVersion.Parse("2.0.0"));
+        });
+        var root = new RootCommand();
+        root.Subcommands.Add(new TemplatesUpdateCommand(_factory, _interaction));
+
+        Func<Task> act = () => root.Parse(["update", "--check-only"]).InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        _interaction.Lines.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Update_CancellationAfterFailedReplacementKeepsRecoveryGuidanceVisible()
     {
         await InstallForUpdateAsync("a.templates", "1.0.0");
@@ -705,6 +725,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         (await act.Should().ThrowAsync<OperationCanceledException>()).Which.CancellationToken.IsCancellationRequested.Should().BeTrue();
         factory.DidNotReceiveWithAnyArgs().Create(default!);
+        factory.DidNotReceiveWithAnyArgs().CreateForCheckOnly(default!);
     }
 
     [Fact]

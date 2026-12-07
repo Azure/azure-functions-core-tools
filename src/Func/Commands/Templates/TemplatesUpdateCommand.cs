@@ -45,9 +45,13 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
         bool anyFailed = false;
         try
         {
-            using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
+            string? packageId = parseResult.GetValue(PackageArgument);
+            TemplateEngineContext context = new(WorkingDirectory.FromCwd());
+            using Templater templater = checkOnly
+                ? _templaterFactory.CreateForCheckOnly(context)
+                : _templaterFactory.Create(context);
             await foreach (TemplatePackageUpdateResult result in templater.UpdatePackagesAsync(
-                parseResult.GetValue(PackageArgument), cancellationToken, checkOnly))
+                packageId, checkOnly, cancellationToken))
             {
                 anyResults = true;
                 string archiveNote = checkOnly && result.MissingArchive

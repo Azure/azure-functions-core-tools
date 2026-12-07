@@ -217,9 +217,11 @@ Use `install --prerelease` to opt a stable package into previews, or
 `install --version` for an exact version.
 
 With `--check-only` (or `--dry-run`), report available updates without changing
-installed packages or repairing missing archives. Each check reports the current
-and available version, an up-to-date package, or a failure. Any check failure
-produces exit code 1, but other packages are still checked.
+the template hive or repairing missing archives. The check reads existing
+package registrations and uses an in-memory version-specific engine settings
+directory, so it does not create or rewrite hive files. Each check reports the
+current and available version, an up-to-date package, or a failure. Any check
+failure produces exit code 1, but other packages are still checked.
 
 The command reports updated, repaired, up-to-date, or failed as each package
 finishes. If an installed archive is missing, it first attempts to restore the
