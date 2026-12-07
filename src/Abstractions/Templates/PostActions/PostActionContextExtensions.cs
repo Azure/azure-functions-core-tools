@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Templates.PostActions;
 
@@ -14,15 +15,15 @@ public static class PostActionContextExtensions
     extension(PostActionContext context)
     {
         /// <summary>
-        /// Resolves configured source-file patterns to absolute generated target paths.
+        /// Resolves configured source-file patterns to generated target files.
         /// </summary>
         /// <param name="argumentName">The argument containing source patterns.</param>
-        /// <param name="matchCriteria">An optional predicate applied to absolute target paths.</param>
-        /// <returns>Matching paths, or an empty list when the argument or source paths are unavailable.</returns>
+        /// <param name="matchCriteria">An optional predicate applied to generated target files.</param>
+        /// <returns>Matching files, or an empty list when the argument or source paths are unavailable.</returns>
         /// <exception cref="ArgumentNullException">The context or <paramref name="argumentName"/> is null.</exception>
         /// <exception cref="ArgumentException"><paramref name="argumentName"/> is empty or whitespace.</exception>
         /// <exception cref="InvalidOperationException">A matched path resolves outside the output directory.</exception>
-        public IReadOnlyList<string> GetConfiguredFiles(string argumentName, Func<string, bool>? matchCriteria = null)
+        public IReadOnlyList<IFile> GetConfiguredFiles(string argumentName, Func<IFile, bool>? matchCriteria = null)
         {
             ArgumentNullException.ThrowIfNull(context);
             ArgumentException.ThrowIfNullOrWhiteSpace(argumentName);
@@ -33,17 +34,21 @@ public static class PostActionContextExtensions
                 return [];
             }
 
-            List<string> results = [];
-            string outputDirectory = Path.GetFullPath(context.OutputBasePath);
+            List<IFile> results = [];
             foreach (string pattern in ParsePaths(files))
             {
-                string[] targetPaths = [.. matcher.MatchTargetPaths(pattern)
-                    .Select(path => Path.GetFullPathWithinDirectory(path, outputDirectory))];
-                foreach (string path in targetPaths)
+                foreach (string path in matcher.MatchTargetPaths(pattern))
                 {
-                    if (matchCriteria is null || matchCriteria(path))
+                    IFile file = context.OutputDirectory.GetFile(path);
+                    if (!file.IsWithin(context.OutputDirectory))
                     {
-                        results.Add(path);
+                        throw new InvalidOperationException(
+                            $"Path '{path}' resolves outside directory '{context.OutputDirectory.FullName}'.");
+                    }
+
+                    if (matchCriteria is null || matchCriteria(file))
+                    {
+                        results.Add(file);
                     }
                 }
             }
@@ -55,13 +60,14 @@ public static class PostActionContextExtensions
         /// Resolves configured source-file patterns to absolute generated target paths.
         /// </summary>
         /// <param name="argumentName">The argument containing source patterns.</param>
-        /// <param name="paths">Matching paths, or an empty list when no paths are available.</param>
-        /// <param name="matchCriteria">An optional predicate applied to absolute target paths.</param>
+        /// <param name="paths">Matching files, or an empty list when no paths are available.</param>
+        /// <param name="matchCriteria">An optional predicate applied to generated target files.</param>
         /// <returns>True when the argument is present and nonblank, even if no files match; otherwise, false.</returns>
         /// <exception cref="ArgumentNullException">The context or <paramref name="argumentName"/> is null.</exception>
         /// <exception cref="ArgumentException"><paramref name="argumentName"/> is empty or whitespace.</exception>
         /// <exception cref="InvalidOperationException">A matched path resolves outside the output directory.</exception>
-        public bool TryGetConfiguredFiles(string argumentName, out IReadOnlyList<string> paths, Func<string, bool>? matchCriteria = null)
+        public bool TryGetConfiguredFiles(
+            string argumentName, out IReadOnlyList<IFile> paths, Func<IFile, bool>? matchCriteria = null)
         {
             ArgumentNullException.ThrowIfNull(context);
             ArgumentException.ThrowIfNullOrWhiteSpace(argumentName);
@@ -91,7 +97,7 @@ public static class PostActionContextExtensions
                 return [];
             }
 
-            string outputDirectory = Path.GetFullPath(context.OutputBasePath);
+            string outputDirectory = context.OutputDirectory.FullName;
             return [.. ParsePaths(files, treatEmptyJsonArrayAsEmpty: true)
                 .Select(path => Path.GetFullPath(path, outputDirectory))];
         }

@@ -74,7 +74,8 @@ public sealed class TemplateArgumentBinderTests : IDisposable
         using Templater templater = new(
             new TemplateEngineContext(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root)),
             hive,
-            new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
+            new FuncTemplateComponentsProvider(
+                [], [], Substitute.For<IInteractionService>(), new Azure.Functions.Cli.IO.SystemFileSystem()).Get());
         TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
         return result.Templates.Single(template => template.Identity == TemplateFixtures.InitProjectTemplateIdentity);
     }

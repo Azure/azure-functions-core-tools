@@ -5,6 +5,7 @@ using System.ComponentModel;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.PostActions;
 using NSubstitute;
+using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
 
@@ -197,6 +198,7 @@ public sealed class NodeRestorePostActionProcessorTests
         IReadOnlyList<string>? outputs = null,
         IReadOnlyDictionary<string, string>? arguments = null,
         IPostActionFileMatcher? matcher = null)
-        => new(CreateProcessor().Id, arguments ?? new Dictionary<string, string>(), null, null, false, _outputDirectory,
+        => new(CreateProcessor().Id, arguments ?? new Dictionary<string, string>(), null, null, false,
+            new TestFileSystem(files: null, currentDirectory: _outputDirectory).GetDirectory(_outputDirectory),
             outputs ?? ["package.json"], [], _reporter, matcher);
 }

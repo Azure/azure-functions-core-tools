@@ -3,6 +3,7 @@
 
 using System.Collections.ObjectModel;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Templates.PostActions;
 
@@ -19,21 +20,25 @@ public sealed class PostActionContext
     /// <param name="description">The template author's description, if provided.</param>
     /// <param name="manualInstructions">The fallback instructions, if provided.</param>
     /// <param name="continueOnError">Whether execution continues after failure.</param>
-    /// <param name="outputBasePath">The template output directory.</param>
+    /// <param name="outputDirectory">The template output directory.</param>
     /// <param name="primaryOutputs">The primary output paths relative to the output directory.</param>
     /// <param name="fileChanges">The file changes evaluated by the template engine.</param>
-    /// <exception cref="ArgumentNullException">A required collection, output path, or file change is null.</exception>
-    /// <exception cref="ArgumentException">The output path or a primary output path is empty or whitespace.</exception>
+    /// <exception cref="ArgumentNullException">
+    /// A required collection, output directory, or file change is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">A primary output path is empty or whitespace.</exception>
     public PostActionContext(
         Guid actionId,
         IReadOnlyDictionary<string, string> arguments,
         string? description,
         string? manualInstructions,
         bool continueOnError,
-        string outputBasePath,
+        IDirectory outputDirectory,
         IReadOnlyList<string> primaryOutputs,
         IReadOnlyList<PostActionFileChange> fileChanges)
-        : this(actionId, arguments, description, manualInstructions, continueOnError, outputBasePath, primaryOutputs, fileChanges, null, null)
+        : this(
+            actionId, arguments, description, manualInstructions, continueOnError, outputDirectory,
+            primaryOutputs, fileChanges, null, null)
     {
     }
 
@@ -45,27 +50,29 @@ public sealed class PostActionContext
     /// <param name="description">The template author's description, if provided.</param>
     /// <param name="manualInstructions">The fallback instructions, if provided.</param>
     /// <param name="continueOnError">Whether execution continues after failure.</param>
-    /// <param name="outputBasePath">The template output directory.</param>
+    /// <param name="outputDirectory">The template output directory.</param>
     /// <param name="primaryOutputs">The primary output paths relative to the output directory.</param>
     /// <param name="fileChanges">The file changes evaluated by the template engine.</param>
     /// <param name="reporter">The output sink, or null to discard reports.</param>
     /// <param name="fileMatcher">The source-file matcher, or null if source paths are unavailable.</param>
-    /// <exception cref="ArgumentNullException">A required collection, output path, or file change is null.</exception>
-    /// <exception cref="ArgumentException">The output path or a primary output path is empty or whitespace.</exception>
+    /// <exception cref="ArgumentNullException">
+    /// A required collection, output directory, or file change is null.
+    /// </exception>
+    /// <exception cref="ArgumentException">A primary output path is empty or whitespace.</exception>
     public PostActionContext(
         Guid actionId,
         IReadOnlyDictionary<string, string> arguments,
         string? description,
         string? manualInstructions,
         bool continueOnError,
-        string outputBasePath,
+        IDirectory outputDirectory,
         IReadOnlyList<string> primaryOutputs,
         IReadOnlyList<PostActionFileChange> fileChanges,
         IFunctionsReporter? reporter = null,
         IPostActionFileMatcher? fileMatcher = null)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        ArgumentException.ThrowIfNullOrWhiteSpace(outputBasePath);
+        ArgumentNullException.ThrowIfNull(outputDirectory);
         ArgumentNullException.ThrowIfNull(primaryOutputs);
         ArgumentNullException.ThrowIfNull(fileChanges);
         foreach (string path in primaryOutputs)
@@ -83,7 +90,7 @@ public sealed class PostActionContext
         Description = description;
         ManualInstructions = manualInstructions;
         ContinueOnError = continueOnError;
-        OutputBasePath = outputBasePath;
+        OutputDirectory = outputDirectory;
         PrimaryOutputs = Array.AsReadOnly(primaryOutputs.ToArray());
         FileChanges = Array.AsReadOnly(fileChanges.ToArray());
         Reporter = reporter ?? NullFunctionsReporter.Instance;
@@ -118,10 +125,10 @@ public sealed class PostActionContext
     /// <summary>
     /// Gets the output directory used for template creation.
     /// </summary>
-    public string OutputBasePath { get; }
+    public IDirectory OutputDirectory { get; }
 
     /// <summary>
-    /// Gets the primary output paths relative to <see cref="OutputBasePath"/>. The CLI uses forward slash separators.
+    /// Gets the primary output paths relative to <see cref="OutputDirectory"/>. The CLI uses forward slash separators.
     /// </summary>
     public IReadOnlyList<string> PrimaryOutputs { get; }
 

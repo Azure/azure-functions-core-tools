@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 using Microsoft.TemplateEngine.Abstractions;
 
@@ -16,11 +17,13 @@ namespace Azure.Functions.Cli.Templates.PostActions;
 internal sealed class WorkloadPostActionProcessor(
     Guid id,
     IReadOnlyList<(RuntimeWorkloadInfo Workload, IPostActionProcessor Processor)> registrations,
-    IInteractionService interaction) : ICorePostActionProcessor
+    IInteractionService interaction,
+    IFileSystem fileSystem) : ICorePostActionProcessor
 {
     private readonly IReadOnlyList<(RuntimeWorkloadInfo Workload, IPostActionProcessor Processor)> _registrations = registrations
         ?? throw new ArgumentNullException(nameof(registrations));
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     /// <inheritdoc />
     public Guid Id { get; } = id;
@@ -56,7 +59,7 @@ internal sealed class WorkloadPostActionProcessor(
             action.Description,
             action.ManualInstructions,
             action.ContinueOnError,
-            context.OutputBasePath,
+            _fileSystem.GetDirectory(context.OutputBasePath),
             context.CreationResult.PrimaryOutputs.Select(output => output.Path.Replace(Path.DirectorySeparatorChar, '/')).ToArray(),
             context.CreationEffects.FileChanges?.Select(change =>
             {

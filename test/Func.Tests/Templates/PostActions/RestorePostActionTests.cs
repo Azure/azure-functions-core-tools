@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.IO;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
@@ -9,6 +11,7 @@ namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 public sealed class RestorePostActionTests
 {
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func-restore-base");
+    private readonly InMemoryFileSystem _fileSystem = new();
 
     [Fact]
     public async Task ProcessAsync_ConfiguredFiles_RestoresUniqueTargetsAndAggregatesFailure()
@@ -18,11 +21,11 @@ public sealed class RestorePostActionTests
         PostActionContext context = Context(["ignored.project"], new Dictionary<string, string> { ["files"] = "*.project" }, matcher);
         using CancellationTokenSource cancellation = new();
         List<string> targets = [];
-        var action = new RecordingRestoreAction((receivedContext, path, token) =>
+        var action = new RecordingRestoreAction((receivedContext, targetFile, token) =>
         {
             receivedContext.Should().BeSameAs(context);
             token.Should().Be(cancellation.Token);
-            targets.Add(path);
+            targets.Add(targetFile.FullName);
             return Task.FromResult(targets.Count != 1);
         });
 
@@ -88,9 +91,9 @@ public sealed class RestorePostActionTests
         PostActionContext context = Context(["first.project", "second.project"],
             new Dictionary<string, string> { ["files"] = "missing.project" }, matcher);
         List<string> targets = [];
-        var action = new RecordingRestoreAction((_, path, _) =>
+        var action = new RecordingRestoreAction((_, targetFile, _) =>
         {
-            targets.Add(path);
+            targets.Add(targetFile.FullName);
             return Task.FromResult(true);
         });
 
@@ -109,9 +112,9 @@ public sealed class RestorePostActionTests
         matcher.MatchTargetPaths(files).Returns([]);
         PostActionContext context = Context(["primary.project"], new Dictionary<string, string> { ["files"] = files }, matcher);
         List<string> targets = [];
-        var action = new RecordingRestoreAction((_, path, _) =>
+        var action = new RecordingRestoreAction((_, targetFile, _) =>
         {
-            targets.Add(path);
+            targets.Add(targetFile.FullName);
             return Task.FromResult(true);
         });
 
@@ -126,9 +129,9 @@ public sealed class RestorePostActionTests
     public async Task ProcessAsync_NoFilesArgument_UsesWorkloadFallback()
     {
         List<string> targets = [];
-        var action = new RecordingRestoreAction((_, path, _) =>
+        var action = new RecordingRestoreAction((_, targetFile, _) =>
         {
-            targets.Add(path);
+            targets.Add(targetFile.FullName);
             return Task.FromResult(true);
         }, ["custom.project"]);
 
@@ -197,29 +200,32 @@ public sealed class RestorePostActionTests
         IReadOnlyList<string> outputs,
         IReadOnlyDictionary<string, string>? arguments = null,
         IPostActionFileMatcher? matcher = null)
-        => new(Guid.Empty, arguments ?? new Dictionary<string, string>(), null, null, false, _outputDirectory, outputs, [],
+        => new(Guid.Empty, arguments ?? new Dictionary<string, string>(), null, null, false,
+            _fileSystem.GetDirectory(_outputDirectory), outputs, [],
             fileMatcher: matcher);
 
     private sealed class RecordingRestoreAction(
-        Func<PostActionContext, string, CancellationToken, Task<bool>> restore, IReadOnlyList<string>? fallback = null) : RestorePostAction
+        Func<PostActionContext, IFile, CancellationToken, Task<bool>> restore,
+        IReadOnlyList<string>? fallback = null) : RestorePostAction
     {
-        private readonly Func<PostActionContext, string, CancellationToken, Task<bool>> _restore =
+        private readonly Func<PostActionContext, IFile, CancellationToken, Task<bool>> _restore =
             restore ?? throw new ArgumentNullException(nameof(restore));
 
         public override bool CanProcess(PostActionSelectionContext context) => true;
 
-        protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+        protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<IFile> targets)
         {
             if (fallback is null)
             {
                 return base.TryFindTargets(context, out targets);
             }
 
-            targets = fallback;
+            targets = [.. fallback.Select(context.OutputDirectory.GetFile)];
             return true;
         }
 
-        protected override Task<bool> RestoreAsync(PostActionContext context, string targetPath, CancellationToken cancellationToken)
-            => _restore(context, targetPath, cancellationToken);
+        protected override Task<bool> RestoreAsync(
+            PostActionContext context, IFile targetFile, CancellationToken cancellationToken)
+            => _restore(context, targetFile, cancellationToken);
     }
 }

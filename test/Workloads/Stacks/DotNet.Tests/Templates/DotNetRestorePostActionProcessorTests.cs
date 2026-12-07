@@ -3,7 +3,9 @@
 
 using System.ComponentModel;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -15,6 +17,7 @@ public sealed class DotNetRestorePostActionProcessorTests
     private readonly IDotnetCliRunner _runner = Substitute.For<IDotnetCliRunner>();
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func restore tests");
+    private readonly InMemoryFileSystem _fileSystem = new();
 
     [Theory]
     [InlineData("dotnet", "C#", true)]
@@ -314,7 +317,8 @@ public sealed class DotNetRestorePostActionProcessorTests
         IReadOnlyList<string> outputs,
         IReadOnlyDictionary<string, string>? arguments = null,
         IPostActionFileMatcher? matcher = null)
-        => new(CreateProcessor().Id, arguments ?? new Dictionary<string, string>(), null, null, false, _outputDirectory, outputs, [],
+        => new(CreateProcessor().Id, arguments ?? new Dictionary<string, string>(), null, null, false,
+            _fileSystem.GetDirectory(_outputDirectory), outputs, [],
             _reporter, matcher);
 
     private List<string> RecordTargets()

@@ -3,7 +3,9 @@
 
 using System.Diagnostics.CodeAnalysis;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
@@ -12,6 +14,7 @@ public sealed class AddReferencePostActionTests
 {
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func-add-reference-base");
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
+    private readonly InMemoryFileSystem _fileSystem = new();
 
     [Fact]
     public async Task ProcessAsync_TargetFilesMatch_AddsPackageToEachTargetWithoutDiscovery()
@@ -340,7 +343,9 @@ public sealed class AddReferencePostActionTests
 
     private PostActionContext Context(
         IReadOnlyDictionary<string, string> arguments, IPostActionFileMatcher? matcher = null)
-        => new(Guid.Empty, arguments, null, null, false, _outputDirectory, [], [], _reporter, matcher);
+        => new(
+            Guid.Empty, arguments, null, null, false,
+            _fileSystem.GetDirectory(_outputDirectory), [], [], _reporter, matcher);
 
     private sealed class RecordingAction : AddReferencePostAction<RecordingReference>
     {
@@ -396,26 +401,30 @@ public sealed class AddReferencePostActionTests
             return true;
         }
 
-        protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+        protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<IFile> targets)
         {
             DiscoveryCalls++;
-            targets = Discovered;
+            targets = [.. Discovered.Select(context.OutputDirectory.GetFile)];
             return DiscoverySucceeds;
         }
 
         private Task<bool> AddPackageAsync(
             PostActionContext context,
-            string targetPath,
+            IFile targetFile,
             RecordingReference reference,
             CancellationToken cancellationToken)
-            => Record($"package|{targetPath}|{reference.Reference}|{reference.Version}", reference, cancellationToken);
+            => Record(
+                $"package|{targetFile.FullName}|{reference.Reference}|{reference.Version}",
+                reference, cancellationToken);
 
         private Task<bool> AddCustomAsync(
             PostActionContext context,
-            string targetPath,
+            IFile targetFile,
             RecordingReference reference,
             CancellationToken cancellationToken)
-            => Record($"custom|{targetPath}|{reference.Reference}|{reference.Version}", reference, cancellationToken);
+            => Record(
+                $"custom|{targetFile.FullName}|{reference.Reference}|{reference.Version}",
+                reference, cancellationToken);
 
         private Task<bool> Record(string call, RecordingReference reference, CancellationToken cancellationToken)
         {
@@ -440,14 +449,14 @@ public sealed class AddReferencePostActionTests
 
         public override bool CanProcess(PostActionSelectionContext context) => true;
 
-        protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+        protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<IFile> targets)
         {
             if (Targets is null)
             {
                 return base.TryFindTargets(context, out targets);
             }
 
-            targets = Targets;
+            targets = [.. Targets.Select(context.OutputDirectory.GetFile)];
             return true;
         }
     }

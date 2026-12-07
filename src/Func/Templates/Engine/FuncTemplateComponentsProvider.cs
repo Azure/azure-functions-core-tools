@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads;
 using Microsoft.TemplateEngine.Abstractions;
@@ -18,13 +19,15 @@ namespace Azure.Functions.Cli.Templates.Engine;
 internal sealed class FuncTemplateComponentsProvider(
     IEnumerable<ICoreTemplateComponent> components,
     IEnumerable<WorkloadTemplateComponentRegistration> workloadComponents,
-    IInteractionService interaction) : IFuncTemplateComponentProvider
+    IInteractionService interaction,
+    IFileSystem fileSystem) : IFuncTemplateComponentProvider
 {
     private readonly IEnumerable<ICoreTemplateComponent> _components = components
         ?? throw new ArgumentNullException(nameof(components));
     private readonly IEnumerable<WorkloadTemplateComponentRegistration> _workloadComponents = workloadComponents
         ?? throw new ArgumentNullException(nameof(workloadComponents));
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     /// <inheritdoc />
     public IReadOnlyList<ICoreTemplateComponent> Get()
@@ -62,7 +65,7 @@ internal sealed class FuncTemplateComponentsProvider(
             ..processors.GroupBy(registration => registration.Processor.Id).Select(group =>
                 (ICoreTemplateComponent)new CoreTemplateComponent(
                     typeof(ICorePostActionProcessor),
-                    new WorkloadPostActionProcessor(group.Key, [.. group], _interaction))),
+                    new WorkloadPostActionProcessor(group.Key, [.. group], _interaction, _fileSystem))),
         ];
     }
 

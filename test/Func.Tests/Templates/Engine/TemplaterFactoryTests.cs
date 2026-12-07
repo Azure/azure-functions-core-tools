@@ -109,7 +109,8 @@ public sealed class TemplaterFactoryTests : IDisposable
         provider.Received(1).Get();
     }
 
-    private static FuncTemplateComponentsProvider Components() => new([], [], Substitute.For<IInteractionService>());
+    private static FuncTemplateComponentsProvider Components()
+        => new([], [], Substitute.For<IInteractionService>(), new Azure.Functions.Cli.IO.SystemFileSystem());
 
     private async Task InstallFixturesUnderHomeAsync()
     {

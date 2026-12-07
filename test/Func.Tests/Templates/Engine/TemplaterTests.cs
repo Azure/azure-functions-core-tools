@@ -560,7 +560,8 @@ public sealed class TemplaterTests : IDisposable
 
     private Templater CreateTemplater()
         => new(Context(), _hive,
-            new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
+            new FuncTemplateComponentsProvider(
+                [], [], Substitute.For<IInteractionService>(), new Azure.Functions.Cli.IO.SystemFileSystem()).Get());
 
     private Templater CreateWorkloadTemplater(IWorkloadProvider provider)
     {
@@ -568,7 +569,7 @@ public sealed class TemplaterTests : IDisposable
         WorkloadTemplatePackageProviderFactory factory = new(source);
         IReadOnlyList<ICoreTemplateComponent> components = new FuncTemplateComponentsProvider(
             [new TestTemplateComponent<ITemplatePackageProviderFactory>(factory)], [],
-            Substitute.For<IInteractionService>()).Get();
+            Substitute.For<IInteractionService>(), new Azure.Functions.Cli.IO.SystemFileSystem()).Get();
         return new(Context(), _hive, components);
     }
 

@@ -8,17 +8,15 @@ namespace Azure.Functions.Cli.Workloads.DotNet.Templates;
 /// <summary>
 /// Locates MSBuild project files using the configured filesystem.
 /// </summary>
-internal sealed class ProjectFileLocator(IFileSystem fileSystem) : IProjectFileLocator
+internal sealed class ProjectFileLocator : IProjectFileLocator
 {
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
-
     /// <inheritdoc />
-    public IReadOnlyList<string> FindProjectFilesAtOrAbove(string startDirectory, IReadOnlySet<string> extensions)
+    public IReadOnlyList<IFile> FindProjectFilesAtOrAbove(IDirectory startDirectory, IReadOnlySet<string> extensions)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(startDirectory);
+        ArgumentNullException.ThrowIfNull(startDirectory);
         ArgumentNullException.ThrowIfNull(extensions);
 
-        for (IDirectory? directory = _fileSystem.GetDirectory(Path.GetFullPath(startDirectory));
+        for (IDirectory? directory = startDirectory;
             directory is not null;
             directory = directory.Parent)
         {
@@ -27,10 +25,9 @@ internal sealed class ProjectFileLocator(IFileSystem fileSystem) : IProjectFileL
                 continue;
             }
 
-            string[] projects = [.. directory.EnumerateFiles("*.*proj")
+            IFile[] projects = [.. directory.EnumerateFiles("*.*proj")
                 .Where(file => extensions.Count == 0 || extensions.Contains(Path.GetExtension(file.Name)))
-                .Select(file => file.FullName)
-                .Order(StringComparer.Ordinal)];
+                .OrderBy(file => file.FullName, StringComparer.Ordinal)];
             if (projects.Length > 0)
             {
                 return projects;

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Workloads.Tests.Fixtures.Default;
 
@@ -31,7 +32,8 @@ public class PostActionWorkload : Workload
                 && string.Equals(context.Language, "Fixture", StringComparison.OrdinalIgnoreCase);
         }
 
-        protected override Task<bool> RestoreAsync(PostActionContext context, string targetPath, CancellationToken cancellationToken)
+        protected override Task<bool> RestoreAsync(
+            PostActionContext context, IFile targetFile, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!context.Arguments.TryGetValue("fixture", out string? value)
@@ -41,8 +43,8 @@ public class PostActionWorkload : Workload
                 return Task.FromResult(false);
             }
 
-            string expectedPath = Path.GetFullPath(target, Path.GetFullPath(context.OutputBasePath));
-            return Task.FromResult(string.Equals(targetPath, expectedPath, StringComparison.Ordinal));
+            string expectedPath = Path.GetFullPath(target, context.OutputDirectory.FullName);
+            return Task.FromResult(string.Equals(targetFile.FullName, expectedPath, StringComparison.Ordinal));
         }
     }
 }

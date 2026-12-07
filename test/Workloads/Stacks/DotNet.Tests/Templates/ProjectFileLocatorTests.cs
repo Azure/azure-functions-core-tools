@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.TestHelpers.Common.IO;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests.Templates;
@@ -15,7 +16,7 @@ public sealed class ProjectFileLocatorTests
     public ProjectFileLocatorTests()
     {
         _fileSystem.AddDirectory(_root);
-        _locator = new(_fileSystem);
+        _locator = new();
     }
 
     [Fact]
@@ -26,9 +27,11 @@ public sealed class ProjectFileLocatorTests
         Touch(_root, "Root.csproj");
         Touch(nested, "b.csproj", "B.fsproj", "Program.cs", "notes.projx");
 
-        IReadOnlyList<string> result = _locator.FindProjectFilesAtOrAbove(nested, new HashSet<string>());
+        IReadOnlyList<IFile> result = _locator.FindProjectFilesAtOrAbove(
+            _fileSystem.GetDirectory(nested), new HashSet<string>());
 
-        result.Should().Equal(Path.Combine(nested, "B.fsproj"), Path.Combine(nested, "b.csproj"));
+        result.Select(file => file.FullName).Should().Equal(
+            Path.Combine(nested, "B.fsproj"), Path.Combine(nested, "b.csproj"));
     }
 
     [Fact]
@@ -39,10 +42,10 @@ public sealed class ProjectFileLocatorTests
         Touch(_root, "Root.csproj");
         Touch(nested, "App.fsproj");
 
-        IReadOnlyList<string> result = _locator.FindProjectFilesAtOrAbove(
-            nested, new HashSet<string>(StringComparer.Ordinal) { ".csproj" });
+        IReadOnlyList<IFile> result = _locator.FindProjectFilesAtOrAbove(
+            _fileSystem.GetDirectory(nested), new HashSet<string>(StringComparer.Ordinal) { ".csproj" });
 
-        result.Should().Equal(Path.Combine(_root, "Root.csproj"));
+        result.Select(file => file.FullName).Should().Equal(Path.Combine(_root, "Root.csproj"));
     }
 
     [Fact]
@@ -50,10 +53,10 @@ public sealed class ProjectFileLocatorTests
     {
         Touch(_root, "Root.csproj");
 
-        IReadOnlyList<string> result = _locator.FindProjectFilesAtOrAbove(
-            Path.Combine(_root, "missing", "deeper"), new HashSet<string>());
+        IReadOnlyList<IFile> result = _locator.FindProjectFilesAtOrAbove(
+            _fileSystem.GetDirectory(Path.Combine(_root, "missing", "deeper")), new HashSet<string>());
 
-        result.Should().Equal(Path.Combine(_root, "Root.csproj"));
+        result.Select(file => file.FullName).Should().Equal(Path.Combine(_root, "Root.csproj"));
     }
 
     private void Touch(string directory, params string[] names)

@@ -3,6 +3,7 @@
 
 using System.Text;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Templates;
@@ -33,7 +34,7 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
     }
 
     /// <inheritdoc />
-    protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+    protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<IFile> targets)
     {
         ArgumentNullException.ThrowIfNull(context);
         targets = [];
@@ -52,15 +53,15 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
             extensions.UnionWith(projectFileExtensions.Split(';', StringSplitOptions.RemoveEmptyEntries));
         }
 
-        IReadOnlyList<string> projects = _projectFileLocator.FindProjectFilesAtOrAbove(
-            Path.GetFullPath(context.OutputBasePath), extensions);
+        IReadOnlyList<IFile> projects = _projectFileLocator.FindProjectFilesAtOrAbove(
+            context.OutputDirectory, extensions);
         if (projects.Count > 1)
         {
             StringBuilder message = new(
                 "Found multiple project files, and the template doesn't say which one to use:");
-            foreach (string project in projects)
+            foreach (IFile project in projects)
             {
-                message.AppendLine().Append('\t').Append(project);
+                message.AppendLine().Append('\t').Append(project.FullName);
             }
 
             context.Reporter.WriteLog(message.ToString(), FunctionsReportSeverity.Error);
@@ -73,15 +74,15 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
 
     private Task<bool> AddPackageReferenceAsync(
         PostActionContext context,
-        string targetPath,
+        IFile targetFile,
         PostActionReference reference,
         CancellationToken cancellationToken)
     {
-        string target = Path.GetRelativePath(Path.GetFullPath(context.OutputBasePath), targetPath);
+        string target = context.OutputDirectory.GetRelativePath(targetFile);
         context.Reporter.ReportStatus(reference.Version is { Length: > 0 } version
             ? $"Adding package reference '{reference.Reference}' version '{version}' to '{target}'."
             : $"Adding package reference '{reference.Reference}' to '{target}'.");
-        List<string> arguments = ["add", targetPath, "package", reference.Reference];
+        List<string> arguments = ["add", targetFile.FullName, "package", reference.Reference];
         if (!string.IsNullOrWhiteSpace(reference.Version))
         {
             arguments.AddRange(["--version", reference.Version]);
@@ -92,17 +93,17 @@ internal sealed class DotNetAddReferencePostActionProcessor : AddReferencePostAc
 
     private Task<bool> AddProjectReferenceAsync(
         PostActionContext context,
-        string targetPath,
+        IFile targetFile,
         PostActionReference reference,
         CancellationToken cancellationToken)
     {
         // Templates reference source paths; follow sourceName renames to the generated project when there is one match.
         IReadOnlyList<string> renamed = context.FileMatcher?.MatchTargetPaths(reference.Reference) ?? [];
-        string projectPath = Path.GetFullPath(
-            renamed.Count == 1 ? renamed[0] : reference.Reference, Path.GetFullPath(context.OutputBasePath));
-        string target = Path.GetRelativePath(Path.GetFullPath(context.OutputBasePath), targetPath);
+        string projectPath = context.OutputDirectory.GetFile(
+            renamed.Count == 1 ? renamed[0] : reference.Reference).FullName;
+        string target = context.OutputDirectory.GetRelativePath(targetFile);
         context.Reporter.ReportStatus($"Adding project reference '{reference.Reference}' to '{target}'.");
         return _dotnetCli.TryRunPostActionAsync(
-            context, ["add", targetPath, "reference", projectPath], "dotnet add reference", cancellationToken);
+            context, ["add", targetFile.FullName, "reference", projectPath], "dotnet add reference", cancellationToken);
     }
 }

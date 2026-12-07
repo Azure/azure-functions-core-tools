@@ -24,6 +24,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     private static readonly Guid _actionId = Guid.NewGuid();
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-workload-action-tests-" + Guid.NewGuid().ToString("N"));
     private readonly IInteractionService _interaction = Substitute.For<IInteractionService>();
+    private readonly IFileSystem _fileSystem = new SystemFileSystem();
 
     public void Dispose()
     {
@@ -368,7 +369,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         captured.Should().NotBeNull();
         captured.ActionId.Should().Be(_actionId);
         captured.Arguments.Should().Contain("command", "restore");
-        captured.OutputBasePath.Should().Be(_root);
+        captured.OutputDirectory.FullName.Should().Be(_root);
         captured.Description.Should().Be("Restore dependencies");
         captured.ManualInstructions.Should().Be("Complete this manually.");
         captured.ContinueOnError.Should().BeTrue();
@@ -553,17 +554,24 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     [Fact]
     public void Context_InvalidArguments_Throws()
     {
-        FluentActions.Invoking(() => new PostActionContext(_actionId, null!, null, null, false, _root, [], []))
+        FluentActions.Invoking(() => new PostActionContext(
+            _actionId, null!, null, null, false, _fileSystem.GetDirectory(_root), [], []))
             .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, "", [], []))
+        FluentActions.Invoking(() => new PostActionContext(
+            _actionId, new Dictionary<string, string>(), null, null, false, null!, [], []))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => new PostActionContext(
+            _actionId, new Dictionary<string, string>(), null, null, false, _fileSystem.GetDirectory(_root), null!, []))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => new PostActionContext(
+            _actionId, new Dictionary<string, string>(), null, null, false, _fileSystem.GetDirectory(_root), [], null!))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => new PostActionContext(
+            _actionId, new Dictionary<string, string>(), null, null, false, _fileSystem.GetDirectory(_root), [""], []))
             .Should().Throw<ArgumentException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, _root, null!, []))
-            .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, _root, [], null!))
-            .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, _root, [""], []))
-            .Should().Throw<ArgumentException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, _root, [], [null!]))
+        FluentActions.Invoking(() => new PostActionContext(
+            _actionId, new Dictionary<string, string>(), null, null, false,
+            _fileSystem.GetDirectory(_root), [], [null!]))
             .Should().Throw<ArgumentNullException>();
         FluentActions.Invoking(() => new PostActionFileChange("", PostActionFileChangeKind.Create))
             .Should().Throw<ArgumentException>();
@@ -574,7 +582,8 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     [Fact]
     public void Context_WithoutReporter_AcceptsReports()
     {
-        PostActionContext context = new(_actionId, new Dictionary<string, string>(), null, null, false, _root, [], []);
+        PostActionContext context = new(
+            _actionId, new Dictionary<string, string>(), null, null, false, _fileSystem.GetDirectory(_root), [], []);
 
         Action act = () =>
         {
@@ -587,7 +596,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     }
 
     [Fact]
-    public void Context_OriginalConstructorSignature_RemainsAvailable()
+    public void Context_ConstructorUsesFileSystemAbstraction()
     {
         Type[] parameters =
         [
@@ -596,7 +605,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
             typeof(string),
             typeof(string),
             typeof(bool),
-            typeof(string),
+            typeof(IDirectory),
             typeof(IReadOnlyList<string>),
             typeof(IReadOnlyList<PostActionFileChange>),
         ];
@@ -668,12 +677,12 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         services.AddSingleton(_interaction);
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
         services.AddSingleton(new CliConfigurationPathsOptions(_root));
-        services.AddSingleton<Azure.Functions.Cli.IO.IFileSystem, Azure.Functions.Cli.IO.SystemFileSystem>();
+        services.AddSingleton(_fileSystem);
         services.AddTemplating();
         return services;
     }
 
-    private TemplateEngineContext Context() => new(new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(_root));
+    private TemplateEngineContext Context() => new(_fileSystem.GetDirectory(_root));
 
     private static IPostActionProcessor Processor(string stack = "node", string language = "TypeScript")
     {

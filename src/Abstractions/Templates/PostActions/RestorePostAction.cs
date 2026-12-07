@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Templates.PostActions;
 
@@ -23,8 +24,7 @@ public abstract class RestorePostAction : IPostActionProcessor
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string outputDirectory = Path.GetFullPath(context.OutputBasePath);
-        bool hasConfiguredFiles = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> targets);
+        bool hasConfiguredFiles = context.TryGetConfiguredFiles("files", out IReadOnlyList<IFile> targets);
         if (!hasConfiguredFiles && !TryFindTargets(context, out targets))
         {
             return false;
@@ -38,22 +38,28 @@ public abstract class RestorePostAction : IPostActionProcessor
         }
 
         StringComparer pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        List<string> validatedTargets = [];
-        foreach (string target in targets)
+        HashSet<string> seenTargets = [with(pathComparer)];
+        List<IFile> validatedTargets = [];
+        foreach (IFile target in targets)
         {
-            string fullPath = Path.GetFullPathWithinDirectory(target, outputDirectory);
-            if (!validatedTargets.Contains(fullPath, pathComparer))
+            if (!target.IsWithin(context.OutputDirectory))
             {
-                validatedTargets.Add(fullPath);
+                throw new InvalidOperationException(
+                    $"Path '{target.FullName}' resolves outside directory '{context.OutputDirectory.FullName}'.");
+            }
+
+            if (seenTargets.Add(target.FullName))
+            {
+                validatedTargets.Add(target);
             }
         }
 
         bool allSucceeded = true;
-        foreach (string target in validatedTargets)
+        foreach (IFile target in validatedTargets)
         {
             cancellationToken.ThrowIfCancellationRequested();
             context.Reporter.ReportStatus(
-                $"Restoring dependencies for '{Path.GetRelativePath(outputDirectory, target)}'.");
+                $"Restoring dependencies for '{context.OutputDirectory.GetRelativePath(target)}'.");
             bool succeeded = await RestoreAsync(context, target, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             if (!succeeded)
@@ -71,9 +77,9 @@ public abstract class RestorePostAction : IPostActionProcessor
     /// <param name="context">The post-action context.</param>
     /// <param name="targets">The target paths, relative to the output directory or absolute.</param>
     /// <returns>False when discovery failed and the error was reported; otherwise, true.</returns>
-    protected virtual bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
+    protected virtual bool TryFindTargets(PostActionContext context, out IReadOnlyList<IFile> targets)
     {
-        targets = context.PrimaryOutputs;
+        targets = [.. context.PrimaryOutputs.Select(context.OutputDirectory.GetFile)];
         return true;
     }
 
@@ -81,9 +87,9 @@ public abstract class RestorePostAction : IPostActionProcessor
     /// Restores one generated target.
     /// </summary>
     /// <param name="context">The post-action context.</param>
-    /// <param name="targetPath">The absolute path of the target to restore.</param>
+    /// <param name="targetFile">The generated file to restore.</param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>True when the restore succeeds; otherwise, false.</returns>
     protected abstract Task<bool> RestoreAsync(
-        PostActionContext context, string targetPath, CancellationToken cancellationToken);
+        PostActionContext context, IFile targetFile, CancellationToken cancellationToken);
 }

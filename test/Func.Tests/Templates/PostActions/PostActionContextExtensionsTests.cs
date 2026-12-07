@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.IO;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
@@ -10,6 +12,7 @@ public sealed class PostActionContextExtensionsTests
 {
     private readonly IPostActionFileMatcher _matcher = Substitute.For<IPostActionFileMatcher>();
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func-post-action-base");
+    private readonly InMemoryFileSystem _fileSystem = new();
 
     [Fact]
     public void GetConfiguredFiles_CustomArgumentAndFilter_ResolvesTargetsInOrder()
@@ -22,9 +25,10 @@ public sealed class PostActionContextExtensionsTests
             ["projects"] = "*.csproj;*.fsproj",
         });
 
-        IReadOnlyList<string> result = context.GetConfiguredFiles("projects", path => !path.EndsWith(".txt", StringComparison.Ordinal));
+        IReadOnlyList<IFile> result = context.GetConfiguredFiles(
+            "projects", path => !path.FullName.EndsWith(".txt", StringComparison.Ordinal));
 
-        result.Should().Equal(
+        result.Select(file => file.FullName).Should().Equal(
             Path.Combine(_outputDirectory, "one.csproj"),
             Path.Combine(_outputDirectory, "nested", "two.fsproj"),
             Path.Combine(_outputDirectory, "one.csproj"));
@@ -61,10 +65,11 @@ public sealed class PostActionContextExtensionsTests
         });
         PostActionContext context = Context(new Dictionary<string, string> { ["files"] = files });
 
-        IReadOnlyList<string> result = context.GetConfiguredFiles("files");
+        IReadOnlyList<IFile> result = context.GetConfiguredFiles("files");
 
         receivedPatterns.Should().Equal(expectedPatterns);
-        result.Should().Equal(expectedTargets.Select(target => Path.Combine(_outputDirectory, target)));
+        result.Select(file => file.FullName).Should().Equal(
+            expectedTargets.Select(target => Path.Combine(_outputDirectory, target)));
     }
 
     [Fact]
@@ -88,7 +93,7 @@ public sealed class PostActionContextExtensionsTests
 
         PostActionContext context = Context(arguments);
 
-        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> paths);
+        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<IFile> paths);
 
         configured.Should().BeFalse();
         paths.Should().BeEmpty();
@@ -102,10 +107,11 @@ public sealed class PostActionContextExtensionsTests
         PostActionContext context = Context(new Dictionary<string, string> { ["files"] = "*.proj" });
 
         bool configured = context.TryGetConfiguredFiles(
-            "files", out IReadOnlyList<string> paths, path => path.EndsWith(".proj", StringComparison.Ordinal));
+            "files", out IReadOnlyList<IFile> paths,
+            path => path.FullName.EndsWith(".proj", StringComparison.Ordinal));
 
         configured.Should().BeTrue();
-        paths.Should().Equal(Path.Combine(_outputDirectory, "app.proj"));
+        paths.Select(file => file.FullName).Should().Equal(Path.Combine(_outputDirectory, "app.proj"));
     }
 
     [Theory]
@@ -120,12 +126,12 @@ public sealed class PostActionContextExtensionsTests
             null,
             null,
             false,
-            _outputDirectory,
+            _fileSystem.GetDirectory(_outputDirectory),
             [],
             [],
             fileMatcher: hasMatcher ? _matcher : null);
 
-        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> paths);
+        bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<IFile> paths);
 
         configured.Should().BeTrue();
         paths.Should().BeEmpty();
@@ -181,5 +187,7 @@ public sealed class PostActionContextExtensionsTests
     }
 
     private PostActionContext Context(IReadOnlyDictionary<string, string> arguments)
-        => new(Guid.Empty, arguments, null, null, false, _outputDirectory, [], [], fileMatcher: _matcher);
+        => new(
+            Guid.Empty, arguments, null, null, false,
+            _fileSystem.GetDirectory(_outputDirectory), [], [], fileMatcher: _matcher);
 }

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Templates;
 
@@ -23,7 +24,8 @@ internal sealed class DotNetRestorePostActionProcessor(IDotnetCliRunner dotnetCl
 
     /// <inheritdoc />
     protected override Task<bool> RestoreAsync(
-        PostActionContext context, string targetPath, CancellationToken cancellationToken)
+        PostActionContext context, IFile targetFile, CancellationToken cancellationToken)
         => _dotnetCli.TryRunPostActionAsync(
-            context, ["restore", targetPath, "-tlp:verbosity=quiet", "--no-logo"], "dotnet restore", cancellationToken);
+            context, ["restore", targetFile.FullName, "-tlp:verbosity=quiet", "--no-logo"],
+            "dotnet restore", cancellationToken);
 }
