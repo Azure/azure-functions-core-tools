@@ -1200,6 +1200,24 @@ public sealed class NewCommandTests : IDisposable
         AssertOnlyProjectConfig();
     }
 
+    [Fact]
+    public async Task DuplicateAttribute_UsesExistingErrorPathWithoutWriting()
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        KeyValuePair<string, string>[] attributes = [new("programmingModel", "v4"), new("programmingModel", "v4")];
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(attributes));
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Be("Attribute 'programmingModel' in 'stack 'dotnet'' is declared more than once. Names are case-insensitive; remove the duplicate declaration.");
+        _interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        AssertOnlyProjectConfig();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
