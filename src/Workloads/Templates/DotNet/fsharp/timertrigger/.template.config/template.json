@@ -50,8 +50,9 @@
     {
       "description": "Add the generated F# file to the project compile order.",
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "applyFileRenamesToManualInstructions": true,
       "manualInstructions": [
-        { "text": "Add <Compile Include=\"<file>.fs\" /> to the .fsproj before the file with the entry point (Program.fs)." }
+        { "text": "Add <Compile Include=\"TimerFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs)." }
       ]
     },
     {

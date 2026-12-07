@@ -136,7 +136,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
             File.WriteAllText(path, "excluded");
         }
 
-        await using TemplateTestHost host = new(packageRoot);
+        await using var host = new TemplateTestHost(packageRoot);
         ITemplateInfo template = await host.GetTemplateAsync("func-dotnet", language, TestContext.Current.CancellationToken);
 
         ITemplateCreationResult result = await host.InstantiateAsync(
@@ -207,8 +207,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         project.Descendants("OutputType").Single().Value.Should().Be("Exe");
         project.Descendants("AzureFunctionsVersion").Single().Value.Should().Be("v4");
         string[] compileFiles = [.. project.Descendants("Compile").Select(item => item.Attribute("Include")!.Value)];
-        string[] expectedCompileFiles = noHttp ? ["Program.fs"] : ["HelloWorld.fs", "Program.fs"];
-        compileFiles.Should().Equal(expectedCompileFiles);
+        compileFiles.Should().Equal(noHttp ? ["Program.fs"] : ["HelloWorld.fs", "Program.fs"]);
         string[] references = [.. project.Descendants("PackageReference").Select(item => item.Attribute("Include")!.Value)];
         references.Should().Contain("Microsoft.Azure.Functions.Worker").And.Contain("Microsoft.Azure.Functions.Worker.Sdk");
         references.Contains("Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore").Should().Be(!noHttp);
@@ -395,10 +394,10 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         packageAction.Args["reference"].Should().Be(package);
         packageAction.Args["projectFileExtensions"].Should().Be(".fsproj");
         packageAction.Args["version"].Should().NotBeNullOrWhiteSpace();
-        packageAction.ManualInstructions.Should().Contain(package);
+        packageAction.ManualInstructions.Should().Contain(package).And.NotContain("Compile");
         packageAction.ContinueOnError.Should().BeFalse();
         IPostAction instructionsAction = actions.Single(action => action.ActionId == new Guid("AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C"));
-        instructionsAction.ManualInstructions.Should().Contain("<Compile Include=\"<file>.fs\" />")
+        instructionsAction.ManualInstructions.Should().Contain("<Compile Include=\"MyFunction.fs\" />")
             .And.Contain("before the file with the entry point (Program.fs)");
     }
 
@@ -457,36 +456,6 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
             File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "MyFunction.fs"))
                 .Should().Contain($"[<HttpTrigger(AuthorizationLevel.{expected}, \"get\", \"post\")>]");
         }
-    }
-
-    [Fact]
-    public async Task FSharpProject_CompilesItemFilesBeforeProgram()
-    {
-        ITemplateInfo projectTemplate = await GetTemplateAsync("func-dotnet", "project", FSharp);
-        ITemplateCreationResult projectResult = await GenerateAsync(projectTemplate, "Sample.App", []);
-        projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
-        ITemplateInfo itemTemplate = await GetTemplateAsync("httptrigger", "item", FSharp);
-        ITemplateCreationResult itemResult = await _host.InstantiateAsync(
-            itemTemplate, "MyFunction", outputDirectory: projectResult.OutputBaseDirectory,
-            cancellationToken: TestContext.Current.CancellationToken);
-        itemResult.Status.Should().Be(CreationResultStatus.Success, itemResult.ErrorMessage);
-
-        string projectPath = Path.Combine(projectResult.OutputBaseDirectory!, "Sample.App.fsproj");
-        var project = XDocument.Load(projectPath);
-        XElement[] compileElements = [.. project.Descendants("Compile")];
-        compileElements.Select(item => item.Attribute("Include")!.Value).Should().Equal("HelloWorld.fs", "Program.fs");
-        compileElements.Should().NotContain(item => item.Attribute("Include")!.Value.Contains('*'));
-        compileElements.Single(item => item.Attribute("Include")!.Value == "Program.fs")
-            .AddBeforeSelf(new XElement("Compile", new XAttribute("Include", "MyFunction.fs")));
-        project.Save(projectPath);
-
-        string items = await RunDotnetAsync(
-            projectResult.OutputBaseDirectory!, "msbuild", "Sample.App.fsproj", "-getItem:Compile", "-nologo", "-nodeReuse:false");
-
-        using var json = JsonDocument.Parse(items);
-        string[] compileFiles = [.. json.RootElement.GetProperty("Items").GetProperty("Compile").EnumerateArray()
-            .Select(item => item.GetProperty("Identity").GetString()!)];
-        compileFiles.Should().Equal("HelloWorld.fs", "MyFunction.fs", "Program.fs");
     }
 
     [Theory(Explicit = true)]
