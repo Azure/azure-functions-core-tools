@@ -288,8 +288,7 @@ An explicit init template option is deferred; when introduced, it must bypass st
 The CLI owns `.func/config.json` persistence through `IProjectStackConfiguration`; workloads
 do not write it. When adopting, the CLI resolves `FUNCTIONS_WORKER_RUNTIME` against the
 stack's worker runtime before selection. This is a breaking workload contract change:
-rebuild workloads against the new abstractions. PowerShell currently has no shipped
-project template; creation fails with template-installation guidance until one is supplied.
+rebuild workloads against the new abstractions.
 
 ## Step 4 (optional): Contribute New Commands
 

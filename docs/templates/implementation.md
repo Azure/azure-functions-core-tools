@@ -150,9 +150,9 @@ and native post-actions.
 | Python | `Azure.Functions.Cli.Python.Project.Python` |
 | Go | `Azure.Functions.Cli.Go.Project` |
 | Java | `Azure.Functions.Cli.Java.Project` |
-| PowerShell | `Azure.Functions.Cli.PowerShell.Project` (expected identity; shipped content is still a placeholder) |
+| PowerShell | `Azure.Functions.Cli.PowerShell.Project` |
 
-Stack/language aliases, interactive language selection, and single-language configuration omission remain CLI-owned. Legacy-only options are not retained unless the selected template authors them. PowerShell creation fails with installation guidance until compatible content is installed; no missing templates are ported here. The archived [Stack inventory](archive/func-init-execution/stack-inventory.md) is historical evidence, not the current contract.
+Stack/language aliases, interactive language selection, and single-language configuration omission remain CLI-owned. Legacy-only options are not retained unless the selected template authors them. No missing templates are ported here. The archived [Stack inventory](archive/func-init-execution/stack-inventory.md) is historical evidence, not the current contract.
 
 Keep the distinction between the language Stack and the Azure Functions Runtime. Do not interpret a worker alias or a public `--runtime-version` option as a new architecture term.
 
