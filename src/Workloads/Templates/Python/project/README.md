@@ -12,10 +12,12 @@ in `function_app.py`. Register each blueprint separately.
 See the [Python developer reference](https://learn.microsoft.com/en-us/azure/azure-functions/functions-reference-python?pivots=python-mode-decorators)
 for more information.
 
-When creating a project, `func init --stack python` selects uv if the destination
-is detected as uv-managed; otherwise it defaults to pip. Pass `--package-manager pip`
-or `--package-manager uv` to choose explicitly. Existing lock files can still
-affect restoration and later package-manager detection.
+When creating a project, `func init --stack python` gives an explicit
+`--package-manager pip` or `--package-manager uv` choice precedence.
+Existing uv- or pip-managed projects retain their detected package manager.
+For a fresh project with no explicit choice, the default is uv.
+Existing lock files can still affect restoration and later package-manager
+detection.
 
 For pip, create a Python virtual environment, install `requirements.txt`, and run
 `func run`.

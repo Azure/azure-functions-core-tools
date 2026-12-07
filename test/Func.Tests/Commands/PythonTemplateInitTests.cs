@@ -14,8 +14,10 @@ namespace Azure.Functions.Cli.Tests.Commands;
 
 public sealed class PythonTemplateInitTests
 {
-    [Fact]
-    public async Task Init_UvProjectInParentWorkspace_FailsAfterScaffoldingWithoutSync()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Init_UvProjectInParentWorkspace_FailsAfterScaffoldingWithoutSync(bool explicitUv)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-python-workspace-{Guid.NewGuid():N}");
         string output = Path.Combine(root, "apps", "my-app");
@@ -52,8 +54,9 @@ public sealed class PythonTemplateInitTests
                     templaterFactory = ActivatorUtilities.CreateInstance<TemplaterFactory>(services));
             });
 
+            string[] options = explicitUv ? ["--package-manager", "uv"] : [];
             int exit = await command.Parse([
-                "init", "--stack", "python", "--output", output, "--package-manager", "uv", "--python-version", "3.15",
+                "init", "--stack", "python", "--output", output, .. options, "--python-version", "3.15",
             ]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exit.Should().NotBe(0, interaction.AllOutput);
@@ -83,7 +86,9 @@ public sealed class PythonTemplateInitTests
     }
 
     [Theory]
-    [InlineData(null, "pip", 0, true, false, null, false, "3.15")]
+    [InlineData(null, "uv", 0, true, false, null, false, "3.15")]
+    [InlineData(null, "uv", 0, true, true, null, false, null)]
+    [InlineData(null, "uv", -1, false, false, null, false, "3.15")]
     [InlineData("pip", "pip", 0, false, false, null, false, "3.15")]
     [InlineData("uv", "uv", 0, true, false, null, false, "3.15")]
     [InlineData("uv", "uv", 0, true, false, null, false, null)]
@@ -98,6 +103,7 @@ public sealed class PythonTemplateInitTests
     [InlineData("pip", "pip", 0, true, false, "uv.lock", false, "3.15")]
     [InlineData("pip", "pip", 0, true, false, "pyproject.toml", true, "3.15")]
     [InlineData(null, "pip", 0, true, false, "poetry.lock", false, "3.15")]
+    [InlineData(null, "pip", 0, true, false, "requirements.txt", true, "3.15")]
     [InlineData("uv", "uv", 0, true, false, "requirements.txt", false, "3.15")]
     public async Task Init_UsesShippedPythonTemplate(
         string? choice, string expected, int restoreExit, bool runnerAvailable, bool named, string? evidence, bool reinitialize, string? pythonVersion)

@@ -19,9 +19,11 @@ installed project templates. Adoption only persists CLI configuration.
 
 ## Package managers
 
-When creating a project, `func init --stack python` selects uv when the
-destination is detected as uv-managed; otherwise it creates a pip project.
-Pass `--package-manager pip` or `--package-manager uv` to override detection.
+When creating a project, `func init --stack python` gives an explicit
+`--package-manager pip` or `--package-manager uv` choice precedence over
+project detection. It then preserves the package manager detected from an
+existing uv- or pip-managed project. When there is no existing project choice
+and no explicit choice, the fresh-project default is uv.
 uv projects generate `pyproject.toml` and `.python-version` and restore dependencies with `uv sync`.
 uv must already be installed.
 If uv restore finds the app is a non-root workspace member, initialization fails
@@ -57,7 +59,8 @@ selects uv even for a requirements-managed project.
 The stack's `IProjectStack.ReadProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
 when project manifests or lock files establish the manager, and `uvWorkspace`
 as `member` for a non-root workspace app. Empty or nonexistent directories
-have no detected attributes; template creation and runtime preparation default to pip.
+have no detected attributes; template creation defaults to uv for a fresh
+project, while runtime preparation continues to use detected project state.
 Template restore and host startup use the internal typed `GetProjectAttributesAsync`
 method. `PythonProjectAttributes.ToEnumerable()` supplies
 the template-facing attribute pairs through `IProjectStack`.

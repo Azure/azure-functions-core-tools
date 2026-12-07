@@ -20,12 +20,12 @@
     "DetectedPackageManager": {
       "type": "bind",
       "binding": "host:func:stack:attribute:packageManager",
-      "defaultValue": "pip"
+      "defaultValue": "uv"
     },
     "PackageManager": {
       "type": "parameter",
       "datatype": "choice",
-      "description": "Python package manager (defaults to the detected manager or pip).",
+      "description": "Python package manager (defaults to the detected manager or uv).",
       "choices": [
         { "choice": "pip", "description": "Use requirements.txt and pip." },
         { "choice": "uv", "description": "Use a uv-managed project." }

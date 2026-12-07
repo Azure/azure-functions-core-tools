@@ -485,10 +485,11 @@ directory, honoring uv configuration and `UV_PROJECT_ENVIRONMENT`. Missing uv
 and failed syncs report failure. Restore of `requirements.txt` is not
 implemented by this post-action.
 
-The Python project template selects uv when the destination is detected as
-uv-managed and defaults to pip otherwise. Pass `--package-manager uv` or
-`--package-manager pip` to override detection. `--python-version` controls the
-generated pin (3.13 by default; use 3.15 on Windows ARM64).
+The Python project template gives an explicit `--package-manager uv` or
+`--package-manager pip` choice precedence. It preserves the package manager
+detected for an existing uv- or pip-managed project, and uses uv for a fresh
+project with no existing or explicit choice. `--python-version` controls the
+generated pin (3.14 by default; use 3.15 on Windows ARM64).
 These options and defaults belong entirely to the template, without an
 initializer or a shared template-defaults API.
 
