@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using static Azure.Functions.Cli.Projects.ProjectCreationResults;
 
@@ -25,7 +26,7 @@ internal sealed class NodeProjectFactory(NodeProjectStack stack, INpmCliRunner n
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = new(context.WorkingDirectory.FullName);
+        IDirectory workingDirectory = context.WorkingDirectory;
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));
@@ -43,18 +44,17 @@ internal sealed class NodeProjectFactory(NodeProjectStack stack, INpmCliRunner n
 
     // Language defaults to JavaScript so a Node directory with only package.json
     // (no .ts files) still classifies cleanly.
-    private static (string? Reason, LanguageDescriptor Language) Fingerprint(DirectoryInfo workingDirectory)
+    private static (string? Reason, LanguageDescriptor Language) Fingerprint(IDirectory workingDirectory)
     {
-        string root = workingDirectory.FullName;
-        bool hasTsConfig = File.Exists(Path.Combine(root, "tsconfig.json"));
+        bool hasTsConfig = workingDirectory.GetFile("tsconfig.json").Exists;
         bool hasTopLevelTs = hasTsConfig
-            || Directory.EnumerateFiles(root, "*.ts", SearchOption.TopDirectoryOnly).Any();
+            || workingDirectory.EnumerateFiles("*.ts").Any();
         LanguageDescriptor language = hasTopLevelTs ? NodeProjectStack.TypeScript : NodeProjectStack.JavaScript;
 
-        string packageJsonPath = Path.Combine(root, "package.json");
-        if (File.Exists(packageJsonPath))
+        IFile packageJson = workingDirectory.GetFile("package.json");
+        if (packageJson.Exists)
         {
-            string reason = DeclaresFunctionsPackage(packageJsonPath)
+            string reason = DeclaresFunctionsPackage(packageJson)
                 ? "package.json declares @azure/functions"
                 : "found package.json";
             return (reason, language);
@@ -67,7 +67,7 @@ internal sealed class NodeProjectFactory(NodeProjectStack stack, INpmCliRunner n
 
         foreach (string pattern in _sourceFilePatterns)
         {
-            if (Directory.EnumerateFiles(root, pattern, SearchOption.TopDirectoryOnly).Any())
+            if (workingDirectory.EnumerateFiles(pattern).Any())
             {
                 return ($"found {pattern} file", language);
             }
@@ -76,14 +76,19 @@ internal sealed class NodeProjectFactory(NodeProjectStack stack, INpmCliRunner n
         return (null, language);
     }
 
-    private static bool DeclaresFunctionsPackage(string packageJsonPath)
+    private static bool DeclaresFunctionsPackage(IFile packageJson)
     {
         // Parse just enough of package.json to spot @azure/functions in
         // dependencies or devDependencies. Malformed JSON falls through
         // to the weaker "found package.json" signal rather than throwing.
         try
         {
-            using FileStream stream = File.OpenRead(packageJsonPath);
+            using Stream stream = packageJson.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read,
+            });
             using var doc = JsonDocument.Parse(stream);
 
             if (doc.RootElement.ValueKind != JsonValueKind.Object)

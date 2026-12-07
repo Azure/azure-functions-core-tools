@@ -4,6 +4,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.DotNet;
@@ -15,7 +16,8 @@ namespace Azure.Functions.Cli.Workloads.DotNet;
 /// writes it in the same format the worker's startup hook emits via the <c>azfuncjsonlog:</c>
 /// protocol, so consumers (VS, VS Code) see the same <c>workerProcessId</c> field v4 produced.
 /// </summary>
-internal sealed partial class DotNetHostOutputInterceptor : IHostOutputInterceptor
+internal sealed partial class DotNetHostOutputInterceptor(IFileSystem fileSystem, string? outputFilePath)
+    : IHostOutputInterceptor
 {
     // v4 prefix — the startup hook may still emit these on some host versions.
     internal const string JsonLogPrefix = "azfuncjsonlog:";
@@ -24,14 +26,11 @@ internal sealed partial class DotNetHostOutputInterceptor : IHostOutputIntercept
     [GeneratedRegex(@"Azure Functions \.NET Worker \(PID:\s*(\d+)\) initialized in debug mode", RegexOptions.Compiled)]
     private static partial Regex WorkerPidRegex();
 
-    private readonly string? _outputFilePath;
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private readonly string? _outputFilePath
+        = string.IsNullOrWhiteSpace(outputFilePath) ? null : outputFilePath;
     private TextWriter? _writer;
     private bool _pidCaptured;
-
-    internal DotNetHostOutputInterceptor(string? outputFilePath)
-    {
-        _outputFilePath = string.IsNullOrWhiteSpace(outputFilePath) ? null : outputFilePath;
-    }
 
     public bool TryIntercept(string line)
     {
@@ -128,7 +127,14 @@ internal sealed partial class DotNetHostOutputInterceptor : IHostOutputIntercept
         // dotnet-isolated isn't the active stack.
         if (_writer is null)
         {
-            var stream = new FileStream(_outputFilePath, FileMode.Create, FileAccess.Write, FileShare.ReadWrite, bufferSize: 4096, useAsync: true);
+            Stream stream = _fileSystem.GetFile(_outputFilePath).Open(new FileStreamOptions
+            {
+                Mode = FileMode.Create,
+                Access = FileAccess.Write,
+                Share = FileShare.ReadWrite,
+                BufferSize = 4096,
+                Options = FileOptions.Asynchronous,
+            });
             _writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false))
             {
                 AutoFlush = true,

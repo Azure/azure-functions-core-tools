@@ -12,11 +12,14 @@ namespace Azure.Functions.Cli.Workloads.Python.Tests;
 public class PythonProjectFactoryTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
+    private readonly TestFileSystem _fileSystem;
     private readonly IFunctionsWorkerResolver _workerResolver = Substitute.For<IFunctionsWorkerResolver>();
 
     public PythonProjectFactoryTests()
     {
         _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-python-resolver-" + Guid.NewGuid().ToString("N")));
+        _fileSystem = new(files: null, currentDirectory: _projectDir.FullName);
+        _fileSystem.AddDirectory(_projectDir.FullName);
         _workerResolver.ResolveWorkerAsync(Arg.Any<FunctionsWorkerId>(), Arg.Any<CancellationToken>())
             .Returns(FunctionsWorkerResolutionResults.Resolved(CreateWorker("python", "python")));
     }
@@ -39,7 +42,7 @@ public class PythonProjectFactoryTests : IDisposable
     [Fact]
     public async Task Empty_directory_does_not_match()
     {
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>()
@@ -51,7 +54,7 @@ public class PythonProjectFactoryTests : IDisposable
     {
         DirectoryInfo missing = new(Path.Combine(_projectDir.FullName, "does-not-exist"));
 
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(missing), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -67,7 +70,7 @@ public class PythonProjectFactoryTests : IDisposable
     {
         WriteFile(fileName, string.Empty);
 
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>();
@@ -80,7 +83,7 @@ public class PythonProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("package.json", "{}");
 
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -92,7 +95,7 @@ public class PythonProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("go.mod", "module example");
 
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -110,7 +113,7 @@ public class PythonProjectFactoryTests : IDisposable
         WriteFile(fileName, string.Empty);
 
         var stack = new PythonProjectStack(new("comet", "comet-host", "Comet"));
-        ProjectCreationResult result = await new PythonProjectFactory(stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory(stack).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = result.Should().BeOfType<ProjectCreationResult.Created>().Subject;
@@ -130,7 +133,7 @@ public class PythonProjectFactoryTests : IDisposable
         WriteFile("pyproject.toml", "[project]\nname = \"x\"\n");
         WriteFile("uv.lock", string.Empty);
 
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>().Which.Reason.Should().Be("found pyproject.toml");
@@ -143,7 +146,7 @@ public class PythonProjectFactoryTests : IDisposable
         WriteFile("pyproject.toml", "[tool.poetry]\nname = \"x\"\n");
         WriteFile("poetry.lock", string.Empty);
 
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>().Which.Reason.Should().Be("found pyproject.toml");
@@ -155,7 +158,7 @@ public class PythonProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("loose.py", "print('hi')");
 
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>().Which.Reason.Should().Contain("*.py");
@@ -166,7 +169,7 @@ public class PythonProjectFactoryTests : IDisposable
     {
         WriteFile("host.json", "{}");
 
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -182,7 +185,7 @@ public class PythonProjectFactoryTests : IDisposable
         _workerResolver.ResolveWorkerAsync(Arg.Any<FunctionsWorkerId>(), Arg.Any<CancellationToken>())
             .Returns(FunctionsWorkerResolutionResults.NotResolved(failure));
 
-        ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = result.Should().BeOfType<ProjectCreationResult.Created>().Subject;
@@ -196,14 +199,18 @@ public class PythonProjectFactoryTests : IDisposable
     [Fact]
     public async Task NullContext_throws()
     {
-        await FluentActions.Awaiting(() => new PythonProjectFactory(PythonWorkloadTests.Stack).TryCreateProjectAsync(null!, default)).Should().ThrowAsync<ArgumentNullException>();
+        await FluentActions.Awaiting(() => CreateFactory().TryCreateProjectAsync(null!, default))
+            .Should().ThrowAsync<ArgumentNullException>();
     }
 
     private void WriteFile(string name, string contents)
-        => File.WriteAllText(Path.Combine(_projectDir.FullName, name), contents);
+        => _fileSystem.AddFile(Path.Combine(_projectDir.FullName, name), contents);
 
     private ProjectCreationContext CreateContext(DirectoryInfo? directory = null)
-        => new(new TestFileSystem().GetDirectory((directory ?? _projectDir).FullName));
+        => new(_fileSystem.GetDirectory((directory ?? _projectDir).FullName));
+
+    private PythonProjectFactory CreateFactory(PythonProjectStack? stack = null)
+        => new(stack ?? PythonWorkloadTests.Stack, _fileSystem);
 
     private async Task<IFunctionsWorker> ResolveWorkerAsync(FunctionsProject project)
     {

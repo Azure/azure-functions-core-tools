@@ -766,7 +766,7 @@ public class StartCommandTests : IDisposable
     {
         project ??= new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(project.WorkingDirectory.FullName),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(project.WorkingDirectory.FullName),
             project.TestWorker,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 

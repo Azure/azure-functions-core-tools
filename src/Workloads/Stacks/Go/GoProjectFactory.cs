@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using static Azure.Functions.Cli.Projects.ProjectCreationResults;
 
@@ -18,7 +19,7 @@ internal sealed class GoProjectFactory(GoProjectStack stack) : IFunctionsProject
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = new(context.WorkingDirectory.FullName);
+        IDirectory workingDirectory = context.WorkingDirectory;
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));
@@ -34,14 +35,14 @@ internal sealed class GoProjectFactory(GoProjectStack stack) : IFunctionsProject
         return Task.FromResult(Created(project, reason));
     }
 
-    private static string? TryGetReason(DirectoryInfo workingDirectory)
+    private static string? TryGetReason(IDirectory workingDirectory)
     {
-        if (File.Exists(Path.Combine(workingDirectory.FullName, "go.mod")))
+        if (workingDirectory.GetFile("go.mod").Exists)
         {
             return "found go.mod";
         }
 
-        if (Directory.EnumerateFiles(workingDirectory.FullName, "*.go", SearchOption.TopDirectoryOnly).Any())
+        if (workingDirectory.EnumerateFiles("*.go").Any())
         {
             return "found *.go file";
         }

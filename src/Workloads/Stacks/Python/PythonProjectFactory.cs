@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.IO;
 using static Azure.Functions.Cli.Projects.ProjectCreationResults;
 
 namespace Azure.Functions.Cli.Workloads.Python;
@@ -9,17 +10,17 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// <summary>
 /// Creates Python Functions projects from Python-specific fingerprints.
 /// </summary>
-internal sealed class PythonProjectFactory(PythonProjectStack stack) : IFunctionsProjectFactory
+internal sealed class PythonProjectFactory(PythonProjectStack stack, IFileSystem fileSystem) : IFunctionsProjectFactory
 {
     private readonly PythonProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
-
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public Task<ProjectCreationResult> TryCreateProjectAsync(ProjectCreationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = new(context.WorkingDirectory.FullName);
+        IDirectory workingDirectory = context.WorkingDirectory;
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));
@@ -31,14 +32,14 @@ internal sealed class PythonProjectFactory(PythonProjectStack stack) : IFunction
             return Task.FromResult(NotCreated("no Python project fingerprint found"));
         }
 
-        FunctionsProject project = new PythonFunctionsProject(context.WorkingDirectory, _stack);
+        FunctionsProject project = new PythonFunctionsProject(context.WorkingDirectory, _stack, _fileSystem);
         return Task.FromResult(Created(project, reason));
     }
 
-    private static string? TryGetReason(DirectoryInfo workingDirectory)
+    private static string? TryGetReason(IDirectory workingDirectory)
     {
         // v2 programming model entry point: strongest signal.
-        if (File.Exists(Path.Combine(workingDirectory.FullName, "function_app.py")))
+        if (workingDirectory.GetFile("function_app.py").Exists)
         {
             return "found function_app.py";
         }
@@ -53,7 +54,7 @@ internal sealed class PythonProjectFactory(PythonProjectStack stack) : IFunction
         }
 
         // Fallback: any *.py at the project root.
-        if (Directory.EnumerateFiles(workingDirectory.FullName, "*.py", SearchOption.TopDirectoryOnly).Any())
+        if (workingDirectory.EnumerateFiles("*.py").Any())
         {
             return "found *.py file";
         }
@@ -61,11 +62,11 @@ internal sealed class PythonProjectFactory(PythonProjectStack stack) : IFunction
         return null;
     }
 
-    private static string? FirstExisting(DirectoryInfo directory, params string[] fileNames)
+    private static string? FirstExisting(IDirectory directory, params string[] fileNames)
     {
         foreach (string name in fileNames)
         {
-            if (File.Exists(Path.Combine(directory.FullName, name)))
+            if (directory.GetFile(name).Exists)
             {
                 return name;
             }

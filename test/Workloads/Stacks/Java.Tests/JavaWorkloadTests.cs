@@ -44,6 +44,6 @@ public class JavaWorkloadTests
 
         new JavaWorkload(Stack.Descriptor).Configure(builder);
 
-        builder.Received(1).AddProjectFactory(Arg.Any<JavaProjectFactory>());
+        builder.Received(1).AddProjectFactory<JavaProjectFactory>();
     }
 }

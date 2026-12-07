@@ -32,11 +32,13 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     private static readonly string[] _venvFolderCandidates = [".venv", "venv", "env", ".virtualenv"];
 
     private readonly IDirectory _workingDirectory;
+    private readonly IFileSystem _fileSystem;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public PythonFunctionsProject(IDirectory workingDirectory, PythonProjectStack stack)
+    public PythonFunctionsProject(IDirectory workingDirectory, PythonProjectStack stack, IFileSystem fileSystem)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
         Stack = stack ?? throw new ArgumentNullException(nameof(stack));
         _workerReference = FunctionsWorkerReference.FromWorkload("python", stack.Descriptor.WorkerRuntime);
     }
@@ -67,15 +69,15 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         // Python has no compile step, so --no-build (context.SkipBuild) is a no-op
         // here: venv creation and pip install are restore, not build.
         string root = _workingDirectory.FullName;
-        string requirementsPath = Path.Combine(root, RequirementsFileName);
-        if (context.Offline && File.Exists(requirementsPath))
+        IFile requirementsFile = _workingDirectory.GetFile(RequirementsFileName);
+        if (context.Offline && requirementsFile.Exists)
         {
             throw new GracefulException(
                 "Python dependency synchronization from requirements.txt cannot run safely with --offline. Remove --offline to install dependencies.",
                 isUserError: true);
         }
 
-        (string venvPath, bool venvAlreadyExisted) = ResolveVenvPath(root);
+        (string venvPath, bool venvAlreadyExisted) = ResolveVenvPath();
 
         if (!venvAlreadyExisted)
         {
@@ -105,7 +107,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                 isUserError: true);
         }
 
-        if (File.Exists(requirementsPath))
+        if (requirementsFile.Exists)
         {
             context.Reporter.ReportStatus($"Installing Python dependencies from {RequirementsFileName}");
 
@@ -113,7 +115,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
             int exitCode = await RunPipInstall(
                 root,
                 pipPath,
-                requirementsPath,
+                requirementsFile.FullName,
                 line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Info),
                 line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error),
                 cancellationToken).ConfigureAwait(false);
@@ -161,24 +163,24 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     //   3. Fall back to creating .venv inside the project root.
     // Returns the resolved venv path and whether it already exists on disk; the
     // caller skips `python -m venv` when it does.
-    private (string Path, bool AlreadyExists) ResolveVenvPath(string projectRoot)
+    private (string Path, bool AlreadyExists) ResolveVenvPath()
     {
         string? activated = ReadEnvironmentVariable(VirtualEnvEnvVar);
-        if (!string.IsNullOrWhiteSpace(activated) && Directory.Exists(activated))
+        if (!string.IsNullOrWhiteSpace(activated) && _fileSystem.GetDirectory(activated).Exists)
         {
             return (activated, true);
         }
 
         foreach (string candidate in _venvFolderCandidates)
         {
-            string candidatePath = Path.Combine(projectRoot, candidate);
-            if (Directory.Exists(candidatePath))
+            IDirectory candidateDirectory = _workingDirectory.GetDirectory(candidate);
+            if (candidateDirectory.Exists)
             {
-                return (candidatePath, true);
+                return (candidateDirectory.FullName, true);
             }
         }
 
-        return (Path.Combine(projectRoot, DefaultVenvFolderName), false);
+        return (_workingDirectory.GetDirectory(DefaultVenvFolderName).FullName, false);
     }
 
     private static async Task<int> DefaultRunCreateVenv(

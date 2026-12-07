@@ -245,7 +245,8 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         environmentVariables ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
         worker.WorkerRuntime.Returns("dotnet-isolated");
-        var hostRunContext = new FunctionsProjectHostRunContext(_startupDirectory, worker, environmentVariables);
+        var hostRunContext = new FunctionsProjectHostRunContext(
+            new SystemFileSystem().GetDirectory(_startupDirectory.FullName), worker, environmentVariables);
 
         return new HostProcessStartContext(
             CreateHostWorkload(),

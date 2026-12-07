@@ -1,20 +1,24 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
+
 namespace Azure.Functions.Cli.Workloads.DotNet.Templates;
 
 /// <summary>
-/// Locates MSBuild project files using the physical filesystem.
+/// Locates MSBuild project files using the configured filesystem.
 /// </summary>
-internal sealed class ProjectFileLocator : IProjectFileLocator
+internal sealed class ProjectFileLocator(IFileSystem fileSystem) : IProjectFileLocator
 {
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+
     /// <inheritdoc />
     public IReadOnlyList<string> FindProjectFilesAtOrAbove(string startDirectory, IReadOnlySet<string> extensions)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(startDirectory);
         ArgumentNullException.ThrowIfNull(extensions);
 
-        for (DirectoryInfo? directory = new(Path.GetFullPath(startDirectory));
+        for (IDirectory? directory = _fileSystem.GetDirectory(Path.GetFullPath(startDirectory));
             directory is not null;
             directory = directory.Parent)
         {
@@ -23,8 +27,8 @@ internal sealed class ProjectFileLocator : IProjectFileLocator
                 continue;
             }
 
-            string[] projects = [.. directory.EnumerateFiles("*.*proj", SearchOption.TopDirectoryOnly)
-                .Where(file => extensions.Count == 0 || extensions.Contains(file.Extension))
+            string[] projects = [.. directory.EnumerateFiles("*.*proj")
+                .Where(file => extensions.Count == 0 || extensions.Contains(Path.GetExtension(file.Name)))
                 .Select(file => file.FullName)
                 .Order(StringComparer.Ordinal)];
             if (projects.Length > 0)

@@ -36,7 +36,7 @@ public class PowerShellWorkloadTests
 
         new PowerShellWorkload(Stack.Descriptor).Configure(builder);
 
-        builder.Received(1).AddProjectFactory(Arg.Any<PowerShellProjectFactory>());
+        builder.Received(1).AddProjectFactory<PowerShellProjectFactory>();
     }
 
     [Fact]

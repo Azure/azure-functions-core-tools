@@ -22,6 +22,6 @@ public sealed class PowerShellWorkload(StackDescriptor descriptor) : Workload
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
-        builder.AddProjectFactory(new PowerShellProjectFactory(_stack));
+        builder.AddProjectFactory<PowerShellProjectFactory>();
     }
 }

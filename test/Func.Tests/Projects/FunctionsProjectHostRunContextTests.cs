@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -16,7 +17,7 @@ public sealed class FunctionsProjectHostRunContextTests
         IFunctionsWorker worker = new TestFunctionsWorker();
 
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            new SystemFileSystem().GetDirectory(Environment.CurrentDirectory),
             worker,
             environmentVariables);
 
@@ -30,7 +31,7 @@ public sealed class FunctionsProjectHostRunContextTests
     public void Constructor_SetsOfflinePolicy(bool offline)
     {
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            new SystemFileSystem().GetDirectory(Environment.CurrentDirectory),
             new TestFunctionsWorker(),
             new Dictionary<string, string>(),
             offline: offline);
@@ -41,7 +42,10 @@ public sealed class FunctionsProjectHostRunContextTests
     [Fact]
     public void Constructor_NullWorker_Throws()
     {
-        FluentActions.Invoking(() => new FunctionsProjectHostRunContext(new DirectoryInfo(Environment.CurrentDirectory), (IFunctionsWorker)null!, new Dictionary<string, string>()))
+        FluentActions.Invoking(() => new FunctionsProjectHostRunContext(
+            new SystemFileSystem().GetDirectory(Environment.CurrentDirectory),
+            (IFunctionsWorker)null!,
+            new Dictionary<string, string>()))
             .Should().ThrowExactly<ArgumentNullException>();
     }
 
@@ -49,7 +53,7 @@ public sealed class FunctionsProjectHostRunContextTests
     public void StartupDirectory_SetToNull_Throws()
     {
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            new SystemFileSystem().GetDirectory(Environment.CurrentDirectory),
             new TestFunctionsWorker(),
             new Dictionary<string, string>());
 
@@ -60,7 +64,7 @@ public sealed class FunctionsProjectHostRunContextTests
     public void Constructor_ProvidesNonNullReporter()
     {
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            new SystemFileSystem().GetDirectory(Environment.CurrentDirectory),
             new TestFunctionsWorker(),
             new Dictionary<string, string>());
 
@@ -72,7 +76,7 @@ public sealed class FunctionsProjectHostRunContextTests
     public void Reporter_SetToNull_Throws()
     {
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            new SystemFileSystem().GetDirectory(Environment.CurrentDirectory),
             new TestFunctionsWorker(),
             new Dictionary<string, string>());
 
@@ -93,7 +97,7 @@ public sealed class FunctionsProjectHostRunContextTests
     {
         var project = new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(project.WorkingDirectory.FullName),
+            new SystemFileSystem().GetDirectory(project.WorkingDirectory.FullName),
             project.TestWorker,
             new Dictionary<string, string>());
         var completionContext = new FunctionsProjectHostRunCompletionContext(

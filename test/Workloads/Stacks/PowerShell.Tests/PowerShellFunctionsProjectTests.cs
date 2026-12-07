@@ -78,7 +78,7 @@ public class PowerShellFunctionsProjectTests : IDisposable
     {
         PowerShellFunctionsProject project = CreateProject();
         FunctionsProjectHostRunContext context = new(
-            _projectDir,
+            new TestFileSystem().GetDirectory(_projectDir.FullName),
             CreateWorker("powershell", "powershell"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 

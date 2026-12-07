@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.IO;
 using static Azure.Functions.Cli.Projects.ProjectCreationResults;
 
 namespace Azure.Functions.Cli.Workloads.DotNet;
@@ -11,18 +12,21 @@ namespace Azure.Functions.Cli.Workloads.DotNet;
 /// Recognizes both source directories (containing a project file) and
 /// pre-built output directories (containing host.json, worker.config.json, and .azurefunctions).
 /// </summary>
-internal sealed class DotNetProjectFactory(IDotnetCliRunner dotnetCli, DotNetProjectStack stack) : IFunctionsProjectFactory
+internal sealed class DotNetProjectFactory(
+    IDotnetCliRunner dotnetCli,
+    DotNetProjectStack stack,
+    IFileSystem fileSystem) : IFunctionsProjectFactory
 {
     private readonly DotNetProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
-
     private readonly IDotnetCliRunner _dotnetCli = dotnetCli ?? throw new ArgumentNullException(nameof(dotnetCli));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public Task<ProjectCreationResult> TryCreateProjectAsync(ProjectCreationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = new(context.WorkingDirectory.FullName);
+        IDirectory workingDirectory = context.WorkingDirectory;
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));
@@ -30,7 +34,7 @@ internal sealed class DotNetProjectFactory(IDotnetCliRunner dotnetCli, DotNetPro
 
         var projectFiles = workingDirectory
             .EnumerateFiles("*.*proj", SearchOption.TopDirectoryOnly)
-            .Where(f => f.Extension is ".csproj" or ".fsproj")
+            .Where(f => Path.GetExtension(f.Name) is ".csproj" or ".fsproj")
             .ToList();
 
         if (projectFiles.Count > 1)
@@ -40,9 +44,10 @@ internal sealed class DotNetProjectFactory(IDotnetCliRunner dotnetCli, DotNetPro
 
         if (projectFiles.Count == 1)
         {
-            string projectFile = projectFiles[0].FullName;
-            FunctionsProject project = new DotNetSourceProject(context.WorkingDirectory, projectFile, _dotnetCli, _stack);
-            return Task.FromResult(Created(project, $"found {Path.GetFileName(projectFile)}"));
+            IFile projectFile = projectFiles[0];
+            FunctionsProject project = new DotNetSourceProject(
+                context.WorkingDirectory, projectFile.FullName, _dotnetCli, _stack, _fileSystem);
+            return Task.FromResult(Created(project, $"found {projectFile.Name}"));
         }
 
         // No project file — check for pre-built output directory.
@@ -58,13 +63,11 @@ internal sealed class DotNetProjectFactory(IDotnetCliRunner dotnetCli, DotNetPro
     /// <summary>
     /// Detects a pre-built .NET output directory by the presence of host.json, worker.config.json, and a .azurefunctions directory.
     /// </summary>
-    private static bool IsOutputDirectory(DirectoryInfo directory)
+    private static bool IsOutputDirectory(IDirectory directory)
     {
-        string dirPath = directory.FullName;
-
-        bool hasHostJson = File.Exists(Path.Combine(dirPath, "host.json"));
-        bool hasWorkerConfig = File.Exists(Path.Combine(dirPath, "worker.config.json"));
-        bool hasAzureFunctions = Directory.Exists(Path.Combine(dirPath, ".azurefunctions"));
+        bool hasHostJson = directory.GetFile("host.json").Exists;
+        bool hasWorkerConfig = directory.GetFile("worker.config.json").Exists;
+        bool hasAzureFunctions = directory.GetDirectory(".azurefunctions").Exists;
 
         return hasHostJson && hasWorkerConfig && hasAzureFunctions;
     }

@@ -12,12 +12,15 @@ namespace Azure.Functions.Cli.Workloads.Node.Tests;
 public class NodeProjectFactoryTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
+    private readonly TestFileSystem _fileSystem;
     private readonly IFunctionsWorkerResolver _workerResolver = Substitute.For<IFunctionsWorkerResolver>();
     private readonly INpmCliRunner _npmCli = Substitute.For<INpmCliRunner>();
 
     public NodeProjectFactoryTests()
     {
         _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-node-resolver-" + Guid.NewGuid().ToString("N")));
+        _fileSystem = new(files: null, currentDirectory: _projectDir.FullName);
+        _fileSystem.AddDirectory(_projectDir.FullName);
         _workerResolver.ResolveWorkerAsync(Arg.Any<FunctionsWorkerId>(), Arg.Any<CancellationToken>())
             .Returns(FunctionsWorkerResolutionResults.Resolved(CreateWorker("node", "node")));
     }
@@ -239,7 +242,8 @@ public class NodeProjectFactoryTests : IDisposable
         IFunctionsWorker worker = await ResolveWorkerAsync(project);
 
         await project.PrepareForHostRunAsync(
-            new(_projectDir, worker, new Dictionary<string, string>()), TestContext.Current.CancellationToken);
+            new(_fileSystem.GetDirectory(_projectDir.FullName), worker, new Dictionary<string, string>()),
+            TestContext.Current.CancellationToken);
 
         await _npmCli.Received(1).RunStreamingAsync(
             Arg.Is<IReadOnlyList<string>>(args => args.SequenceEqual(new[] { "install" })),
@@ -254,10 +258,10 @@ public class NodeProjectFactoryTests : IDisposable
     }
 
     private void WriteFile(string name, string contents)
-        => File.WriteAllText(Path.Combine(_projectDir.FullName, name), contents);
+        => _fileSystem.AddFile(Path.Combine(_projectDir.FullName, name), contents);
 
     private ProjectCreationContext CreateContext(DirectoryInfo? directory = null)
-        => new(new TestFileSystem().GetDirectory((directory ?? _projectDir).FullName));
+        => new(_fileSystem.GetDirectory((directory ?? _projectDir).FullName));
 
     private async Task<IFunctionsWorker> ResolveWorkerAsync(FunctionsProject project)
     {

@@ -2,22 +2,27 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
+using Azure.Functions.Cli.TestHelpers.Common.IO;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests.Templates;
 
-public sealed class ProjectFileLocatorTests : IDisposable
+public sealed class ProjectFileLocatorTests
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-locator-" + Guid.NewGuid().ToString("N"));
-    private readonly ProjectFileLocator _locator = new();
+    private readonly InMemoryFileSystem _fileSystem = new();
+    private readonly ProjectFileLocator _locator;
 
-    public ProjectFileLocatorTests() => Directory.CreateDirectory(_root);
-
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public ProjectFileLocatorTests()
+    {
+        _fileSystem.AddDirectory(_root);
+        _locator = new(_fileSystem);
+    }
 
     [Fact]
     public void FindProjectFilesAtOrAbove_NearestDirectoryWins_SortedOrdinally()
     {
-        string nested = Directory.CreateDirectory(Path.Combine(_root, "src", "app")).FullName;
+        string nested = Path.Combine(_root, "src", "app");
+        _fileSystem.AddDirectory(nested);
         Touch(_root, "Root.csproj");
         Touch(nested, "b.csproj", "B.fsproj", "Program.cs", "notes.projx");
 
@@ -29,7 +34,8 @@ public sealed class ProjectFileLocatorTests : IDisposable
     [Fact]
     public void FindProjectFilesAtOrAbove_FilteredOut_ContinuesToParent()
     {
-        string nested = Directory.CreateDirectory(Path.Combine(_root, "app")).FullName;
+        string nested = Path.Combine(_root, "app");
+        _fileSystem.AddDirectory(nested);
         Touch(_root, "Root.csproj");
         Touch(nested, "App.fsproj");
 
@@ -50,11 +56,11 @@ public sealed class ProjectFileLocatorTests : IDisposable
         result.Should().Equal(Path.Combine(_root, "Root.csproj"));
     }
 
-    private static void Touch(string directory, params string[] names)
+    private void Touch(string directory, params string[] names)
     {
         foreach (string name in names)
         {
-            File.WriteAllText(Path.Combine(directory, name), string.Empty);
+            _fileSystem.AddEmptyFile(Path.Combine(directory, name));
         }
     }
 }

@@ -42,6 +42,6 @@ public class GoWorkloadTests
 
         new GoWorkload(Stack.Descriptor).Configure(builder);
 
-        builder.Received(1).AddProjectFactory(Arg.Any<GoProjectFactory>());
+        builder.Received(1).AddProjectFactory<GoProjectFactory>();
     }
 }

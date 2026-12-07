@@ -22,6 +22,6 @@ public sealed class GoWorkload(StackDescriptor descriptor) : Workload
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
-        builder.AddProjectFactory(new GoProjectFactory(_stack));
+        builder.AddProjectFactory<GoProjectFactory>();
     }
 }

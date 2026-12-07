@@ -15,10 +15,15 @@ namespace Azure.Functions.Cli.Workloads.DotNet;
 /// Requires building before host startup.
 /// </summary>
 internal sealed partial class DotNetSourceProject(
-    IDirectory workingDirectory, string projectFilePath, IDotnetCliRunner dotnetCli, DotNetProjectStack stack)
+    IDirectory workingDirectory,
+    string projectFilePath,
+    IDotnetCliRunner dotnetCli,
+    DotNetProjectStack stack,
+    IFileSystem fileSystem)
     : DotNetProject(workingDirectory, stack)
 {
     private readonly IDotnetCliRunner _dotnetCli = dotnetCli ?? throw new ArgumentNullException(nameof(dotnetCli));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public string ProjectFilePath { get; } = projectFilePath ?? throw new ArgumentNullException(nameof(projectFilePath));
 
@@ -31,8 +36,7 @@ internal sealed partial class DotNetSourceProject(
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string projectDir = Path.GetDirectoryName(ProjectFilePath)
-            ?? throw new GracefulException($"Could not determine directory for project file '{ProjectFilePath}'.", isUserError: true);
+        string projectDir = WorkingDirectory.FullName;
 
         // Both paths run `dotnet build` and read an MSBuild target result as JSON; only the requested
         // target differs. The default build runs the "Build" target (compiles, then reports the actual
@@ -44,15 +48,28 @@ internal sealed partial class DotNetSourceProject(
 
         context.Reporter.ReportStatus(context.SkipBuild ? "Resolving .NET build output" : "Running dotnet build");
 
-        context.StartupDirectory = await BuildAndGetOutputDirectoryAsync(projectDir, targetName, context.SkipBuild, context.Offline, context.Reporter, cancellationToken);
+        context.StartupDirectory = await BuildAndGetOutputDirectoryAsync(
+            projectDir, targetName, context.SkipBuild, context.Offline, context.Reporter, cancellationToken);
     }
 
-    private async Task<DirectoryInfo> BuildAndGetOutputDirectoryAsync(string projectDir, string targetName, bool requireAssemblyExists, bool offline, IFunctionsReporter reporter, CancellationToken cancellationToken)
+    private async Task<IDirectory> BuildAndGetOutputDirectoryAsync(
+        string projectDir,
+        string targetName,
+        bool requireAssemblyExists,
+        bool offline,
+        IFunctionsReporter reporter,
+        CancellationToken cancellationToken)
     {
         // Keep structured target results separate from console output so builds can stream diagnostics
         // while output-path lookups remain silent on success.
-        string resultFile = Path.Combine(Path.GetTempPath(), $"func-dotnet-build-{Guid.NewGuid():N}.json");
-        List<string> arguments = ["build", ProjectFilePath, $"--getTargetResult:{targetName}", $"--getResultOutputFile:{resultFile}"];
+        IFile resultFile = _fileSystem.TempDirectory.GetFile($"func-dotnet-build-{Guid.NewGuid():N}.json");
+        List<string> arguments =
+        [
+            "build",
+            ProjectFilePath,
+            $"--getTargetResult:{targetName}",
+            $"--getResultOutputFile:{resultFile.FullName}"
+        ];
 
         if (offline)
         {
@@ -148,8 +165,8 @@ internal sealed partial class DotNetSourceProject(
                 throw new GracefulException(message, ex, isUserError: true);
             }
 
-            string json = File.Exists(resultFile)
-                ? await File.ReadAllTextAsync(resultFile, cancellationToken)
+            string json = resultFile.Exists
+                ? await resultFile.ReadAllTextAsync(cancellationToken)
                 : string.Empty;
 
             return ParseTargetResult(json.Trim(), targetName, requireAssemblyExists);
@@ -163,7 +180,7 @@ internal sealed partial class DotNetSourceProject(
     [GeneratedRegex(@"(?:^|:)\s*error\s+(?:(?<code>[A-Za-z]+\d+)\s*)?:\s*(?<message>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex BuildErrorRegex();
 
-    internal DirectoryInfo ParseTargetResult(string json, string targetName, bool requireAssemblyExists = false)
+    internal IDirectory ParseTargetResult(string json, string targetName, bool requireAssemblyExists = false)
     {
         if (string.IsNullOrWhiteSpace(json))
         {
@@ -190,14 +207,14 @@ internal sealed partial class DotNetSourceProject(
                     // With --no-build we only resolve the target path; nothing compiled it. If the
                     // assembly isn't actually present, fail here with an actionable message instead of
                     // letting the host fail later with a more cryptic "worker/app not found" error.
-                    if (requireAssemblyExists && !File.Exists(assemblyPath))
+                    if (requireAssemblyExists && !_fileSystem.GetFile(assemblyPath).Exists)
                     {
                         throw new GracefulException(
                             $"Could not find the build output for project '{Path.GetFileName(ProjectFilePath)}' at '{assemblyPath}'. Build the project before running with --no-build, or omit --no-build to build automatically.",
                             isUserError: true);
                     }
 
-                    return new DirectoryInfo(Path.GetDirectoryName(assemblyPath)!);
+                    return _fileSystem.GetDirectory(Path.GetDirectoryName(assemblyPath)!);
                 }
             }
         }
@@ -214,17 +231,19 @@ internal sealed partial class DotNetSourceProject(
             isUserError: true);
     }
 
-    private static void TryDeleteFile(string path)
+    private static void TryDeleteFile(IFile file)
     {
         try
         {
-            File.Delete(path);
+            file.Delete();
         }
         catch (IOException)
         {
+            // Removing a temporary MSBuild result is best effort after the command completes.
         }
         catch (UnauthorizedAccessException)
         {
+            // Removing a temporary MSBuild result is best effort after the command completes.
         }
     }
 }

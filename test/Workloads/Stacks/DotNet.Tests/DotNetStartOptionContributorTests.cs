@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests;
@@ -10,7 +11,8 @@ public class DotNetStartOptionContributorTests
 {
     private static (DotNetStartOptionContributor Contributor, RootCommand Root) CreateContributor()
     {
-        var contributor = new DotNetStartOptionContributor(DotNetWorkloadTests.Stack);
+        var contributor = new DotNetStartOptionContributor(
+            DotNetWorkloadTests.Stack, new Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem());
         RootCommand root = [];
         contributor.GetStartOptions(new StartOptionRegistry(root));
         return (contributor, root);
@@ -19,7 +21,9 @@ public class DotNetStartOptionContributorTests
     [Fact]
     public void Stack_IsDotNet()
     {
-        new DotNetStartOptionContributor(DotNetWorkloadTests.Stack).Stack.Descriptor.Identifier.Should().Be("dotnet");
+        new DotNetStartOptionContributor(
+            DotNetWorkloadTests.Stack, new Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem())
+            .Stack.Descriptor.Identifier.Should().Be("dotnet");
     }
 
     [Fact]

@@ -63,8 +63,8 @@ internal sealed class GoFunctionsProject : FunctionsProject
 
         string root = _workingDirectory.FullName;
         string executableName = OperatingSystem.IsWindows() ? DefaultExecutableName + ".exe" : DefaultExecutableName;
-        string binDirectory = Path.Combine(root, ExecutableRelativeFolder);
-        string outputPath = Path.Combine(binDirectory, executableName);
+        IDirectory binDirectory = _workingDirectory.GetDirectory(ExecutableRelativeFolder);
+        string outputPath = binDirectory.GetFile(executableName).FullName;
 
         if (context.SkipBuild)
         {
@@ -112,6 +112,7 @@ internal sealed class GoFunctionsProject : FunctionsProject
         }
 
         context.Reporter.ReportStatus("Running go build");
+        binDirectory.Create();
         int exitCode = await RunGoBuild(
             root,
             outputPath,
@@ -187,12 +188,6 @@ internal sealed class GoFunctionsProject : FunctionsProject
         Action<string> onErrorLine,
         CancellationToken cancellationToken)
     {
-        string? outputDir = Path.GetDirectoryName(outputPath);
-        if (!string.IsNullOrEmpty(outputDir))
-        {
-            Directory.CreateDirectory(outputDir);
-        }
-
         return await RunGoAsync(workingDirectory, ["build", "-o", outputPath, "."], offline, onOutputLine, onErrorLine, cancellationToken).ConfigureAwait(false);
     }
 

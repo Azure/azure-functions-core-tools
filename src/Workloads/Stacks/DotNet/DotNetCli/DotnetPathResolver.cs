@@ -3,6 +3,7 @@
 
 using System.Runtime.InteropServices;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Workloads.DotNet;
 
@@ -10,8 +11,10 @@ namespace Azure.Functions.Cli.Workloads.DotNet;
 /// Resolves the full path to the <c>dotnet</c> muxer using well-known environment
 /// variables and conventions, rather than relying on PATH resolution.
 /// </summary>
-internal sealed class DotnetPathResolver : IDotnetPathResolver
+internal sealed class DotnetPathResolver(IFileSystem fileSystem) : IDotnetPathResolver
 {
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+
     private static readonly string _dotnetExeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
         ? "dotnet.exe"
         : "dotnet";
@@ -32,11 +35,11 @@ internal sealed class DotnetPathResolver : IDotnetPathResolver
         return _cachedPath;
     }
 
-    private static string ResolveCore()
+    private string ResolveCore()
     {
         // 1. DOTNET_HOST_PATH – set by the SDK to the absolute path of the running dotnet host.
         string? hostPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
-        if (!string.IsNullOrEmpty(hostPath) && File.Exists(hostPath))
+        if (!string.IsNullOrEmpty(hostPath) && _fileSystem.GetFile(hostPath).Exists)
         {
             return hostPath;
         }
@@ -45,7 +48,7 @@ internal sealed class DotnetPathResolver : IDotnetPathResolver
         string? processPath = Environment.ProcessPath;
         if (processPath is not null
             && Path.GetFileName(processPath).Equals(_dotnetExeName, StringComparison.OrdinalIgnoreCase)
-            && File.Exists(processPath))
+            && _fileSystem.GetFile(processPath).Exists)
         {
             return processPath;
         }
@@ -58,7 +61,7 @@ internal sealed class DotnetPathResolver : IDotnetPathResolver
             if (!string.IsNullOrEmpty(dotnetRoot))
             {
                 string candidate = Path.Combine(dotnetRoot, _dotnetExeName);
-                if (File.Exists(candidate))
+                if (_fileSystem.GetFile(candidate).Exists)
                 {
                     return candidate;
                 }
@@ -68,7 +71,7 @@ internal sealed class DotnetPathResolver : IDotnetPathResolver
         // 4. Well-known default install locations (platform-specific).
         foreach (string defaultPath in GetDefaultInstallPaths())
         {
-            if (File.Exists(defaultPath))
+            if (_fileSystem.GetFile(defaultPath).Exists)
             {
                 return defaultPath;
             }

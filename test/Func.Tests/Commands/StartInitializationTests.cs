@@ -128,7 +128,8 @@ public class StartInitializationTests : IDisposable
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(_fileSystem.GetDirectory(_tempDir));
         DirectoryInfo startupDirectory = new(Path.Combine(_tempDir, "bin"));
-        project.PrepareAction = context => context.StartupDirectory = startupDirectory;
+        project.PrepareAction = context =>
+            context.StartupDirectory = new SystemFileSystem().GetDirectory(startupDirectory.FullName);
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(project, "found .csproj"));
         var renderer = new RecordingStartInitializationRenderer();
@@ -208,7 +209,7 @@ public class StartInitializationTests : IDisposable
         DirectoryInfo startupDirectory = new(Path.Combine(_tempDir, "bin"));
         project.PrepareAction = context =>
         {
-            context.StartupDirectory = startupDirectory;
+            context.StartupDirectory = new SystemFileSystem().GetDirectory(startupDirectory.FullName);
             context.EnvironmentVariables["CUSTOM_ENV"] = "custom";
         };
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
@@ -1173,7 +1174,7 @@ public class StartInitializationTests : IDisposable
 
     private static FunctionsProjectHostRunContext CreateHostRunContext(IDirectory workingDirectory)
         => new(
-            new DirectoryInfo(workingDirectory.FullName),
+            new Azure.Functions.Cli.IO.SystemFileSystem().GetDirectory(workingDirectory.FullName),
             CreateWorker("dotnet-isolated", "dotnet-isolated"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {

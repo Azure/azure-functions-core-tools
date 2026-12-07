@@ -57,7 +57,7 @@ internal sealed class PrepareProjectHostRunInitializationStep(
         }
 
         var hostRunContext = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(project.WorkingDirectory.FullName),
+            project.WorkingDirectory,
             worker,
             environmentVariables,
             skipBuild: context.Options.NoBuild,

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using static Azure.Functions.Cli.Projects.ProjectCreationResults;
 
@@ -11,16 +12,17 @@ namespace Azure.Functions.Cli.Workloads.Java;
 /// Creates Java Functions projects from Java-specific fingerprints
 /// (Maven <c>pom.xml</c>, Gradle build scripts, or a <c>src/main/java</c> tree).
 /// </summary>
-internal sealed class JavaProjectFactory(JavaProjectStack stack) : IFunctionsProjectFactory
+internal sealed class JavaProjectFactory(JavaProjectStack stack, IFileSystem fileSystem) : IFunctionsProjectFactory
 {
     private readonly JavaProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public Task<ProjectCreationResult> TryCreateProjectAsync(ProjectCreationContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = new(context.WorkingDirectory.FullName);
+        IDirectory workingDirectory = context.WorkingDirectory;
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));
@@ -32,14 +34,14 @@ internal sealed class JavaProjectFactory(JavaProjectStack stack) : IFunctionsPro
             return Task.FromResult(NotCreated("no Java project fingerprint found"));
         }
 
-        FunctionsProject project = new JavaFunctionsProject(context.WorkingDirectory, _stack);
+        FunctionsProject project = new JavaFunctionsProject(context.WorkingDirectory, _stack, _fileSystem);
         return Task.FromResult(Created(project, reason));
     }
 
-    private static string? TryGetReason(DirectoryInfo workingDirectory)
+    private static string? TryGetReason(IDirectory workingDirectory)
     {
         // Maven manifest: strongest and most common signal for Java Functions.
-        if (File.Exists(Path.Combine(workingDirectory.FullName, "pom.xml")))
+        if (workingDirectory.GetFile("pom.xml").Exists)
         {
             return "found pom.xml";
         }
@@ -52,7 +54,7 @@ internal sealed class JavaProjectFactory(JavaProjectStack stack) : IFunctionsPro
         }
 
         // Fallback: a conventional Java source tree.
-        if (Directory.Exists(Path.Combine(workingDirectory.FullName, "src", "main", "java")))
+        if (workingDirectory.GetDirectory(Path.Combine("src", "main", "java")).Exists)
         {
             return "found src/main/java";
         }
@@ -60,11 +62,11 @@ internal sealed class JavaProjectFactory(JavaProjectStack stack) : IFunctionsPro
         return null;
     }
 
-    private static string? FirstExisting(DirectoryInfo directory, params string[] fileNames)
+    private static string? FirstExisting(IDirectory directory, params string[] fileNames)
     {
         foreach (string name in fileNames)
         {
-            if (File.Exists(Path.Combine(directory.FullName, name)))
+            if (directory.GetFile(name).Exists)
             {
                 return name;
             }

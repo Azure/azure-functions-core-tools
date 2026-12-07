@@ -38,7 +38,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         {
             [section] = new Dictionary<string, string> { ["@azure/functions"] = version },
         });
-        File.WriteAllText(Path.Combine(_directory, "package.json"), json);
+        _fileSystem.AddFile(Path.Combine(_directory, "package.json"), json);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.ReadProjectAttributesAsync(
             _fileSystem.GetDirectory(_directory), TestContext.Current.CancellationToken);
@@ -58,11 +58,11 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
     {
         Azure.Functions.Cli.IO.IDirectory directory = _fileSystem.GetDirectory(_directory);
         string package = Path.Combine(_directory, "package.json");
-        File.WriteAllText(package, """{"dependencies":{"@azure/functions":"^4.0.0"}}""");
+        _fileSystem.AddFile(package, """{"dependencies":{"@azure/functions":"^4.0.0"}}""");
 
         IEnumerable<KeyValuePair<string, string>> initial = await _stack.ReadProjectAttributesAsync(
             directory, TestContext.Current.CancellationToken);
-        File.WriteAllText(package, """{"dependencies":{"@azure/functions":"^3.0.0"}}""");
+        _fileSystem.AddFile(package, """{"dependencies":{"@azure/functions":"^3.0.0"}}""");
         IEnumerable<KeyValuePair<string, string>> updated = await _stack.ReadProjectAttributesAsync(
             directory, TestContext.Current.CancellationToken);
 
@@ -81,7 +81,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
     [InlineData("""{"dependencies":{"@azure/functions":"^4.0.0"},"optionalDependencies":{"@azure/functions":null}}""")]
     public async Task ReadProjectAttributesAsync_UncertainProject_OmitsModel(string package)
     {
-        File.WriteAllText(Path.Combine(_directory, "package.json"), package);
+        _fileSystem.AddFile(Path.Combine(_directory, "package.json"), package);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.ReadProjectAttributesAsync(
             _fileSystem.GetDirectory(_directory), TestContext.Current.CancellationToken);
@@ -95,7 +95,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
         string package = """
             {"dependencies":{"@azure/functions":"^4.0.0"},"optionalDependencies":{"@azure/functions":"~4.2.0"}}
             """;
-        File.WriteAllText(Path.Combine(_directory, "package.json"), package);
+        _fileSystem.AddFile(Path.Combine(_directory, "package.json"), package);
 
         IEnumerable<KeyValuePair<string, string>> attributes = await _stack.ReadProjectAttributesAsync(
             _fileSystem.GetDirectory(_directory), TestContext.Current.CancellationToken);
@@ -118,7 +118,7 @@ public sealed class NodeProjectStackAttributeTests : IDisposable
     public async Task ReadProjectAttributesAsync_MalformedPackage_ReportsResolutionFailure(string content)
     {
         string package = Path.Combine(_directory, "package.json");
-        File.WriteAllText(package, content);
+        _fileSystem.AddFile(package, content);
 
         Func<Task> detect = () => _stack.ReadProjectAttributesAsync(
             _fileSystem.GetDirectory(_directory), TestContext.Current.CancellationToken).AsTask();

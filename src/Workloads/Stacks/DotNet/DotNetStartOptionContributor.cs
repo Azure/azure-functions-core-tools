@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.DotNet;
@@ -11,8 +12,10 @@ namespace Azure.Functions.Cli.Workloads.DotNet;
 /// Core Tools v4: worker debug wait, JSON line output, and JSON output file capture. Each maps
 /// to the environment variables/startup hook the .NET worker reads.
 /// </summary>
-internal sealed class DotNetStartOptionContributor(DotNetProjectStack stack) : IStartHostOptionContributor
+internal sealed class DotNetStartOptionContributor(DotNetProjectStack stack, IFileSystem fileSystem)
+    : IStartHostOptionContributor
 {
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     internal const string DebuggerWaitEnvironmentVariable = "FUNCTIONS_ENABLE_DEBUGGER_WAIT";
     internal const string JsonOutputEnvironmentVariable = "FUNCTIONS_ENABLE_JSON_OUTPUT";
     internal const string WorkerStartupHook = "Microsoft.Azure.Functions.Worker.Core";
@@ -100,7 +103,7 @@ internal sealed class DotNetStartOptionContributor(DotNetProjectStack stack) : I
         return new StartHostConfiguration
         {
             EnvironmentVariables = environmentVariables,
-            OutputInterceptor = new DotNetHostOutputInterceptor(jsonOutputFile),
+            OutputInterceptor = new DotNetHostOutputInterceptor(_fileSystem, jsonOutputFile),
             StartupNotice = debug ? DebuggerWaitNotice : null,
         };
     }

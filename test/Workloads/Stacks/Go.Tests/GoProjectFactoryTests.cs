@@ -12,11 +12,14 @@ namespace Azure.Functions.Cli.Workloads.Go.Tests;
 public class GoProjectFactoryTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
+    private readonly TestFileSystem _fileSystem;
     private readonly IFunctionsWorkerResolver _workerResolver = Substitute.For<IFunctionsWorkerResolver>();
 
     public GoProjectFactoryTests()
     {
         _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-go-resolver-" + Guid.NewGuid().ToString("N")));
+        _fileSystem = new(files: null, currentDirectory: _projectDir.FullName);
+        _fileSystem.AddDirectory(_projectDir.FullName);
         _workerResolver.ResolveWorkerAsync(Arg.Any<FunctionsWorkerId>(), Arg.Any<CancellationToken>())
             .Returns(FunctionsWorkerResolutionResults.Resolved(CreateWorker("go", "native")));
     }
@@ -154,10 +157,10 @@ public class GoProjectFactoryTests : IDisposable
     }
 
     private void WriteFile(string name, string contents)
-        => File.WriteAllText(Path.Combine(_projectDir.FullName, name), contents);
+        => _fileSystem.AddFile(Path.Combine(_projectDir.FullName, name), contents);
 
     private ProjectCreationContext CreateContext()
-        => new(new TestFileSystem().GetDirectory(_projectDir.FullName));
+        => new(_fileSystem.GetDirectory(_projectDir.FullName));
 
     private async Task<IFunctionsWorker> ResolveWorkerAsync(FunctionsProject project)
     {

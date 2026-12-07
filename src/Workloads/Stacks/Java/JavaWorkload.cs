@@ -21,6 +21,6 @@ public sealed class JavaWorkload(StackDescriptor descriptor) : Workload
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.AddSingleton(_stack);
         builder.Services.AddSingleton<IProjectStack>(_stack);
-        builder.AddProjectFactory(new JavaProjectFactory(_stack));
+        builder.AddProjectFactory<JavaProjectFactory>();
     }
 }

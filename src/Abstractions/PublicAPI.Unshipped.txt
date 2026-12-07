@@ -180,14 +180,14 @@ Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.RunContext
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.RunContext.init -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.EnvironmentVariables.get -> System.Collections.Generic.IDictionary<string!, string!>!
-Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.FunctionsProjectHostRunContext(System.IO.DirectoryInfo! startupDirectory, Azure.Functions.Cli.Workers.IFunctionsWorker! worker, System.Collections.Generic.IDictionary<string!, string!>! environmentVariables, bool skipBuild = false, bool offline = false) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.FunctionsProjectHostRunContext(Azure.Functions.Cli.IO.IDirectory! startupDirectory, Azure.Functions.Cli.Workers.IFunctionsWorker! worker, System.Collections.Generic.IDictionary<string!, string!>! environmentVariables, bool skipBuild = false, bool offline = false) -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Items.get -> Azure.Functions.Cli.Projects.FunctionsProjectItems!
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Items.init -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Offline.get -> bool
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Reporter.get -> Azure.Functions.Cli.Common.IFunctionsReporter!
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Reporter.set -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.SkipBuild.get -> bool
-Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.StartupDirectory.get -> System.IO.DirectoryInfo!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.StartupDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.StartupDirectory.set -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Worker.get -> Azure.Functions.Cli.Workers.IFunctionsWorker!
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome

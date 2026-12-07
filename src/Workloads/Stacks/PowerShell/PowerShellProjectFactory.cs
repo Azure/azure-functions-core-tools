@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using static Azure.Functions.Cli.Projects.ProjectCreationResults;
 
@@ -19,7 +20,7 @@ internal sealed class PowerShellProjectFactory(PowerShellProjectStack stack) : I
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = new(context.WorkingDirectory.FullName);
+        IDirectory workingDirectory = context.WorkingDirectory;
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));
@@ -35,32 +36,30 @@ internal sealed class PowerShellProjectFactory(PowerShellProjectStack stack) : I
         return Task.FromResult(Created(project, reason));
     }
 
-    private static string? TryGetReason(DirectoryInfo workingDirectory)
+    private static string? TryGetReason(IDirectory workingDirectory)
     {
-        string root = workingDirectory.FullName;
-
         // profile.ps1 is the strongest signal for a PowerShell Functions project.
-        if (File.Exists(Path.Combine(root, "profile.ps1")))
+        if (workingDirectory.GetFile("profile.ps1").Exists)
         {
             return "found profile.ps1";
         }
 
         // requirements.psd1 declares managed dependencies for PowerShell Functions.
-        if (File.Exists(Path.Combine(root, "requirements.psd1")))
+        if (workingDirectory.GetFile("requirements.psd1").Exists)
         {
             return "found requirements.psd1";
         }
 
         // Fallback: any *.ps1 at the project root. Filter by exact extension
         // because on Windows the 3-char pattern also matches .ps1xml files.
-        if (Directory.EnumerateFiles(root, "*.ps1", SearchOption.TopDirectoryOnly)
-                .Any(f => Path.GetExtension(f).Equals(".ps1", StringComparison.OrdinalIgnoreCase)))
+        if (workingDirectory.EnumerateFiles("*.ps1")
+                .Any(file => Path.GetExtension(file.Name).Equals(".ps1", StringComparison.OrdinalIgnoreCase)))
         {
             return "found *.ps1 file";
         }
 
         // A Modules folder is a common PowerShell Functions convention.
-        if (Directory.Exists(Path.Combine(root, "Modules")))
+        if (workingDirectory.GetDirectory("Modules").Exists)
         {
             return "found Modules folder";
         }

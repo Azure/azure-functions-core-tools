@@ -23,11 +23,17 @@ internal partial class NodeProjectStack(StackDescriptor descriptor) : IProjectSt
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();
-        string packagePath = Path.Combine(projectDirectory.FullName, "package.json");
-        FileStream stream;
+        IFile package = projectDirectory.GetFile("package.json");
+        string packagePath = package.FullName;
+        Stream stream;
         try
         {
-            stream = File.OpenRead(packagePath);
+            stream = package.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read,
+            });
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {

@@ -20,6 +20,7 @@ public class NodeFunctionsProjectTests : IDisposable
     public NodeFunctionsProjectTests()
     {
         _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-node-project-" + Guid.NewGuid().ToString("N")));
+        _fileSystem.AddDirectory(_projectDir.FullName);
     }
 
     public void Dispose()
@@ -72,7 +73,7 @@ public class NodeFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_skips_install_when_node_modules_present()
     {
         WritePackageJson("""{ "name": "x", "version": "1.0.0" }""");
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "node_modules"));
+        _fileSystem.AddDirectory(Path.Combine(_projectDir.FullName, "node_modules"));
         var commands = new List<IReadOnlyList<string>>();
         NodeFunctionsProject project = CreateProject((_, args, _, _, _) =>
         {
@@ -89,7 +90,7 @@ public class NodeFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_runs_build_script_when_declared()
     {
         WritePackageJson("""{ "name": "x", "scripts": { "build": "tsc" } }""");
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "node_modules"));
+        _fileSystem.AddDirectory(Path.Combine(_projectDir.FullName, "node_modules"));
         var commands = new List<IReadOnlyList<string>>();
         NodeFunctionsProject project = CreateProject((_, args, _, _, _) =>
         {
@@ -148,7 +149,7 @@ public class NodeFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_skips_build_script_when_SkipBuild()
     {
         WritePackageJson("""{ "name": "x", "scripts": { "build": "tsc" } }""");
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "node_modules"));
+        _fileSystem.AddDirectory(Path.Combine(_projectDir.FullName, "node_modules"));
         var commands = new List<IReadOnlyList<string>>();
         NodeFunctionsProject project = CreateProject((_, args, _, _, _) =>
         {
@@ -204,7 +205,7 @@ public class NodeFunctionsProjectTests : IDisposable
     public async Task Offline_allows_project_build_when_dependencies_exist_unless_skipped(bool skipBuild)
     {
         WritePackageJson("""{ "name": "x", "scripts": { "build": "tsc" } }""");
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "node_modules"));
+        _fileSystem.AddDirectory(Path.Combine(_projectDir.FullName, "node_modules"));
         var commands = new List<IReadOnlyList<string>>();
         NodeFunctionsProject project = CreateProject((_, args, _, _, _) =>
         {
@@ -315,13 +316,14 @@ public class NodeFunctionsProjectTests : IDisposable
     }
 
     private void WritePackageJson(string contents)
-        => File.WriteAllText(Path.Combine(_projectDir.FullName, "package.json"), contents);
+        => _fileSystem.AddFile(Path.Combine(_projectDir.FullName, "package.json"), contents);
 
     private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false, bool offline = false)
     {
         IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
         worker.WorkerRuntime.Returns("node");
-        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+        return new(_fileSystem.GetDirectory(_projectDir.FullName), worker,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
     }
 
     private sealed class CapturingReporter : IFunctionsReporter
