@@ -109,7 +109,7 @@ not a recognized Functions project.
 
 The v5 CLI is a ground-up rebuild using:
 
-- **System.CommandLine 2.0.6** — command parsing (following the dotnet CLI model)
+- **System.CommandLine 3.0.0** — command parsing (following the dotnet CLI model)
 - **Spectre.Console** — rich terminal output (tables, prompts, spinners)
 - **Dependency Injection** — Microsoft.Extensions.DependencyInjection
 - **.NET 11** — target framework

@@ -57,10 +57,11 @@ membership. Shared uv configuration such as `[[tool.uv.index]]` currently
 selects uv even for a requirements-managed project.
 
 The stack's `IProjectStack.ReadProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
-when project manifests or lock files establish the manager, and `uvWorkspace`
-as `member` for a non-root workspace app. Empty or nonexistent directories
+when project manifests or lock files establish the manager, `uvWorkspace` as
+`member` for a non-root workspace app, and `programmingModel` as `v2` when
+the project has an unambiguous v2 entry point. Empty or nonexistent directories
 have no detected attributes; template creation defaults to uv for a fresh
-project, while runtime preparation continues to use detected project state.
+project, while runtime preparation defaults to pip when no manager is detected.
 Template restore and host startup use the internal typed `GetProjectAttributesAsync`
 method. `PythonProjectAttributes.ToEnumerable()` supplies
 the template-facing attribute pairs through `IProjectStack`.

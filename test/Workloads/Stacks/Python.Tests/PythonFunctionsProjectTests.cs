@@ -1056,15 +1056,16 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Theory]
-    [InlineData("[tool.uv]\nworkspace.members = ['apps/*']", "apps/function-app")]
-    [InlineData("[tool.uv]\nworkspace = { members = ['apps/*'], exclude = ['apps/excluded'] }", "apps/function-app")]
-    [InlineData("tool = { uv = { workspace.members = [\"apps/func\\u0074ion#app\"] } }", "apps/function#app")]
+    [InlineData("[tool.uv]\nworkspace.members = ['apps/*']", "apps/function-app", "project = { name = 'function-app', version = '0.1.0' }")]
+    [InlineData("[tool.uv]\nworkspace = { members = ['apps/*'], exclude = ['apps/excluded'] }", "apps/function-app", "project = { name = 'function-app', version = '0.1.0' }")]
+    [InlineData("tool = { uv = { workspace.members = [\"apps/func\\u0074ion#app\"] } }", "apps/function#app", "project = { name = 'function-app', version = '0.1.0' }")]
+    [InlineData("[tool.uv]\nworkspace.members = ['apps/*']", "apps/function-app", "project.name = 'function-app'\nproject.version = '0.1.0'")]
     public async Task PrepareForHostRun_rejects_members_declared_with_equivalent_workspace_keys(
-        string workspaceManifest, string memberPath)
+        string workspaceManifest, string memberPath, string projectManifest)
     {
         DirectoryInfo app = CreateWorkspaceApp(memberPath, string.Empty);
         File.WriteAllText(Path.Combine(_projectDir.FullName, "pyproject.toml"), workspaceManifest);
-        File.WriteAllText(Path.Combine(app.FullName, "pyproject.toml"), "project = { name = 'function-app', version = '0.1.0' }");
+        File.WriteAllText(Path.Combine(app.FullName, "pyproject.toml"), projectManifest);
         PythonFunctionsProject project = CreatePreflightOnlyProject(app);
         FunctionsProjectHostRunContext context = CreateContext(app);
 
@@ -1192,6 +1193,26 @@ public class PythonFunctionsProjectTests : IDisposable
         syncs.Should().Be(2);
         await stack.Received(2).GetProjectAttributesAsync(
             Arg.Is<DirectoryInfo>(directory => directory.FullName == _projectDir.FullName), cancellation.Token);
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_unreadable_programming_model_stops_before_preparation()
+    {
+        ProjectAttributeResolutionException failure = new("Cannot read the Python entry point.", new IOException());
+        PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
+        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(_ => ValueTask.FromException<PythonProjectAttributes>(failure));
+        PythonFunctionsProject project = CreatePreflightOnlyProject(_projectDir, stack);
+        FunctionsProjectHostRunContext context = CreateContext();
+
+        GracefulException error = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.InnerException.Should().BeSameAs(failure);
+        error.Message.Should().Be(failure.Message);
+        context.EnvironmentVariables.Keys.Should().Equal("FUNCTIONS_WORKER_RUNTIME");
     }
 
     [Fact]
