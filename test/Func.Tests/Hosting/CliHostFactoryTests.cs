@@ -136,6 +136,33 @@ public sealed class CliHostFactoryTests : IDisposable
         otherProcess.TryRetire(installDirectory, retired).Should().BeTrue();
     }
 
+    [Fact]
+    public async Task RegisterWorkloads_PayloadStillBeingRetired_IsNotLoadedWithoutALease()
+    {
+        var paths = new WorkloadPathsOptions(_home);
+        var token = TestContext.Current.CancellationToken;
+        WorkloadEntry content = new() { PackageId = "Contoso.Content", PackageVersion = "1.0.0", Kind = WorkloadKind.Content };
+        await new WorkloadStore(paths).SaveWorkloadAsync(content, token);
+        string installDirectory = paths.GetInstallDirectory(content.PackageId, content.PackageVersion);
+        Directory.CreateDirectory(installDirectory);
+        using var leases = new FileWorkloadUsageLeases(TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(10));
+        leases.EnableLeases(installDirectory);
+        var services = new ServiceCollection();
+        services.AddSingleton<InstalledProjectStackCatalog>();
+        services.AddSingleton<IWorkloadUsageLeases>(leases);
+        var interaction = new TestInteractionService();
+
+        // Another process holds the lease file exclusively while it retires the directory.
+        using (new FileStream(FileWorkloadUsageLeases.GetLeasePath(installDirectory), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, token);
+        }
+
+        using var provider = services.BuildServiceProvider();
+        provider.GetServices<WorkloadInfo>().Should().NotContain(workload => workload.PackageId == content.PackageId);
+        interaction.Lines.Should().Contain(line => line.Contains("another Azure Functions CLI process is changing it", StringComparison.Ordinal));
+    }
+
     [Theory]
     [InlineData(null, "native", "Comet", "Fixture stack", "does not declare a stack")]
     [InlineData("lunar", "native", "Comet", "Fixture stack", "Identifier")]

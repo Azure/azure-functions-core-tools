@@ -93,6 +93,33 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TryReuseImplementationForUpdateAsync_LogicalOwnerReinstalledAfterRead_RetiresCurrentPayload()
+    {
+        LogicalPackage oldLogical = Logical("example.pointer", "1.0.0");
+        LogicalPackage newLogical = Logical("example.pointer", "2.0.0");
+        WorkloadEntry current = Entry("example.workload.win-x64", "1.0.0", logicalPackage: oldLogical);
+        WorkloadEntry reusable = Entry("example.workload.win-x64", "2.0.0", runtimeIdentifier: "win-x64");
+
+        // The caller read the owner while it was in a unique directory; another process has since moved it back.
+        WorkloadEntry staleCurrent = Entry("example.workload.win-x64", "1.0.0", logicalPackage: oldLogical);
+        staleCurrent.PackageRoot = current.PackageRoot + "_0123abcd";
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([current, reusable], [reusable]);
+        Directory.CreateDirectory(current.PackageRoot);
+        Directory.CreateDirectory(reusable.PackageRoot);
+        _metadataReader.Read(reusable.PackageRoot).Returns(Metadata("win-x64"));
+        _store.MoveLogicalOwnershipAsync(
+                current.PackageId, current.PackageVersion, Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>())
+            .Returns(call => new WorkloadOwnershipMoveResult(call.Arg<WorkloadEntry>(), PreviousEntryRemoved: true));
+
+        WorkloadInstallResult? result = await _deploymentService.TryReuseImplementationForUpdateAsync(
+            staleCurrent, reusable.PackageId, reusable.PackageVersion, "win-x64", newLogical, TestContext.Current.CancellationToken);
+
+        result.Should().NotBeNull();
+        Directory.Exists(current.PackageRoot).Should().BeFalse("the owner's current payload is retired, not only the stale path");
+        Directory.Exists(reusable.PackageRoot).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task TryReuseImplementationAsync_AttachingOwnership_PreservesAllEntryFields()
     {
         LogicalPackage logicalPackage = Logical("example.pointer", "1.0.0");
@@ -855,6 +882,74 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         Directory.EnumerateDirectories(Path.GetDirectoryName(installed.Entry.PackageRoot)!)
             .Where(directory => !Path.GetFileName(directory).StartsWith(WorkloadInstallDirectory.StagingPrefix, StringComparison.Ordinal))
             .Should().Equal(installed.Entry.PackageRoot);
+    }
+
+    [Fact]
+    public async Task UpdateAsync_SourceReinstalledAfterTargetWasRead_RetiresCurrentSourcePayload()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), new FileWorkloadRegistryLock(_paths), new FileWorkloadUsageLeases());
+        await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        WorkloadEntry staleSource = (await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+            cancellationToken: TestContext.Current.CancellationToken)).Entry;
+
+        // Another process force-reinstalls the source after the update read it, moving it back to the version directory.
+        WorkloadEntry currentSource = (await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+            cancellationToken: TestContext.Current.CancellationToken)).Entry;
+        currentSource.PackageRoot.Should().NotBe(staleSource.PackageRoot);
+
+        WorkloadEntry updated = await deployment.UpdateAsync(
+            staleSource, Package("2.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Directory.EnumerateDirectories(Path.GetDirectoryName(updated.PackageRoot)!).Should().Equal(updated.PackageRoot);
+    }
+
+    [Fact]
+    public async Task InstallAsync_VersionDirectory_KeepsOwnershipMarkerUntilCommitSucceeds()
+    {
+        bool markerDuringCommit = false;
+        string markerPath = string.Empty;
+        ObservingStore store = new(_paths, () => markerDuringCommit = File.Exists(markerPath));
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), new FileWorkloadRegistryLock(_paths), new FileWorkloadUsageLeases());
+        markerPath = Path.Combine(Path.GetDirectoryName(_paths.GetInstallDirectory("example.workload", "1.0.0"))!, WorkloadInstallDirectory.RetireMarkerPrefix + "1.0.0");
+
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        markerDuringCommit.Should().BeTrue("a crash before the registry write must leave ownership proof for later cleanup");
+        File.Exists(markerPath).Should().BeFalse("the committed directory is registered, so it no longer needs the marker");
+        Directory.Exists(installed.Entry.PackageRoot).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task InstallAsync_VersionDirectoryCommitFails_RemovesDirectoryAndMarker()
+    {
+        ObservingStore store = new(_paths, () => throw new IOException("disk full"));
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), new FileWorkloadRegistryLock(_paths), new FileWorkloadUsageLeases());
+        string versionDirectory = _paths.GetInstallDirectory("example.workload", "1.0.0");
+
+        Func<Task> act = () => deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<IOException>();
+        Directory.Exists(versionDirectory).Should().BeFalse();
+        File.Exists(Path.Combine(Path.GetDirectoryName(versionDirectory)!, WorkloadInstallDirectory.RetireMarkerPrefix + "1.0.0")).Should().BeFalse();
+    }
+
+    private sealed class ObservingStore(IWorkloadPaths paths, Action onSerialize) : WorkloadStore(paths)
+    {
+        internal override Task SerializeAsync(Stream stream, WorkloadRegistry registry, CancellationToken cancellationToken)
+        {
+            onSerialize();
+            return base.SerializeAsync(stream, registry, cancellationToken);
+        }
     }
 
     private static string CreateDirectoryWithFile(string parent, string name)

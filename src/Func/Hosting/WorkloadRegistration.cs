@@ -85,7 +85,7 @@ internal static class WorkloadRegistration
         var loader = new WorkloadLoader(runtimeIdentifierProvider);
         IWorkloadUsageLeases usageLeases = GetOrAddUsageLeases(services);
 
-        IReadOnlyList<WorkloadEntry> allEntries = await ReadAndLeaseAsync(store, usageLeases, cancellationToken);
+        IReadOnlyList<WorkloadEntry> allEntries = await ReadAndLeaseAsync(store, usageLeases, interaction, cancellationToken);
         IReadOnlyList<WorkloadEntry> compatibleEntries = SelectRuntimeCompatibleEntries(
             allEntries,
             runtimeIdentifierProvider.Current,
@@ -158,6 +158,13 @@ internal static class WorkloadRegistration
         return runtimeWorkloads.Count;
     }
 
+    private enum LeaseOutcome
+    {
+        Leased,
+        Missing,
+        Busy,
+    }
+
     private static bool IsProjectStack(ServiceDescriptor registration) => !registration.IsKeyedService && registration.ServiceType == typeof(IProjectStack);
 
     // Reuses the lease holder registered by AddWorkloadStorage so leases taken here and by later installs live as long as the host.
@@ -179,41 +186,58 @@ internal static class WorkloadRegistration
     // Leases every installed payload this process may use. A payload that disappeared after the registry was read was
     // replaced by another process, so the registry is read again to find its replacement.
     private static async Task<IReadOnlyList<WorkloadEntry>> ReadAndLeaseAsync(
-        WorkloadStore store, IWorkloadUsageLeases usageLeases, CancellationToken cancellationToken)
+        WorkloadStore store, IWorkloadUsageLeases usageLeases, IInteractionService interaction, CancellationToken cancellationToken)
     {
         const int maxAttempts = 3;
         for (int attempt = 1; ; attempt++)
         {
             IReadOnlyList<WorkloadEntry> entries = await store.GetWorkloadsAsync(cancellationToken);
+            List<WorkloadEntry> busy = [];
             bool allLeased = true;
             foreach (WorkloadEntry entry in entries)
             {
-                if (entry.Kind is WorkloadKind.Workload or WorkloadKind.Content
-                    && !string.IsNullOrWhiteSpace(entry.PackageRoot)
-                    && !await TryLeaseAsync(usageLeases, entry.PackageRoot, cancellationToken))
+                if (entry.Kind is not (WorkloadKind.Workload or WorkloadKind.Content) || string.IsNullOrWhiteSpace(entry.PackageRoot))
                 {
-                    allLeased = false;
+                    continue;
+                }
+
+                LeaseOutcome outcome = await TryLeaseAsync(usageLeases, entry.PackageRoot, cancellationToken);
+                allLeased &= outcome == LeaseOutcome.Leased;
+                if (outcome == LeaseOutcome.Busy)
+                {
+                    busy.Add(entry);
                 }
             }
 
-            // A payload that is still missing after re-reading is a broken install; loading reports it.
-            if (allLeased || attempt == maxAttempts)
+            if (allLeased)
             {
                 return entries;
+            }
+
+            if (attempt == maxAttempts)
+            {
+                // A payload still being retired can't be leased, so loading it would let the retiring process move it.
+                // A payload that is missing is a broken install, which loading reports.
+                foreach (WorkloadEntry entry in busy)
+                {
+                    interaction.WriteWarning(
+                        $"Workload '{entry.PackageId}@{entry.PackageVersion}' was not loaded because another Azure Functions CLI process is changing it. Run the command again.");
+                }
+
+                return [.. entries.Except(busy)];
             }
         }
     }
 
-    // A directory another process is retiring is treated like a replaced one, so startup re-reads instead of failing.
-    private static async Task<bool> TryLeaseAsync(IWorkloadUsageLeases usageLeases, string installDirectory, CancellationToken cancellationToken)
+    private static async Task<LeaseOutcome> TryLeaseAsync(IWorkloadUsageLeases usageLeases, string installDirectory, CancellationToken cancellationToken)
     {
         try
         {
-            return await usageLeases.AcquireAsync(installDirectory, cancellationToken);
+            return await usageLeases.AcquireAsync(installDirectory, cancellationToken) ? LeaseOutcome.Leased : LeaseOutcome.Missing;
         }
         catch (WorkloadBusyException)
         {
-            return false;
+            return LeaseOutcome.Busy;
         }
     }
 

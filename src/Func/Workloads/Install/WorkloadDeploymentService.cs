@@ -153,7 +153,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 catch
                 {
                     // The registry still references the previous install, so the new directory is unreferenced.
-                    TryDeleteDirectory(installPath);
+                    DeleteUncommittedInstall(installPath);
                     _usageLeases.DeleteStaleLeases(packageDirectory);
                     throw;
                 }
@@ -208,7 +208,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 }
                 catch
                 {
-                    TryDeleteDirectory(installPath);
+                    DeleteUncommittedInstall(installPath);
                     _usageLeases.DeleteStaleLeases(packageDirectory);
                     throw;
                 }
@@ -216,6 +216,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 cleanup.Keep(installPath);
                 cleanup.Collect(packageDirectory);
                 cleanup.Retire(GetPackageRoot(currentEntry));
+
+                // The caller read currentEntry before taking the lock; another process may have reinstalled it since.
+                if (FindEntry(installed, currentEntry.PackageId, currentEntry.PackageVersion) is { } latestSource
+                    && !string.IsNullOrEmpty(latestSource.PackageRoot))
+                {
+                    cleanup.Retire(latestSource.PackageRoot);
+                }
 
                 // Updating to a version that is already installed replaces that version's payload too.
                 if (FindEntry(installed, package.Identity.PackageId, package.Identity.Version) is { } previousTarget
@@ -300,8 +307,10 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 return null;
             }
 
-            WorkloadEntry? logicalOwner = currentLogicalOwner
-                ?? ResolveCurrentLogicalOwner(installed, WorkloadOwnershipKind.Logical, logicalPackage);
+            // The caller read currentLogicalOwner before taking the lock; use the registry's current row for it.
+            WorkloadEntry? logicalOwner = currentLogicalOwner is null
+                ? ResolveCurrentLogicalOwner(installed, WorkloadOwnershipKind.Logical, logicalPackage)
+                : FindEntry(installed, currentLogicalOwner.PackageId, currentLogicalOwner.PackageVersion) ?? currentLogicalOwner;
             return await AttachOwnershipAsync(existing, WorkloadOwnershipKind.Logical, logicalPackage, logicalOwner, cleanup, cancellationToken);
         }, cancellationToken);
     }
@@ -437,6 +446,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         foreach (string directory in referenced.Where(path => cleanup.PackageDirectories.Contains(Path.GetDirectoryName(path)!) && Directory.Exists(path)))
         {
             _usageLeases.EnableLeases(directory);
+            TryDeleteFile(GetRetireMarkerPath(directory));
         }
     }
 
@@ -470,6 +480,12 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
     private static string GetRetireMarkerPath(string installDirectory)
         => Path.Combine(Path.GetDirectoryName(installDirectory)!, WorkloadInstallDirectory.RetireMarkerPrefix + Path.GetFileName(installDirectory));
+
+    private static void DeleteUncommittedInstall(string installPath)
+    {
+        TryDeleteDirectory(installPath);
+        TryDeleteFile(GetRetireMarkerPath(installPath));
+    }
 
     private static void MarkForRetirement(string installDirectory)
     {
@@ -535,6 +551,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             ? CreateUnusedPath(packageDirectory, () => WorkloadInstallDirectory.CreateUniqueName(version))
             : versionPath;
 
+        // A version directory needs ownership proof that survives a crash before the commit, so a later change can reclaim
+        // it; cleanup removes the marker once the registry references the directory. Unique names are always reclaimable.
+        if (string.Equals(installPath, versionPath, StringComparison.Ordinal))
+        {
+            MarkForRetirement(versionPath);
+        }
+
         try
         {
             MoveDirectory(stagingPath, installPath);
@@ -542,12 +565,8 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         catch
         {
             // A move that fell back to copying may have left a partial, unregistered directory.
-            TryDeleteDirectory(installPath);
+            DeleteUncommittedInstall(installPath);
             throw;
-        }
-        if (string.Equals(installPath, versionPath, StringComparison.Ordinal))
-        {
-            TryDeleteFile(GetRetireMarkerPath(versionPath));
         }
 
         // Before the commit, so a reader that sees the new entry can always lease it.
