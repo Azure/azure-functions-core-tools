@@ -115,4 +115,22 @@ public sealed class InMemoryFileSystemTests
         fileSystem.AllDirectories.Should().Contain([file.Directory!.FullName, directory.FullName, directory.Parent!.FullName]);
         fileSystem.AllPaths.Should().Contain([file.FullName, directory.FullName]);
     }
+
+    [Fact]
+    public void ResolveFinalLinkTarget_RegularFile_ReturnsNull()
+    {
+        InMemoryFileSystem fileSystem = new();
+        IFile file = fileSystem.AddEmptyFile("file.txt");
+
+        file.ResolveFinalLinkTarget().Should().BeNull();
+    }
+
+    [Fact]
+    public void ResolveFinalLinkTarget_MissingFile_Throws()
+    {
+        InMemoryFileSystem fileSystem = new();
+        IFile file = fileSystem.GetFile("missing.txt");
+
+        ((Action)(() => file.ResolveFinalLinkTarget())).Should().Throw<FileNotFoundException>();
+    }
 }

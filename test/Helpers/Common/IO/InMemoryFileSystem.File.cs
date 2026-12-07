@@ -96,7 +96,8 @@ public sealed partial class InMemoryFileSystem
         }
 
         public IFile? ResolveFinalLinkTarget() =>
-            _fileSystem._inner.File.ResolveLinkTarget(FullName, returnFinalTarget: true) is { } target
+            (_fileSystem._inner.File.GetAttributes(FullName) & FileAttributes.ReparsePoint) != 0
+                && _fileSystem._inner.File.ResolveLinkTarget(FullName, returnFinalTarget: true) is { } target
                 ? _fileSystem.GetFile(target.FullName)
                 : null;
 
