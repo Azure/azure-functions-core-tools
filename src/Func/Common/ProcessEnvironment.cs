@@ -10,4 +10,6 @@ internal sealed class ProcessEnvironment : IProcessEnvironment
         ArgumentException.ThrowIfNullOrEmpty(name);
         return Environment.GetEnvironmentVariable(name);
     }
+
+    public IEnumerable<string> GetNames() => Environment.GetEnvironmentVariables().Keys.Cast<string>();
 }
