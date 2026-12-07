@@ -614,13 +614,18 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         string packageDirectory = Path.GetDirectoryName(installed.Entry.PackageRoot)!;
         string staleStaging = CreateDirectoryWithFile(packageDirectory, ".staging-stale");
         Directory.SetLastWriteTimeUtc(staleStaging, DateTime.UtcNow.AddDays(-2));
-        CreateDirectoryWithFile(packageDirectory, WorkloadInstallDirectory.CreateUniqueName("1.0.0"));
-        CreateDirectoryWithFile(packageDirectory, ".trash-leftover");
+        string leftoverUnique = CreateDirectoryWithFile(packageDirectory, WorkloadInstallDirectory.CreateUniqueName("1.0.0"));
+        File.WriteAllText(FileWorkloadUsageLeases.GetLeasePath(leftoverUnique), string.Empty);
+        CreateDirectoryWithFile(packageDirectory, WorkloadInstallDirectory.CreateTrashName());
         string[] kept =
         [
             CreateDirectoryWithFile(packageDirectory, ".staging-active"),
             CreateDirectoryWithFile(packageDirectory, "notes"),
             CreateDirectoryWithFile(packageDirectory, "1.0.0_backup"),
+
+            // Generated name shapes without the CLI's ownership proof may be user content.
+            CreateDirectoryWithFile(packageDirectory, ".trash-user-data"),
+            CreateDirectoryWithFile(packageDirectory, "2.0.0_1234abcd"),
 
             // Unregistered version directories may be an older CLI's install in progress.
             CreateDirectoryWithFile(packageDirectory, "2.0.0"),

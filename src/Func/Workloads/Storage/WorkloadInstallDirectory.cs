@@ -25,11 +25,19 @@ internal static class WorkloadInstallDirectory
 
     internal const int UniqueIdLength = 8;
 
+    private const int TrashIdLength = 32;
+
     public static string CreateUniqueName(string version) => version + "_" + CreateUniqueId();
 
     public static string CreateStagingName() => StagingPrefix + CreateUniqueId();
 
     public static string CreateTrashName() => TrashPrefix + Guid.NewGuid().ToString("N");
+
+    /// <summary>
+    /// Returns whether <paramref name="name"/> has the exact shape of a generated trash name.
+    /// </summary>
+    public static bool IsTrashName(string name)
+        => name.StartsWith(TrashPrefix, StringComparison.Ordinal) && IsHexId(name.AsSpan(TrashPrefix.Length), TrashIdLength);
 
     /// <summary>
     /// Returns whether <paramref name="name"/> is a valid install directory for <paramref name="version"/>.
@@ -38,7 +46,7 @@ internal static class WorkloadInstallDirectory
         => string.Equals(name, version, StringComparison.Ordinal)
             || (name.Length == version.Length + 1 + UniqueIdLength
                 && name.StartsWith(version + "_", StringComparison.Ordinal)
-                && IsUniqueId(name.AsSpan(version.Length + 1)));
+                && IsHexId(name.AsSpan(version.Length + 1), UniqueIdLength));
 
     /// <summary>
     /// Returns whether <paramref name="name"/> has the shape of any install directory.
@@ -51,12 +59,12 @@ internal static class WorkloadInstallDirectory
     }
 
     /// <summary>
-    /// Returns whether <paramref name="name"/> is a version followed by a unique id, a name only this CLI generates.
+    /// Returns whether <paramref name="name"/> is a version followed by a unique id, the shape of names this CLI generates.
     /// </summary>
     public static bool IsUniqueInstallDirectoryName(string name) => name.Contains('_', StringComparison.Ordinal) && IsInstallDirectoryName(name);
 
     private static string CreateUniqueId() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(UniqueIdLength / 2));
 
-    private static bool IsUniqueId(ReadOnlySpan<char> value)
-        => value.Length == UniqueIdLength && !value.ContainsAnyExcept("0123456789abcdef");
+    private static bool IsHexId(ReadOnlySpan<char> value, int length)
+        => value.Length == length && !value.ContainsAnyExcept("0123456789abcdef");
 }

@@ -373,7 +373,8 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
         foreach (string packageDirectory in cleanup.PackageDirectories)
         {
-            foreach (string trash in EnumerateDirectoriesOrEmpty(packageDirectory, WorkloadInstallDirectory.TrashPrefix + "*"))
+            foreach (string trash in EnumerateDirectoriesOrEmpty(packageDirectory, WorkloadInstallDirectory.TrashPrefix + "*")
+                .Where(trash => WorkloadInstallDirectory.IsTrashName(Path.GetFileName(trash))))
             {
                 TryDeleteDirectory(trash);
             }
@@ -430,8 +431,8 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             }
             else if (!WorkloadInstallDirectory.IsUniqueInstallDirectoryName(name))
             {
-                // Unique directories are always recognized as leftovers; a version directory needs its ownership recorded
-                // so a later change can retire it once no process uses it.
+                // A unique directory keeps its lease file, which marks it as a leftover; a version directory needs its
+                // ownership recorded so a later change can retire it once no process uses it.
                 MarkForRetirement(directory);
             }
         }
@@ -450,8 +451,9 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
     }
 
-    // Unique install directories and staging have names only this CLI generates. A plain version directory could
-    // belong to an older CLI's install in progress, so it is retired only when the registry recorded it.
+    // Staging has names only this CLI generates. A unique install directory is owned when it has the lease file created
+    // before it was placed, so a user directory with the same name shape is kept. A plain version directory could belong
+    // to an older CLI's install in progress, so it is retired only when the registry recorded it.
     private static bool IsOwnedLeftover(string directory)
     {
         string name = Path.GetFileName(directory);
@@ -467,7 +469,8 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             }
         }
 
-        return WorkloadInstallDirectory.IsUniqueInstallDirectoryName(name) || File.Exists(GetRetireMarkerPath(directory));
+        return (WorkloadInstallDirectory.IsUniqueInstallDirectoryName(name) && File.Exists(FileWorkloadUsageLeases.GetLeasePath(directory)))
+            || File.Exists(GetRetireMarkerPath(directory));
     }
 
     // The plain version directory a unique install directory belongs to; other names map to themselves.
@@ -552,12 +555,14 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             : versionPath;
 
         // A version directory needs ownership proof that survives a crash before the commit, so a later change can reclaim
-        // it; cleanup removes the marker once the registry references the directory. Unique names are always reclaimable.
+        // it; cleanup removes the marker once the registry references the directory. A unique directory's lease file is
+        // its proof, so it is created before the move; it also lets a reader that sees the new entry lease it.
         if (string.Equals(installPath, versionPath, StringComparison.Ordinal))
         {
             MarkForRetirement(versionPath);
         }
 
+        _usageLeases.EnableLeases(installPath);
         try
         {
             MoveDirectory(stagingPath, installPath);
@@ -569,8 +574,6 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             throw;
         }
 
-        // Before the commit, so a reader that sees the new entry can always lease it.
-        _usageLeases.EnableLeases(installPath);
         return installPath;
     }
 
