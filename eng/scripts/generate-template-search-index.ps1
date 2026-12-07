@@ -34,7 +34,7 @@ function Get-Resource([object] $ServiceIndex, [string] $Type) {
 
 function Get-LatestStableVersion([string[]] $Versions) {
     $Versions |
-        Where-Object { $_ -notmatch '-' } |
+        Where-Object { ($_ -split '\+', 2)[0] -notmatch '-' } |
         Sort-Object -Property { [version](($_ -split '\+')[0]) } -Descending |
         Select-Object -First 1
 }
@@ -124,7 +124,7 @@ foreach ($candidate in $listed | Sort-Object id) {
     $version = Get-LatestStableVersion @($candidate.versions.version)
     if (-not $version) { continue }
     $id = $candidate.id.ToLowerInvariant()
-    $normalizedVersion = $version.ToLowerInvariant()
+    $normalizedVersion = ($version -split '\+', 2)[0].ToLowerInvariant()
     [xml] $nuspec = (Invoke-WebRequest -Uri "$baseUrl$id/$normalizedVersion/$id.nuspec").Content.TrimStart([char]0xFEFF)
     if (-not (Test-FuncTemplatePackage $nuspec)) {
         Write-Verbose "Skipping $($candidate.id) $version (not a $PackageType package)."
@@ -171,6 +171,7 @@ $index = [ordered]@{
 }
 
 $json = ($index | ConvertTo-Json -Depth 32) -replace "`r`n", "`n"
-New-Item -ItemType Directory -Force -Path (Split-Path $OutputPath) | Out-Null
-[System.IO.File]::WriteAllText([System.IO.Path]::GetFullPath($OutputPath), "$json`n", [System.Text.UTF8Encoding]::new($false))
+$resolvedOutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+New-Item -ItemType Directory -Force -Path (Split-Path $resolvedOutputPath) | Out-Null
+[System.IO.File]::WriteAllText($resolvedOutputPath, "$json`n", [System.Text.UTF8Encoding]::new($false))
 Write-Host "Wrote $($packages.Count) package(s) to $OutputPath."

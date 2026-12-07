@@ -87,6 +87,9 @@ packages are published:
 pwsh ./eng/scripts/generate-template-search-index.ps1 [-Source <v3-feed-url>]
 ```
 
+Run `pwsh ./test/Templates/GenerateTemplateSearchIndex.Tests.ps1` to validate
+the generator against a simulated feed.
+
 The script keeps the latest listed stable version of each package whose nuspec
 package types are exactly `FuncTemplate`, the rule install enforces, and writes
 one entry per template that is not hidden by `func.host.json`. It fills
