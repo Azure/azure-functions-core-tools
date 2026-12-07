@@ -108,7 +108,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
     public void Create_FunctionFilter_OverridesPreparedSettingsOnlyWhenSupplied(bool filterSupplied)
     {
         HostProcessStartInfoFactory factory = new();
-        HostProcessStartContext context = CreateContext(port: null, enableAuth: false, functions: filterSupplied ? ["HttpFn", "TimerFn"] : [], environmentVariables: new Dictionary<string, string>
+        Dictionary<string, string> environmentVariables = new()
         {
             ["AzureFunctionsJobHost__functions__0"] = "OldHttp",
             ["AzureFunctionsJobHost__functions__2"] = "EventHubFn",
@@ -116,7 +116,9 @@ public class HostProcessStartInfoFactoryTests : IDisposable
             ["OTHER_SETTING"] = "preserved",
             ["AzureFunctionsCli__Functions"] = "[\"InheritedSelection\"]",
             ["azurefunctionscli:functions"] = "[\"InheritedAlias\"]",
-        });
+        };
+        string[] functions = filterSupplied ? ["HttpFn", "TimerFn"] : [];
+        var context = CreateContext(port: null, enableAuth: false, functions: functions, environmentVariables: environmentVariables);
 
         HostProcessLaunchInfo launchInfo = factory.Create(context);
 

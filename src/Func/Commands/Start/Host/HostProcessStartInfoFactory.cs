@@ -19,6 +19,13 @@ internal sealed class HostProcessStartInfoFactory
     public const string AspNetCoreSuppressStatusMessagesEnvironmentVariable = "ASPNETCORE_SUPPRESSSTATUSMESSAGES";
     public const string HostingLifetimeLogLevelEnvironmentVariable = "Logging__LogLevel__Microsoft.Hosting.Lifetime";
 
+    /// <summary>
+    /// Carries the JSON array of function names written by the CLI and applied by the host after host.json to replace its functions list.
+    /// The CLI always removes inherited values and keeps indexed AzureFunctionsJobHost__functions__{i} keys only for older hosts.
+    /// </summary>
+    private const string CliFunctionsConfigurationKey = "AzureFunctionsCli:Functions";
+    private const string CliFunctionsEnvironmentVariable = "AzureFunctionsCli__Functions";
+
     public HostProcessLaunchInfo Create(HostProcessStartContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -72,7 +79,7 @@ internal sealed class HostProcessStartInfoFactory
         {
             string configurationKey = key.Replace("__", ":", StringComparison.Ordinal);
             bool isHostFilter = configurationKey.StartsWith("AzureFunctionsJobHost:functions:", StringComparison.OrdinalIgnoreCase);
-            if (configurationKey.Equals("AzureFunctionsCli:Functions", StringComparison.OrdinalIgnoreCase)
+            if (configurationKey.Equals(CliFunctionsConfigurationKey, StringComparison.OrdinalIgnoreCase)
                 || (context.Options.Functions.Count > 0 && isHostFilter))
             {
                 startInfo.Environment.Remove(key);
@@ -81,8 +88,7 @@ internal sealed class HostProcessStartInfoFactory
 
         if (context.Options.Functions.Count > 0)
         {
-            // The host applies this list after binding host.json, avoiding merged array tails.
-            startInfo.Environment["AzureFunctionsCli__Functions"] = JsonSerializer.Serialize(context.Options.Functions);
+            startInfo.Environment[CliFunctionsEnvironmentVariable] = JsonSerializer.Serialize(context.Options.Functions);
             for (int i = 0; i < context.Options.Functions.Count; i++)
             {
                 string index = i.ToString(CultureInfo.InvariantCulture);

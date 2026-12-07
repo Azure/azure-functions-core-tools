@@ -18,6 +18,12 @@ namespace Azure.Functions.Cli.Workloads.Host;
 
 internal sealed class FunctionsHostStartup(IConfiguration configuration, bool enableAuth, ScriptApplicationHostOptions hostOptions) : IStartup
 {
+    /// <summary>
+    /// Carries the JSON array of function names written by the CLI and applied by the host after host.json to replace its functions list.
+    /// The CLI always removes inherited values and keeps indexed AzureFunctionsJobHost__functions__{i} keys only for older hosts.
+    /// </summary>
+    private const string CliFunctionsConfigurationKey = "AzureFunctionsCli:Functions";
+
     private readonly IConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     private readonly ScriptApplicationHostOptions _hostOptions = hostOptions ?? throw new ArgumentNullException(nameof(hostOptions));
 
@@ -51,7 +57,7 @@ internal sealed class FunctionsHostStartup(IConfiguration configuration, bool en
             options.SecretsPath = _hostOptions.SecretsPath;
         });
 
-        string? functionsJson = _configuration["AzureFunctionsCli:Functions"];
+        string? functionsJson = _configuration[CliFunctionsConfigurationKey];
         if (functionsJson is not null)
         {
             string[] functions = JsonSerializer.Deserialize<string[]>(functionsJson)

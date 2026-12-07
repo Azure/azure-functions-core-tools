@@ -188,9 +188,12 @@ The schema remains documented in
 ## Selecting functions
 
 `func run --functions HttpFn TimerFn` limits the host to the named functions.
-Repeated `--functions` options also work. Put the project path before
-`--functions`, or repeat `--functions`, because the option takes every
-following value. This host selection is separate from the compact dashboard's
+Put the project path before `--functions`. Repeated `--functions` options are
+also supported, with the same path-order requirement. For example, use
+`func run <path> --functions HttpFn --functions TimerFn`. Every following value
+is consumed as a function name until the next option. If a value names an
+existing folder, the CLI warns before initialization; it does not change the
+requested names. This host selection is separate from the compact dashboard's
 display-only function filter. The matching host workload applies the CLI list
 after binding `host.json`, replacing a longer configured list rather than
 leaving its extra entries enabled.
