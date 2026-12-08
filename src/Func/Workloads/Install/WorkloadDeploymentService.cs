@@ -532,7 +532,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         {
             stream.Dispose();
             throw new InvalidWorkloadException(
-                $"Failed to read .nupkg at '{nupkgPath}': {ex.Message}",
+                $"Failed to read package at '{nupkgPath}': {ex.Message}",
                 ex);
         }
         catch

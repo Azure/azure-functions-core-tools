@@ -290,7 +290,7 @@ public sealed partial class WorkloadPackageTrustTests
         }
         else
         {
-            await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary NuGet author signature*");
+            await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary package author signature*");
             snapshots.Should().BeEmpty();
             await Store.DidNotReceive().AddOwnershipAsync(Arg.Any<WorkloadEntry>(), Arg.Any<WorkloadOwnershipKind>(),
                 Arg.Any<CancellationToken>());
@@ -323,7 +323,7 @@ public sealed partial class WorkloadPackageTrustTests
         WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), packageTrust: new TestRootTrust(root));
         Func<Task> act = () => installer.InstallFromCatalogAsync(id, null, null, false, true, true);
 
-        await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary NuGet author signature*");
+        await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary package author signature*");
 
         File.ReadAllText(marker).Should().Be("preserve");
         await Catalog.Received(1).DownloadAsync(Arg.Is<ResolvedPackage>(p => p.PackageId == implementationId), Arg.Any<CancellationToken>());

@@ -24,7 +24,7 @@ internal sealed class TemplatesInstallCommand : FuncCliCommand
 
     private Option<string?> SourceOption { get; } = new("--source")
     {
-        Description = "NuGet V3 feed URL (HTTP or HTTPS). If omitted, uses the FUNC_CLI_TEMPLATES_SOURCE environment variable when set, otherwise nuget.org. NuGet.Config is not read.",
+        Description = "Template package source URL (HTTP or HTTPS). If omitted, uses the FUNC_CLI_TEMPLATES_SOURCE environment variable when set, otherwise the default template source.",
     };
 
     private Option<bool> PrereleaseOption { get; } = new("--prerelease") { Description = "Resolve the latest version including prereleases." };
