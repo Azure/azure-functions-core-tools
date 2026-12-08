@@ -191,6 +191,19 @@ public class JavaFunctionsProjectTests : IDisposable
         Assert.Equal(expected, JavaFunctionsProject.IsBatchScript(fileName));
     }
 
+    [Fact]
+    public async Task ResolveMavenCommand_FindsWrapperInWorkingDirectoryFileSystem()
+    {
+        string wrapperName = OperatingSystem.IsWindows() ? "mvnw.cmd" : "mvnw";
+        string wrapperPath = Path.Combine(_projectDir.FullName, wrapperName);
+        _fileSystem.AddFile(wrapperPath, string.Empty);
+        JavaFunctionsProject project = new(_fileSystem.GetDirectory(_projectDir.FullName), JavaWorkloadTests.Stack);
+
+        string? command = await project.ResolveMavenCommand(_projectDir.FullName, TestContext.Current.CancellationToken);
+
+        Assert.Equal(wrapperPath, command);
+    }
+
     private IDirectory CreateStagedApp(string appName = "app")
     {
         IDirectory dir = _fileSystem.GetDirectory(
@@ -200,7 +213,7 @@ public class JavaFunctionsProjectTests : IDisposable
     }
 
     private JavaFunctionsProject CreateProject(Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
-        => new(_fileSystem.GetDirectory(_projectDir.FullName), JavaWorkloadTests.Stack, _fileSystem)
+        => new(_fileSystem.GetDirectory(_projectDir.FullName), JavaWorkloadTests.Stack)
         {
             ResolveMavenCommand = (_, _) => Task.FromResult<string?>("mvn"),
             RunMavenPackage = (root, command, _, onOut, onErr, token) => runner(root, command, onOut, onErr, token),

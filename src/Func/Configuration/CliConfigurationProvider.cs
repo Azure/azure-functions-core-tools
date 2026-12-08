@@ -82,6 +82,7 @@ internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSetti
     {
         var builder = new ConfigurationBuilder();
         builder.Add(new LocalSettingsConfigurationSource(projectDirectory, _localSettingsProvider));
+        // TODO: Supply an IFileProvider backed by IFileSystem for user and project JSON configuration.
         builder.AddJsonFile(CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory), optional: true, reloadOnChange: false);
 
         return builder.Build();

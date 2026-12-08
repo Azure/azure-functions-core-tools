@@ -18,18 +18,18 @@ internal sealed partial class DotNetSourceProject(
     IDirectory workingDirectory,
     string projectFilePath,
     IDotnetCliRunner dotnetCli,
-    DotNetProjectStack stack,
-    IFileSystem fileSystem)
+    DotNetProjectStack stack)
     : DotNetProject(workingDirectory, stack)
 {
     private readonly IDotnetCliRunner _dotnetCli = dotnetCli ?? throw new ArgumentNullException(nameof(dotnetCli));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public string ProjectFilePath { get; } = projectFilePath ?? throw new ArgumentNullException(nameof(projectFilePath));
 
     public override LanguageDescriptor Language => Path.GetExtension(ProjectFilePath).Equals(".fsproj", StringComparison.OrdinalIgnoreCase)
         ? DotNetProjectStack.FSharp
         : DotNetProjectStack.CSharp;
+
+    private IFileSystem FileSystem => WorkingDirectory.FileSystem;
 
     public override async Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
     {
@@ -62,7 +62,7 @@ internal sealed partial class DotNetSourceProject(
     {
         // Keep structured target results separate from console output so builds can stream diagnostics
         // while output-path lookups remain silent on success.
-        IFile resultFile = _fileSystem.TempDirectory.GetFile($"func-dotnet-build-{Guid.NewGuid():N}.json");
+        IFile resultFile = FileSystem.TempDirectory.GetFile($"func-dotnet-build-{Guid.NewGuid():N}.json");
         List<string> arguments =
         [
             "build",
@@ -207,14 +207,14 @@ internal sealed partial class DotNetSourceProject(
                     // With --no-build we only resolve the target path; nothing compiled it. If the
                     // assembly isn't actually present, fail here with an actionable message instead of
                     // letting the host fail later with a more cryptic "worker/app not found" error.
-                    if (requireAssemblyExists && !_fileSystem.GetFile(assemblyPath).Exists)
+                    if (requireAssemblyExists && !FileSystem.GetFile(assemblyPath).Exists)
                     {
                         throw new GracefulException(
                             $"Could not find the build output for project '{Path.GetFileName(ProjectFilePath)}' at '{assemblyPath}'. Build the project before running with --no-build, or omit --no-build to build automatically.",
                             isUserError: true);
                     }
 
-                    return _fileSystem.GetDirectory(Path.GetDirectoryName(assemblyPath)!);
+                    return FileSystem.GetDirectory(Path.GetDirectoryName(assemblyPath)!);
                 }
             }
         }

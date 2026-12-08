@@ -262,6 +262,26 @@ public sealed class ProfileCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task ProjectConfigStore_UsesEachProjectDirectoryFileSystem()
+    {
+        string configPath = ProjectConfigPath();
+        _fileSystem.AddFile(configPath, """{"keep":"first"}""");
+        InMemoryFileSystem otherFileSystem = new();
+        otherFileSystem.AddFile(configPath, """{"keep":"second"}""");
+        ProjectProfileConfigStore store = new();
+
+        await store.SetDefaultProfileAsync(_fileSystem.GetDirectory(_tempDir), "flex", TestContext.Current.CancellationToken);
+        await store.SetDefaultProfileAsync(otherFileSystem.GetDirectory(_tempDir), "staging", TestContext.Current.CancellationToken);
+
+        using var first = JsonDocument.Parse(await _fileSystem.GetFile(configPath).ReadAllTextAsync(TestContext.Current.CancellationToken));
+        using var second = JsonDocument.Parse(await otherFileSystem.GetFile(configPath).ReadAllTextAsync(TestContext.Current.CancellationToken));
+        first.RootElement.GetProperty("keep").GetString().Should().Be("first");
+        first.RootElement.GetProperty("defaultProfile").GetString().Should().Be("flex");
+        second.RootElement.GetProperty("keep").GetString().Should().Be("second");
+        second.RootElement.GetProperty("defaultProfile").GetString().Should().Be("staging");
+    }
+
+    [Fact]
     public async Task Set_ExistingProfile_DoesNotDuplicateProfile()
     {
         WriteProjectConfig("""{"profiles":["FLEX"],"defaultProfile":"FLEX"}""");
@@ -331,7 +351,7 @@ public sealed class ProfileCommandTests : IDisposable
     private ProfileSetCommand CreateSetCommand(params IProfileSource[] sources)
     {
         var catalog = new ProfileCatalog(sources, NullLogger<ProfileCatalog>.Instance);
-        var store = new ProjectProfileConfigStore(_fileSystem);
+        var store = new ProjectProfileConfigStore();
         return new ProfileSetCommand(_interaction, catalog, store, _fileSystem);
     }
 

@@ -5,18 +5,23 @@ using System.Text.Json;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Tests.IO;
 using CliIO = Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Tests.Configuration;
 
 public sealed class ProjectStackConfigurationTests : IDisposable
 {
-    private static readonly CliIO.SystemFileSystem _fileSystem = new();
     private readonly CliIO.TempDirectory _directory = new CliIO.SystemFileSystem().CreateTempDirectory();
-    private readonly ProjectStackConfiguration _config = new(_fileSystem, new LocalSettingsProvider(_fileSystem));
+    private readonly ProjectStackConfiguration _config = new(new LocalSettingsProvider());
     private readonly IProjectStack _stack = new TestProjectStack("go", "Go", "native", new LanguageDescriptor("go", "Go"));
     private IDirectory Directory => _directory;
     public void Dispose() => _directory.Dispose();
+
+    [Fact]
+    public void Constructor_NullLocalSettings_Throws() =>
+        FluentActions.Invoking(() => new ProjectStackConfiguration(null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("localSettings");
 
     [Theory]
     [InlineData("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":123}}""")]
@@ -83,5 +88,79 @@ public sealed class ProjectStackConfigurationTests : IDisposable
         _config.Read(Directory).Language.Should().Be("first");
         using var document = JsonDocument.Parse(File.ReadAllText(path));
         document.RootElement.GetProperty("keep").GetString().Should().Be("untouched");
+    }
+
+    [Fact]
+    public void Read_UsesProjectDirectoryFileSystem()
+    {
+        InMemoryFileSystem projectFileSystem = new();
+        InMemoryFileSystem otherFileSystem = new();
+        IDirectory projectDirectory = projectFileSystem.GetDirectory("project");
+        string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
+        projectFileSystem.AddFile(path, """{"stack":{"runtime":"go"}}""");
+        otherFileSystem.AddFile(path, """{"stack":{"runtime":"other"}}""");
+        ProjectStackConfiguration config = new(new LocalSettingsProvider());
+
+        ProjectStackSettings result = config.Read(projectDirectory);
+        ProjectStackSettings otherResult = config.Read(otherFileSystem.GetDirectory(projectDirectory.FullName));
+
+        result.Should().Be(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "go"));
+        otherResult.Should().Be(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "other"));
+    }
+
+    [Fact]
+    public void Read_UsesProjectDirectoryFileSystemForAdoption()
+    {
+        InMemoryFileSystem projectFileSystem = new();
+        IDirectory projectDirectory = projectFileSystem.GetDirectory("project");
+        projectFileSystem.AddFile(projectDirectory.GetFile("host.json").FullName, "{}");
+        projectFileSystem.AddFile(
+            projectDirectory.GetFile("local.settings.json").FullName,
+            """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"native"}}""");
+        ProjectStackConfiguration config = new(new LocalSettingsProvider());
+
+        ProjectStackSettings result = config.Read(projectDirectory);
+
+        result.Should().Be(new ProjectStackSettings(WorkerRuntime: "native", IsAdoptable: true));
+    }
+
+    [Fact]
+    public async Task Create_UsesProjectDirectoryFileSystem()
+    {
+        InMemoryFileSystem projectFileSystem = new();
+        InMemoryFileSystem otherFileSystem = new();
+        IDirectory projectDirectory = projectFileSystem.GetDirectory("project");
+        IFile file = projectDirectory.GetFile(CliConfigurationPathsOptions.ProjectConfigDisplayPath);
+        ProjectStackConfiguration config = new(new LocalSettingsProvider());
+
+        await config.CreateAsync(projectDirectory, _stack, null, TestContext.Current.CancellationToken);
+
+        string contents = await file.ReadAllTextAsync(TestContext.Current.CancellationToken);
+        using var document = JsonDocument.Parse(contents);
+        document.RootElement.GetProperty("stack").GetProperty("runtime").GetString().Should().Be("go");
+        otherFileSystem.GetFile(file.FullName).Exists.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AddMissingLanguage_UsesProjectDirectoryFileSystem()
+    {
+        InMemoryFileSystem projectFileSystem = new();
+        InMemoryFileSystem otherFileSystem = new();
+        IDirectory projectDirectory = projectFileSystem.GetDirectory("project");
+        IFile file = projectDirectory.GetFile(CliConfigurationPathsOptions.ProjectConfigDisplayPath);
+        const string original = """{"stack":{"runtime":"go"},"keep":"untouched"}""";
+        projectFileSystem.AddFile(file.FullName, original);
+        otherFileSystem.AddFile(file.FullName, original);
+        LanguageDescriptor language = new("first", "First");
+        IProjectStack stack = new TestProjectStack("go", "Go", languages: [language, new("second", "Second")]);
+        ProjectStackConfiguration config = new(new LocalSettingsProvider());
+
+        await config.AddMissingLanguageAsync(projectDirectory, stack, language, TestContext.Current.CancellationToken);
+
+        string contents = await file.ReadAllTextAsync(TestContext.Current.CancellationToken);
+        using var document = JsonDocument.Parse(contents);
+        document.RootElement.GetProperty("stack").GetProperty("language").GetString().Should().Be("first");
+        document.RootElement.GetProperty("keep").GetString().Should().Be("untouched");
+        (await otherFileSystem.GetFile(file.FullName).ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be(original);
     }
 }

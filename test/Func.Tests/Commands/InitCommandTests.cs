@@ -115,8 +115,7 @@ public class InitCommandTests : IAsyncLifetime
         return new(
             interaction ?? _interaction,
             _hintRenderer,
-            configuration ?? new ProjectStackConfiguration(
-                new CliIO.SystemFileSystem(), localSettings ?? _localSettings),
+            configuration ?? new ProjectStackConfiguration(localSettings ?? _localSettings),
             projectResolver ?? _projectResolver,
             _bundleReader,
             new InstalledBundleScanner(_installedBundles),
@@ -1658,7 +1657,7 @@ public class InitCommandTests : IAsyncLifetime
         // Today the CLI's startup configuration loader rejects invalid JSON before init runs, so even
         // func init --force can't recover it: https://github.com/Azure/azure-functions-core-tools/issues/6024
         Action loadStartupConfiguration = () => new CliConfigurationProvider(
-            new LocalSettingsProvider(new CliIO.SystemFileSystem()),
+            new LocalSettingsProvider(),
             new CliIO.SystemFileSystem().GetDirectory(Path.Combine(directory.FullName, "user")))
             .GetProjectConfiguration(projectDirectory);
         if (isValidJson)
@@ -3208,9 +3207,9 @@ public class InitCommandTests : IAsyncLifetime
         factory.TryCreateProjectAsync(Arg.Any<ProjectCreationContext>(), Arg.Any<CancellationToken>()).Returns(ProjectCreationResults.Created(project, "Go project"));
         var owner = TestWorkloads.CreateInfo("Contoso.DevKit") with { Stack = go.Descriptor };
         var catalog = new InstalledProjectStackCatalog([other, go], [owner]);
-        var local = new LocalSettingsProvider(new CliIO.SystemFileSystem());
+        var local = new LocalSettingsProvider();
         var resolver = new FunctionsProjectResolver(
-            [new(owner, factory)], catalog, new ProjectStackConfiguration(new CliIO.SystemFileSystem(), local));
+            [new(owner, factory)], catalog, new ProjectStackConfiguration(local));
         var root = new RootCommand { CreateCommand([other, go], localSettings: local, projectResolver: resolver) };
 
         int adopted = await root.Parse(["init", "--output", directory.FullName]).InvokeAsync(
@@ -3226,7 +3225,7 @@ public class InitCommandTests : IAsyncLifetime
             new(projectDirectory), TestContext.Current.CancellationToken);
         var subsequent = new RootCommand
         {
-            CreateCommand([other, go], localSettings: new LocalSettingsProvider(new CliIO.SystemFileSystem())),
+            CreateCommand([other, go], localSettings: new LocalSettingsProvider()),
         };
         int conflict = await subsequent.Parse(["init", "--output", directory.FullName, "--stack", "native"])
             .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);

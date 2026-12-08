@@ -11,7 +11,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
     private const string EncryptedSecretSentinel = "S1_SYNTHETIC_CIPHERTEXT_SENTINEL";
 
     private readonly TempDirectory _dir = new SystemFileSystem().CreateTempDirectory();
-    private readonly LocalSettingsProvider _provider = new(new SystemFileSystem());
+    private readonly LocalSettingsProvider _provider = new();
 
     public void Dispose() => _dir.Dispose();
 

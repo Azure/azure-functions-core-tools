@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
@@ -76,6 +77,38 @@ public class DotNetSourceProjectTests : IDisposable
             Arg.Any<Action<string>?>(),
             Arg.Any<Action<string>?>(),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PrepareForHostRunAsync_UsesWorkingDirectoryFileSystemForBuildResult()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        string assemblyPath = Path.Combine(_projectDir.FullName, "bin", "MyApp.dll");
+        SetupStreamingBuild("--getTargetResult:Build", BuildTargetResultJson(assemblyPath, "Build"));
+        DotNetSourceProject project = new(_fileSystem.GetDirectory(_projectDir.FullName), projectFile, _dotnetCli,
+            DotNetWorkloadTests.Stack);
+        FunctionsProjectHostRunContext context = CreateHostRunContext();
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.StartupDirectory.FullName.Should().Be(Path.GetDirectoryName(assemblyPath));
+        context.StartupDirectory.FileSystem.Should().BeSameAs(_fileSystem);
+    }
+
+    [Fact]
+    public void ParseTargetResult_UsesWorkingDirectoryFileSystemForExistingAssembly()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        string assemblyPath = Path.Combine(_projectDir.FullName, "bin", "MyApp.dll");
+        _fileSystem.AddFile(assemblyPath, string.Empty);
+        DotNetSourceProject project = new(_fileSystem.GetDirectory(_projectDir.FullName), projectFile, _dotnetCli,
+            DotNetWorkloadTests.Stack);
+
+        IDirectory directory = project.ParseTargetResult(
+            BuildTargetResultJson(assemblyPath, "GetTargetPath"), "GetTargetPath", requireAssemblyExists: true);
+
+        directory.FileSystem.Should().BeSameAs(_fileSystem);
+        directory.FullName.Should().Be(Path.GetDirectoryName(assemblyPath));
     }
 
     [Fact]
@@ -453,7 +486,7 @@ public class DotNetSourceProjectTests : IDisposable
 
     private DotNetSourceProject CreateProject(string projectFile)
         => new(_fileSystem.GetDirectory(_projectDir.FullName), projectFile, _dotnetCli,
-            DotNetWorkloadTests.Stack, _fileSystem);
+            DotNetWorkloadTests.Stack);
 
     private FunctionsProjectHostRunContext CreateHostRunContext(bool skipBuild = false, bool offline = false)
     {

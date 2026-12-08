@@ -10,6 +10,7 @@ using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workers;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -244,7 +245,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
     public async Task HostJsonReader_InvalidConfiguration_ReportsRepairWithoutCommandSpecificRetry(string content, string expectedError)
     {
         File.WriteAllText(Path.Combine(_projectDir, "host.json"), content);
-        HostJsonBundleSectionReader reader = new(new SystemFileSystem());
+        HostJsonBundleSectionReader reader = new();
 
         ExtensionBundleConfigurationException ex = (await FluentActions.Awaiting(
             () => reader.ReadAsync(new SystemFileSystem().GetDirectory(_projectDir), CancellationToken.None))
@@ -256,9 +257,28 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
         ex.Message.Should().NotContain("func start");
     }
 
+    [Fact]
+    public async Task HostJsonReader_UsesEachProjectDirectoryFileSystem()
+    {
+        InMemoryFileSystem firstFileSystem = new();
+        InMemoryFileSystem secondFileSystem = new();
+        string hostJsonPath = Path.Combine(_projectDir, "host.json");
+        firstFileSystem.AddFile(hostJsonPath, """{"extensionBundle":{"id":"first","version":"[1.0, 2.0)"}}""");
+        secondFileSystem.AddFile(hostJsonPath, """{"extensionBundle":{"id":"second","version":"[2.0, 3.0)"}}""");
+        HostJsonBundleSectionReader reader = new();
+
+        HostJsonBundleSection? first = await reader.ReadAsync(
+            firstFileSystem.GetDirectory(_projectDir), TestContext.Current.CancellationToken);
+        HostJsonBundleSection? second = await reader.ReadAsync(
+            secondFileSystem.GetDirectory(_projectDir), TestContext.Current.CancellationToken);
+
+        first.Should().Be(new HostJsonBundleSection("first", "[1.0, 2.0)"));
+        second.Should().Be(new HostJsonBundleSection("second", "[2.0, 3.0)"));
+    }
+
     private static ValidateExtensionBundleInitializationStep NewStep(IExtensionBundleResolver resolver)
     {
-        var bundleSectionReader = new HostJsonBundleSectionReader(new SystemFileSystem());
+        var bundleSectionReader = new HostJsonBundleSectionReader();
         return new ValidateExtensionBundleInitializationStep(
             resolver,
             bundleSectionReader,

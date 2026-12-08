@@ -72,7 +72,7 @@ internal static class CliHostFactory
         }
 
         IFileSystem fileSystem = new SystemFileSystem();
-        var localSettingsProvider = new LocalSettingsProvider(fileSystem);
+        var localSettingsProvider = new LocalSettingsProvider();
         var configurationPaths = new CliConfigurationPathsOptions();
         CliConfigurationProvider configurationProvider = new(localSettingsProvider, configurationPaths);
         builder.Services.AddSingleton(localSettingsProvider);

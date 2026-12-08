@@ -11,10 +11,9 @@ namespace Azure.Functions.Cli.Workloads.Java;
 /// Creates Java Functions projects from Java-specific fingerprints
 /// (Maven <c>pom.xml</c>, Gradle build scripts, or a <c>src/main/java</c> tree).
 /// </summary>
-internal sealed class JavaProjectFactory(JavaProjectStack stack, IFileSystem fileSystem) : IFunctionsProjectFactory
+internal sealed class JavaProjectFactory(JavaProjectStack stack) : IFunctionsProjectFactory
 {
     private readonly JavaProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public Task<ProjectCreationResult> TryCreateProjectAsync(ProjectCreationContext context, CancellationToken cancellationToken)
     {
@@ -33,7 +32,7 @@ internal sealed class JavaProjectFactory(JavaProjectStack stack, IFileSystem fil
             return Task.FromResult(NotCreated("no Java project fingerprint found"));
         }
 
-        FunctionsProject project = new JavaFunctionsProject(context.WorkingDirectory, _stack, _fileSystem);
+        FunctionsProject project = new JavaFunctionsProject(context.WorkingDirectory, _stack);
         return Task.FromResult(Created(project, reason));
     }
 

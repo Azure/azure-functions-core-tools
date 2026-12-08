@@ -23,17 +23,14 @@ internal sealed class JavaFunctionsProject : FunctionsProject
     private readonly IDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public JavaFunctionsProject(IDirectory workingDirectory, JavaProjectStack stack, IFileSystem fileSystem)
+    public JavaFunctionsProject(IDirectory workingDirectory, JavaProjectStack stack)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
-        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
         Stack = stack ?? throw new ArgumentNullException(nameof(stack));
         _workerReference = FunctionsWorkerReference.FromWorkload("java", stack.Descriptor.WorkerRuntime);
         ResolveMavenCommand = DefaultResolveMavenCommandAsync;
     }
-
-    private readonly IFileSystem _fileSystem;
 
     // Internal seams so tests can stub the Maven discovery/build without spawning real processes.
     internal Func<string, CancellationToken, Task<string?>> ResolveMavenCommand { get; set; }
@@ -47,6 +44,8 @@ internal sealed class JavaFunctionsProject : FunctionsProject
     public override bool SupportsExtensionBundles => true;
 
     public override FunctionsWorkerReference WorkerReference => _workerReference;
+
+    private IFileSystem FileSystem => WorkingDirectory.FileSystem;
 
     public override async Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
     {
@@ -131,7 +130,7 @@ internal sealed class JavaFunctionsProject : FunctionsProject
         // Prefer a project-local Maven wrapper when present.
         string wrapperName = OperatingSystem.IsWindows() ? "mvnw.cmd" : "mvnw";
         string wrapperPath = Path.Combine(root, wrapperName);
-        if (_fileSystem.GetFile(wrapperPath).Exists)
+        if (FileSystem.GetFile(wrapperPath).Exists)
         {
             return Task.FromResult<string?>(wrapperPath);
         }
@@ -156,7 +155,7 @@ internal sealed class JavaFunctionsProject : FunctionsProject
             foreach (string candidate in candidates)
             {
                 string fullPath = Path.Combine(directory, candidate);
-                if (_fileSystem.GetFile(fullPath).Exists)
+                if (FileSystem.GetFile(fullPath).Exists)
                 {
                     return candidate;
                 }

@@ -46,7 +46,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
             """);
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
         var configurationProvider = new CliConfigurationProvider(
-            new LocalSettingsProvider(_fileSystem), _fileSystem.GetDirectory(_userDir.FullName));
+            new LocalSettingsProvider(), _fileSystem.GetDirectory(_userDir.FullName));
         var setup = new ProjectProfileOptionsSetup(defaultConfiguration, _fileSystem, configurationProvider);
         ProjectProfileOptions options = new();
 
@@ -68,7 +68,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
             """);
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
         var configurationProvider = new CliConfigurationProvider(
-            new LocalSettingsProvider(_fileSystem), _fileSystem.GetDirectory(_userDir.FullName));
+            new LocalSettingsProvider(), _fileSystem.GetDirectory(_userDir.FullName));
         var setup = new ProjectProfileOptionsSetup(defaultConfiguration, _fileSystem, configurationProvider);
         ProjectProfileOptions options = new();
 

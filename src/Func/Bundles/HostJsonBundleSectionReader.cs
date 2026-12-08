@@ -9,21 +9,20 @@ namespace Azure.Functions.Cli.Bundles;
 /// <summary>
 /// Filesystem-backed host.json extension bundle reader.
 /// </summary>
-internal sealed class HostJsonBundleSectionReader(IFileSystem fileSystem) : IHostJsonBundleSectionReader
+internal sealed class HostJsonBundleSectionReader : IHostJsonBundleSectionReader
 {
     private static readonly JsonDocumentOptions _jsonOptions = new()
     {
         AllowTrailingCommas = true,
         CommentHandling = JsonCommentHandling.Skip,
     };
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<HostJsonBundleSection?> ReadAsync(
         IDirectory projectDirectory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
 
-        IFile hostJsonFile = _fileSystem.GetDirectory(projectDirectory.FullName).GetFile("host.json");
+        IFile hostJsonFile = projectDirectory.GetFile("host.json");
         string hostJsonPath = hostJsonFile.FullName;
         if (!hostJsonFile.Exists)
         {

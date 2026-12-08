@@ -183,5 +183,5 @@ public class DotNetProjectFactoryTests : IDisposable
         => new(_fileSystem.GetDirectory(_projectDir.FullName));
 
     private DotNetProjectFactory CreateFactory()
-        => new(_dotnetCli, DotNetWorkloadTests.Stack, _fileSystem);
+        => new(_dotnetCli, DotNetWorkloadTests.Stack);
 }

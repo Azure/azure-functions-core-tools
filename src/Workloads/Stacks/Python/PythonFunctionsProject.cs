@@ -32,13 +32,11 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     private static readonly string[] _venvFolderCandidates = [".venv", "venv", "env", ".virtualenv"];
 
     private readonly IDirectory _workingDirectory;
-    private readonly IFileSystem _fileSystem;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public PythonFunctionsProject(IDirectory workingDirectory, PythonProjectStack stack, IFileSystem fileSystem)
+    public PythonFunctionsProject(IDirectory workingDirectory, PythonProjectStack stack)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
-        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
         Stack = stack ?? throw new ArgumentNullException(nameof(stack));
         _workerReference = FunctionsWorkerReference.FromWorkload("python", stack.Descriptor.WorkerRuntime);
     }
@@ -60,6 +58,8 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     public override bool SupportsExtensionBundles => true;
 
     public override FunctionsWorkerReference WorkerReference => _workerReference;
+
+    private IFileSystem FileSystem => WorkingDirectory.FileSystem;
 
     public override async Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
     {
@@ -166,7 +166,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     private (string Path, bool AlreadyExists) ResolveVenvPath()
     {
         string? activated = ReadEnvironmentVariable(VirtualEnvEnvVar);
-        if (!string.IsNullOrWhiteSpace(activated) && _fileSystem.GetDirectory(activated).Exists)
+        if (!string.IsNullOrWhiteSpace(activated) && FileSystem.GetDirectory(activated).Exists)
         {
             return (activated, true);
         }

@@ -25,7 +25,7 @@ public sealed class UserProfilePreferenceOptionsSetupTests : IDisposable
         WriteUserConfig("""{"defaultProfile":" flex "}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
         var configurationProvider = new CliConfigurationProvider(
-            new LocalSettingsProvider(new SystemFileSystem()), new CliConfigurationPathsOptions(_dir.FullName));
+            new LocalSettingsProvider(), new CliConfigurationPathsOptions(_dir.FullName));
         var setup = new UserProfilePreferenceOptionsSetup(defaultConfiguration, configurationProvider);
         UserProfilePreferenceOptions options = new();
 
@@ -41,7 +41,7 @@ public sealed class UserProfilePreferenceOptionsSetupTests : IDisposable
         WriteProjectConfig("""{"defaultProfile":"project-profile"}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
         var configurationProvider = new CliConfigurationProvider(
-            new LocalSettingsProvider(new SystemFileSystem()), new CliConfigurationPathsOptions(_dir.FullName));
+            new LocalSettingsProvider(), new CliConfigurationPathsOptions(_dir.FullName));
         var setup = new UserProfilePreferenceOptionsSetup(defaultConfiguration, configurationProvider);
         UserProfilePreferenceOptions options = new();
 

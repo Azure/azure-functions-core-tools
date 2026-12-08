@@ -209,7 +209,7 @@ public class PythonProjectFactoryTests : IDisposable
         => new(_fileSystem.GetDirectory((directory ?? _projectDir).FullName));
 
     private PythonProjectFactory CreateFactory(PythonProjectStack? stack = null)
-        => new(stack ?? PythonWorkloadTests.Stack, _fileSystem);
+        => new(stack ?? PythonWorkloadTests.Stack);
 
     private async Task<IFunctionsWorker> ResolveWorkerAsync(FunctionsProject project)
     {

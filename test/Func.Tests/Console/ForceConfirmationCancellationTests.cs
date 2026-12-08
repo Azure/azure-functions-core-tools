@@ -67,7 +67,7 @@ public class ForceConfirmationCancellationTests
         InitCommand command = new(
             interaction,
             Substitute.For<IWorkloadHintRenderer>(),
-            new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
+            new ProjectStackConfiguration(localSettings),
             Substitute.For<IFunctionsProjectResolver>(),
             Substitute.For<IHostJsonBundleSectionReader>(),
             new InstalledBundleScanner(bundles),

@@ -12,14 +12,10 @@ namespace Azure.Functions.Cli.Workloads.DotNet;
 /// Recognizes both source directories (containing a project file) and
 /// pre-built output directories (containing host.json, worker.config.json, and .azurefunctions).
 /// </summary>
-internal sealed class DotNetProjectFactory(
-    IDotnetCliRunner dotnetCli,
-    DotNetProjectStack stack,
-    IFileSystem fileSystem) : IFunctionsProjectFactory
+internal sealed class DotNetProjectFactory(IDotnetCliRunner dotnetCli, DotNetProjectStack stack) : IFunctionsProjectFactory
 {
     private readonly DotNetProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
     private readonly IDotnetCliRunner _dotnetCli = dotnetCli ?? throw new ArgumentNullException(nameof(dotnetCli));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public Task<ProjectCreationResult> TryCreateProjectAsync(ProjectCreationContext context, CancellationToken cancellationToken)
     {
@@ -45,8 +41,7 @@ internal sealed class DotNetProjectFactory(
         if (projectFiles.Count == 1)
         {
             IFile projectFile = projectFiles[0];
-            FunctionsProject project = new DotNetSourceProject(
-                context.WorkingDirectory, projectFile.FullName, _dotnetCli, _stack, _fileSystem);
+            FunctionsProject project = new DotNetSourceProject(context.WorkingDirectory, projectFile.FullName, _dotnetCli, _stack);
             return Task.FromResult(Created(project, $"found {projectFile.Name}"));
         }
 

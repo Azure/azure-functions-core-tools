@@ -71,7 +71,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     private readonly IFunctionsProjectResolver _projectResolver;
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IProjectStackConfiguration _configuration;
-    private readonly IFileSystem _fileSystem;
 
     internal bool JsonResultWritten { get; private set; }
 
@@ -89,7 +88,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         _projectResolver = projectResolver ?? throw new ArgumentNullException(nameof(projectResolver));
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
         Arguments.Add(TemplateArgument);
         Options.Add(NameOption);
@@ -144,7 +142,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
-        if (!_fileSystem.GetFile(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Directory)).Exists)
+        if (!workingDirectory.Directory.GetFile(CliConfigurationPathsOptions.ProjectConfigDisplayPath).Exists)
         {
             WriteError(
                 $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "

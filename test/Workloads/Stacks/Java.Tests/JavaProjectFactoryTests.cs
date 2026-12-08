@@ -178,7 +178,7 @@ public class JavaProjectFactoryTests : IDisposable
         => new(_fileSystem.GetDirectory(_projectDir.FullName));
 
     private JavaProjectFactory CreateFactory(JavaProjectStack? stack = null)
-        => new(stack ?? JavaWorkloadTests.Stack, _fileSystem);
+        => new(stack ?? JavaWorkloadTests.Stack);
 
     private async Task<IFunctionsWorker> ResolveWorkerAsync(FunctionsProject project)
     {

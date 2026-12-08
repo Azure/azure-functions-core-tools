@@ -48,7 +48,7 @@ public class PromptCapabilityConsumerTests
         installed.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
         var command = new InitCommand(
             service, Substitute.For<IWorkloadHintRenderer>(),
-            new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
+            new ProjectStackConfiguration(localSettings),
             Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
             new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([stack]),
             TemplateFixtures.CreateTemplaterFactory(home), [stack], new CliIO.SystemFileSystem());

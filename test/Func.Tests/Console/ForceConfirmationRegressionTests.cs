@@ -59,7 +59,7 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
         await AssertForceConfirmationAsync(
             service => new InitCommand(
                 service, Substitute.For<IWorkloadHintRenderer>(),
-                new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
+                new ProjectStackConfiguration(localSettings),
                 Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
                 new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([stack]),
                 TemplateFixtures.CreateTemplaterFactory(home), [stack], new CliIO.SystemFileSystem()),

@@ -11,7 +11,7 @@ namespace Azure.Functions.Cli.Profiles;
 /// <summary>
 /// Default project profile config store.
 /// </summary>
-internal sealed class ProjectProfileConfigStore(IFileSystem fileSystem) : IProjectProfileConfigStore
+internal sealed class ProjectProfileConfigStore : IProjectProfileConfigStore
 {
     private static readonly string _projectConfigDisplayName = CliConfigurationPathsOptions.ProjectConfigDisplayPath;
 
@@ -20,16 +20,14 @@ internal sealed class ProjectProfileConfigStore(IFileSystem fileSystem) : IProje
         WriteIndented = true,
     };
 
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
-
     public async Task<ProjectProfileConfigUpdateResult> SetDefaultProfileAsync(
         IDirectory projectDirectory, string profileName, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         string normalizedProfileName = NormalizeProfileName(profileName);
-        string configPath = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
+        IFile configFile = projectDirectory.GetFile(CliConfigurationPathsOptions.ProjectConfigDisplayPath);
 
-        string? json = await _fileSystem.GetFile(configPath).ReadAllTextIfExistsAsync(cancellationToken);
+        string? json = await configFile.ReadAllTextIfExistsAsync(cancellationToken);
         JsonObject root = ParseProjectConfig(json);
         List<string> profiles = ReadProfiles(root);
         string selectedProfile = EnsureProfile(profiles, normalizedProfileName, out bool addedProfile);
@@ -38,21 +36,16 @@ internal sealed class ProjectProfileConfigStore(IFileSystem fileSystem) : IProje
         root[CliConfigurationNames.DefaultProfileKey] = selectedProfile;
 
         string updatedJson = root.ToJsonString(_jsonOptions) + Environment.NewLine;
-        await WriteProjectConfigAsync(configPath, updatedJson, cancellationToken);
-
-        return new ProjectProfileConfigUpdateResult(selectedProfile, configPath, addedProfile, profiles);
-    }
-
-    private async Task WriteProjectConfigAsync(string configPath, string contents, CancellationToken cancellationToken)
-    {
         try
         {
-            await _fileSystem.GetFile(configPath).EnsureDirectory().WriteAllTextAsync(contents, cancellationToken);
+            await configFile.EnsureDirectory().WriteAllTextAsync(updatedJson, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new ProfileConfigurationException($"Could not write project config '{_projectConfigDisplayName}': {ex.Message}", ex);
         }
+
+        return new ProjectProfileConfigUpdateResult(selectedProfile, configFile.FullName, addedProfile, profiles);
     }
 
     private static JsonObject ParseProjectConfig(string? json)

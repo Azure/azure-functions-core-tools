@@ -10,10 +10,9 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// <summary>
 /// Creates Python Functions projects from Python-specific fingerprints.
 /// </summary>
-internal sealed class PythonProjectFactory(PythonProjectStack stack, IFileSystem fileSystem) : IFunctionsProjectFactory
+internal sealed class PythonProjectFactory(PythonProjectStack stack) : IFunctionsProjectFactory
 {
     private readonly PythonProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public Task<ProjectCreationResult> TryCreateProjectAsync(ProjectCreationContext context, CancellationToken cancellationToken)
     {
@@ -32,7 +31,7 @@ internal sealed class PythonProjectFactory(PythonProjectStack stack, IFileSystem
             return Task.FromResult(NotCreated("no Python project fingerprint found"));
         }
 
-        FunctionsProject project = new PythonFunctionsProject(context.WorkingDirectory, _stack, _fileSystem);
+        FunctionsProject project = new PythonFunctionsProject(context.WorkingDirectory, _stack);
         return Task.FromResult(Created(project, reason));
     }
 
