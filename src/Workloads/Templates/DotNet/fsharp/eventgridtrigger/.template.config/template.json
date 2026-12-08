@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Event Grid" ],
+  "identity": "Azure.Functions.Cli.DotNet.EventGridTrigger.FSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.EventGridTrigger",
+  "name": "Azure Functions Event Grid trigger (F#)",
+  "description": "An Event Grid trigger that runs when an event is delivered.",
+  "shortName": "eventgridtrigger",
+  "tags": {
+    "language": "F#",
+    "stack": "dotnet",
+    "type": "item"
+  },
+  "sourceName": "EventGridFunction",
+  "symbols": {
+    "namespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "Company.Function",
+      "description": "The namespace for the function."
+    },
+    "FunctionNamespace": {
+      "type": "derived",
+      "valueSource": "namespace",
+      "valueTransform": "fsharpNamespace",
+      "replaces": "TemplateNamespace"
+    }
+  },
+  "forms": {
+    "fsharpNamespace": {
+      "identifier": "chain",
+      "steps": [ "safe_namespace", "collapseNamespaceDots", "escapeNamespaceSegments" ]
+    },
+    "collapseNamespaceDots": {
+      "identifier": "replace",
+      "pattern": "\\.{2,}",
+      "replacement": "."
+    },
+    "escapeNamespaceSegments": {
+      "identifier": "replace",
+      "pattern": "[^.]+",
+      "replacement": "``$&``"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "EventGridFunction.fs" }
+  ],
+  "postActions": [
+    {
+      "description": "Add the generated F# file to the project compile order.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "applyFileRenamesToManualInstructions": true,
+      "manualInstructions": [
+        { "text": "Add <Compile Include=\"EventGridFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs)." }
+      ]
+    },
+    {
+      "description": "Add the Event Grid extension package.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.EventGrid",
+        "version": "3.6.0",
+        "projectFileExtensions": ".fsproj"
+      },
+      "manualInstructions": [
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.EventGrid version 3.6.0 to your .fsproj." }
+      ]
+    }
+  ]
+}

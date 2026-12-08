@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Queue" ],
+  "identity": "Azure.Functions.Cli.DotNet.QueueTrigger.FSharp",
+  "groupIdentity": "Azure.Functions.Cli.DotNet.QueueTrigger",
+  "name": "Azure Functions Queue trigger (F#)",
+  "description": "A Queue Storage trigger that runs when a message is added to a queue.",
+  "shortName": "queuetrigger",
+  "tags": {
+    "language": "F#",
+    "stack": "dotnet",
+    "type": "item"
+  },
+  "sourceName": "QueueFunction",
+  "symbols": {
+    "namespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "Company.Function",
+      "description": "The namespace for the function."
+    },
+    "FunctionNamespace": {
+      "type": "derived",
+      "valueSource": "namespace",
+      "valueTransform": "fsharpNamespace",
+      "replaces": "TemplateNamespace"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "AzureWebJobsStorage",
+      "description": "The app setting that contains the storage connection.",
+      "replaces": "ConnectionValue"
+    },
+    "QueueName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "myqueue-items",
+      "description": "The queue to monitor.",
+      "replaces": "QueueNameValue"
+    }
+  },
+  "forms": {
+    "fsharpNamespace": {
+      "identifier": "chain",
+      "steps": [ "safe_namespace", "collapseNamespaceDots", "escapeNamespaceSegments" ]
+    },
+    "collapseNamespaceDots": {
+      "identifier": "replace",
+      "pattern": "\\.{2,}",
+      "replacement": "."
+    },
+    "escapeNamespaceSegments": {
+      "identifier": "replace",
+      "pattern": "[^.]+",
+      "replacement": "``$&``"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "QueueFunction.fs" }
+  ],
+  "postActions": [
+    {
+      "description": "Add the generated F# file to the project compile order.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "applyFileRenamesToManualInstructions": true,
+      "manualInstructions": [
+        { "text": "Add <Compile Include=\"QueueFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs)." }
+      ]
+    },
+    {
+      "description": "Add the Queue Storage extension package.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues",
+        "version": "5.5.5",
+        "projectFileExtensions": ".fsproj"
+      },
+      "manualInstructions": [
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Storage.Queues version 5.5.5 to your .fsproj." }
+      ]
+    }
+  ]
+}
