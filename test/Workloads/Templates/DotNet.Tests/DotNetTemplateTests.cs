@@ -388,14 +388,17 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
             source.Should().ContainAll("[<TimerTrigger(\"0 */5 * * * *\")>]", "ILogger<``MyFunction``>", "{NextOccurrence}");
         }
 
-        IPostAction action = result.CreationResult.PostActions.Should().ContainSingle().Subject;
-        action.ActionId.Should().Be(new Guid("B17581D1-C5C9-4489-8F0A-004BE667B814"));
-        action.Args["referenceType"].Should().Be("package");
-        action.Args["reference"].Should().Be(package);
-        action.Args["projectFileExtensions"].Should().Be(".fsproj");
-        action.Args["version"].Should().NotBeNullOrWhiteSpace();
-        action.ManualInstructions.Should().ContainAll(package, "Compile", "Program.fs");
-        action.ContinueOnError.Should().BeFalse();
+        IPostAction[] actions = [.. result.CreationResult.PostActions];
+        IPostAction packageAction = actions.Single(action => action.ActionId == new Guid("B17581D1-C5C9-4489-8F0A-004BE667B814"));
+        packageAction.Args["referenceType"].Should().Be("package");
+        packageAction.Args["reference"].Should().Be(package);
+        packageAction.Args["projectFileExtensions"].Should().Be(".fsproj");
+        packageAction.Args["version"].Should().NotBeNullOrWhiteSpace();
+        packageAction.ManualInstructions.Should().Contain(package).And.NotContain("Compile");
+        packageAction.ContinueOnError.Should().BeFalse();
+        IPostAction instructionsAction = actions.Single(action => action.ActionId == new Guid("AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C"));
+        instructionsAction.ManualInstructions.Should().Contain("<Compile Include=\"MyFunction.fs\" />")
+            .And.Contain("before the file with the entry point (Program.fs)");
     }
 
     [Theory]
@@ -467,7 +470,6 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         string output = projectResult.OutputBaseDirectory!;
         string projectPath = Path.Combine(output, "Sample.App.fsproj");
         var project = XDocument.Load(projectPath);
-        XElement program = project.Descendants("Compile").Single(item => item.Attribute("Include")!.Value == "Program.fs");
         foreach ((string shortName, string name) in new[] { ("httptrigger", "type"), ("timertrigger", "MyTimer") })
         {
             ITemplateInfo itemTemplate = await GetTemplateAsync(shortName, "item", FSharp);
@@ -479,8 +481,10 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
             ITemplateCreationResult itemResult = await GenerateAsync(itemTemplate, name, parameters);
             itemResult.Status.Should().Be(CreationResultStatus.Success, itemResult.ErrorMessage);
-            program.AddBeforeSelf(new XElement("Compile", new XAttribute("Include", $"{name}.fs")));
-            IPostAction action = itemResult.CreationResult!.PostActions.Single();
+            IPostAction action = itemResult.CreationResult!.PostActions.Single(
+                action => action.ActionId == new Guid("B17581D1-C5C9-4489-8F0A-004BE667B814"));
+            project.Descendants("Compile").Single(item => item.Attribute("Include")!.Value == "Program.fs")
+                .AddBeforeSelf(new XElement("Compile", new XAttribute("Include", $"{name}.fs")));
             if (!project.Descendants("PackageReference").Any(item => item.Attribute("Include")!.Value == action.Args["reference"]))
             {
                 project.Root!.Add(new XElement("ItemGroup", new XElement(
@@ -637,16 +641,19 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         host.RootElement.GetProperty("symbolInfo").GetProperty(symbol).GetProperty("longName").GetString().Should().Be(longName);
     }
 
-    private async Task PublishAsync(string output, string projectFile)
+    private Task PublishAsync(string output, string projectFile)
+        => RunDotnetAsync(output, "publish", projectFile, "--configuration", "Release", "--nologo", "-warnaserror");
+
+    private async Task<string> RunDotnetAsync(string workingDirectory, params string[] arguments)
     {
         ProcessStartInfo startInfo = new("dotnet")
         {
-            WorkingDirectory = output,
+            WorkingDirectory = workingDirectory,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
         };
-        foreach (string argument in new[] { "publish", projectFile, "--configuration", "Release", "--nologo", "-warnaserror" })
+        foreach (string argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
         }
@@ -666,8 +673,9 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
             throw;
         }
 
-        string log = await standardOutput + await standardError;
-        process.ExitCode.Should().Be(0, log);
+        string output = await standardOutput;
+        process.ExitCode.Should().Be(0, output + await standardError);
+        return output;
     }
 
     private void AssertAspNetCoreFramework(string publishOutput, string name)

@@ -1,8 +1,11 @@
 # Azure.Functions.Cli.Workloads.Host
 
-## Unreleased
+## 4.1055.100-rc.1
 
 - Report actual bound listening URLs after startup so the Azure Functions CLI can display the OS-assigned port for local runs using `--port 0`. (#5861)
+- Emit a structured event when the host stops restarting a failing language worker so the CLI can fail `func run` with a clear error. (#6139)
+- Give language workers a NUL standard input on Windows. (#6120)
+- The WebHost dependency remains at 4.1055.100.
 
 ## 4.1055.100-preview.2
 

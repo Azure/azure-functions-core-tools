@@ -18,7 +18,7 @@ func templates search <name> [--format <table|default|json>]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 func templates list [filter] [--format <table|default|json>]
-func templates update [<package-id>]
+func templates update [<package-id>] [--check-only|--dry-run]
 ```
 
 The initial surface excludes folder and local archive installation, batch
@@ -327,9 +327,16 @@ Each package is checked against its recorded `NuGetSource`, not the current
 `FUNC_CLI_TEMPLATES_SOURCE`. The engine's installer chooses the latest listed
 stable version for an installed stable package, and includes prereleases when
 the installed version is a prerelease. It never downgrades a newer installed
-version. There is no `--prerelease` override, `--source`, or check-only mode.
+version. There is no `--prerelease` override or `--source` option.
 Use `install --prerelease` to opt a stable package into previews, or
 `install --version` for an exact version.
+
+With `--check-only` (or `--dry-run`), report available updates without changing
+the template hive or repairing missing archives. The check reads existing
+package registrations and uses an in-memory version-specific engine settings
+directory, so it does not create or rewrite hive files. Each check reports the
+current and available version, an up-to-date package, or a failure. Any check
+failure produces exit code 1, but other packages are still checked.
 
 The command reports updated, repaired, up-to-date, or failed as each package
 finishes. If an installed archive is missing, it first attempts to restore the

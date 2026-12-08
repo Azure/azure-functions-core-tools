@@ -31,7 +31,6 @@ public class HostProcessEventStreamTests
         int exitCode = await stream.WaitForExitAsync(CancellationToken.None);
 
         exitCode.Should().Be(23);
-        process.Disposed.Should().BeTrue();
         entries.Length.Should().Be(3);
         entries[0].Category.Should().Be("Host.Process");
         entries[0].Level.Should().Be(LogLevel.Information);
@@ -62,7 +61,6 @@ public class HostProcessEventStreamTests
 
         process.StandardInputDisposed.Should().BeTrue();
         process.KillTreeCalled.Should().BeTrue();
-        process.Disposed.Should().BeTrue();
     }
 
     [Fact]
@@ -79,6 +77,25 @@ public class HostProcessEventStreamTests
 
         process.StandardInputDisposed.Should().BeTrue();
         process.KillTreeCalled.Should().BeTrue();
+        process.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task RequestShutdownAsync_AfterHostExited_KeepsProcessUntilDisposed()
+    {
+        var process = new CompletedHostProcess(stdout: string.Empty, stderr: string.Empty, exitCode: 0);
+        var stream = new HostProcessEventStream(
+            process,
+            new LineHostProcessOutputParser(),
+            CreateLaunchInfo(),
+            TimeSpan.FromMilliseconds(1));
+        await ReadAllAsync(stream);
+        await stream.WaitForExitAsync(CancellationToken.None);
+
+        await stream.RequestShutdownAsync(CancellationToken.None);
+
+        process.Disposed.Should().BeFalse();
+        await stream.DisposeAsync();
         process.Disposed.Should().BeTrue();
     }
 
@@ -167,7 +184,7 @@ public class HostProcessEventStreamTests
 
         public TextWriter StandardInput { get; } = new StringWriter();
 
-        public bool HasExited => true;
+        public bool HasExited => Disposed ? throw new InvalidOperationException("No process is associated with this object.") : true;
 
         public int ExitCode { get; } = exitCode;
 

@@ -1,9 +1,9 @@
 # Azure Functions CLI – Java workload
 
 This workload extends the Azure Functions CLI (`func`) with Java project
-support: `func init --stack java` scaffolding (a Maven project), language
-detection for existing projects, and a `func run` flow that builds the
-project with Maven before launching the host.
+support: `func init --stack java` scaffolding (a Maven project), `func new`
+trigger templates, language detection for existing projects, and a `func run`
+flow that builds the project with Maven before launching the host.
 
 ## Install
 
@@ -23,8 +23,11 @@ acquired automatically the first time you run `func run`.
 
 ## Bundled templates
 
-The workload includes TemplateEngine templates for a Maven project, an HTTP
-trigger, and a timer trigger. The project name is normalized for the Maven
+The workload includes TemplateEngine templates for a Maven project
+(`func-java`) and these triggers: `blobtrigger`, `cosmosdbtrigger`,
+`eventgridblobtrigger`, `eventgridtrigger`, `eventhubtrigger`, `httptrigger`,
+`queuetrigger`, `servicebusqueuetrigger`, `servicebustopictrigger`, and
+`timertrigger`. The project name is normalized for the Maven
 artifact and Functions app; `--package-name` sets the Java package and Maven
 group ID (default `com.function`). Trigger templates accept the same package
 option, so use the project's package when adding functions. Package names are
@@ -37,8 +40,17 @@ name. The starter function is named
 The project template supports omitting the sample HTTP function or extension
 bundle and selecting the bundle channel. HTTP items default to function-key
 authorization and also support anonymous and admin authorization. Generated
-projects use Azurite for local storage. These templates do not yet back
-`func init` or `func new`.
+projects use Azurite for local storage.
+
+`func init` creates the project, and `func new` adds a function; its first
+argument is the item template's short name:
+
+```shell
+func init --output MyApp --stack java
+cd MyApp
+func new httptrigger --name Hello
+func new timertrigger --name Tick
+```
 
 ## Build and deploy
 
@@ -52,7 +64,7 @@ ZIP layout, and the staging directory contains local settings.
 ## Template testing
 
 The template tests run with `dotnet test`. To also package a generated
-project with both trigger types, run the explicit Java integration test:
+project with every trigger template, run the explicit Java integration test:
 
 ```bash
 dotnet test test/Workloads/Templates/Java.Tests -- --explicit only --filter-trait Category=Java
