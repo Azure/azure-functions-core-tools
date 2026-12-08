@@ -66,7 +66,7 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
 
     public async Task RequestShutdownAsync(CancellationToken cancellationToken)
     {
-        if (!_exitTask.IsCompleted && Interlocked.Exchange(ref _shutdownRequested, 1) == 0 && !_process.HasExited)
+        if (Interlocked.Exchange(ref _shutdownRequested, 1) == 0 && !_process.HasExited)
         {
             try
             {
@@ -116,7 +116,7 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
             }
         }
 
-        // Always await _exitTask to ensure stdout/stderr drain and resources (process + interceptor) are released.
+        // Always await _exitTask so stdout/stderr drain before the process and interceptor are released.
         try
         {
             await _exitTask;
@@ -124,6 +124,13 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
         catch
         {
             // _exitTask may fault after KillTree; we only need it to finish, not succeed.
+        }
+
+        // Disposed only here so shutdown never observes a disposed process.
+        await _process.DisposeAsync();
+        if (_outputInterceptor is not null)
+        {
+            await _outputInterceptor.DisposeAsync();
         }
     }
 
@@ -198,14 +205,6 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
         {
             _channel.Writer.TryComplete(ex);
             throw;
-        }
-        finally
-        {
-            await _process.DisposeAsync();
-            if (_outputInterceptor is not null)
-            {
-                await _outputInterceptor.DisposeAsync();
-            }
         }
     }
 
