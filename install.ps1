@@ -22,6 +22,9 @@
 .PARAMETER Prerelease
     Include pre-release versions when resolving latest.
 
+.PARAMETER Staging
+    Download from the staging CDN instead of production.
+
 .PARAMETER Force
     Overwrite an existing installation.
 
@@ -41,6 +44,7 @@ param(
     [string] $InstallPath = "",
     [string] $Version = "",
     [switch] $Prerelease,
+    [switch] $Staging,
     [switch] $Force,
     [switch] $SkipPath,
     [switch] $KeepArchive,
@@ -55,7 +59,7 @@ $Script:UserAgent = 'func-cli-install.ps1/1.0'
 $Script:ArchiveDownloadTimeoutSec = 600
 $Script:HeadRequestTimeoutSec = 60
 $Script:DefaultInstallDir = Join-Path $HOME '.azure-functions'
-$Script:DownloadBaseUrl = 'https://cdn.functions.azure.com'
+$Script:DownloadBaseUrl = if ($Staging) { 'https://cdn-staging.functions.azure.com' } else { 'https://cdn.functions.azure.com' }
 $Script:VersionManifestUrl = "$Script:DownloadBaseUrl/public/cli/v5/version.json"
 $Script:InstallationMetadataFile = 'func.installation.json'
 $Script:InstallationMetadataJson = '{"schemaVersion":1,"updatePolicy":"in-place"}'
@@ -160,6 +164,7 @@ PARAMETERS:
     -InstallPath <string>       Directory to install the CLI (default: `$HOME\.azure-functions)
     -Version <string>           Specific version to install (default: latest 5.x stable)
     -Prerelease                 Include pre-release versions when resolving latest
+    -Staging                    Download from the staging CDN instead of production
     -Force                      Overwrite an existing installation
     -SkipPath                   Do not update PATH or shell profile
     -KeepArchive                Keep the downloaded archive after install
