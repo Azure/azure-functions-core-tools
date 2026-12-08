@@ -14,8 +14,21 @@ const os = require('os');
 
 // util.styleText is built in on every supported Node version, so error output
 // doesn't depend on an ESM-only color package that require() can't load as CJS.
+// styleText only honors `stream` and NO_COLOR/FORCE_COLOR from Node 22.8.0, so
+// decide on color here to get the same behavior across the whole engines range.
+function stderrHasColors() {
+    const stream = process.stderr;
+    if (stream.isTTY && typeof stream.hasColors === 'function') {
+        // Honors NO_COLOR, NODE_DISABLE_COLORS, FORCE_COLOR and TERM.
+        return stream.hasColors();
+    }
+    const force = process.env.FORCE_COLOR;
+    return force !== undefined && force !== '0' && force !== 'false';
+}
+
 function logError(message) {
-    console.error(styleText('red', String(message), { stream: process.stderr }));
+    const text = String(message);
+    console.error(stderrHasColors() ? styleText('red', text, { validateStream: false }) : text);
 }
 
 function getPath() {
