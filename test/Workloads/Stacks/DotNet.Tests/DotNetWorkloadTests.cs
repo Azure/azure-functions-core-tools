@@ -3,7 +3,7 @@
 
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.IO;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;

@@ -25,7 +25,9 @@ internal static class TarFileExtensions
         /// a file exists and <paramref name="overwriteFiles"/> is <see langword="false"/>.
         /// </exception>
         /// <exception cref="InvalidDataException">The file is not a valid TAR or gzip archive.</exception>
-        /// <exception cref="NotSupportedException">The archive contains device or FIFO entries and the destination is not physical.</exception>
+        /// <exception cref="NotSupportedException">
+        /// The archive contains device or FIFO entries and the destination is not physical.
+        /// </exception>
         internal static void ExtractToDirectory(IFile file, IDirectory directory, bool overwriteFiles = false)
         {
             ArgumentNullException.ThrowIfNull(file);
@@ -90,7 +92,8 @@ internal static class TarFileExtensions
                 case TarEntryType.GlobalExtendedAttributes:
                     break;
                 default:
-                    throw new NotSupportedException($"TAR entry '{entry.Name}' has unsupported type '{entry.EntryType}'.");
+                    throw new NotSupportedException(
+                        $"TAR entry '{entry.Name}' has unsupported type '{entry.EntryType}'.");
             }
         }
 
@@ -114,7 +117,8 @@ internal static class TarFileExtensions
             if (remaining.Count == pending.Count)
             {
                 SymbolicLink link = remaining[0];
-                throw new IOException($"Symbolic link '{link.Name}' target '{link.Target}' does not exist or forms a cycle.");
+                throw new IOException(
+                    $"Symbolic link '{link.Name}' target '{link.Target}' does not exist or forms a cycle.");
             }
 
             pending = remaining;

@@ -3,7 +3,7 @@
 
 using System.Text;
 
-namespace Azure.Functions.Cli.TestHelpers.Common.IO;
+namespace Azure.Functions.Cli.Tests.IO;
 
 /// <summary>
 /// Contents used to seed a file in an <see cref="InMemoryFileSystem"/>.

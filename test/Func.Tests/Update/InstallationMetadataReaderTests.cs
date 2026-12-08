@@ -3,7 +3,7 @@
 
 using System.Text;
 using Azure.Functions.Cli.Common;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Update;
 using Microsoft.Extensions.Options;
 using NSubstitute;

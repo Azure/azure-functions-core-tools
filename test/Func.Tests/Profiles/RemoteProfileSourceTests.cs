@@ -7,7 +7,7 @@ using System.Text;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -113,7 +113,8 @@ public class RemoteProfileSourceTests
         string cacheDir = Path.Combine(configPaths.Home, "profiles");
         fileSystem.AddFile(Path.Combine(cacheDir, "registry.json"), _validRegistry);
         fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.sha256"), checksum);
-        fileSystem.AddFile(Path.Combine(cacheDir, "registry.json.meta"), DateTimeOffset.UtcNow.AddHours(-2).ToString("O"));
+        fileSystem.AddFile(
+            Path.Combine(cacheDir, "registry.json.meta"), DateTimeOffset.UtcNow.AddHours(-2).ToString("O"));
 
         var handler = new FakeHttpMessageHandler(null!, null!, shouldFail: true);
         var httpClient = CreateHttpClient(handler);

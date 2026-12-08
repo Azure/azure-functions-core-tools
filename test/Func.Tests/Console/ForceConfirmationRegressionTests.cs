@@ -58,7 +58,9 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
         bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
 
         await AssertForceConfirmationAsync(
-            service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
+            service => new InitCommand(
+                service, Substitute.For<IWorkloadHintRenderer>(),
+                new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings),
                 Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
                 new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([stack]),
                 TemplateFixtures.CreateTemplaterFactory(home), [stack], new CliIO.SystemFileSystem()),

@@ -8,7 +8,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Update;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -51,7 +51,8 @@ public sealed class CliUpdaterTests
 
         // Assert: the extracted binary replaced the existing installation.
         fileSystem.GetFile(_fakeProcessPath).Exists.Should().BeTrue();
-        (await fileSystem.GetFile(_fakeProcessPath).ReadAllTextAsync(CancellationToken.None)).Should().Be("updated binary");
+        (await fileSystem.GetFile(_fakeProcessPath).ReadAllTextAsync(CancellationToken.None))
+            .Should().Be("updated binary");
         fileSystem.GetFile(_fakeBackupPath).Exists.Should().BeFalse();
 
         await processRunner.Received(2).RunAsync(
@@ -81,7 +82,8 @@ public sealed class CliUpdaterTests
         updateLockProvider.Received(1).Acquire(resolvedInstallDir);
         fileSystem.GetFile(resolvedProcessPath).Exists.Should().BeTrue();
         fileSystem.GetFile(linkedProcessPath).Exists.Should().BeFalse();
-        (await fileSystem.GetFile(resolvedProcessPath).ReadAllTextAsync(CancellationToken.None)).Should().Be("updated binary");
+        (await fileSystem.GetFile(resolvedProcessPath).ReadAllTextAsync(CancellationToken.None))
+            .Should().Be("updated binary");
         await processRunner.Received(2).RunAsync(
             Arg.Is<ProcessRunRequest>(request => request.FileName == resolvedProcessPath && request.WorkingDirectory == resolvedInstallDir),
             CancellationToken.None);
@@ -99,7 +101,8 @@ public sealed class CliUpdaterTests
 
         await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None);
 
-        (await fileSystem.GetFile(_fakeProcessPath).ReadAllTextAsync(CancellationToken.None)).Should().Be("updated binary");
+        (await fileSystem.GetFile(_fakeProcessPath).ReadAllTextAsync(CancellationToken.None))
+            .Should().Be("updated binary");
     }
 
     [Fact]
@@ -308,7 +311,8 @@ public sealed class CliUpdaterTests
         // Act
         await updater.UpdateAsync(_stableRelease, _fakeProcessPath, progress: null, CancellationToken.None);
 
-        (await fileSystem.GetFile(_fakeProcessPath).ReadAllTextAsync(CancellationToken.None)).Should().Be("updated binary");
+        (await fileSystem.GetFile(_fakeProcessPath).ReadAllTextAsync(CancellationToken.None))
+            .Should().Be("updated binary");
     }
 
     [Fact]

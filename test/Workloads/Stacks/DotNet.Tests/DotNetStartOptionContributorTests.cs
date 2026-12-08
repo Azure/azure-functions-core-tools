@@ -12,7 +12,7 @@ public class DotNetStartOptionContributorTests
     private static (DotNetStartOptionContributor Contributor, RootCommand Root) CreateContributor()
     {
         var contributor = new DotNetStartOptionContributor(
-            DotNetWorkloadTests.Stack, new Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem());
+            DotNetWorkloadTests.Stack, new Azure.Functions.Cli.Tests.IO.InMemoryFileSystem());
         RootCommand root = [];
         contributor.GetStartOptions(new StartOptionRegistry(root));
         return (contributor, root);
@@ -22,7 +22,7 @@ public class DotNetStartOptionContributorTests
     public void Stack_IsDotNet()
     {
         new DotNetStartOptionContributor(
-            DotNetWorkloadTests.Stack, new Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem())
+            DotNetWorkloadTests.Stack, new Azure.Functions.Cli.Tests.IO.InMemoryFileSystem())
             .Stack.Descriptor.Identifier.Should().Be("dotnet");
     }
 

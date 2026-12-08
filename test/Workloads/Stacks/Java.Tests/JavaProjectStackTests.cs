@@ -3,7 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
-using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Workloads.Java.Tests;
 

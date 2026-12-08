@@ -5,7 +5,7 @@ using System.ComponentModel;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.PostActions;
 using NSubstitute;
-using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
 

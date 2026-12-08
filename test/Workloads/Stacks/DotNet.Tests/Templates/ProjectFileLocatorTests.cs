@@ -3,7 +3,7 @@
 
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
 using Azure.Functions.Cli.IO;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests.Templates;
 

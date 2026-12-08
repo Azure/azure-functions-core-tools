@@ -50,7 +50,8 @@ internal sealed class WorkloadTemplateSource(IWorkloadProvider workloadProvider,
     private DateTime GetLastChangeTime(RuntimeWorkloadInfo workload, IDirectory templateRoot)
     {
         DateTime lastChange = templateRoot.LastWriteTimeUtc;
-        IFile metadata = _fileSystem.GetDirectory(workload.InstallDirectory).GetFile(WorkloadMetadataReader.MetadataFileName);
+        IFile metadata = _fileSystem.GetDirectory(workload.InstallDirectory)
+            .GetFile(WorkloadMetadataReader.MetadataFileName);
         if (metadata.Exists && metadata.LastWriteTimeUtc > lastChange)
         {
             lastChange = metadata.LastWriteTimeUtc;

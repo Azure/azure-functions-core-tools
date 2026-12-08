@@ -16,7 +16,8 @@ internal static class ZipFileExtensions
         /// </summary>
         /// <remarks>
         /// Physical destinations use <see cref="ZipFile.ExtractToDirectory(Stream, string, bool)"/>; other file systems
-        /// extract entry by entry with the same rules, including rejecting entries outside <paramref name="directory"/>.
+        /// extract entry by entry with the same rules, including rejecting entries outside
+        /// <paramref name="directory"/>.
         /// </remarks>
         /// <param name="file">The ZIP file to read.</param>
         /// <param name="directory">The extraction directory.</param>

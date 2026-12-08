@@ -62,7 +62,8 @@ public sealed class FileSystemExtensionsTests : IDisposable
     [Theory]
     [InlineData(true, FileMode.Open, FileAccess.Read, FileShare.Read)]
     [InlineData(false, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None)]
-    public void OpenReadAndOpenWrite_ForwardStandardOptions(bool read, FileMode expectedMode, FileAccess expectedAccess, FileShare expectedShare)
+    public void OpenReadAndOpenWrite_ForwardStandardOptions(
+        bool read, FileMode expectedMode, FileAccess expectedAccess, FileShare expectedShare)
     {
         IFile file = Substitute.For<IFile>();
         using MemoryStream expected = new();
@@ -82,7 +83,8 @@ public sealed class FileSystemExtensionsTests : IDisposable
 
         ((Action)(() => file.Open(FileMode.Open))).Should().Throw<ArgumentNullException>();
         ((Action)(() => file.Open(FileMode.Open, FileAccess.Read))).Should().Throw<ArgumentNullException>();
-        ((Action)(() => file.Open(FileMode.Open, FileAccess.Read, FileShare.Read))).Should().Throw<ArgumentNullException>();
+        ((Action)(() => file.Open(FileMode.Open, FileAccess.Read, FileShare.Read)))
+            .Should().Throw<ArgumentNullException>();
         ((Action)(() => file.OpenRead())).Should().Throw<ArgumentNullException>();
         ((Action)(() => file.OpenWrite())).Should().Throw<ArgumentNullException>();
     }
@@ -158,8 +160,9 @@ public sealed class FileSystemExtensionsTests : IDisposable
 
         sha256.Should().Equal(SHA256.HashData(bytes));
         sha512.Should().Equal(SHA512.HashData(bytes));
+        IFile missingFile = _fileSystem.GetFile(Path.Combine(_root.FullName, "missing.txt"));
         await Assert.ThrowsAsync<FileNotFoundException>(
-            () => _fileSystem.GetFile(Path.Combine(_root.FullName, "missing.txt")).GetHashAsync(TestContext.Current.CancellationToken));
+            () => missingFile.GetHashAsync(TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -268,7 +271,8 @@ public sealed class FileSystemExtensionsTests : IDisposable
 
         File.WriteAllText(leaf.GetFile("marker.txt").FullName, "leaf");
         leaf.FindFileUpward("marker.txt")!.FullName.Should().Be(leaf.GetFile("marker.txt").FullName);
-        ((Func<IFile?>)(() => leaf.FindFileUpward(root.GetFile("marker.txt").FullName))).Should().Throw<ArgumentException>();
+        ((Func<IFile?>)(() => leaf.FindFileUpward(root.GetFile("marker.txt").FullName)))
+            .Should().Throw<ArgumentException>();
         ((Func<IFile?>)(() => leaf.FindFileUpward(" "))).Should().Throw<ArgumentException>();
     }
 

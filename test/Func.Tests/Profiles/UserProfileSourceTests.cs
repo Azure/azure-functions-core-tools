@@ -4,7 +4,7 @@
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.IO;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 
 namespace Azure.Functions.Cli.Tests.Profiles;
 

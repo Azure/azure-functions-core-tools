@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Azure.Functions.Cli.Tests</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

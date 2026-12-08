@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.IO;
-using IO = Azure.Functions.Cli.IO;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using NuGet.Packaging;
@@ -14,12 +13,12 @@ namespace Azure.Functions.Cli.Templates.Packages;
 /// Installs remote FuncTemplate packages through the shared catalog while the engine owns registration.
 /// </summary>
 internal sealed class FuncTemplateNugetInstaller(
-    IInstallerFactory factory, TemplateCatalog catalog, TemplatePackageVerifier verifier, IO.IFileSystem fileSystem, string installPath)
+    IInstallerFactory factory, TemplateCatalog catalog, TemplatePackageVerifier verifier, IFileSystem fileSystem, string installPath)
     : IInstaller, ISerializableInstaller
 {
     private readonly TemplateCatalog _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     private readonly TemplatePackageVerifier _verifier = verifier ?? throw new ArgumentNullException(nameof(verifier));
-    private readonly IO.IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly string _installPath = !string.IsNullOrWhiteSpace(installPath)
         ? installPath : throw new ArgumentException("Supply the managed packages directory.", nameof(installPath));
 

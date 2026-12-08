@@ -9,7 +9,8 @@ internal sealed partial class SystemFileSystem
 {
     private sealed class SystemFile(SystemFileSystem fileSystem, string fullPath) : IFile
     {
-        private readonly SystemFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+        private readonly SystemFileSystem _fileSystem = fileSystem
+            ?? throw new ArgumentNullException(nameof(fileSystem));
 
         /// <inheritdoc />
         public IFileSystem FileSystem => _fileSystem;
@@ -66,15 +67,24 @@ internal sealed partial class SystemFileSystem
         }
 
         /// <inheritdoc />
-        public Task<string> ReadAllTextAsync(CancellationToken cancellationToken) =>
+        public Task<string> ReadAllTextAsync(CancellationToken cancellationToken = default) =>
             File.ReadAllTextAsync(FullName, cancellationToken);
+
+        /// <inheritdoc />
+        public Task WriteAllTextAsync(string contents) =>
+            WriteAllTextAsync(contents, overwrite: true, CancellationToken.None);
 
         /// <inheritdoc />
         public Task WriteAllTextAsync(string contents, CancellationToken cancellationToken) =>
             WriteAllTextAsync(contents, overwrite: true, cancellationToken);
 
         /// <inheritdoc />
-        public async Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken)
+        public Task WriteAllTextAsync(string contents, bool overwrite) =>
+            WriteAllTextAsync(contents, overwrite, CancellationToken.None);
+
+        /// <inheritdoc />
+        public async Task WriteAllTextAsync(
+            string contents, bool overwrite, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(contents);
 

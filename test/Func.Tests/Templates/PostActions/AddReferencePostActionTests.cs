@@ -5,7 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;

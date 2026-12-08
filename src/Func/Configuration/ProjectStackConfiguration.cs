@@ -101,7 +101,8 @@ internal sealed class ProjectStackConfiguration(
     {
         try
         {
-            await _fileSystem.GetFile(path).EnsureDirectory().WriteAllTextAsync(root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
+            await _fileSystem.GetFile(path).EnsureDirectory().WriteAllTextAsync(
+                root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

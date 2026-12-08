@@ -4,13 +4,14 @@
 using System.Runtime.Versioning;
 using Azure.Functions.Cli.IO;
 
-namespace Azure.Functions.Cli.TestHelpers.Common.IO;
+namespace Azure.Functions.Cli.Tests.IO;
 
 public sealed partial class InMemoryFileSystem
 {
     private sealed class InMemoryDirectory(InMemoryFileSystem fileSystem, string fullPath) : IDirectory
     {
-        private readonly InMemoryFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+        private readonly InMemoryFileSystem _fileSystem = fileSystem
+            ?? throw new ArgumentNullException(nameof(fileSystem));
 
         public IFileSystem FileSystem => _fileSystem;
 
@@ -96,12 +97,17 @@ public sealed partial class InMemoryFileSystem
             }
         }
 
-        public IEnumerable<IFile> EnumerateFiles(string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly) =>
-            _fileSystem._inner.Directory.EnumerateFiles(FullName, searchPattern, searchOption).Select(_fileSystem.GetFile);
+        public IEnumerable<IFile> EnumerateFiles(
+            string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly) =>
+            _fileSystem._inner.Directory
+                .EnumerateFiles(FullName, searchPattern, searchOption)
+                .Select(_fileSystem.GetFile);
 
         public IEnumerable<IDirectory> EnumerateDirectories(
             string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly) =>
-            _fileSystem._inner.Directory.EnumerateDirectories(FullName, searchPattern, searchOption).Select(_fileSystem.GetDirectory);
+            _fileSystem._inner.Directory
+                .EnumerateDirectories(FullName, searchPattern, searchOption)
+                .Select(_fileSystem.GetDirectory);
 
         private void ThrowIfMissing()
         {

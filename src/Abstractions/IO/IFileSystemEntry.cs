@@ -43,7 +43,9 @@ public interface IFileSystemEntry
     /// <see cref="FileAttributes.Hidden"/> can be set.
     /// </remarks>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    /// <exception cref="DirectoryNotFoundException">The directory, or a file's parent directory, does not exist.</exception>
+    /// <exception cref="DirectoryNotFoundException">
+    /// The directory, or a file's parent directory, does not exist.
+    /// </exception>
     public FileAttributes Attributes { get; set; }
 
     /// <summary>
@@ -51,7 +53,9 @@ public interface IFileSystemEntry
     /// </summary>
     /// <exception cref="PlatformNotSupportedException">The current platform is Windows.</exception>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    /// <exception cref="DirectoryNotFoundException">The directory, or a file's parent directory, does not exist.</exception>
+    /// <exception cref="DirectoryNotFoundException">
+    /// The directory, or a file's parent directory, does not exist.
+    /// </exception>
     [UnsupportedOSPlatform("windows")]
     public UnixFileMode UnixFileMode { get; set; }
 }

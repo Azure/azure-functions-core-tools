@@ -37,7 +37,9 @@ public interface IFile : IFileSystemEntry
     /// <param name="options">The mode, access, sharing, buffering, and other options for the stream.</param>
     /// <returns>A stream over the file.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
-    /// <exception cref="FileNotFoundException">The options require an existing file and the file does not exist.</exception>
+    /// <exception cref="FileNotFoundException">
+    /// The options require an existing file and the file does not exist.
+    /// </exception>
     /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
     /// <exception cref="IOException">The options require a new file and the file exists.</exception>
     /// <exception cref="ArgumentException">The options specify incompatible mode and access values.</exception>
@@ -50,7 +52,19 @@ public interface IFile : IFileSystemEntry
     /// <returns>The file contents.</returns>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
     /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
-    public Task<string> ReadAllTextAsync(CancellationToken cancellationToken);
+    public Task<string> ReadAllTextAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically writes <paramref name="contents"/> to the file, replacing any existing content.
+    /// </summary>
+    /// <remarks>
+    /// Readers see either the previous or the new content, never a partial write. The file is replaced rather than
+    /// updated in place, so links to the original file are broken and Windows ACLs are not preserved.
+    /// </remarks>
+    /// <param name="contents">The text to write.</param>
+    /// <returns>A task that completes when the file is written.</returns>
+    /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
+    public Task WriteAllTextAsync(string contents);
 
     /// <summary>
     /// Atomically writes <paramref name="contents"/> to the file, replacing any existing content.
@@ -71,13 +85,26 @@ public interface IFile : IFileSystemEntry
     /// </summary>
     /// <param name="contents">The text to write.</param>
     /// <param name="overwrite">Whether to replace an existing file.</param>
+    /// <returns>A task that completes when the file is written.</returns>
+    /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
+    /// <exception cref="IOException">
+    /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
+    /// </exception>
+    public Task WriteAllTextAsync(string contents, bool overwrite);
+
+    /// <summary>
+    /// Atomically writes <paramref name="contents"/> to the file, replacing an existing file only when
+    /// <paramref name="overwrite"/> is <see langword="true"/>.
+    /// </summary>
+    /// <param name="contents">The text to write.</param>
+    /// <param name="overwrite">Whether to replace an existing file.</param>
     /// <param name="cancellationToken">A token to observe while writing.</param>
     /// <returns>A task that completes when the file is written.</returns>
     /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
     /// <exception cref="IOException">
     /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
     /// </exception>
-    public Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken);
+    public Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Copies the file to <paramref name="destinationPath"/>.
@@ -86,7 +113,9 @@ public interface IFile : IFileSystemEntry
     /// <param name="overwrite">Whether to replace an existing file at <paramref name="destinationPath"/>.</param>
     /// <returns>The copied file.</returns>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    /// <exception cref="IOException">The destination exists and <paramref name="overwrite"/> is <see langword="false"/>.</exception>
+    /// <exception cref="IOException">
+    /// The destination exists and <paramref name="overwrite"/> is <see langword="false"/>.
+    /// </exception>
     public IFile CopyTo(string destinationPath, bool overwrite = false);
 
     /// <summary>
@@ -96,7 +125,9 @@ public interface IFile : IFileSystemEntry
     /// <param name="overwrite">Whether to replace an existing file at <paramref name="destinationPath"/>.</param>
     /// <returns>The file at its new path.</returns>
     /// <exception cref="FileNotFoundException">The file does not exist.</exception>
-    /// <exception cref="IOException">The destination exists and <paramref name="overwrite"/> is <see langword="false"/>.</exception>
+    /// <exception cref="IOException">
+    /// The destination exists and <paramref name="overwrite"/> is <see langword="false"/>.
+    /// </exception>
     public IFile MoveTo(string destinationPath, bool overwrite = false);
 
     /// <summary>

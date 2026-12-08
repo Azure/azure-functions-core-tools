@@ -180,7 +180,8 @@ public sealed class SystemFileSystemTests : IDisposable
         File.WriteAllText(file.FullName, "a much longer original value");
         if (!OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(file.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            File.SetUnixFileMode(
+                file.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
 
         await file.WriteAllTextAsync("new", TestContext.Current.CancellationToken);
@@ -189,7 +190,8 @@ public sealed class SystemFileSystemTests : IDisposable
         Directory.GetFiles(_root.FullName).Should().Equal(file.FullName);
         if (!OperatingSystem.IsWindows())
         {
-            File.GetUnixFileMode(file.FullName).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            File.GetUnixFileMode(file.FullName).Should().Be(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
     }
 
@@ -212,7 +214,8 @@ public sealed class SystemFileSystemTests : IDisposable
     {
         IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "missing", "a.txt"));
 
-        await Assert.ThrowsAsync<DirectoryNotFoundException>(() => file.WriteAllTextAsync("new", TestContext.Current.CancellationToken));
+        await Assert.ThrowsAsync<DirectoryNotFoundException>(
+            () => file.WriteAllTextAsync("new", TestContext.Current.CancellationToken));
 
         file.Directory!.Exists.Should().BeFalse();
     }
@@ -252,7 +255,8 @@ public sealed class SystemFileSystemTests : IDisposable
 
         File.ReadAllText(file.FullName).Should().Be("hi!");
         ((Action)(() => file.Open(FileMode.CreateNew, FileAccess.Write).Dispose())).Should().Throw<IOException>();
-        ((Action)(() => _fileSystem.GetFile(Path.Combine(_root.FullName, "missing.txt")).Open(FileMode.Open, FileAccess.Read)))
+        ((Action)(() => _fileSystem.GetFile(Path.Combine(_root.FullName, "missing.txt"))
+            .Open(FileMode.Open, FileAccess.Read)))
             .Should().Throw<FileNotFoundException>();
     }
 
@@ -355,7 +359,8 @@ public sealed class SystemFileSystemTests : IDisposable
         IDirectory missingDirectory = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "missing"));
         ((Func<FileAttributes>)(() => missingFile.Attributes)).Should().Throw<FileNotFoundException>();
         ((Func<FileAttributes>)(() => missingDirectory.Attributes)).Should().Throw<DirectoryNotFoundException>();
-        ((Action)(() => missingDirectory.Attributes = FileAttributes.Normal)).Should().Throw<DirectoryNotFoundException>();
+        ((Action)(() => missingDirectory.Attributes = FileAttributes.Normal))
+            .Should().Throw<DirectoryNotFoundException>();
     }
 
     [Fact]
@@ -382,7 +387,8 @@ public sealed class SystemFileSystemTests : IDisposable
         IDirectory missingDirectory = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "missing"));
         ((Func<UnixFileMode>)(() => missingFile.UnixFileMode)).Should().Throw<FileNotFoundException>();
         ((Func<UnixFileMode>)(() => missingDirectory.UnixFileMode)).Should().Throw<DirectoryNotFoundException>();
-        ((Action)(() => missingDirectory.UnixFileMode = UnixFileMode.UserRead)).Should().Throw<DirectoryNotFoundException>();
+        ((Action)(() => missingDirectory.UnixFileMode = UnixFileMode.UserRead))
+            .Should().Throw<DirectoryNotFoundException>();
     }
 
     [Fact]
@@ -435,7 +441,8 @@ public sealed class SystemFileSystemTests : IDisposable
     {
         IDirectory directory = _fileSystem.GetDirectory(_root.FullName);
 
-        ((Action)(() => directory.CreateTempSubDirectory($"..{Path.DirectorySeparatorChar}"))).Should().Throw<ArgumentException>();
+        ((Action)(() => directory.CreateTempSubDirectory($"..{Path.DirectorySeparatorChar}")))
+            .Should().Throw<ArgumentException>();
         directory.EnumerateDirectories().Should().BeEmpty();
     }
 
@@ -491,9 +498,13 @@ public sealed class SystemFileSystemTests : IDisposable
         }
 
         // Windows returns the on-disk casing, which can differ from TEMP's casing.
-        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        string.Equals(_fileSystem.GetFile(fileLink).ResolveFinalLinkTarget()?.FullName, targetFile, comparison).Should().BeTrue();
-        string.Equals(_fileSystem.GetDirectory(directoryLink).ResolveFinalLinkTarget()?.FullName, targetDirectory, comparison)
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        string.Equals(
+            _fileSystem.GetFile(fileLink).ResolveFinalLinkTarget()?.FullName, targetFile, comparison).Should().BeTrue();
+        string.Equals(
+                _fileSystem.GetDirectory(directoryLink).ResolveFinalLinkTarget()?.FullName, targetDirectory, comparison)
             .Should().BeTrue();
         _fileSystem.GetFile(targetFile).ResolveFinalLinkTarget().Should().BeNull();
         _fileSystem.GetDirectory(targetDirectory).ResolveFinalLinkTarget().Should().BeNull();

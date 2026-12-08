@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.IO;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 
 namespace Azure.Functions.Cli.Tests.IO;
 
@@ -23,7 +23,8 @@ public sealed class InMemoryFileSystemTests
         directory.Exists.Should().BeTrue();
         file.Exists.Should().BeTrue();
         file.Length.Should().Be(5);
-        await fileSystem.GetFile(file.FullName).WriteAllTextAsync("updated contents", TestContext.Current.CancellationToken);
+        await fileSystem.GetFile(file.FullName).WriteAllTextAsync(
+            "updated contents", TestContext.Current.CancellationToken);
         file.Length.Should().Be(16);
         (await file.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be("updated contents");
 
@@ -79,8 +80,10 @@ public sealed class InMemoryFileSystemTests
         copy.Exists.Should().BeFalse();
         moved.Exists.Should().BeFalse();
         source.Exists.Should().BeFalse();
-        (await destination.GetFile("copy.txt").ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be("contents");
-        (await destination.GetFile("moved.txt").ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be("contents");
+        (await destination.GetFile("copy.txt").ReadAllTextAsync(TestContext.Current.CancellationToken))
+            .Should().Be("contents");
+        (await destination.GetFile("moved.txt").ReadAllTextAsync(TestContext.Current.CancellationToken))
+            .Should().Be("contents");
         destination.GetFile("moved.txt").FileSystem.Should().BeSameAs(fileSystem);
     }
 
@@ -111,7 +114,8 @@ public sealed class InMemoryFileSystemTests
         IFile text = fileSystem.GetFile(Path.Combine(root, "text.txt"));
         (await text.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be("hello");
         fileSystem.GetFile(Path.Combine(root, "nested", "data.bin")).Length.Should().Be(3);
-        fileSystem.AllFiles.Should().BeEquivalentTo(Path.Combine(root, "text.txt"), Path.Combine(root, "nested", "data.bin"));
+        fileSystem.AllFiles.Should().BeEquivalentTo(
+            Path.Combine(root, "text.txt"), Path.Combine(root, "nested", "data.bin"));
         fileSystem.AllDirectories.Should().Contain([root, Path.Combine(root, "nested")]);
     }
 
@@ -127,7 +131,8 @@ public sealed class InMemoryFileSystemTests
         file.Length.Should().Be(0);
         directory.Exists.Should().BeTrue();
         fileSystem.AllFiles.Should().Equal(file.FullName);
-        fileSystem.AllDirectories.Should().Contain([file.Directory!.FullName, directory.FullName, directory.Parent!.FullName]);
+        fileSystem.AllDirectories.Should().Contain(
+            [file.Directory!.FullName, directory.FullName, directory.Parent!.FullName]);
         fileSystem.AllPaths.Should().Contain([file.FullName, directory.FullName]);
     }
 

@@ -35,7 +35,9 @@ public sealed class ProjectStackConfigurationTests : IDisposable
     [Fact]
     public async Task Read_AfterCreateReturnsPersistedStackInsteadOfCachedLocalRuntime()
     {
-        File.WriteAllText(Path.Combine(_directory.FullName, "local.settings.json"), """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"native"}}""");
+        File.WriteAllText(
+            Path.Combine(_directory.FullName, "local.settings.json"),
+            """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"native"}}""");
         _config.Read(Directory).Should().Be(new ProjectStackSettings(WorkerRuntime: "native"));
 
         await _config.CreateAsync(Directory, _stack, _stack.SupportedLanguages[0], TestContext.Current.CancellationToken);

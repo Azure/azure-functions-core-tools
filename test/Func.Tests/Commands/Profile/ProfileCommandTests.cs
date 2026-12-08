@@ -8,7 +8,7 @@ using Azure.Functions.Cli.Commands.Profile;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 

@@ -4,7 +4,7 @@
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
-using TestFileSystem = Azure.Functions.Cli.TestHelpers.Common.IO.InMemoryFileSystem;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 using Xunit;

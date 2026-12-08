@@ -13,12 +13,15 @@ public static partial class FileSystemExtensions
         /// Finds files matching a glob pattern, such as <c>**/*.json</c>, relative to this directory.
         /// </summary>
         /// <remarks>
-        /// Patterns use <c>/</c> as the separator and match case-insensitively. Leading <c>..</c> segments can match files
+        /// Patterns use <c>/</c> as the separator and match case-insensitively. Leading
+        /// <c>..</c> segments can match files
         /// outside this directory; callers that require containment must filter the results.
         /// </remarks>
         /// <param name="pattern">The glob pattern to include.</param>
         /// <returns>The matching files.</returns>
-        /// <exception cref="ArgumentException"><paramref name="pattern"/> is <see langword="null"/>, empty, or whitespace.</exception>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="pattern"/> is <see langword="null"/>, empty, or whitespace.
+        /// </exception>
         /// <exception cref="DirectoryNotFoundException">The directory does not exist.</exception>
         public IEnumerable<IFile> Glob(string pattern)
         {
@@ -27,10 +30,12 @@ public static partial class FileSystemExtensions
         }
 
         /// <summary>
-        /// Finds files matching any <paramref name="include"/> glob and no <paramref name="exclude"/> glob, relative to this directory.
+        /// Finds files matching any <paramref name="include"/> glob and no
+        /// <paramref name="exclude"/> glob, relative to this directory.
         /// </summary>
         /// <remarks>
-        /// Patterns use <c>/</c> as the separator and match case-insensitively. Leading <c>..</c> segments can match files
+        /// Patterns use <c>/</c> as the separator and match case-insensitively. Leading
+        /// <c>..</c> segments can match files
         /// outside this directory; callers that require containment must filter the results.
         /// </remarks>
         /// <param name="include">The glob patterns to include.</param>

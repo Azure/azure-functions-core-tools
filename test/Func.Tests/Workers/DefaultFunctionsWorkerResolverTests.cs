@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -330,7 +330,8 @@ public class DefaultFunctionsWorkerResolverTests
     private DefaultFunctionsWorkerContentResolver CreateContentResolver(bool includePrerelease = false)
         => new(_fileSystem, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }), NullLogger<DefaultFunctionsWorkerContentResolver>.Instance);
 
-    private ContentWorkloadInfo CreateContentWorkload(string packageId, string packageVersion, IReadOnlyList<string>? aliases = null)
+    private ContentWorkloadInfo CreateContentWorkload(
+        string packageId, string packageVersion, IReadOnlyList<string>? aliases = null)
     {
         string installDirectory = Path.Combine(Path.GetTempPath(), "workloads", packageId, packageVersion);
         string contentRoot = Path.Combine(installDirectory, "tools", "any");

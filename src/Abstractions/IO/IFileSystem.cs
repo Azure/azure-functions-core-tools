@@ -28,7 +28,9 @@ public interface IFileSystem
     /// </summary>
     /// <param name="path">An absolute path, or a path relative to the current directory.</param>
     /// <returns>The file at <paramref name="path"/>.</returns>
-    /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty, or whitespace.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="path"/> is <see langword="null"/>, empty, or whitespace.
+    /// </exception>
     public IFile GetFile(string path);
 
     /// <summary>
@@ -36,7 +38,9 @@ public interface IFileSystem
     /// </summary>
     /// <param name="path">An absolute path, or a path relative to the current directory.</param>
     /// <returns>The directory at <paramref name="path"/>.</returns>
-    /// <exception cref="ArgumentException"><paramref name="path"/> is <see langword="null"/>, empty, or whitespace.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="path"/> is <see langword="null"/>, empty, or whitespace.
+    /// </exception>
     public IDirectory GetDirectory(string path);
 
 }

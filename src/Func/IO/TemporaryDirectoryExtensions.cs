@@ -26,13 +26,16 @@ internal static class TemporaryDirectoryExtensions
         /// </summary>
         /// <param name="prefix">An optional prefix for the subdirectory name.</param>
         /// <returns>The created directory, which is deleted when disposed.</returns>
-        /// <exception cref="ArgumentException"><paramref name="prefix"/> contains characters that are not valid in a file name.</exception>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="prefix"/> contains characters that are not valid in a file name.
+        /// </exception>
         internal TempDirectory CreateTempSubDirectory(string? prefix = null)
         {
             ArgumentNullException.ThrowIfNull(directory);
             if (prefix?.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
             {
-                throw new ArgumentException("The prefix contains characters that are not valid in a file name.", nameof(prefix));
+                throw new ArgumentException(
+                    "The prefix contains characters that are not valid in a file name.", nameof(prefix));
             }
 
             directory.Create();

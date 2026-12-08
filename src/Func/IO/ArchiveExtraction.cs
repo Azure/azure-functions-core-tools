@@ -39,7 +39,9 @@ internal static class ArchiveExtraction
     /// <summary>
     /// Writes <paramref name="contents"/> to <paramref name="file"/>, creating its parent directory.
     /// </summary>
-    /// <exception cref="IOException">The file exists and <paramref name="overwrite"/> is <see langword="false"/>.</exception>
+    /// <exception cref="IOException">
+    /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
+    /// </exception>
     public static void WriteFile(IFile file, Stream contents, bool overwrite)
     {
         file.EnsureDirectory();

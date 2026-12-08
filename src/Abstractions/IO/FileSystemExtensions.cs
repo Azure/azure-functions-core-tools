@@ -35,10 +35,16 @@ public static partial class FileSystemExtensions
         /// <param name="access">The operations the returned stream allows.</param>
         /// <param name="share">The access other handles may have while this stream is open.</param>
         /// <returns>A stream over the file.</returns>
-        /// <exception cref="FileNotFoundException"><paramref name="mode"/> requires an existing file and the file does not exist.</exception>
+        /// <exception cref="FileNotFoundException">
+        /// <paramref name="mode"/> requires an existing file and the file does not exist.
+        /// </exception>
         /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
-        /// <exception cref="IOException"><paramref name="mode"/> is <see cref="FileMode.CreateNew"/> and the file exists.</exception>
-        /// <exception cref="ArgumentException"><paramref name="mode"/> and <paramref name="access"/> are incompatible.</exception>
+        /// <exception cref="IOException">
+        /// <paramref name="mode"/> is <see cref="FileMode.CreateNew"/> and the file exists.
+        /// </exception>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="mode"/> and <paramref name="access"/> are incompatible.
+        /// </exception>
         public Stream Open(FileMode mode, FileAccess access, FileShare share)
         {
             ArgumentNullException.ThrowIfNull(file);
@@ -93,7 +99,7 @@ public static partial class FileSystemExtensions
         /// </summary>
         /// <param name="cancellationToken">A token to observe while reading.</param>
         /// <returns>The file contents, or <see langword="null"/> when the file is missing.</returns>
-        public async Task<string?> ReadAllTextIfExistsAsync(CancellationToken cancellationToken)
+        public async Task<string?> ReadAllTextIfExistsAsync(CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(file);
 
@@ -119,6 +125,18 @@ public static partial class FileSystemExtensions
         /// The write is not atomic: a failure can leave a partially written file.
         /// </remarks>
         /// <param name="content">The stream to copy from its current position.</param>
+        /// <returns>A task that completes when the file is written.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
+        /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
+        public Task WriteAsync(Stream content) => file.WriteAsync(content, overwrite: true, CancellationToken.None);
+
+        /// <summary>
+        /// Writes <paramref name="content"/> to the file, creating it or replacing any existing content.
+        /// </summary>
+        /// <remarks>
+        /// The write is not atomic: a failure can leave a partially written file.
+        /// </remarks>
+        /// <param name="content">The stream to copy from its current position.</param>
         /// <param name="cancellationToken">A token to observe while writing.</param>
         /// <returns>A task that completes when the file is written.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
@@ -135,12 +153,33 @@ public static partial class FileSystemExtensions
         /// </remarks>
         /// <param name="content">The stream to copy from its current position.</param>
         /// <param name="overwrite">Whether to replace an existing file.</param>
+        /// <returns>A task that completes when the file is written.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
+        /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
+        /// <exception cref="IOException">
+        /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
+        /// </exception>
+        public Task WriteAsync(Stream content, bool overwrite) =>
+            file.WriteAsync(content, overwrite, CancellationToken.None);
+
+        /// <summary>
+        /// Creates the file, or replaces it when <paramref name="overwrite"/> is <see langword="true"/>, and writes
+        /// <paramref name="content"/> to it.
+        /// </summary>
+        /// <remarks>
+        /// The write is not atomic: a failure can leave a partially written file.
+        /// </remarks>
+        /// <param name="content">The stream to copy from its current position.</param>
+        /// <param name="overwrite">Whether to replace an existing file.</param>
         /// <param name="cancellationToken">A token to observe while writing.</param>
         /// <returns>A task that completes when the file is written.</returns>
         /// <exception cref="ArgumentNullException"><paramref name="content"/> is <see langword="null"/>.</exception>
         /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
-        /// <exception cref="IOException">The file exists and <paramref name="overwrite"/> is <see langword="false"/>.</exception>
-        public async Task WriteAsync(Stream content, bool overwrite, CancellationToken cancellationToken)
+        /// <exception cref="IOException">
+        /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
+        /// </exception>
+        public async Task WriteAsync(
+            Stream content, bool overwrite, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(file);
             ArgumentNullException.ThrowIfNull(content);
@@ -162,6 +201,14 @@ public static partial class FileSystemExtensions
         /// <summary>
         /// Computes the SHA-256 hash of the file's contents.
         /// </summary>
+        /// <returns>The hash bytes.</returns>
+        /// <exception cref="FileNotFoundException">The file does not exist.</exception>
+        /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
+        public Task<byte[]> GetHashAsync() => file.GetHashAsync(HashAlgorithmName.SHA256, CancellationToken.None);
+
+        /// <summary>
+        /// Computes the SHA-256 hash of the file's contents.
+        /// </summary>
         /// <param name="cancellationToken">A token to observe while reading.</param>
         /// <returns>The hash bytes.</returns>
         /// <exception cref="FileNotFoundException">The file does not exist.</exception>
@@ -175,10 +222,13 @@ public static partial class FileSystemExtensions
         /// <param name="algorithm">The hash algorithm to use.</param>
         /// <param name="cancellationToken">A token to observe while reading.</param>
         /// <returns>The hash bytes.</returns>
-        /// <exception cref="ArgumentException"><paramref name="algorithm"/> is not a supported hash algorithm.</exception>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="algorithm"/> is not a supported hash algorithm.
+        /// </exception>
         /// <exception cref="FileNotFoundException">The file does not exist.</exception>
         /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
-        public async Task<byte[]> GetHashAsync(HashAlgorithmName algorithm, CancellationToken cancellationToken)
+        public async Task<byte[]> GetHashAsync(
+            HashAlgorithmName algorithm, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(file);
             await using Stream stream = file.OpenRead();
@@ -192,12 +242,15 @@ public static partial class FileSystemExtensions
         /// Recursively copies the directory's contents to <paramref name="destinationPath"/>, creating it if needed.
         /// </summary>
         /// <remarks>
-        /// Contents are merged into an existing destination. The copy is not atomic: a failure can leave a partial copy.
+        /// Contents are merged into an existing destination. The copy is not atomic:
+        /// a failure can leave a partial copy.
         /// </remarks>
         /// <param name="destinationPath">The path to copy to.</param>
         /// <param name="overwrite">Whether to replace existing files in the destination.</param>
         /// <returns>The destination directory.</returns>
-        /// <exception cref="ArgumentException"><paramref name="destinationPath"/> is <see langword="null"/>, empty, or whitespace.</exception>
+        /// <exception cref="ArgumentException">
+        /// <paramref name="destinationPath"/> is <see langword="null"/>, empty, or whitespace.
+        /// </exception>
         /// <exception cref="DirectoryNotFoundException">The directory does not exist.</exception>
         /// <exception cref="IOException">
         /// The destination is this directory or inside it, or a destination file exists and
@@ -213,12 +266,15 @@ public static partial class FileSystemExtensions
         /// <summary>
         /// Determines whether the directory contains no files or subdirectories.
         /// </summary>
-        /// <returns><see langword="true"/> if the directory has no entries; otherwise <see langword="false"/>.</returns>
+        /// <returns>
+        /// <see langword="true"/> if the directory has no entries; otherwise <see langword="false"/>.
+        /// </returns>
         /// <exception cref="DirectoryNotFoundException">The directory does not exist.</exception>
         public bool IsEmpty() => !directory.EnumerateFiles().Any() && !directory.EnumerateDirectories().Any();
 
         /// <summary>
-        /// Finds the nearest existing file at <paramref name="relativePath"/>, searching this directory and then each ancestor.
+        /// Finds the nearest existing file at <paramref name="relativePath"/>, searching
+        /// this directory and then each ancestor.
         /// </summary>
         /// <param name="relativePath">The file path, relative to each searched directory.</param>
         /// <returns>The closest matching file, or <see langword="null"/> if none exists up to the root.</returns>

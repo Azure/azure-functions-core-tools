@@ -118,7 +118,8 @@ public class InitCommandTests : IAsyncLifetime
         return new(
             interaction ?? _interaction,
             _hintRenderer,
-            configuration ?? new ProjectStackConfiguration(new CliIO.SystemFileSystem(), localSettings ?? _localSettings),
+            configuration ?? new ProjectStackConfiguration(
+                new CliIO.SystemFileSystem(), localSettings ?? _localSettings),
             projectResolver ?? _projectResolver,
             _bundleReader,
             new InstalledBundleScanner(_installedBundles),
@@ -942,7 +943,8 @@ public class InitCommandTests : IAsyncLifetime
         using CliIO.TempDirectory directory = new CliIO.SystemFileSystem().CreateTempDirectory();
         string home = Path.Combine(directory.FullName, "home");
         string output = Path.Combine(directory.FullName, "App");
-        string package = TemplateFixtures.WriteInitProjectPackage(directory.FullName, targetFrameworkAlias: "allow-scripts");
+        string package = TemplateFixtures.WriteInitProjectPackage(
+            directory.FullName, targetFrameworkAlias: "allow-scripts");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         FakeProjectStack stack = new("python", [_python]);
 
@@ -1673,7 +1675,8 @@ public class InitCommandTests : IAsyncLifetime
         }
 
         // Past the startup loader, init --force doesn't read the old config and replaces it.
-        int forceExitCode = await RunInitAsync(directory.FullName, python, language: null, stack: "python", force: true);
+        int forceExitCode = await RunInitAsync(
+            directory.FullName, python, language: null, stack: "python", force: true);
 
         forceExitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
         AssertConfigJsonHasShape(directory.FullName, expectedStack: "python", expectedLanguage: null);
@@ -3209,10 +3212,12 @@ public class InitCommandTests : IAsyncLifetime
         var owner = TestWorkloads.CreateInfo("Contoso.DevKit") with { Stack = go.Descriptor };
         var catalog = new InstalledProjectStackCatalog([other, go], [owner]);
         var local = new LocalSettingsProvider(new CliIO.SystemFileSystem());
-        var resolver = new FunctionsProjectResolver([new(owner, factory)], catalog, new ProjectStackConfiguration(new CliIO.SystemFileSystem(), local));
+        var resolver = new FunctionsProjectResolver(
+            [new(owner, factory)], catalog, new ProjectStackConfiguration(new CliIO.SystemFileSystem(), local));
         var root = new RootCommand { CreateCommand([other, go], localSettings: local, projectResolver: resolver) };
 
-        int adopted = await root.Parse(["init", "--output", directory.FullName]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int adopted = await root.Parse(["init", "--output", directory.FullName]).InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         adopted.Should().Be(0);
         AssertConfigJsonHasShape(directory.FullName, "go", null);
@@ -3226,7 +3231,8 @@ public class InitCommandTests : IAsyncLifetime
         {
             CreateCommand([other, go], localSettings: new LocalSettingsProvider(new CliIO.SystemFileSystem())),
         };
-        int conflict = await subsequent.Parse(["init", "--output", directory.FullName, "--stack", "native"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int conflict = await subsequent.Parse(["init", "--output", directory.FullName, "--stack", "native"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         subsequentResolution.Should().BeOfType<ProjectResolutionResult.Resolved>().Which.Project.Should().BeSameAs(project);
         conflict.Should().Be(1);
@@ -3313,7 +3319,8 @@ public class InitCommandTests : IAsyncLifetime
             });
         var root = new RootCommand { CreateCommand([left, right], interaction) };
 
-        int result = await root.Parse(["init", "--output", directory.FullName]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int result = await root.Parse(["init", "--output", directory.FullName]).InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         result.Should().Be(0);
         stackLabels.Should().Equal("Comet (left)", "Comet (right)");
@@ -3330,7 +3337,8 @@ public class InitCommandTests : IAsyncLifetime
         var other = new TestProjectStack("GO", "Renamed", "native", new LanguageDescriptor("go", "Go"));
         var root = new RootCommand { CreateCommand([go], stacks: [go, other]) };
 
-        int result = await root.Parse(["init", "--output", directory.FullName, "--stack", "go"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+        int result = await root.Parse(["init", "--output", directory.FullName, "--stack", "go"]).InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
 
         result.Should().Be(1);
         _interaction.AllOutput.Should().Contain("Multiple installed workloads");
@@ -3449,7 +3457,8 @@ public class InitCommandTests : IAsyncLifetime
         };
         RootCommand root = [CreateCommand([stack])];
 
-        await FluentActions.Awaiting(() => root.Parse(["init", "--output", directory.FullName, "--stack", "python", "--force"])
+        await FluentActions.Awaiting(() =>
+                root.Parse(["init", "--output", directory.FullName, "--stack", "python", "--force"])
                 .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token))
             .Should().ThrowAsync<OperationCanceledException>();
 
@@ -3588,7 +3597,9 @@ public class InitCommandTests : IAsyncLifetime
         File.WriteAllText(Path.Combine(output, "host.json"), "{}");
         Dictionary<string, byte[]> before = SnapshotTree(output);
         string home = Path.Combine(directory.FullName, "home");
-        await TemplateFixtures.InstallAsync(TemplateFixtures.WriteInitProjectPackage(directory.FullName), Path.Combine(home, "templates"));
+        await TemplateFixtures.InstallAsync(
+            TemplateFixtures.WriteInitProjectPackage(directory.FullName),
+            Path.Combine(home, "templates"));
         FakeProjectStack stack = new("python", [_python]) { Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity) };
 
         int exitCode = await RunInitAsync(output, stack, "python", "python", extraArgs: [option],

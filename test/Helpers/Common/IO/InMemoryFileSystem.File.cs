@@ -4,13 +4,14 @@
 using System.Runtime.Versioning;
 using Azure.Functions.Cli.IO;
 
-namespace Azure.Functions.Cli.TestHelpers.Common.IO;
+namespace Azure.Functions.Cli.Tests.IO;
 
 public sealed partial class InMemoryFileSystem
 {
     private sealed class InMemoryFile(InMemoryFileSystem fileSystem, string fullPath) : IFile
     {
-        private readonly InMemoryFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+        private readonly InMemoryFileSystem _fileSystem = fileSystem
+            ?? throw new ArgumentNullException(nameof(fileSystem));
 
         public IFileSystem FileSystem => _fileSystem;
 
@@ -55,13 +56,20 @@ public sealed partial class InMemoryFileSystem
             return _fileSystem._inner.FileInfo.New(FullName).Open(options);
         }
 
-        public Task<string> ReadAllTextAsync(CancellationToken cancellationToken) =>
+        public Task<string> ReadAllTextAsync(CancellationToken cancellationToken = default) =>
             _fileSystem._inner.File.ReadAllTextAsync(FullName, cancellationToken);
+
+        public Task WriteAllTextAsync(string contents) =>
+            WriteAllTextAsync(contents, overwrite: true, CancellationToken.None);
 
         public Task WriteAllTextAsync(string contents, CancellationToken cancellationToken) =>
             WriteAllTextAsync(contents, overwrite: true, cancellationToken);
 
-        public async Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken)
+        public Task WriteAllTextAsync(string contents, bool overwrite) =>
+            WriteAllTextAsync(contents, overwrite, CancellationToken.None);
+
+        public async Task WriteAllTextAsync(
+            string contents, bool overwrite, CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(contents);
             string tempPath = Path.Combine(Directory!.FullName, $".{Name}.{Path.GetRandomFileName()}.tmp");

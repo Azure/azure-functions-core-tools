@@ -21,16 +21,21 @@ public interface IDirectory : IFileSystemEntry
     /// </summary>
     /// <param name="relativePath">A path to combine with this directory.</param>
     /// <returns>The file at the resolved path.</returns>
-    /// <exception cref="ArgumentException"><paramref name="relativePath"/> is <see langword="null"/>, empty, or whitespace.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="relativePath"/> is <see langword="null"/>, empty, or whitespace.
+    /// </exception>
     public IFile GetFile(string relativePath);
 
     /// <summary>
-    /// Gets the directory at <paramref name="relativePath"/> resolved from this directory. The directory does not need to exist.
+    /// Gets the directory at <paramref name="relativePath"/> resolved from this directory.
+    /// The directory does not need to exist.
     /// Parent segments can resolve outside this directory, and rooted paths are resolved independently of it.
     /// </summary>
     /// <param name="relativePath">A path to combine with this directory.</param>
     /// <returns>The directory at the resolved path.</returns>
-    /// <exception cref="ArgumentException"><paramref name="relativePath"/> is <see langword="null"/>, empty, or whitespace.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="relativePath"/> is <see langword="null"/>, empty, or whitespace.
+    /// </exception>
     public IDirectory GetDirectory(string relativePath);
 
     /// <summary>
@@ -58,15 +63,20 @@ public interface IDirectory : IFileSystemEntry
     public IDirectory? ResolveFinalLinkTarget();
 
     /// <summary>
-    /// Atomically moves the directory and its contents to <paramref name="destinationPath"/>. This instance keeps its original path.
+    /// Atomically moves the directory and its contents to <paramref name="destinationPath"/>.
+    /// This instance keeps its original path.
     /// </summary>
     /// <remarks>
     /// The move is a single rename, so it requires the destination to be on the same volume and its parent to exist.
     /// </remarks>
     /// <param name="destinationPath">The new path of the directory.</param>
     /// <returns>The directory at <paramref name="destinationPath"/>.</returns>
-    /// <exception cref="ArgumentException"><paramref name="destinationPath"/> is <see langword="null"/>, empty, or whitespace.</exception>
-    /// <exception cref="DirectoryNotFoundException">The directory or the destination's parent does not exist.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="destinationPath"/> is <see langword="null"/>, empty, or whitespace.
+    /// </exception>
+    /// <exception cref="DirectoryNotFoundException">
+    /// The directory or the destination's parent does not exist.
+    /// </exception>
     /// <exception cref="IOException">
     /// The destination already exists, is this directory or inside it, or is on a different volume.
     /// </exception>
@@ -75,8 +85,12 @@ public interface IDirectory : IFileSystemEntry
     /// <summary>
     /// Deletes the directory. Does nothing if it does not exist.
     /// </summary>
-    /// <param name="recursive">Whether to delete the directory's contents; when <see langword="false"/>, the directory must be empty.</param>
-    /// <exception cref="IOException"><paramref name="recursive"/> is <see langword="false"/> and the directory is not empty.</exception>
+    /// <param name="recursive">
+    /// Whether to delete the directory's contents; when <see langword="false"/>, the directory must be empty.
+    /// </param>
+    /// <exception cref="IOException">
+    /// <paramref name="recursive"/> is <see langword="false"/> and the directory is not empty.
+    /// </exception>
     public void Delete(bool recursive = false);
 
     /// <summary>
@@ -90,7 +104,8 @@ public interface IDirectory : IFileSystemEntry
     /// <param name="searchOption">Whether to include subdirectories.</param>
     /// <returns>The matching files.</returns>
     /// <exception cref="DirectoryNotFoundException">The directory does not exist.</exception>
-    public IEnumerable<IFile> EnumerateFiles(string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly);
+    public IEnumerable<IFile> EnumerateFiles(
+        string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly);
 
     /// <summary>
     /// Enumerates the subdirectories of the directory.

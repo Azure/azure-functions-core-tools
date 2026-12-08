@@ -5,7 +5,7 @@ using System.ComponentModel;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;

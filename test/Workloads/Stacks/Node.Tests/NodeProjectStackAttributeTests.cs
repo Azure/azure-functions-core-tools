@@ -3,7 +3,7 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Projects;
-using Azure.Functions.Cli.TestHelpers.Common.IO;
+using Azure.Functions.Cli.Tests.IO;
 
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
 

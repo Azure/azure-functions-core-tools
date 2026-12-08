@@ -7,7 +7,7 @@ using Azure.Functions.Cli.IO;
 using MockFileData = TestableIO::System.IO.Abstractions.TestingHelpers.MockFileData;
 using MockFileSystem = TestableIO::System.IO.Abstractions.TestingHelpers.MockFileSystem;
 
-namespace Azure.Functions.Cli.TestHelpers.Common.IO;
+namespace Azure.Functions.Cli.Tests.IO;
 
 /// <summary>
 /// Implements the CLI file system contracts with in-memory storage for tests.
@@ -25,7 +25,9 @@ public sealed partial class InMemoryFileSystem : IFileSystem
     /// Initializes a new instance of the <see cref="InMemoryFileSystem"/> class seeded with <paramref name="files"/>.
     /// </summary>
     /// <param name="files">Files to create, keyed by path. Parent directories are created automatically.</param>
-    /// <param name="currentDirectory">The directory relative paths resolve against; defaults to the backend's root.</param>
+    /// <param name="currentDirectory">
+    /// The directory relative paths resolve against; defaults to the backend's root.
+    /// </param>
     public InMemoryFileSystem(IDictionary<string, InMemoryFileData>? files, string? currentDirectory = null)
     {
         _inner = new(new Dictionary<string, MockFileData>(), currentDirectory ?? string.Empty);
