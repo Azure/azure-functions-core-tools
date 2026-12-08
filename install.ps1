@@ -5,7 +5,7 @@
     Downloads and installs the Azure Functions CLI for the current platform.
 
 .DESCRIPTION
-    Downloads the func CLI, extracts it to the
+    Downloads the func CLI from GitHub Releases, extracts it to the
     install dir, drops a func5 wrapper for side-by-side use with Core Tools v4,
     and updates PATH so 'func' / 'func5' are available in new terminals.
 
@@ -55,8 +55,10 @@ $Script:UserAgent = 'func-cli-install.ps1/1.0'
 $Script:ArchiveDownloadTimeoutSec = 600
 $Script:HeadRequestTimeoutSec = 60
 $Script:DefaultInstallDir = Join-Path $HOME '.azure-functions'
-$Script:DownloadBaseUrl = 'https://cdn.functions.azure.com'
-$Script:VersionManifestUrl = "$Script:DownloadBaseUrl/public/cli/v5/version.json"
+$Script:GitHubRepository = 'Azure/azure-functions-core-tools'
+$Script:ReleaseDownloadBaseUrl = "https://github.com/$Script:GitHubRepository/releases/download"
+# Newest releases first. One page covers current 5.x releases interleaved with 4.x ones.
+$Script:ReleasesApiUrl = "https://api.github.com/repos/$Script:GitHubRepository/releases?per_page=100"
 $Script:InstallationMetadataFile = 'func.installation.json'
 $Script:InstallationMetadataJson = '{"schemaVersion":1,"updatePolicy":"in-place"}'
 
@@ -154,7 +156,7 @@ if ($Help) {
 Azure Functions CLI installer
 
 DESCRIPTION:
-    Downloads and installs the func CLI for the current platform.
+    Downloads and installs the func CLI for the current platform from GitHub Releases.
 
 PARAMETERS:
     -InstallPath <string>       Directory to install the CLI (default: `$HOME\.azure-functions)
@@ -252,7 +254,7 @@ function Test-DownloadAsset {
             try { $statusCode = [int]$_.Exception.Response.StatusCode } catch { $statusCode = $null }
         }
         if ($statusCode -eq 404) {
-            Write-Message "Azure Functions CLI $Version ($Rid) is not available for download." -Level Error
+            Write-Message "Azure Functions CLI $Version ($Rid) is not available for download from $Uri." -Level Error
             Write-Message "Verify the version number, or omit -Version to install the latest 5.x release." -Level Error
             return $false
         }
@@ -261,9 +263,30 @@ function Test-DownloadAsset {
     return $true
 }
 
-function Get-VersionManifest {
-    $response = Invoke-SecureWebRequest -Uri $Script:VersionManifestUrl -TimeoutSec $Script:HeadRequestTimeoutSec
-    return $response.Content | ConvertFrom-Json
+# Returns the highest 5.x version published as a GitHub release, or $null if none
+# match. GitHub's own "latest" release can be a 4.x release, so 5.x tags are
+# filtered explicitly. Releases flagged as pre-release on GitHub are treated as
+# pre-releases even when their tag is a stable SemVer.
+function Get-LatestReleaseVersion {
+    param([switch] $IncludePrerelease)
+
+    try {
+        $response = Invoke-SecureWebRequest -Uri $Script:ReleasesApiUrl -TimeoutSec $Script:HeadRequestTimeoutSec
+    } catch {
+        Write-Message ("Could not query GitHub releases at $Script:ReleasesApiUrl ($($_.Exception.Message)). " +
+            'GitHub may be rate limiting requests; try again later or pass -Version to install a specific version.') -Level Error
+        return $null
+    }
+
+    $latest = $null
+    # foreach statement (not the pipeline) so PowerShell 5.1 enumerates the parsed JSON array.
+    foreach ($release in ($response.Content | ConvertFrom-Json)) {
+        if ($release.draft -or [string]$release.tag_name -notmatch '^v(5\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$') { continue }
+        $candidate = $Matches[1]
+        if (-not $IncludePrerelease -and ($release.prerelease -or $candidate.Contains('-'))) { continue }
+        if (-not $latest -or (Compare-SemVer $candidate $latest) -gt 0) { $latest = $candidate }
+    }
+    return $latest
 }
 
 # Compares two SemVer strings by precedence (SemVer 2.0 §11). Returns -1, 0, or 1.
@@ -334,7 +357,7 @@ Write-Verbose "Resolved platform RID: $rid"
 # --- Resolve version ---
 
 if ($Version) {
-    # Release artifacts are named with a bare SemVer (no leading 'v').
+    # Normalize to a bare SemVer; the release tag adds the leading 'v'.
     $Version = $Version -replace '^[vV]', ''
     if ($Version -notmatch '^5\.') {
         Write-Message "Only Azure Functions CLI 5.x versions are supported by this installer. Requested: $Version" -Level Error
@@ -344,23 +367,18 @@ if ($Version) {
     $label = if ($Prerelease) { 'latest 5.x pre-release' } else { 'latest 5.x stable release' }
     Write-Message "Resolving $label..."
 
-    $manifest = Get-VersionManifest
-    if ($Prerelease -and $manifest.preview -and
-        (Compare-SemVer $manifest.preview $manifest.stable) -gt 0) {
-        $Version = $manifest.preview
-    } else {
-        $Version = $manifest.stable
-    }
+    $Version = Get-LatestReleaseVersion -IncludePrerelease:$Prerelease
 
     if (-not $Version) {
-        Write-Message 'Could not resolve a 5.x version from the version manifest.' -Level Error
+        $hint = if ($Prerelease) { '' } else { ' Pass -Prerelease to include pre-release versions.' }
+        Write-Message "Could not resolve a 5.x version from GitHub releases.$hint" -Level Error
         Exit-Script 1; return
     }
 }
 
 $assetExt = if ($os -eq 'win') { 'zip' } else { 'tar.gz' }
 $assetName = "func-$rid.$assetExt"
-$downloadUrl = "$Script:DownloadBaseUrl/public/cli/v5/$Version/$assetName"
+$downloadUrl = "$Script:ReleaseDownloadBaseUrl/v$Version/$assetName"
 
 # Probe availability up front so an unavailable version fails with a clear message
 # instead of a raw download error. Skipped under -WhatIf (no network side effect).

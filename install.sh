@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# install.sh - Download and install the Azure Functions CLI for the current platform
+# install.sh - Download and install the Azure Functions CLI for the current platform from GitHub Releases
 # Usage: ./install.sh [OPTIONS]
 #        curl -sSL https://aka.ms/func-cli/install.sh | bash
 #        curl -sSL https://aka.ms/func-cli/install.sh | bash -s -- [OPTIONS]
@@ -13,8 +13,10 @@ readonly USER_AGENT="func-cli-install.sh/1.0"
 readonly ARCHIVE_DOWNLOAD_TIMEOUT_SEC=600
 readonly HEAD_REQUEST_TIMEOUT_SEC=60
 readonly DEFAULT_INSTALL_DIR="$HOME/.azure-functions"
-readonly DOWNLOAD_BASE_URL="https://cdn.functions.azure.com"
-readonly VERSION_MANIFEST_URL="${DOWNLOAD_BASE_URL}/public/cli/v5/version.json"
+readonly GITHUB_REPOSITORY="Azure/azure-functions-core-tools"
+readonly RELEASE_DOWNLOAD_BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download"
+# Newest releases first. One page covers current 5.x releases interleaved with 4.x ones.
+readonly RELEASES_API_URL="https://api.github.com/repos/${GITHUB_REPOSITORY}/releases?per_page=100"
 readonly INSTALLATION_METADATA_FILE="func.installation.json"
 readonly INSTALLATION_METADATA_JSON='{"schemaVersion":1,"updatePolicy":"in-place"}'
 readonly RED='\033[0;31m'
@@ -90,7 +92,7 @@ show_help() {
 Azure Functions CLI installer
 
 DESCRIPTION:
-    Downloads and installs the func CLI for the current platform.
+    Downloads and installs the func CLI for the current platform from GitHub Releases.
     Automatically updates your shell profile so func is on PATH in new terminals.
 
 USAGE:
@@ -269,7 +271,7 @@ validate_content_type() {
     status=$(printf "%s\n" "$headers" | awk 'toupper($1) ~ /^HTTP/ { code = $2 } END { gsub(/\r/, "", code); print code }')
 
     if [[ "$status" == "404" ]]; then
-        say_error "Azure Functions CLI ${VERSION} (${RID}) is not available for download."
+        say_error "Azure Functions CLI ${VERSION} (${RID}) is not available for download from ${url}."
         say_error "Verify the version number, or omit --version to install the latest 5.x release."
         return 1
     fi
@@ -291,11 +293,24 @@ validate_content_type() {
 
 # --- Resolve version ---
 
-# Extract a string field from a small flat JSON object without requiring jq.
-json_field() {
-    local json="$1" field="$2"
-    printf '%s' "$json" | tr -d '\n' \
-        | sed -nE "s/.*\"${field}\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/p"
+# Prints the tags of non-draft GitHub releases (stable-only unless $1 is "true")
+# from releases API JSON on stdin, without requiring jq. Keys inside escaped
+# strings (e.g. release notes) cannot match because their quotes are escaped.
+list_release_tags() {
+    local include_prerelease="$1"
+    { grep -oE '"(tag_name|draft|prerelease)"[[:space:]]*:[[:space:]]*("[^"]*"|true|false)' || true; } \
+        | awk -v include_prerelease="$include_prerelease" '
+            {
+                key = $0; sub(/^"/, "", key); sub(/".*/, "", key)
+                value = $0; sub(/^[^:]*:/, "", value); gsub(/[ \t"]/, "", value)
+                fields[key] = value; seen[key] = 1
+                if (("tag_name" in seen) && ("draft" in seen) && ("prerelease" in seen)) {
+                    if (fields["draft"] == "false" && (include_prerelease == "true" || fields["prerelease"] == "false")) {
+                        print fields["tag_name"]
+                    }
+                    split("", seen)
+                }
+            }'
 }
 
 # Returns 0 (true) if the first SemVer is strictly greater than the second by
@@ -347,7 +362,7 @@ semver_gt() {
 
 resolve_version() {
     if [[ -n "$VERSION" ]]; then
-        # Release artifacts are named with a bare SemVer (no leading 'v').
+        # Normalize to a bare SemVer; the release tag adds the leading 'v'.
         VERSION="${VERSION#v}"
         VERSION="${VERSION#V}"
         if [[ "$VERSION" != 5.* ]]; then
@@ -363,24 +378,32 @@ resolve_version() {
         say_info "Resolving latest stable 5.x release..."
     fi
 
-    local manifest_json
-    manifest_json=$(secure_curl "$VERSION_MANIFEST_URL" /dev/stdout "$HEAD_REQUEST_TIMEOUT_SEC") || {
-        say_error "Could not fetch version manifest from ${VERSION_MANIFEST_URL}"
+    local releases_json
+    releases_json=$(secure_curl "$RELEASES_API_URL" - "$HEAD_REQUEST_TIMEOUT_SEC") || {
+        say_error "Could not query GitHub releases at ${RELEASES_API_URL}. GitHub may be rate limiting requests; try again later or pass --version to install a specific version."
         exit 1
     }
 
-    local stable preview
-    stable=$(json_field "$manifest_json" "stable")
-    preview=$(json_field "$manifest_json" "preview")
+    # GitHub's own "latest" release can be a 4.x release, so filter 5.x tags explicitly.
+    # Releases flagged as pre-release on GitHub are excluded from stable resolution.
+    local tag_pattern='^v(5\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$'
+    local tag candidate latest=""
+    while IFS= read -r tag; do
+        [[ "$tag" =~ $tag_pattern ]] || continue
+        candidate="${BASH_REMATCH[1]}"
+        [[ "$PRERELEASE" != true && "$candidate" == *-* ]] && continue
+        if [[ -z "$latest" ]] || semver_gt "$candidate" "$latest"; then
+            latest="$candidate"
+        fi
+    done < <(printf '%s' "$releases_json" | list_release_tags "$PRERELEASE")
 
-    if [[ "$PRERELEASE" == true && -n "$preview" ]] && semver_gt "$preview" "$stable"; then
-        VERSION="$preview"
-    else
-        VERSION="$stable"
-    fi
-
+    VERSION="$latest"
     if [[ -z "$VERSION" ]]; then
-        say_error "Could not resolve a 5.x version from the version manifest."
+        if [[ "$PRERELEASE" == true ]]; then
+            say_error "Could not resolve a 5.x version from GitHub releases."
+        else
+            say_error "Could not resolve a 5.x version from GitHub releases. Pass --prerelease to include pre-release versions."
+        fi
         exit 1
     fi
 }
@@ -388,7 +411,7 @@ resolve_version() {
 resolve_version
 
 ASSET_NAME="func-${RID}.tar.gz"
-DOWNLOAD_URL="${DOWNLOAD_BASE_URL}/public/cli/v5/${VERSION}/${ASSET_NAME}"
+DOWNLOAD_URL="${RELEASE_DOWNLOAD_BASE_URL}/v${VERSION}/${ASSET_NAME}"
 
 say_info "Installing func CLI ${VERSION} (${RID})..."
 
