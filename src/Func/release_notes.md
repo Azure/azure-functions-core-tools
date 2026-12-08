@@ -1,25 +1,35 @@
+## 5.0.0-rc.1
+
+#### Changes
+
+- **Breaking:** `func init` creates projects from installed workload templates selected through project stacks. A positional argument now selects a template by short name; use `--output` (`-o`) to choose the destination instead of `func init my-app`. (#5942, #6126, #6135)
+- Route `func new` through the project's workload item templates and evaluate template constraints before creating files. (#5944, #6127)
+- Run template post-actions (restore, add reference, run script, chmod, and instruction display) during project initialization, with script execution consent, and show workload post-action status and output. (#5963, #5998, #6011, #6012, #6030, #6038, #6039, #6054)
+- Add `func templates install`, `uninstall`, `list [filter]`, and `update` commands for managed NuGet template packages. `list` supports `--format table` (default, also available as `default`) or `--format json`; `update` supports `--check-only` (`--dry-run`) to report available updates without changing the template hive. (#5971, #6051, #6106, #6107, #6114, #6124)
+- Replace `--json` with `--format` on `func workload list`, `func workload search`, and `func profile list`. (#6109)
+- Allow `func run` and `func start` to use `--port 0` for an OS-assigned available port and report the selected URL in plain, JSON, and dashboard output. Requires host workload 4.1055.100-rc.1 or later. (#5861)
+- Bind local runs to `127.0.0.1` by default. Support `--address` and `Host.LocalHttpAddress` for selecting another interface, with command-line options taking precedence. Preserve explicit noncanonical addresses in reported URLs. (#5861)
+- Fail `func run` with a clear error and nonzero exit code when the host stops restarting a failing language worker. (#6139)
+- Show failed functions as discovered rather than loaded, and explain storage requirements for triggers during `func run`. (#6160, #6161)
+- Use display names in the `func setup` language selection prompt and validate stack selections before adopting projects or running setup. (#5849, #5989)
+- Resolve a symlinked `func` executable when locating `func.installation.json`. (#6037)
+- Remove the `func quickstart` command and its template browsing and scaffolding functionality. (#5842, #5966)
+- Update `System.CommandLine` to 3.0.0. (#6152)
+
 ## 5.0.0-preview.7
 
 #### Changes
 
-- Show workload post-action status and output during template-based project initialization.
-- Add `func templates list [filter]` to show individual installed and workload-provided templates, with name/short-name filtering and `--format table` (default, also available as `default`) or `--format json` output. (#6106)
 - Require Python 3.10 or later for local Python projects; Python 3.9 is no longer supported.
 - Move the Azure Functions CLI runtime and build toolchain to .NET 11. Workloads must target .NET 11 to use the updated Abstractions contracts; generated .NET applications still default to `net10.0`.
 - Discover workload-provided template roots and load template host metadata. (#5902, #5903, #5910, #5952)
 - Bundle .NET project and function templates with the .NET stack workload and surface .NET build errors during `func run`. (#5936, #5938, #5954)
-- Add `func templates update` to update one or all managed template packages from their recorded NuGet feeds.
-- Add `--check-only` (`--dry-run`) to `func templates update` to report available updates without changing the template hive. (#6114)
-- Fail `func run` with a clear error and nonzero exit code when the host stops restarting a failing language worker.
 
 ## 5.0.0-preview.6
 
 #### Changes
 
-- Allow `func run` and `func start` to use `--port 0` for an OS-assigned available port and report the selected URL in plain, JSON, and dashboard output. Requires an updated host workload that reports its bound address. (#5861)
-- Bind local runs to `127.0.0.1` by default. Support `--address` and `Host.LocalHttpAddress` for selecting another interface, with command-line options taking precedence. Preserve explicit noncanonical addresses in reported URLs. (#5861)
 - Make `func --version` display the semantic version without commit metadata or line wrapping, matching the Version field in `func --verbose`. Preserve the full build identity separately in the verbose Build field. (#5840)
-- Remove the `func quickstart` command and its template browsing and scaffolding functionality. (#5842)
 
 ## 5.0.0-preview.5
 
