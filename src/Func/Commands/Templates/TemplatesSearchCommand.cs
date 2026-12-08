@@ -22,7 +22,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         Description = "Case-insensitive text to match in template names or short names.",
     };
 
-    private Option<TemplatesSearchFormat> FormatOption { get; } = new("--format") { Description = "Output mode: table or json. Default: table." };
+    private Option<TemplatesSearchFormat> FormatOption { get; } = new("--format") { Description = "Output format: default (table) or json." };
 
     public TemplatesSearchCommand(TemplateSearch search, IInteractionService interaction)
         : base("search", "Search templates in the template index.")
@@ -112,6 +112,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
     internal enum TemplatesSearchFormat
     {
         Table,
+        Default = Table,
         Json,
     }
 }

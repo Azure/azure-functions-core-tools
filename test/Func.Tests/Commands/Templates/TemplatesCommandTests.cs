@@ -811,6 +811,17 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .And.Contain(l => l.Contains("func templates install <package-id>"));
     }
 
+    [Fact]
+    public async Task Search_DefaultFormatAliasRendersTable()
+    {
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--format", "default");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

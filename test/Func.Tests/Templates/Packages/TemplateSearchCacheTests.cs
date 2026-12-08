@@ -16,7 +16,9 @@ public sealed class TemplateSearchCacheTests
         using TempDirectory home = new PhysicalFileSystem().CreateTempDirectory();
         var paths = new CliConfigurationPathsOptions(home.Path);
         Uri indexUri = new("https://cdn.test/index.json?sig=secret");
-        var expected = new TemplateSearchCacheEntry("\"v1\"", DateTimeOffset.Parse("2026-12-01T10:00:00Z"), """{"Version":"2.0"}""");
+        var resource = new Uri("https://cdn.test/redirected.json?sig=redirect-secret");
+        var expected = new TemplateSearchCacheEntry(
+            TemplateSearchCache.GetUriKey(resource), "\"v1\"", DateTimeOffset.Parse("2026-12-01T10:00:00Z"), """{"Version":"2.0"}"""u8.ToArray());
         var fileSystem = new PhysicalFileSystem();
         var writer = new TemplateSearchCache(fileSystem, paths, NullLogger<TemplateSearchCache>.Instance);
         var reader = new TemplateSearchCache(fileSystem, paths, NullLogger<TemplateSearchCache>.Instance);
@@ -43,7 +45,7 @@ public sealed class TemplateSearchCacheTests
         Uri indexUri = new("https://cdn.test/index.json");
         var cache = new TemplateSearchCache(fileSystem, paths, NullLogger<TemplateSearchCache>.Instance);
 
-        await cache.WriteAsync(indexUri, new("\"v1\"", null, """{"Version":"2.0"}"""), TestContext.Current.CancellationToken);
+        await cache.WriteAsync(indexUri, Entry(indexUri), TestContext.Current.CancellationToken);
         string contentFile = fileSystem.GetFiles(home.Path).Single(path => !path.EndsWith(".metadata.json", StringComparison.Ordinal));
         await fileSystem.WriteAllTextAsync(contentFile, "corrupt", TestContext.Current.CancellationToken);
 
@@ -58,9 +60,13 @@ public sealed class TemplateSearchCacheTests
         var cache = new TemplateSearchCache(new PhysicalFileSystem(), paths, NullLogger<TemplateSearchCache>.Instance);
         Uri indexUri = new("https://cdn.test/index.json");
 
-        await cache.WriteAsync(indexUri, new("\"v1\"", null, """{"Version":"2.0"}"""), TestContext.Current.CancellationToken);
-        await cache.WriteAsync(indexUri, new(null, null, """{"Version":"2.0","new":true}"""), TestContext.Current.CancellationToken);
+        var entry = Entry(indexUri);
+        await cache.WriteAsync(indexUri, entry, TestContext.Current.CancellationToken);
+        await cache.WriteAsync(indexUri, entry with { ETag = null }, TestContext.Current.CancellationToken);
 
         (await cache.ReadAsync(indexUri, TestContext.Current.CancellationToken)).Should().BeNull();
     }
+
+    private static TemplateSearchCacheEntry Entry(Uri indexUri) =>
+        new(TemplateSearchCache.GetUriKey(indexUri), "\"v1\"", null, """{"Version":"2.0"}"""u8.ToArray());
 }

@@ -271,14 +271,14 @@ public sealed class TemplateSearchTests
 
         results.Should().ContainSingle().Which.PackageId.Should().Be("Azure.Functions.Templates.Core");
         handler.LastRequest!.RequestUri.Should().Be(new Uri(IndexUrl));
-        cache.Entry.Should().BeEquivalentTo(new TemplateSearchCacheEntry("\"v1\"", lastModified, Index));
+        cache.Entry.Should().BeEquivalentTo(CacheEntry(lastModified: lastModified));
     }
 
     [Fact]
     public async Task SearchAsync_ReusesCacheWhenServerReturnsNotModified()
     {
         var lastModified = DateTimeOffset.Parse("2026-12-01T10:00:00Z");
-        var cache = new MemoryTemplateSearchCache { Entry = new("\"v1\"", lastModified, Index) };
+        var cache = new MemoryTemplateSearchCache { Entry = CacheEntry(lastModified: lastModified) };
         var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.NotModified));
 
         IReadOnlyList<TemplateSearchResult> results = await CreateSearch(IndexUrl, handler, cache: cache)
@@ -293,7 +293,7 @@ public sealed class TemplateSearchTests
     [Fact]
     public async Task SearchAsync_RetriesUnconditionallyWhenNotModifiedCacheIsInvalid()
     {
-        var cache = new MemoryTemplateSearchCache { Entry = new("\"v1\"", null, "not json") };
+        var cache = new MemoryTemplateSearchCache { Entry = CacheEntry(content: "not json") };
         int requests = 0;
         var handler = new StubHttpMessageHandler((request, _) =>
         {
@@ -316,7 +316,7 @@ public sealed class TemplateSearchTests
     [Fact]
     public async Task SearchAsync_InvalidFreshIndexDoesNotLeaveOlderCacheEntry()
     {
-        var cache = new MemoryTemplateSearchCache { Entry = new("\"v1\"", null, Index) };
+        var cache = new MemoryTemplateSearchCache { Entry = CacheEntry() };
         var handler = new StubHttpMessageHandler((_, _) => Json("""{"Version":"1.0.0.0","TemplatePackages":[]}""", "\"v2\""));
 
         Func<Task> act = () => CreateSearch(IndexUrl, handler, cache: cache)
@@ -326,6 +326,90 @@ public sealed class TemplateSearchTests
         cache.Invalidated.Should().BeTrue();
         cache.WriteCount.Should().Be(0);
         cache.Entry.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SearchAsync_SendsValidatorsOnlyToTheCachedRedirectTarget(bool targetChanged)
+    {
+        var previous = new Uri("https://cdn.test/v1/index.json");
+        var target = targetChanged ? new Uri("https://cdn.test/v2/index.json") : previous;
+        var cache = new MemoryTemplateSearchCache { Entry = CacheEntry(resource: previous, lastModified: DateTimeOffset.UnixEpoch) };
+        var requests = new List<HttpRequestMessage>();
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requests.Add(request);
+            if (request.RequestUri == new Uri(IndexUrl))
+            {
+                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
+                redirect.Headers.Location = new Uri(target.AbsolutePath, UriKind.Relative);
+                return redirect;
+            }
+
+            return request.Headers.IfNoneMatch.Any()
+                ? new HttpResponseMessage(HttpStatusCode.NotModified)
+                : Json(Index.Replace("Timer trigger", "New timer trigger", StringComparison.Ordinal), "\"v1\"");
+        });
+
+        var results = await CreateSearch(IndexUrl, handler, cache: cache).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.Name.Should().Be(targetChanged ? "New timer trigger" : "Timer trigger");
+        requests.Select(r => r.RequestUri).Should().Equal(new Uri(IndexUrl), target);
+        requests[0].Headers.IfNoneMatch.Should().BeEmpty();
+        requests[0].Headers.IfModifiedSince.Should().BeNull();
+        if (targetChanged)
+        {
+            requests[1].Headers.IfNoneMatch.Should().BeEmpty();
+            requests[1].Headers.IfModifiedSince.Should().BeNull();
+            cache.Entry!.ResourceKey.Should().Be(TemplateSearchCache.GetUriKey(target));
+        }
+        else
+        {
+            requests[1].Headers.IfNoneMatch.Should().ContainSingle().Which.Tag.Should().Be("\"v1\"");
+            requests[1].Headers.IfModifiedSince.Should().Be(DateTimeOffset.UnixEpoch);
+        }
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.NotModified)]
+    public async Task SearchAsync_NoStoreDiscardsCacheWithoutLosingResults(HttpStatusCode statusCode)
+    {
+        var cache = new MemoryTemplateSearchCache { Entry = CacheEntry() };
+        var handler = new StubHttpMessageHandler((_, _) =>
+        {
+            var response = statusCode == HttpStatusCode.OK ? Json(Index, "\"v2\"") : new HttpResponseMessage(statusCode);
+            response.Headers.CacheControl = new CacheControlHeaderValue { NoStore = true };
+            return response;
+        });
+
+        var results = await CreateSearch(IndexUrl, handler, cache: cache).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.Name.Should().Be("Timer trigger");
+        cache.Entry.Should().BeNull();
+        cache.WriteCount.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("iso-8859-1")]
+    [InlineData("unknown-charset")]
+    public async Task SearchAsync_PreservesUtf8IndexBytesRegardlessOfDeclaredCharset(string charset)
+    {
+        const string templateName = "D\u00e9clencheur";
+        string index = Index.Replace("Timer trigger", templateName, StringComparison.Ordinal);
+        var cache = new MemoryTemplateSearchCache();
+        var handler = new StubHttpMessageHandler((_, _) =>
+        {
+            var response = Json(index, "\"v1\"");
+            response.Content.Headers.ContentType!.CharSet = charset;
+            return response;
+        });
+
+        var results = await CreateSearch(IndexUrl, handler, cache: cache).SearchAsync(templateName, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.Name.Should().Be(templateName);
+        cache.Entry!.Content.Should().Equal(Encoding.UTF8.GetBytes(index));
     }
 
     [Theory]
@@ -493,6 +577,9 @@ public sealed class TemplateSearchTests
         response.Content.Headers.LastModified = lastModified;
         return response;
     }
+
+    private static TemplateSearchCacheEntry CacheEntry(string content = Index, Uri? resource = null, DateTimeOffset? lastModified = null) =>
+        new(TemplateSearchCache.GetUriKey(resource ?? new Uri(IndexUrl)), "\"v1\"", lastModified, Encoding.UTF8.GetBytes(content));
 
     private static TemplateSearch CreateSearch(
         string? indexUrl, HttpMessageHandler handler, TimeSpan? timeout = null, ITemplateSearchCache? cache = null)

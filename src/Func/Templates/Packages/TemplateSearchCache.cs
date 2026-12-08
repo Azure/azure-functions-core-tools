@@ -20,7 +20,7 @@ internal interface ITemplateSearchCache
     public Task InvalidateAsync(Uri indexUri, CancellationToken cancellationToken);
 }
 
-internal sealed record TemplateSearchCacheEntry(string? ETag, DateTimeOffset? LastModified, string Content);
+internal sealed record TemplateSearchCacheEntry(string ResourceKey, string? ETag, DateTimeOffset? LastModified, byte[] Content);
 
 /// <summary>
 /// Stores validated index responses under a URL-derived key and reuses them for conditional requests.
@@ -30,7 +30,7 @@ internal sealed class TemplateSearchCache(
     CliConfigurationPathsOptions configurationPaths,
     ILogger<TemplateSearchCache> logger) : ITemplateSearchCache
 {
-    private const int CacheVersion = 1;
+    private const int CacheVersion = 2;
     private const string CacheDirectoryName = "template-search";
 
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
@@ -41,24 +41,36 @@ internal sealed class TemplateSearchCache(
     {
         ArgumentNullException.ThrowIfNull(indexUri);
         cancellationToken.ThrowIfCancellationRequested();
-        string key = GetKey(indexUri);
+        string key = GetUriKey(indexUri);
 
         try
         {
             CacheMetadata? metadata = await ReadMetadataAsync(key, cancellationToken);
-            if (metadata is null || !IsValidMetadata(metadata) || metadata.ContentHash is not { } contentHash)
+            if (metadata is null
+                || metadata.ContentHash is not { } contentHash
+                || metadata.ResourceKey is not { } resourceKey
+                || !IsValidMetadata(metadata))
             {
                 return null;
             }
 
-            string? content = await _fileSystem.ReadAllTextIfExistsAsync(GetContentPath(key, contentHash), cancellationToken);
-            if (content is null || !string.Equals(GetContentHash(content), contentHash, StringComparison.Ordinal))
+            using Stream? stream = _fileSystem.OpenReadIfExists(GetContentPath(key, contentHash));
+            if (stream is null)
             {
-                _logger.LogDebug("Template search cache content is missing or corrupt.");
+                _logger.LogDebug("Template search cache content is missing.");
                 return null;
             }
 
-            return new TemplateSearchCacheEntry(metadata.ETag, metadata.LastModified, content);
+            using MemoryStream buffer = new();
+            await stream.CopyToAsync(buffer, cancellationToken);
+            byte[] content = buffer.ToArray();
+            if (!string.Equals(GetContentHash(content), contentHash, StringComparison.Ordinal))
+            {
+                _logger.LogDebug("Template search cache content is corrupt.");
+                return null;
+            }
+
+            return new TemplateSearchCacheEntry(resourceKey, metadata.ETag, metadata.LastModified, content);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -78,7 +90,7 @@ internal sealed class TemplateSearchCache(
             return;
         }
 
-        string key = GetKey(indexUri);
+        string key = GetUriKey(indexUri);
         CacheMetadata? previous = null;
         try
         {
@@ -93,8 +105,13 @@ internal sealed class TemplateSearchCache(
         {
             string contentHash = GetContentHash(entry.Content);
             string contentPath = GetContentPath(key, contentHash);
-            await _fileSystem.WriteAllTextAsync(contentPath, entry.Content, cancellationToken);
-            CacheMetadata metadata = new(CacheVersion, contentHash, entry.ETag, entry.LastModified);
+            using TempDirectory staging = _fileSystem.CreateTempDirectory(CacheDirectoryPath);
+            string stagedPath = Path.Combine(staging.Path, "index.json");
+            using MemoryStream content = new(entry.Content, writable: false);
+            await _fileSystem.SaveStreamToFileAsync(stagedPath, content, cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            _fileSystem.MoveFile(stagedPath, contentPath, overwrite: true);
+            CacheMetadata metadata = new(CacheVersion, contentHash, entry.ResourceKey, entry.ETag, entry.LastModified);
             await _fileSystem.WriteAllTextAsync(GetMetadataPath(key), JsonSerializer.Serialize(metadata), cancellationToken);
 
             if (previous is { ContentHash: not null } && IsValidHash(previous.ContentHash) && previous.ContentHash != contentHash)
@@ -112,7 +129,7 @@ internal sealed class TemplateSearchCache(
     {
         ArgumentNullException.ThrowIfNull(indexUri);
         cancellationToken.ThrowIfCancellationRequested();
-        string key = GetKey(indexUri);
+        string key = GetUriKey(indexUri);
 
         try
         {
@@ -144,25 +161,25 @@ internal sealed class TemplateSearchCache(
         return json is null ? null : JsonSerializer.Deserialize<CacheMetadata>(json);
     }
 
-    private string GetMetadataPath(string key) =>
-        Path.Combine(_configurationPaths.Home, CacheDirectoryName, $"{key}.metadata.json");
+    internal static string GetUriKey(Uri indexUri) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(indexUri.GetComponents(UriComponents.HttpRequestUrl, UriFormat.UriEscaped))));
 
-    private string GetContentPath(string key, string contentHash) =>
-        Path.Combine(_configurationPaths.Home, CacheDirectoryName, $"{key}.{contentHash}.json");
+    private string CacheDirectoryPath => Path.Combine(_configurationPaths.Home, CacheDirectoryName);
 
-    private static string GetKey(Uri indexUri) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(indexUri.AbsoluteUri)));
+    private string GetMetadataPath(string key) => Path.Combine(CacheDirectoryPath, $"{key}.metadata.json");
 
-    private static string GetContentHash(string content) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));
+    private string GetContentPath(string key, string contentHash) => Path.Combine(CacheDirectoryPath, $"{key}.{contentHash}.json");
+
+    private static string GetContentHash(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
     private static bool IsValidMetadata(CacheMetadata metadata)
         => metadata.Version == CacheVersion
             && IsValidHash(metadata.ContentHash)
+            && IsValidHash(metadata.ResourceKey)
             && (metadata.ETag is null || EntityTagHeaderValue.TryParse(metadata.ETag, out _));
 
     private static bool IsValidHash(string? hash)
         => hash is { Length: 64 } && hash.All(Uri.IsHexDigit);
 
-    private sealed record CacheMetadata(int Version, string? ContentHash, string? ETag, DateTimeOffset? LastModified);
+    private sealed record CacheMetadata(int Version, string? ContentHash, string? ResourceKey, string? ETag, DateTimeOffset? LastModified);
 }

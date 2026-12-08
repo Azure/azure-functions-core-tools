@@ -3,7 +3,6 @@
 
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using static Azure.Functions.Cli.Templates.Packages.UrlRedaction;
@@ -20,6 +19,8 @@ internal class TemplateSearch(
     ILogger<TemplateSearch> logger)
 {
     internal const string HttpClientName = "FuncTemplateSearch";
+
+    private const int MaxRedirects = 50;
 
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
     private readonly TemplateSearchOptions _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
@@ -40,45 +41,55 @@ internal class TemplateSearch(
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Uri indexUri = GetIndexUri();
         string displayUrl = indexUri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
-        IReadOnlyList<TemplateSearchResult> results = await DownloadAsync(indexUri, displayUrl, name, cancellationToken);
-        return results;
+        return await DownloadAsync(indexUri, displayUrl, name, cancellationToken);
     }
 
     private async Task<IReadOnlyList<TemplateSearchResult>> DownloadAsync(Uri indexUri, string displayUrl, string name, CancellationToken cancellationToken)
     {
-        HttpClient client = _httpClientFactory.CreateClient(HttpClientName);
+        using HttpClient client = _httpClientFactory.CreateClient(HttpClientName);
         try
         {
             TemplateSearchCacheEntry? cached = await _cache.ReadAsync(indexUri, cancellationToken);
-            using HttpResponseMessage response = await SendAsync(client, indexUri, cached, cancellationToken);
+            (HttpResponseMessage response, string resourceKey, bool sentValidators) = await SendAsync(client, indexUri, cached, cancellationToken);
+            using HttpResponseMessage responseLifetime = response;
             if (response.StatusCode != HttpStatusCode.NotModified)
             {
-                return await ReadResponseAsync(response, indexUri, displayUrl, name, cancellationToken);
+                return await ReadResponseAsync(response, indexUri, resourceKey, displayUrl, name, cancellationToken);
             }
 
-            response.Dispose();
-            if (cached is not null)
+            if (sentValidators && cached is not null)
             {
+                bool noStore = response.Headers.CacheControl?.NoStore is true;
+                if (noStore)
+                {
+                    await _cache.InvalidateAsync(indexUri, cancellationToken);
+                }
+
                 try
                 {
                     return await ParseMatchingAsync(cached.Content, name, cancellationToken);
                 }
                 catch (InvalidDataException)
                 {
-                    await _cache.InvalidateAsync(indexUri, cancellationToken);
+                    if (!noStore)
+                    {
+                        await _cache.InvalidateAsync(indexUri, cancellationToken);
+                    }
+
                     _logger.LogDebug("The cached template search index is invalid; retrying without validators.");
                 }
             }
 
-            using HttpResponseMessage retry = await SendAsync(client, indexUri, cached: null, cancellationToken);
-            return await ReadResponseAsync(retry, indexUri, displayUrl, name, cancellationToken);
+            (HttpResponseMessage retry, string retryResourceKey, _) = await SendAsync(client, indexUri, cached: null, cancellationToken);
+            using HttpResponseMessage retryLifetime = retry;
+            return await ReadResponseAsync(retry, indexUri, retryResourceKey, displayUrl, name, cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
             throw new TemplateSearchException(
                 $"Could not download the template search index from '{displayUrl}'. Check your connection and retry.", RedactException(ex));
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             throw new TemplateSearchException($"Timed out downloading the template search index from '{displayUrl}'. Retry later.", RedactException(ex));
         }
@@ -110,25 +121,75 @@ internal class TemplateSearch(
         return uri;
     }
 
-    private static async Task<HttpResponseMessage> SendAsync(
+    private static async Task<(HttpResponseMessage Response, string ResourceKey, bool SentValidators)> SendAsync(
         HttpClient client, Uri indexUri, TemplateSearchCacheEntry? cached, CancellationToken cancellationToken)
     {
-        using HttpRequestMessage request = new(HttpMethod.Get, indexUri);
-        if (cached?.ETag is { } etag)
+        // Use one timeout for all redirect hops and the final body download.
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(client.Timeout);
+        Uri target = indexUri;
+        for (int redirects = 0; ; redirects++)
         {
-            request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(etag));
+            using HttpRequestMessage request = new(HttpMethod.Get, target);
+            string resourceKey = TemplateSearchCache.GetUriKey(target);
+            if (cached?.ResourceKey == resourceKey)
+            {
+                if (cached.ETag is { } etag)
+                {
+                    request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(etag));
+                }
+
+                request.Headers.IfModifiedSince = cached.LastModified;
+            }
+
+            HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+            if (redirects < MaxRedirects && GetRedirectTarget(response, target) is { } next)
+            {
+                response.Dispose();
+                target = next;
+                continue;
+            }
+
+            bool owned = true;
+            try
+            {
+                if (response.IsSuccessStatusCode)
+                {
+                    await response.Content.LoadIntoBufferAsync(client.MaxResponseContentBufferSize, timeout.Token);
+                }
+
+                bool sentValidators = request.Headers.IfNoneMatch.Count > 0 || request.Headers.IfModifiedSince.HasValue;
+                owned = false;
+                return (response, resourceKey, sentValidators);
+            }
+            finally
+            {
+                if (owned)
+                {
+                    response.Dispose();
+                }
+            }
+        }
+    }
+
+    private static Uri? GetRedirectTarget(HttpResponseMessage response, Uri current)
+    {
+        if (response.StatusCode is not (HttpStatusCode.MultipleChoices or HttpStatusCode.MovedPermanently or HttpStatusCode.Found
+                or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
+            || response.Headers.Location is not { } location
+            || !Uri.TryCreate(current, location, out Uri? target)
+            || (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps)
+            || (current.Scheme == Uri.UriSchemeHttps && target.Scheme != Uri.UriSchemeHttps)
+            || !string.IsNullOrEmpty(target.UserInfo))
+        {
+            return null;
         }
 
-        if (cached?.LastModified is { } lastModified)
-        {
-            request.Headers.IfModifiedSince = lastModified;
-        }
-
-        return await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
+        return target;
     }
 
     private async Task<IReadOnlyList<TemplateSearchResult>> ReadResponseAsync(
-        HttpResponseMessage response, Uri indexUri, string displayUrl, string name, CancellationToken cancellationToken)
+        HttpResponseMessage response, Uri indexUri, string resourceKey, string displayUrl, string name, CancellationToken cancellationToken)
     {
         if (!response.IsSuccessStatusCode)
         {
@@ -138,17 +199,21 @@ internal class TemplateSearch(
         }
 
         await _cache.InvalidateAsync(indexUri, cancellationToken);
-        string content = await response.Content.ReadAsStringAsync(cancellationToken);
+        byte[] content = await response.Content.ReadAsByteArrayAsync(cancellationToken);
         IReadOnlyList<TemplateSearchResult> results = await ParseMatchingAsync(content, name, cancellationToken);
-        TemplateSearchCacheEntry entry = new(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified, content);
-        await _cache.WriteAsync(indexUri, entry, cancellationToken);
+        if (response.Headers.CacheControl?.NoStore is not true)
+        {
+            TemplateSearchCacheEntry entry = new(resourceKey, response.Headers.ETag?.ToString(), response.Content.Headers.LastModified, content);
+            await _cache.WriteAsync(indexUri, entry, cancellationToken);
+        }
+
         return results;
     }
 
     private async Task<IReadOnlyList<TemplateSearchResult>> ParseMatchingAsync(
-        string content, string name, CancellationToken cancellationToken)
+        byte[] content, string name, CancellationToken cancellationToken)
     {
-        using MemoryStream stream = new(Encoding.UTF8.GetBytes(content), writable: false);
+        using MemoryStream stream = new(content, writable: false);
         TemplateSearchIndex index = await TemplateSearchIndex.ReadMatchingAsync(stream, name, cancellationToken);
         if (index.SkippedEntryCount > 0)
         {

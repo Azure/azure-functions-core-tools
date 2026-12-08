@@ -14,7 +14,7 @@ resolve project compatibility, or acquire workloads automatically.
 ## Command surface
 
 ```text
-func templates search <name> [--format table|json]
+func templates search <name> [--format <table|default|json>]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 func templates list [filter] [--format <table|default|json>]
@@ -72,11 +72,12 @@ to an absolute HTTP(S) URL; this variable is independent of the install feed.
 Without it, search fails with configuration guidance instead of returning an
 empty result. URLs with userinfo or a fragment are rejected without echoing the
 value. Query strings, such as SAS tokens, are sent but omitted from messages.
-The CLI stores the raw index and its `ETag` and/or `Last-Modified` validator
-under the CLI home directory. Cache files are keyed by a SHA-256 hash of the
-full URL, so query credentials are not written to disk. Each search revalidates
-the entry with a conditional request; a `304 Not Modified` response reuses the
-cached body, while a server without validators is downloaded normally. Cached
+The CLI stores the original UTF-8 index bytes and `ETag` and/or `Last-Modified`
+validators under the CLI home directory. It hashes URLs so query credentials
+are not written to disk. Validators are sent only to the URL that supplied the
+cached body, including when following redirects. A `304 Not Modified` response
+reuses the cached body; responses marked `Cache-Control: no-store` are not
+retained. Without validators, the index is downloaded normally. Cached
 content is hash-checked and parsed before use. If a `304` points to invalid
 cached content, the CLI discards it and retries without validators. Cache
 read/write failures do not fail a successful network search. A fresh `200`
@@ -181,8 +182,8 @@ with an install hint. No matches produce a warning and exit code 0.
 (each with `name` and `choices`, plus `dataType` and `description`), and
 `packageId`, plus `groupIdentity`, `author`, `description`, `packageVersion`,
 and `packageDescription` when the index provides them (null values are
-omitted); it is `[]` when nothing matches. `--format table` is the default; any
-other value is rejected by the parser. JSON output suppresses CLI version and
+omitted); it is `[]` when nothing matches. `--format table` (also available as
+`--format default`) is the default. JSON output suppresses CLI version and
 alias advisories. Search does not check project compatibility, filter by stack,
 or install packages.
 
