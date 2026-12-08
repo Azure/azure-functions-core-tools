@@ -10,6 +10,8 @@
 - Bundle .NET project and function templates with the .NET stack workload and surface .NET build errors during `func run`. (#5936, #5938, #5954)
 - Add `func templates update` to update one or all managed template packages from their recorded NuGet feeds.
 - Fix `func workload install --force` failing on Windows with "Access to the path ... is denied" and leaving a partially deleted workload registered. Installing, reinstalling, or updating a workload now places it in a new directory and switches the registry to it in one step, so an install directory is never changed while it's registered. Workloads installed or changed by this version are also not removed while another CLI process, such as a running `func start`, uses them. Directories the CLI created that are no longer registered are removed afterward, or by a later workload change once no process uses them. Concurrent workload changes from separate CLI processes now wait for each other instead of overwriting each other's registry updates. (#5856)
+- Add `--check-only` (`--dry-run`) to `func templates update` to report available updates without changing the template hive. (#6114)
+- Fail `func run` with a clear error and nonzero exit code when the host stops restarting a failing language worker.
 
 ## 5.0.0-preview.6
 

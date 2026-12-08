@@ -35,7 +35,8 @@ public sealed class PostActionDispatcherTests : IDisposable
         _templater = new(
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             Path.Combine(_root, "hive"),
-            [component]);
+            [component],
+            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
         _dispatcher = new(_interaction);
     }
 
@@ -248,7 +249,8 @@ public sealed class PostActionDispatcherTests : IDisposable
         services.AddTemplateComponent<ICorePostActionProcessor, ICorePostActionProcessor>();
         await using ServiceProvider provider = services.BuildServiceProvider();
         using Templater templater = new(
-            _templater.Context, Path.Combine(_root, "extension-hive"), provider.GetRequiredService<IFuncTemplateComponentProvider>().Get());
+            _templater.Context, Path.Combine(_root, "extension-hive"), provider.GetRequiredService<IFuncTemplateComponentProvider>().Get(),
+            provider.GetRequiredService<Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem>());
         _processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(processorSucceeds);
         IPostAction action = CreateAction(_knownActionId, description: "Restore packages");
         ITemplateCreationResult result = CreateResult([action], dryRunActions: [action]);

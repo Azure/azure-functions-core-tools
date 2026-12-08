@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Abstractions.Installer;
+using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Abstractions.TemplateFiltering;
 using Microsoft.TemplateEngine.Edge;
@@ -30,16 +31,19 @@ internal sealed class Templater : IDisposable
     /// <param name="context">The current command context.</param>
     /// <param name="settingsLocation">The engine settings directory.</param>
     /// <param name="components">The components to register with the engine.</param>
+    /// <param name="fileSystem">The template engine file system.</param>
     public Templater(
-        TemplateEngineContext context, string settingsLocation, IReadOnlyList<ICoreTemplateComponent> components)
+        TemplateEngineContext context, string settingsLocation, IReadOnlyList<ICoreTemplateComponent> components,
+        IPhysicalFileSystem fileSystem)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(settingsLocation);
         ArgumentNullException.ThrowIfNull(components);
+        ArgumentNullException.ThrowIfNull(fileSystem);
 
         Context = context;
         _settings = new(
-            new FuncTemplateEngineHost(context, components),
+            new FuncTemplateEngineHost(context, components, fileSystem),
             settingsLocation: settingsLocation,
             environment: new TemplateEngineEnvironment());
         _packageManager = new(_settings);
@@ -267,13 +271,13 @@ internal sealed class Templater : IDisposable
     }
 
     /// <summary>
-    /// Updates one installed package, or all managed NuGet packages when no ID is supplied, using their recorded feeds.
+    /// Updates or checks one installed package, or all managed NuGet packages when no ID is supplied, using their recorded feeds.
     /// </summary>
     /// <exception cref="TemplatePackageException">The package ID is invalid or not installed.</exception>
     /// <exception cref="IOException">Access to local template storage failed.</exception>
     /// <exception cref="UnauthorizedAccessException">Access to local template storage was denied.</exception>
     public async IAsyncEnumerable<TemplatePackageUpdateResult> UpdatePackagesAsync(
-        string? packageId, [EnumeratorCancellation] CancellationToken cancellationToken)
+        string? packageId, bool checkOnly, [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         cancellationToken.ThrowIfCancellationRequested();
@@ -295,14 +299,16 @@ internal sealed class Templater : IDisposable
         foreach (TemplateNuGetPackage package in packages)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            yield return await UpdatePackageAsync(package, cancellationToken);
+            yield return await UpdatePackageAsync(package, checkOnly, cancellationToken);
         }
     }
 
-    private async Task<TemplatePackageUpdateResult> UpdatePackageAsync(TemplateNuGetPackage package, CancellationToken cancellationToken)
+    private async Task<TemplatePackageUpdateResult> UpdatePackageAsync(
+        TemplateNuGetPackage package, bool checkOnly, CancellationToken cancellationToken)
     {
+        bool missingArchive = !package.Exists;
         bool repaired = false;
-        if (!package.Exists)
+        if (!checkOnly && missingArchive)
         {
             try
             {
@@ -313,7 +319,7 @@ internal sealed class Templater : IDisposable
             {
                 return new(package.Identifier, package.Version, null,
                     $"Could not repair the missing package archive. {ex.Message} Run 'func templates install {package.Identifier} " +
-                    $"--version {package.Version} --source \"{package.Source}\"' to recover.");
+                    $"--version {package.Version} --source \"{package.Source}\"' to recover.", MissingArchive: missingArchive);
             }
 
             package = await FindPackageAsync(package.Identifier, cancellationToken)
@@ -321,28 +327,40 @@ internal sealed class Templater : IDisposable
             repaired = true;
         }
 
-        CheckUpdateResult check;
+        IReadOnlyList<CheckUpdateResult> checks;
         try
         {
-            check = (await package.ManagedProvider.GetLatestVersionsAsync([package], cancellationToken)).Single();
+            checks = checkOnly
+                ? await package.Installer.GetLatestVersionAsync([package], package.ManagedProvider, cancellationToken)
+                : await package.ManagedProvider.GetLatestVersionsAsync([package], cancellationToken);
         }
         catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
         {
-            return new(package.Identifier, package.Version, null, $"Could not check for updates. {ex.Message}");
+            return new(package.Identifier, package.Version, null, $"Could not check for updates. {ex.Message}",
+                repaired, missingArchive);
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        CheckUpdateResult check = checks.Single();
 
         if (!check.Success)
         {
-            return new(package.Identifier, package.Version, null, $"Could not check for updates. {check.ErrorMessage}");
+            return new(package.Identifier, package.Version, null, $"Could not check for updates. {check.ErrorMessage}",
+                repaired, missingArchive);
         }
 
         if (check.IsLatestVersion)
         {
-            return new(package.Identifier, package.Version, null, null, repaired);
+            return new(package.Identifier, package.Version, null, null, repaired, missingArchive);
         }
 
         string latestVersion = check.LatestVersion
             ?? throw new InvalidOperationException("The template installer returned an update without a version.");
+        if (checkOnly)
+        {
+            return new(package.Identifier, package.Version, latestVersion, null, MissingArchive: missingArchive);
+        }
+
         string? failure;
         try
         {
@@ -350,7 +368,7 @@ internal sealed class Templater : IDisposable
                 [new UpdateRequest(package, latestVersion)], cancellationToken)).Single();
             if (updated.Success)
             {
-                return new(package.Identifier, package.Version, latestVersion, null);
+                return new(package.Identifier, package.Version, latestVersion, null, repaired, missingArchive);
             }
 
             failure = updated.ErrorMessage;
@@ -362,7 +380,7 @@ internal sealed class Templater : IDisposable
 
         return new(package.Identifier, package.Version, null,
             $"{failure} The previous version may have been removed; run 'func templates install {package.Identifier} " +
-            $"--version {package.Version} --source \"{package.Source}\"' to recover.");
+            $"--version {package.Version} --source \"{package.Source}\"' to recover.", repaired, missingArchive);
     }
 
     private async Task<TemplateNuGetPackage?> FindPackageAsync(string packageId, CancellationToken cancellationToken)

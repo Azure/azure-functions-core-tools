@@ -49,8 +49,10 @@ indent_size = 2
 
 [*.{cs,vb}]
 
-rulers = 120 # .editorconfig upcoming format.
-guidelines = 120 # https://marketplace.visualstudio.com/items?itemName=PaulHarrington.EditorGuidelines
+# .editorconfig upcoming format.
+rulers = 160
+# https://marketplace.visualstudio.com/items?itemName=PaulHarrington.EditorGuidelines
+guidelines = 160
 
 # Sort using and Import directives with System.* appearing first
 dotnet_sort_system_directives_first = true
