@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using static Azure.Functions.Cli.Workloads.Python.PythonTomlStatements;
+using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.Python;
 
@@ -35,6 +36,7 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
     /// Determines the package manager, when project files establish one, and whether the app belongs to a parent uv workspace.
     /// </summary>
     /// <exception cref="PythonManifestReadException">A project or required ancestor manifest could not be read.</exception>
+    /// <exception cref="ProjectAttributeResolutionException">Conflicting lockfiles do not identify a package manager.</exception>
     internal (PythonPackageManager? Manager, bool WorkspaceMember) Inspect(DirectoryInfo projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
@@ -44,18 +46,11 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
 
     private static PythonPackageManager? Classify(string projectRoot, ManifestSettings? project)
     {
+        bool hasUvLock = File.Exists(Path.Combine(projectRoot, UvLockFileName));
+        bool hasPoetryLock = File.Exists(Path.Combine(projectRoot, PoetryLockFileName));
+
         // `managed = false` opts out of uv's project locking and syncing; `uv sync` rejects such projects.
         if (project?.IsUnmanaged == true)
-        {
-            return PythonPackageManager.Pip;
-        }
-
-        if (File.Exists(Path.Combine(projectRoot, UvLockFileName)))
-        {
-            return PythonPackageManager.Uv;
-        }
-
-        if (File.Exists(Path.Combine(projectRoot, PoetryLockFileName)))
         {
             return PythonPackageManager.Pip;
         }
@@ -63,6 +58,28 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
         if (project?.HasUvProjectTable == true)
         {
             return PythonPackageManager.Uv;
+        }
+
+        if (project is not { HasProject: true } && File.Exists(Path.Combine(projectRoot, RequirementsFileName)))
+        {
+            return PythonPackageManager.Pip;
+        }
+
+        if (hasUvLock && hasPoetryLock)
+        {
+            throw new ProjectAttributeResolutionException(
+                $"The Python project contains both {UvLockFileName} and {PoetryLockFileName}. "
+                    + $"Remove the lockfile for the package manager you are not using, then retry.");
+        }
+
+        if (hasUvLock)
+        {
+            return PythonPackageManager.Uv;
+        }
+
+        if (hasPoetryLock)
+        {
+            return PythonPackageManager.Pip;
         }
 
         return project is not null || File.Exists(Path.Combine(projectRoot, RequirementsFileName)) ? PythonPackageManager.Pip : null;
@@ -138,21 +155,21 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
                 settings.HasProject |= !isArrayTable && table is ["project"];
                 settings.HasWorkspace |= !isArrayTable && table is ["tool", "uv", "workspace"];
                 // [tool.uv.pip] configures `uv pip`, not `uv sync`, `uv lock`, or `uv run`.
-                settings.HasUvProjectTable |= table is ["tool", "uv"] or ["tool", "uv", not "pip", ..];
+                settings.HasUvProjectTable |= !isArrayTable
+                    && (table is ["tool", "uv"] or ["tool", "uv", not ("pip" or "index"), ..]);
                 continue;
             }
 
             if (!isArrayTable)
             {
-                ReadSetting(settings, table, tokens, 0, tokens.Count, canClassifyPackageManager: true);
+                ReadSetting(settings, table, tokens, 0, tokens.Count);
             }
         }
 
         return settings;
     }
 
-    private static void ReadSetting(
-        ManifestSettings settings, string[] table, IReadOnlyList<Token> tokens, int start, int end, bool canClassifyPackageManager)
+    private static void ReadSetting(ManifestSettings settings, string[] table, IReadOnlyList<Token> tokens, int start, int end)
     {
         int equals = start;
         while (equals < end && tokens[equals].Kind != '=')
@@ -173,8 +190,7 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
             && tokens[valueStart] is { Kind: 'b', Value: "false" })
         {
             settings.IsWorkspaceUnmanaged = true;
-            // The package-manager classifier still only recognizes managed=false directly under [tool.uv].
-            settings.IsUnmanaged |= canClassifyPackageManager && table is ["tool", "uv"] && key is ["managed"];
+            settings.IsUnmanaged = true;
         }
         else if (fullKey is ["tool", "uv", "workspace", "members" or "exclude"]
             && ReadStringArray(tokens, valueStart, end) is { } patterns)
@@ -216,13 +232,13 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
                     depth--;
                     break;
                 case ',' when depth == 0:
-                    ReadSetting(settings, table, tokens, assignmentStart, i, canClassifyPackageManager: false);
+                    ReadSetting(settings, table, tokens, assignmentStart, i);
                     assignmentStart = i + 1;
                     break;
             }
         }
 
-        ReadSetting(settings, table, tokens, assignmentStart, end, canClassifyPackageManager: false);
+        ReadSetting(settings, table, tokens, assignmentStart, end);
     }
 
     private static string[] ReadKey(IReadOnlyList<Token> tokens, int start, int end)

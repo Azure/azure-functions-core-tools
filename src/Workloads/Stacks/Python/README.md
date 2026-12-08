@@ -29,32 +29,37 @@ uv must already be installed.
 If uv restore finds the app is a non-root workspace member, initialization fails
 before `uv sync`; use an independent project or exclude the app from workspace
 membership. Scaffolded files remain in the destination if restore fails.
-The template pins Python 3.14 by default; pass `--python-version 3.15` on
-Windows ARM64. These are template-owned options, not initializer options.
+The template pins Python 3.15 by default, which is supported on all platforms.
+These are template-owned options, not initializer options.
 Initialization refuses to overwrite existing files; `--force` clears the
 destination's non-Git contents. Retained lock files can still affect restoration
 and later package-manager detection; reconcile them when switching managers.
 
-`func run` (or `func start`) detects uv projects from `uv.lock` or `[tool.uv]`
-tables and syncs them before starting the host. `[tool.uv] managed = false`
-opts out; `poetry.lock` selects pip unless `uv.lock` also exists, and
-`[tool.uv.pip]` alone does not select uv. `uv run func run` is also supported.
+`func run` (or `func start`) detects uv projects from `uv.lock` or uv project
+configuration and syncs them with `uv sync --project <project-directory>`
+before starting the host. `[tool.uv] managed = false` opts out. uv project
+settings take precedence over `poetry.lock`; `[tool.uv.pip]` and
+`[[tool.uv.index]]` alone do not select uv. A requirements-only directory is
+pip-managed even if it has a stale `uv.lock`. When both `uv.lock` and
+`poetry.lock` exist, unambiguous project settings determine the manager;
+otherwise, remove the unused lockfile.
+`uv run func run` is also supported.
 uv configuration and `UV_*` environment variables are honored, including
 `UV_PROJECT_ENVIRONMENT`; an unrelated activated environment is not used.
 
 After sync, func exports `requirements.txt` for pip-based builds without
-overwriting user-authored files. The export omits hashes and index URLs;
-configure trusted feeds and authentication separately for pip-based builds.
-If uv is unavailable, an existing `requirements.txt` permits a warned pip
-fallback; a failed sync never falls back. Missing pip can be bootstrapped only
-in a verified, non-symlink project-local `.venv`.
+overwriting user-authored files, including files created while export is
+running. Exported dependency hashes are retained. If uv is unavailable, pip
+fallback requires a fully hashed `requirements.txt` and runs pip with
+`--require-hashes`; failed installs stop host startup. A failed uv sync or
+export also stops startup. Missing pip can be bootstrapped only in a verified,
+non-symlink project-local `.venv`.
 
 Python versions are checked against the installed worker payload for the
 current platform, with a built-in fallback when the payload is unavailable.
 Non-root uv workspace members and unreadable manifests fail before host
 startup; use an independent project or exclude the app from workspace
-membership. Shared uv configuration such as `[[tool.uv.index]]` currently
-selects uv even for a requirements-managed project.
+membership.
 
 The stack's `IProjectStack.ReadProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
 when project manifests or lock files establish the manager, `uvWorkspace` as

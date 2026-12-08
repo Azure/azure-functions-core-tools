@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Projects;
+
 namespace Azure.Functions.Cli.Workloads.Python.Tests;
 
 public class PythonPackageManagerDetectorTests : IDisposable
@@ -20,14 +22,17 @@ public class PythonPackageManagerDetectorTests : IDisposable
     }
 
     [Fact]
-    public void UvLock_takes_precedence_over_poetry_and_requirements()
+    public void Ambiguous_conflicting_lockfiles_are_rejected()
     {
         Write("uv.lock", "version = 1");
         Write("poetry.lock", "");
         Write("requirements.txt", "azure-functions");
-        Write("pyproject.toml", "[project]\nname = \"app\"\n\n[tool.uv]\n");
+        Write("pyproject.toml", "[project]\nname = \"app\"\n");
 
-        Detect().Should().Be(PythonPackageManager.Uv);
+        ProjectAttributeResolutionException exception = FluentActions.Invoking(Detect)
+            .Should().Throw<ProjectAttributeResolutionException>().Which;
+
+        exception.Message.Should().Contain("uv.lock").And.Contain("poetry.lock");
     }
 
     [Fact]
@@ -65,11 +70,32 @@ public class PythonPackageManagerDetectorTests : IDisposable
         Detect().Should().Be(PythonPackageManager.Pip);
     }
 
-    [Fact]
-    public void PoetryLock_takes_precedence_over_tool_uv()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UvProjectSettings_take_precedence_over_poetry_lock(bool hasUvLock)
     {
         Write("pyproject.toml", "[project]\nname = \"app\"\n\n[tool.uv]\n");
         Write("poetry.lock", "");
+        if (hasUvLock)
+        {
+            Write("uv.lock", "version = 1");
+        }
+
+        Detect().Should().Be(PythonPackageManager.Uv);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void UvLock_with_requirements_only_is_pip(bool hasPoetryLock)
+    {
+        Write("uv.lock", "version = 1");
+        Write("requirements.txt", "azure-functions");
+        if (hasPoetryLock)
+        {
+            Write("poetry.lock", "");
+        }
 
         Detect().Should().Be(PythonPackageManager.Pip);
     }
@@ -122,12 +148,19 @@ public class PythonPackageManagerDetectorTests : IDisposable
         Detect().Should().Be(PythonPackageManager.Pip);
     }
 
-    [Fact]
-    public void Index_array_table_is_uv()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Index_array_table_alone_does_not_select_uv(bool hasUvLock)
     {
         Write("pyproject.toml", "[[tool.uv.index]]\nname = \"private\"\nurl = \"https://example.test/simple\"\n");
+        Write("requirements.txt", "azure-functions");
+        if (hasUvLock)
+        {
+            Write("uv.lock", "version = 1");
+        }
 
-        Detect().Should().Be(PythonPackageManager.Uv);
+        Detect().Should().Be(PythonPackageManager.Pip);
     }
 
     [Fact]
@@ -187,7 +220,7 @@ public class PythonPackageManagerDetectorTests : IDisposable
               [tool.uv.pip]
               ''', # comment
             ]
-            [[tool.uv.index]]
+            [tool.uv.workspace]
             """);
 
         Detect().Should().Be(PythonPackageManager.Uv);
@@ -196,12 +229,12 @@ public class PythonPackageManagerDetectorTests : IDisposable
     [Theory]
     [InlineData("[tool]\nuv.managed = false")]
     [InlineData("[tool]\nuv = { managed = false }")]
-    public void Dotted_or_inline_management_assignment_does_not_change_detection_precedence(string manifest)
+    public void Dotted_or_inline_unmanaged_assignment_is_pip_even_with_uv_lock(string manifest)
     {
         Write("uv.lock", "version = 1");
         Write("pyproject.toml", manifest);
 
-        Detect().Should().Be(PythonPackageManager.Uv);
+        Detect().Should().Be(PythonPackageManager.Pip);
     }
 
     private PythonPackageManager? Detect() => new PythonPackageManagerDetector().Inspect(_dir).Manager;

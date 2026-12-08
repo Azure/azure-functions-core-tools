@@ -21,6 +21,7 @@ internal sealed class UvSyncRunner(UvLocator locator, PythonProcessRunner proces
         string? uv = _locator.Find();
         return uv is null
             ? Task.FromResult((-1, false))
-            : _processes.TryRunStreamingAsync(uv, ["sync"], workingDirectory, onOutput, onError, cancellationToken);
+            : _processes.TryRunStreamingAsync(
+                uv, ["sync", "--project", workingDirectory], workingDirectory, onOutput, onError, cancellationToken);
     }
 }

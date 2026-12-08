@@ -486,11 +486,12 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Fact]
-    public async Task PrepareForHostRun_uv_missing_with_requirements_warns_and_uses_pip()
+    public async Task PrepareForHostRun_uv_missing_with_hashed_requirements_uses_hash_enforced_pip()
     {
         CreateUvProjectFiles();
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
-        bool pipRan = false;
+        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"),
+            PythonFunctionsProject.UvExportHeader + "\nazure-functions==1.24.0 --hash=sha256:abc\n");
+        IReadOnlyList<string>? installArguments = null;
         var project = new PythonFunctionsProject(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
@@ -501,9 +502,9 @@ public class PythonFunctionsProjectTests : IDisposable
                 Directory.CreateDirectory(path);
                 return Task.FromResult(0);
             },
-            RunPipInstall = (_, _, _, _, _, _) =>
+            RunPipProcess = (_, _, arguments, _, _, _) =>
             {
-                pipRan = true;
+                installArguments = arguments;
                 return Task.FromResult(0);
             },
             ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.12"),
@@ -515,7 +516,7 @@ public class PythonFunctionsProjectTests : IDisposable
 
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        pipRan.Should().BeTrue();
+        installArguments.Should().Contain("--require-hashes");
         reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Warning
             && e.Line.Contains("uv was not found") && e.Line.Contains(PythonFunctionsProject.UvInstallUrl));
     }
@@ -549,7 +550,7 @@ public class PythonFunctionsProjectTests : IDisposable
             commands[1].Should().Equal("-I", "-m", "ensurepip");
         }
 
-        commands[^1].Should().Equal("-I", "-m", "pip", "install", "-r", RequirementsPath);
+        commands[^1].Should().Equal("-I", "-m", "pip", "install", "--require-hashes", "-r", RequirementsPath);
         context.EnvironmentVariables[PythonFunctionsProject.WorkerExecutablePathEnvVar].Should().Be(expectedPython);
     }
 
@@ -685,6 +686,35 @@ public class PythonFunctionsProjectTests : IDisposable
         ex.IsUserError.Should().BeTrue();
         ex.Message.Should().Contain("Python 3.13 is not supported by the Azure Functions Python worker on win-arm64 (supported: 3.15)");
         ex.Message.Should().Contain("uv python pin 3.15");
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_pip_project_rejects_worker_unsupported_python_before_install()
+    {
+        File.WriteAllText(RequirementsPath, "azure-functions");
+        string workerDir = CreateWorkerPayload("win-arm64", "3.15");
+        PythonFunctionsProject project = new(
+            WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        {
+            GetRuntimeIdentifier = () => "win-arm64",
+            RunCreateVenv = (_, path, _, _, _) =>
+            {
+                Directory.CreateDirectory(path);
+                return Task.FromResult(0);
+            },
+            RunPipInstall = (_, _, _, _, _, _) => throw new InvalidOperationException("pip install must not run"),
+            ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.13"),
+            ReadEnvironmentVariable = _ => null,
+        };
+        FunctionsProjectHostRunContext context = CreateContext();
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerDirectoryEnvVar] = workerDir;
+
+        GracefulException exception = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        exception.Message.Should().Contain("Python 3.13 is not supported").And.Contain("(supported: 3.15)");
+        context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.WorkerExecutablePathEnvVar);
     }
 
     [Fact]
@@ -991,21 +1021,39 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Fact]
-    public async Task PrepareForHostRun_uv_export_failure_warns_and_continues()
+    public async Task PrepareForHostRun_uv_export_does_not_overwrite_file_created_during_export()
+    {
+        CreateUvProjectFiles();
+        CreateInterpreter(DefaultEnvPath);
+        const string userContent = "# authored while uv export was running\nazure-functions==1.0\n";
+        PythonFunctionsProject project = CreateUvProject();
+        project.RunUvExport = (_, _, _, _, _) =>
+        {
+            File.WriteAllText(RequirementsPath, userContent);
+            return Task.FromResult((0, ExportContent));
+        };
+
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
+
+        File.ReadAllText(RequirementsPath).Should().Be(userContent);
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_uv_export_failure_stops_startup()
     {
         CreateUvProjectFiles();
         CreateInterpreter(DefaultEnvPath);
         PythonFunctionsProject project = CreateUvProject();
         project.RunUvExport = (_, _, _, _, _) => Task.FromResult((2, string.Empty));
-        var reporter = new CapturingReporter();
         FunctionsProjectHostRunContext context = CreateContext();
-        context.Reporter = reporter;
 
-        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+        GracefulException exception = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
 
         File.Exists(RequirementsPath).Should().BeFalse();
-        context.EnvironmentVariables.ContainsKey(PythonFunctionsProject.WorkerExecutablePathEnvVar).Should().BeTrue();
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Warning && e.Line.Contains("'uv export' failed (exit 2)"));
+        exception.Message.Should().Contain("'uv export' failed (exit 2)");
+        context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.WorkerExecutablePathEnvVar);
     }
 
     [Fact]
@@ -1018,10 +1066,13 @@ public class PythonFunctionsProjectTests : IDisposable
         {
             arguments.Should().Contain("--no-editable");
             arguments.Should().NotContain("--no-emit-project");
+            arguments.Should().NotContain("--no-hashes");
+            arguments.Should().ContainInOrder("--project", _projectDir.FullName);
             return Task.FromResult((0, ExportContent));
         };
 
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
+        File.ReadAllText(RequirementsPath).Should().Contain("--hash=sha256:");
     }
 
     [Theory]
@@ -1235,7 +1286,7 @@ public class PythonFunctionsProjectTests : IDisposable
 
     private const string DefaultRid = "linux-x64";
 
-    private const string ExportContent = PythonFunctionsProject.UvExportHeader + " via the following command:\n#    uv export --frozen\nazure-functions==1.24.0\n";
+    private const string ExportContent = PythonFunctionsProject.UvExportHeader + " via the following command:\n#    uv export --frozen\nazure-functions==1.24.0 --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n";
 
     private string DefaultEnvPath => Path.Combine(_projectDir.FullName, PythonFunctionsProject.DefaultVenvFolderName);
 

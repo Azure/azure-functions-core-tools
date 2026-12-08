@@ -103,6 +103,7 @@ public sealed class PythonTemplateInitTests
     [InlineData("pip", "pip", 0, true, false, "uv.lock", false, "3.15")]
     [InlineData("pip", "pip", 0, true, false, "pyproject.toml", true, "3.15")]
     [InlineData(null, "pip", 0, true, false, "poetry.lock", false, "3.15")]
+    [InlineData("uv", "uv", 0, true, false, "poetry.lock", false, "3.15")]
     [InlineData(null, "pip", 0, true, false, "requirements.txt", true, "3.15")]
     [InlineData("uv", "uv", 0, true, false, "requirements.txt", false, "3.15")]
     public async Task Init_UsesShippedPythonTemplate(
@@ -184,7 +185,7 @@ public sealed class PythonTemplateInitTests
 
             if (expected == "uv")
             {
-                File.ReadAllText(Path.Combine(output, ".python-version")).Trim().Should().Be(pythonVersion ?? "3.14");
+                File.ReadAllText(Path.Combine(output, ".python-version")).Trim().Should().Be(pythonVersion ?? "3.15");
                 File.ReadAllText(Path.Combine(output, "pyproject.toml")).Should().Contain("name = \"my-app\"");
                 runner!.ReceivedCalls().Should().ContainSingle()
                     .Which.GetArguments()[0].Should().Be(output);

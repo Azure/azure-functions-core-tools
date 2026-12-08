@@ -31,9 +31,10 @@ public sealed class UvSyncRunnerTests
         _locator.Find().Returns("custom-uv");
         Action<string> stdout = _ => { };
         Action<string> stderr = _ => { };
+        string[] expectedArguments = ["sync", "--project", "project"];
         using CancellationTokenSource cancellation = new();
         _processes.TryRunStreamingAsync(
-            "custom-uv", Arg.Is<IReadOnlyList<string>>(args => args.Count == 1 && args[0] == "sync"),
+            "custom-uv", Arg.Is<IReadOnlyList<string>>(args => args.SequenceEqual(expectedArguments)),
             "project", stdout, stderr, cancellation.Token).Returns(Task.FromResult((exitCode, launched)));
         UvSyncRunner runner = new(_locator, _processes);
 
@@ -41,7 +42,7 @@ public sealed class UvSyncRunnerTests
 
         result.Should().Be((exitCode, launched));
         await _processes.Received(1).TryRunStreamingAsync(
-            "custom-uv", Arg.Is<IReadOnlyList<string>>(args => args.Count == 1 && args[0] == "sync"),
+            "custom-uv", Arg.Is<IReadOnlyList<string>>(args => args.SequenceEqual(expectedArguments)),
             "project", stdout, stderr, cancellation.Token);
     }
 

@@ -42,8 +42,8 @@
     "PythonVersion": {
       "type": "parameter",
       "datatype": "string",
-      "defaultValue": "3.14",
-      "description": "Python version to pin for uv. Use 3.15 on Windows ARM64.",
+      "defaultValue": "3.15",
+      "description": "Python version to pin for uv.",
       "replaces": "PythonVersionPlaceholder"
     },
     "LowerName": {
