@@ -77,24 +77,13 @@ echoing the value. Query strings, such as SAS tokens, are sent but omitted from
 messages. The index is downloaded on every search, with no local cache; GitHub
 may serve the raw file up to a few minutes stale.
 
-The temporary index lists the FuncTemplate packages on the public pre-release
-feed, `https://pkgs.dev.azure.com/azfunc/public/_packaging/pre-release/nuget/v3/index.json`,
+The temporary index is a copy of the manifest produced by the CDN index
+producer; replace it with their latest output rather than editing it by hand.
+It lists the FuncTemplate packages on the public pre-release feed,
+`https://pkgs.dev.azure.com/azfunc/public/_packaging/pre-release/nuget/v3/index.json`,
 which is not the default install feed. Install them with
-`--source <feed>` or `FUNC_CLI_TEMPLATES_SOURCE`. Regenerate the index after
-packages are published:
-
-```bash
-pwsh ./eng/scripts/generate-template-search-index.ps1 [-Source <v3-feed-url>]
-```
-
-Run `pwsh ./test/Templates/GenerateTemplateSearchIndex.Tests.ps1` to validate
-the generator against a simulated feed.
-
-The script keeps the latest listed stable version of each package whose nuspec
-package types are exactly `FuncTemplate`, the rule install enforces, and writes
-one entry per template that is not hidden by `func.host.json`. It fills
-`Stacks` from the template's `tags.stack`; the CDN index producer is expected
-to do the same, because search does not read stacks from tags.
+`--source <feed>` or `FUNC_CLI_TEMPLATES_SOURCE`. The producer fills `Stacks`
+from each template's `tags.stack`, because search does not read stacks from tags.
 
 ### Index format
 
