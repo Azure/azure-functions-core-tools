@@ -14,7 +14,7 @@ resolve project compatibility, or acquire workloads automatically.
 ## Command surface
 
 ```text
-func templates search <name> [--format <table|default|json>]
+func templates search <name> [--format <table|default|json>] [--force-refresh]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 func templates list [filter] [--format <table|default|json>]
@@ -75,14 +75,27 @@ value. Query strings, such as SAS tokens, are sent but omitted from messages.
 The CLI stores the original UTF-8 index bytes and `ETag` and/or `Last-Modified`
 validators under the CLI home directory. It hashes URLs so query credentials
 are not written to disk. Validators are sent only to the URL that supplied the
-cached body, including when following redirects. A `304 Not Modified` response
-reuses the cached body; responses marked `Cache-Control: no-store` are not
-retained. Without validators, the index is downloaded normally. Cached
+cached body, including when following redirects. Searches use a validated local
+index for up to one hour without making a network request. After that, a
+conditional request revalidates the entry; `304 Not Modified` reuses the body
+and starts another freshness window without rewriting the index file.
+Responses without validators are also cached for an hour, then downloaded
+again. Server `no-cache` and shorter `max-age` directives reduce the freshness
+window; `no-store` responses are not retained. Cached
 content is hash-checked and parsed before use. If a `304` points to invalid
 cached content, the CLI discards it and retries without validators. Cache
 read/write failures do not fail a successful network search. A fresh `200`
 invalidates the prior entry and is cached only after the new index validates;
 network failures do not silently fall back to stale results.
+
+To bypass the local cache and validators and request a full download, run:
+
+```text
+func templates search timer --force-refresh
+```
+
+This sends `Cache-Control: no-cache` to require intermediary revalidation and
+updates the local cache after the new index validates. It does not purge the CDN.
 
 ### Index format
 

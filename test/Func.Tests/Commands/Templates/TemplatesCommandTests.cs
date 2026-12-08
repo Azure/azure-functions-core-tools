@@ -971,6 +971,18 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]");
     }
 
+    [Fact]
+    public async Task Search_ForceRefreshBypassesCache()
+    {
+        _search.SearchAsync("timer", true, Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--force-refresh");
+
+        exitCode.Should().Be(0);
+        await _search.Received(1).SearchAsync("timer", true, Arg.Any<CancellationToken>());
+        await _search.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

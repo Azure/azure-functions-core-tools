@@ -36,21 +36,43 @@ internal class TemplateSearch(
     /// The index URL is not configured or invalid, or the index cannot be downloaded or is not a supported format.
     /// </exception>
     public virtual async Task<IReadOnlyList<TemplateSearchResult>> SearchAsync(string name, CancellationToken cancellationToken)
+        => await SearchAsync(name, forceRefresh: false, cancellationToken);
+
+    /// <summary>
+    /// Searches the index, optionally bypassing cached content and validators to download a fresh copy.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<TemplateSearchResult>> SearchAsync(string name, bool forceRefresh, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Uri indexUri = GetIndexUri();
         string displayUrl = indexUri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
-        return await DownloadAsync(indexUri, displayUrl, name, cancellationToken);
+        return await DownloadAsync(indexUri, displayUrl, name, forceRefresh, cancellationToken);
     }
 
-    private async Task<IReadOnlyList<TemplateSearchResult>> DownloadAsync(Uri indexUri, string displayUrl, string name, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<TemplateSearchResult>> DownloadAsync(
+        Uri indexUri, string displayUrl, string name, bool forceRefresh, CancellationToken cancellationToken)
     {
-        using HttpClient client = _httpClientFactory.CreateClient(HttpClientName);
         try
         {
-            TemplateSearchCacheEntry? cached = await _cache.ReadAsync(indexUri, cancellationToken);
-            (HttpResponseMessage response, string resourceKey, bool sentValidators) = await SendAsync(client, indexUri, cached, cancellationToken);
+            TemplateSearchCacheEntry? cached = forceRefresh ? null : await _cache.ReadAsync(indexUri, cancellationToken);
+            if (cached?.IsFresh is true)
+            {
+                try
+                {
+                    return await ParseMatchingAsync(cached.Content, name, cancellationToken);
+                }
+                catch (InvalidDataException)
+                {
+                    await _cache.InvalidateAsync(indexUri, cancellationToken);
+                    cached = null;
+                    _logger.LogDebug("The fresh template search cache is invalid; downloading a new index.");
+                }
+            }
+
+            using HttpClient client = _httpClientFactory.CreateClient(HttpClientName);
+            (HttpResponseMessage response, string resourceKey, bool sentValidators) =
+                await SendAsync(client, indexUri, cached, forceRefresh, cancellationToken);
             using HttpResponseMessage responseLifetime = response;
             if (response.StatusCode != HttpStatusCode.NotModified)
             {
@@ -67,7 +89,18 @@ internal class TemplateSearch(
 
                 try
                 {
-                    return await ParseMatchingAsync(cached.Content, name, cancellationToken);
+                    IReadOnlyList<TemplateSearchResult> matches = await ParseMatchingAsync(cached.Content, name, cancellationToken);
+                    if (!noStore)
+                    {
+                        await _cache.WriteAsync(indexUri, cached with
+                        {
+                            ETag = response.Headers.ETag?.ToString() ?? cached.ETag,
+                            LastModified = response.Content.Headers.LastModified ?? cached.LastModified,
+                            FreshnessLifetime = GetFreshnessLifetime(response, cached.FreshnessLifetime),
+                        }, cancellationToken);
+                    }
+
+                    return matches;
                 }
                 catch (InvalidDataException)
                 {
@@ -80,7 +113,7 @@ internal class TemplateSearch(
                 }
             }
 
-            (HttpResponseMessage retry, string retryResourceKey, _) = await SendAsync(client, indexUri, cached: null, cancellationToken);
+            (HttpResponseMessage retry, string retryResourceKey, _) = await SendAsync(client, indexUri, cached: null, forceRefresh: true, cancellationToken);
             using HttpResponseMessage retryLifetime = retry;
             return await ReadResponseAsync(retry, indexUri, retryResourceKey, displayUrl, name, cancellationToken);
         }
@@ -122,7 +155,7 @@ internal class TemplateSearch(
     }
 
     private static async Task<(HttpResponseMessage Response, string ResourceKey, bool SentValidators)> SendAsync(
-        HttpClient client, Uri indexUri, TemplateSearchCacheEntry? cached, CancellationToken cancellationToken)
+        HttpClient client, Uri indexUri, TemplateSearchCacheEntry? cached, bool forceRefresh, CancellationToken cancellationToken)
     {
         // Use one timeout for all redirect hops and the final body download.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -131,6 +164,11 @@ internal class TemplateSearch(
         for (int redirects = 0; ; redirects++)
         {
             using HttpRequestMessage request = new(HttpMethod.Get, target);
+            if (forceRefresh)
+            {
+                request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+            }
+
             string resourceKey = TemplateSearchCache.GetUriKey(target);
             if (cached?.ResourceKey == resourceKey)
             {
@@ -203,11 +241,27 @@ internal class TemplateSearch(
         IReadOnlyList<TemplateSearchResult> results = await ParseMatchingAsync(content, name, cancellationToken);
         if (response.Headers.CacheControl?.NoStore is not true)
         {
-            TemplateSearchCacheEntry entry = new(resourceKey, response.Headers.ETag?.ToString(), response.Content.Headers.LastModified, content);
+            TemplateSearchCacheEntry entry = new(resourceKey, response.Headers.ETag?.ToString(), response.Content.Headers.LastModified, content)
+            {
+                FreshnessLifetime = GetFreshnessLifetime(response, TimeSpan.FromHours(1)),
+            };
             await _cache.WriteAsync(indexUri, entry, cancellationToken);
         }
 
         return results;
+    }
+
+    private static TimeSpan GetFreshnessLifetime(HttpResponseMessage response, TimeSpan fallback)
+    {
+        CacheControlHeaderValue? control = response.Headers.CacheControl;
+        if (control?.NoCache is true)
+        {
+            return TimeSpan.Zero;
+        }
+
+        TimeSpan lifetime = control?.MaxAge ?? fallback;
+        lifetime -= response.Headers.Age ?? TimeSpan.Zero;
+        return lifetime < TimeSpan.Zero ? TimeSpan.Zero : lifetime > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : lifetime;
     }
 
     private async Task<IReadOnlyList<TemplateSearchResult>> ParseMatchingAsync(

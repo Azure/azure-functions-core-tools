@@ -24,6 +24,11 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
 
     private Option<TemplatesSearchFormat> FormatOption { get; } = new("--format") { Description = "Output format: default (table) or json." };
 
+    private Option<bool> ForceRefreshOption { get; } = new("--force-refresh")
+    {
+        Description = "Download a fresh search index, bypassing cached content and validators.",
+    };
+
     public TemplatesSearchCommand(TemplateSearch search, IInteractionService interaction)
         : base("search", "Search templates in the template index.")
     {
@@ -39,6 +44,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         TemplatesCommand.RequireNamedValues(FormatOption);
         Arguments.Add(NameArgument);
         Options.Add(FormatOption);
+        Options.Add(ForceRefreshOption);
     }
 
     internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
@@ -56,7 +62,9 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         IReadOnlyList<TemplateSearchResult> results;
         try
         {
-            results = await _search.SearchAsync(name, cancellationToken);
+            results = parseResult.GetValue(ForceRefreshOption)
+                ? await _search.SearchAsync(name, forceRefresh: true, cancellationToken)
+                : await _search.SearchAsync(name, cancellationToken);
         }
         catch (TemplateSearchException ex)
         {

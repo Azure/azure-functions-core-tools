@@ -20,7 +20,12 @@ internal interface ITemplateSearchCache
     public Task InvalidateAsync(Uri indexUri, CancellationToken cancellationToken);
 }
 
-internal sealed record TemplateSearchCacheEntry(string ResourceKey, string? ETag, DateTimeOffset? LastModified, byte[] Content);
+internal sealed record TemplateSearchCacheEntry(string ResourceKey, string? ETag, DateTimeOffset? LastModified, byte[] Content)
+{
+    public bool IsFresh { get; init; }
+
+    public TimeSpan FreshnessLifetime { get; init; } = TimeSpan.FromHours(1);
+}
 
 /// <summary>
 /// Stores validated index responses under a URL-derived key and reuses them for conditional requests.
@@ -28,13 +33,15 @@ internal sealed record TemplateSearchCacheEntry(string ResourceKey, string? ETag
 internal sealed class TemplateSearchCache(
     IFileSystem fileSystem,
     CliConfigurationPathsOptions configurationPaths,
+    TimeProvider timeProvider,
     ILogger<TemplateSearchCache> logger) : ITemplateSearchCache
 {
-    private const int CacheVersion = 2;
+    private const int CacheVersion = 3;
     private const string CacheDirectoryName = "template-search";
 
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly CliConfigurationPathsOptions _configurationPaths = configurationPaths ?? throw new ArgumentNullException(nameof(configurationPaths));
+    private readonly TimeProvider _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
     private readonly ILogger<TemplateSearchCache> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     public async Task<TemplateSearchCacheEntry?> ReadAsync(Uri indexUri, CancellationToken cancellationToken)
@@ -70,7 +77,12 @@ internal sealed class TemplateSearchCache(
                 return null;
             }
 
-            return new TemplateSearchCacheEntry(resourceKey, metadata.ETag, metadata.LastModified, content);
+            TimeSpan age = _timeProvider.GetUtcNow() - metadata.ValidatedAt;
+            return new TemplateSearchCacheEntry(resourceKey, metadata.ETag, metadata.LastModified, content)
+            {
+                IsFresh = age >= TimeSpan.Zero && age < metadata.FreshnessLifetime,
+                FreshnessLifetime = metadata.FreshnessLifetime,
+            };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
@@ -84,12 +96,6 @@ internal sealed class TemplateSearchCache(
         ArgumentNullException.ThrowIfNull(indexUri);
         ArgumentNullException.ThrowIfNull(entry);
         cancellationToken.ThrowIfCancellationRequested();
-        if (entry.ETag is null && entry.LastModified is null)
-        {
-            await InvalidateAsync(indexUri, cancellationToken);
-            return;
-        }
-
         string key = GetUriKey(indexUri);
         CacheMetadata? previous = null;
         try
@@ -105,13 +111,19 @@ internal sealed class TemplateSearchCache(
         {
             string contentHash = GetContentHash(entry.Content);
             string contentPath = GetContentPath(key, contentHash);
-            using TempDirectory staging = _fileSystem.CreateTempDirectory(CacheDirectoryPath);
-            string stagedPath = Path.Combine(staging.Path, "index.json");
-            using MemoryStream content = new(entry.Content, writable: false);
-            await _fileSystem.SaveStreamToFileAsync(stagedPath, content, cancellationToken);
-            cancellationToken.ThrowIfCancellationRequested();
-            _fileSystem.MoveFile(stagedPath, contentPath, overwrite: true);
-            CacheMetadata metadata = new(CacheVersion, contentHash, entry.ResourceKey, entry.ETag, entry.LastModified);
+            if (previous?.ContentHash != contentHash || !_fileSystem.FileExists(contentPath))
+            {
+                using TempDirectory staging = _fileSystem.CreateTempDirectory(CacheDirectoryPath);
+                string stagedPath = Path.Combine(staging.Path, "index.json");
+                using MemoryStream content = new(entry.Content, writable: false);
+                await _fileSystem.SaveStreamToFileAsync(stagedPath, content, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                _fileSystem.MoveFile(stagedPath, contentPath, overwrite: true);
+            }
+
+            CacheMetadata metadata = new(
+                CacheVersion, contentHash, entry.ResourceKey, entry.ETag, entry.LastModified,
+                _timeProvider.GetUtcNow(), entry.FreshnessLifetime);
             await _fileSystem.WriteAllTextAsync(GetMetadataPath(key), JsonSerializer.Serialize(metadata), cancellationToken);
 
             if (previous is { ContentHash: not null } && IsValidHash(previous.ContentHash) && previous.ContentHash != contentHash)
@@ -176,10 +188,14 @@ internal sealed class TemplateSearchCache(
         => metadata.Version == CacheVersion
             && IsValidHash(metadata.ContentHash)
             && IsValidHash(metadata.ResourceKey)
+            && metadata.FreshnessLifetime >= TimeSpan.Zero
+            && metadata.FreshnessLifetime <= TimeSpan.FromHours(1)
             && (metadata.ETag is null || EntityTagHeaderValue.TryParse(metadata.ETag, out _));
 
     private static bool IsValidHash(string? hash)
         => hash is { Length: 64 } && hash.All(Uri.IsHexDigit);
 
-    private sealed record CacheMetadata(int Version, string? ContentHash, string? ResourceKey, string? ETag, DateTimeOffset? LastModified);
+    private sealed record CacheMetadata(
+        int Version, string? ContentHash, string? ResourceKey, string? ETag, DateTimeOffset? LastModified,
+        DateTimeOffset ValidatedAt, TimeSpan FreshnessLifetime);
 }

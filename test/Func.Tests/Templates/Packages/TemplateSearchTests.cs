@@ -287,7 +287,104 @@ public sealed class TemplateSearchTests
         results.Should().ContainSingle().Which.PackageId.Should().Be("Azure.Functions.Templates.Core");
         handler.LastRequest!.Headers.IfNoneMatch.Should().ContainSingle().Which.Tag.Should().Be("\"v1\"");
         handler.LastRequest.Headers.IfModifiedSince.Should().Be(lastModified);
-        cache.WriteCount.Should().Be(0);
+        cache.WriteCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task SearchAsync_FreshCacheAvoidsNetworkAndSupportsDifferentQueries()
+    {
+        var cache = new MemoryTemplateSearchCache { Entry = CacheEntry() with { IsFresh = true } };
+        var handler = new StubHttpMessageHandler((_, _) => throw new InvalidOperationException("No request expected."));
+        var search = CreateSearch(IndexUrl, handler, cache: cache);
+
+        var timer = await search.SearchAsync("timer", TestContext.Current.CancellationToken);
+        var http = await search.SearchAsync("http", TestContext.Current.CancellationToken);
+
+        timer.Should().ContainSingle().Which.Name.Should().Be("Timer trigger");
+        http.Should().ContainSingle().Which.Name.Should().Be("HTTP trigger");
+        handler.LastRequest.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SearchAsync_ForceRefreshDownloadsWithoutValidatorsEvenWhenCacheIsFresh()
+    {
+        var cache = new MemoryTemplateSearchCache { Entry = CacheEntry() with { IsFresh = true } };
+        var handler = new StubHttpMessageHandler((_, _) => Json(Index.Replace("Timer trigger", "New timer trigger", StringComparison.Ordinal), "\"v2\""));
+
+        var results = await CreateSearch(IndexUrl, handler, cache: cache)
+            .SearchAsync("timer", forceRefresh: true, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.Name.Should().Be("New timer trigger");
+        handler.LastRequest!.Headers.IfNoneMatch.Should().BeEmpty();
+        handler.LastRequest.Headers.IfModifiedSince.Should().BeNull();
+        handler.LastRequest.Headers.CacheControl!.NoCache.Should().BeTrue();
+        cache.Entry!.ETag.Should().Be("\"v2\"");
+    }
+
+    [Fact]
+    public async Task SearchAsync_InvalidFreshCacheIsDiscardedBeforeUnconditionalDownload()
+    {
+        var cache = new MemoryTemplateSearchCache { Entry = CacheEntry(content: "invalid json") with { IsFresh = true } };
+        var handler = new StubHttpMessageHandler((_, _) => Json(Index, "\"v2\""));
+
+        var results = await CreateSearch(IndexUrl, handler, cache: cache).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle();
+        handler.LastRequest!.Headers.IfNoneMatch.Should().BeEmpty();
+        cache.Invalidated.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("no-cache", 0)]
+    [InlineData("max-age=300", 300)]
+    [InlineData("max-age=7200", 3600)]
+    public async Task SearchAsync_RespectsServerFreshnessRestrictions(string cacheControl, int expectedSeconds)
+    {
+        var cache = new MemoryTemplateSearchCache();
+        var handler = new StubHttpMessageHandler((_, _) =>
+        {
+            var response = Json(Index, "\"v1\"");
+            response.Headers.CacheControl = CacheControlHeaderValue.Parse(cacheControl);
+            return response;
+        });
+
+        await CreateSearch(IndexUrl, handler, cache: cache).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        cache.Entry!.FreshnessLifetime.Should().Be(TimeSpan.FromSeconds(expectedSeconds));
+    }
+
+    [Fact]
+    public async Task SearchAsync_PersistentCacheSkipsRequestsUntilExpiryAndRenewsOnNotModified()
+    {
+        using TempDirectory home = new PhysicalFileSystem().CreateTempDirectory();
+        var clock = Substitute.For<TimeProvider>();
+        var start = DateTimeOffset.Parse("2026-12-08T10:00:00Z");
+        clock.GetUtcNow().Returns(start);
+        var paths = new CliConfigurationPathsOptions(home.Path);
+        var fileSystem = new PhysicalFileSystem();
+        var cache = new TemplateSearchCache(fileSystem, paths, clock, NullLogger<TemplateSearchCache>.Instance);
+        int requests = 0;
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requests++;
+            return request.Headers.IfNoneMatch.Count > 0 ? new HttpResponseMessage(HttpStatusCode.NotModified) : Json(Index, "\"v1\"");
+        });
+        await CreateSearch(IndexUrl, handler, cache: cache).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        clock.GetUtcNow().Returns(start.AddMinutes(59));
+        var reader = new TemplateSearchCache(fileSystem, paths, clock, NullLogger<TemplateSearchCache>.Instance);
+        var results = await CreateSearch(IndexUrl, handler, cache: reader).SearchAsync("http", TestContext.Current.CancellationToken);
+        results.Should().ContainSingle().Which.Name.Should().Be("HTTP trigger");
+        requests.Should().Be(1);
+
+        clock.GetUtcNow().Returns(start.AddHours(1));
+        await CreateSearch(IndexUrl, handler, cache: reader).SearchAsync("timer", TestContext.Current.CancellationToken);
+        requests.Should().Be(2);
+        handler.LastRequest!.Headers.IfNoneMatch.Should().ContainSingle();
+
+        clock.GetUtcNow().Returns(start.AddHours(1).AddMinutes(59));
+        await CreateSearch(IndexUrl, handler, cache: reader).SearchAsync("timer", TestContext.Current.CancellationToken);
+        requests.Should().Be(2);
     }
 
     [Fact]

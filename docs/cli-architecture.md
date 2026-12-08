@@ -86,7 +86,7 @@ adds a top-level group separate from function generation:
 
 ```text
 func templates
-├── search <name>  Search templates and show the package that provides each one
+├── search <name> [--force-refresh]  Search templates and show the package that provides each one
 ├── install <package-id>  Install a template NuGet package
 ├── list [filter] [--format <table|default|json>]  List installed templates
 ├── uninstall <package-id>  Uninstall a managed template package
