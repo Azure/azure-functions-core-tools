@@ -130,6 +130,16 @@ public class PythonPackageManagerDetectorTests : IDisposable
         Detect().Should().Be(PythonPackageManager.Uv);
     }
 
+    [Theory]
+    [InlineData("[tool]\nuv.managed = true\n")]
+    [InlineData("[tool]\nuv = { managed = true }\n")]
+    public void Project_directed_uv_assignments_select_uv(string manifest)
+    {
+        Write("pyproject.toml", manifest);
+
+        Detect().Should().Be(PythonPackageManager.Uv);
+    }
+
     [Fact]
     public void Managed_false_outside_tool_uv_table_is_ignored()
     {
@@ -159,6 +169,16 @@ public class PythonPackageManagerDetectorTests : IDisposable
         {
             Write("uv.lock", "version = 1");
         }
+
+        Detect().Should().Be(PythonPackageManager.Pip);
+    }
+
+    [Theory]
+    [InlineData("[tool]\nuv.pip.index-url = \"https://example.test/simple\"\n")]
+    [InlineData("[tool]\nuv.index = { name = \"private\", url = \"https://example.test/simple\" }\n")]
+    public void Dotted_pip_or_index_settings_alone_do_not_select_uv(string manifest)
+    {
+        Write("pyproject.toml", manifest);
 
         Detect().Should().Be(PythonPackageManager.Pip);
     }

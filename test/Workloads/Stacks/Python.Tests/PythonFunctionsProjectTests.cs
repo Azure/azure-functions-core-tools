@@ -521,6 +521,24 @@ public class PythonFunctionsProjectTests : IDisposable
             && e.Line.Contains("uv was not found") && e.Line.Contains(PythonFunctionsProject.UvInstallUrl));
     }
 
+    [Fact]
+    public async Task PrepareForHostRun_uv_missing_with_local_directory_requirement_fails_before_pip_fallback()
+    {
+        PythonFunctionsProject project = CreatePipFallbackProject(DefaultEnvPath);
+        File.WriteAllText(RequirementsPath, PythonFunctionsProject.UvExportHeader + "\n../local-dep\n");
+        project.RunPipProcess = (_, _, _, _, _, _) => throw new InvalidOperationException("pip must not run");
+        FunctionsProjectHostRunContext context = CreateContext();
+
+        GracefulException exception = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        exception.Message.Should().Contain("local directory dependencies")
+            .And.Contain("hashable artifacts")
+            .And.Contain(PythonFunctionsProject.UvInstallUrl);
+        context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.WorkerExecutablePathEnvVar);
+    }
+
     [Theory]
     [InlineData(0)]
     [InlineData(10)]
@@ -1065,7 +1083,7 @@ public class PythonFunctionsProjectTests : IDisposable
         project.RunUvExport = (_, _, arguments, _, _) =>
         {
             arguments.Should().Contain("--no-editable");
-            arguments.Should().NotContain("--no-emit-project");
+            arguments.Should().Contain("--no-emit-project");
             arguments.Should().NotContain("--no-hashes");
             arguments.Should().ContainInOrder("--project", _projectDir.FullName);
             return Task.FromResult((0, ExportContent));
@@ -1073,6 +1091,41 @@ public class PythonFunctionsProjectTests : IDisposable
 
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
         File.ReadAllText(RequirementsPath).Should().Contain("--hash=sha256:");
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_uv_local_directory_export_does_not_create_pip_requirements_or_fail_uv_sync()
+    {
+        CreateUvProjectFiles();
+        CreateInterpreter(DefaultEnvPath);
+        const string output = PythonFunctionsProject.UvExportHeader + "\n../local-dep\n";
+        PythonFunctionsProject project = CreateUvProject(exportOutput: output);
+        var reporter = new CapturingReporter();
+        FunctionsProjectHostRunContext context = CreateContext();
+        context.Reporter = reporter;
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        File.Exists(RequirementsPath).Should().BeFalse();
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerExecutablePathEnvVar]
+            .Should().Be(PythonFunctionsProject.GetVenvExecutablePath(DefaultEnvPath, "python"));
+        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Warning
+            && e.Line.Contains("local directory dependency")
+            && e.Line.Contains("hashable artifacts"));
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_uv_local_directory_export_removes_stale_generated_requirements()
+    {
+        CreateUvProjectFiles();
+        CreateInterpreter(DefaultEnvPath);
+        File.WriteAllText(RequirementsPath, ExportContent);
+        PythonFunctionsProject project = CreateUvProject(
+            exportOutput: PythonFunctionsProject.UvExportHeader + "\n../local-dep\n");
+
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
+
+        File.Exists(RequirementsPath).Should().BeFalse();
     }
 
     [Theory]

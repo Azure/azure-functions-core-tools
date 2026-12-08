@@ -186,6 +186,7 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
 
         string[] fullKey = [.. table, .. key];
         settings.HasProject |= fullKey is ["project", _, ..];
+        settings.HasUvProjectTable |= IsUvProjectSetting(fullKey);
         if (fullKey is ["tool", "uv", "managed"] && end == valueStart + 1
             && tokens[valueStart] is { Kind: 'b', Value: "false" })
         {
@@ -215,6 +216,9 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
             }
         }
     }
+
+    private static bool IsUvProjectSetting(string[] fullKey)
+        => fullKey is ["tool", "uv", not ("pip" or "index"), ..];
 
     private static void ReadInlineSettings(ManifestSettings settings, string[] table, IReadOnlyList<Token> tokens, int start, int end)
     {

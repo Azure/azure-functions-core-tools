@@ -45,7 +45,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     // Conventional venv folder names to look for in the project root before
     // creating a new one. Order matters: most-common first.
     private static readonly string[] _venvFolderCandidates = [".venv", "venv", "env", ".virtualenv"];
-    private static readonly string[] _uvExportArguments = ["export", "--frozen", "--no-dev", "--no-editable"];
+    private static readonly string[] _uvExportArguments = ["export", "--frozen", "--no-dev", "--no-editable", "--no-emit-project"];
 
     private readonly WorkingDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
@@ -154,6 +154,15 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                     isUserError: true);
             }
 
+            string requirementsPath = Path.Combine(root, RequirementsFileName);
+            if (HasLocalDirectoryRequirement(File.ReadLines(requirementsPath)))
+            {
+                throw new GracefulException(
+                    $"Pip fallback cannot install local directory dependencies from {RequirementsFileName} with hash checking. "
+                        + $"Publish local dependencies as hashable artifacts or install uv ({UvInstallUrl}).",
+                    isUserError: true);
+            }
+
             context.Reporter.WriteLog(
                 $"This project uses uv, but uv was not found on PATH. Pip fallback requires a fully hashed {RequirementsFileName}. Install uv: {UvInstallUrl}",
                 FunctionsReportSeverity.Warning);
@@ -258,6 +267,20 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                     isUserError: true);
             }
 
+            if (HasLocalDirectoryRequirement(output.Split('\n')))
+            {
+                if (requirementsExisted && IsUvGenerated(requirementsPath))
+                {
+                    File.Delete(requirementsPath);
+                }
+
+                context.Reporter.WriteLog(
+                    $"uv export found a local directory dependency that pip-based builds cannot install with hash checking. "
+                        + $"No {RequirementsFileName} was generated; publish local dependencies as hashable artifacts or build with uv installed.",
+                    FunctionsReportSeverity.Warning);
+                return;
+            }
+
             using FileStream stream = new(
                 requirementsPath, requirementsExisted ? FileMode.Open : FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
             string existing = string.Empty;
@@ -290,6 +313,51 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                 $"Could not update {RequirementsFileName}: {ex.Message}",
                 FunctionsReportSeverity.Warning);
         }
+    }
+
+    private static bool HasLocalDirectoryRequirement(IEnumerable<string> lines)
+    {
+        foreach (string line in lines)
+        {
+            string requirement = line.Split(" #", 2, StringSplitOptions.None)[0].Trim();
+            if (requirement.Length == 0 || requirement.StartsWith('#'))
+            {
+                continue;
+            }
+
+            if (requirement.StartsWith("-e ", StringComparison.Ordinal))
+            {
+                requirement = requirement[3..].Trim();
+            }
+            else if (requirement.StartsWith("--editable ", StringComparison.Ordinal))
+            {
+                requirement = requirement["--editable ".Length..].Trim();
+            }
+            else if (requirement.StartsWith('-'))
+            {
+                continue;
+            }
+
+            int directReference = requirement.IndexOf(" @ ", StringComparison.Ordinal);
+            if (directReference >= 0)
+            {
+                requirement = requirement[(directReference + 3)..].Trim();
+            }
+
+            if (requirement.StartsWith("file:", StringComparison.OrdinalIgnoreCase)
+                || requirement.StartsWith("./", StringComparison.Ordinal)
+                || requirement.StartsWith("../", StringComparison.Ordinal)
+                || requirement.StartsWith(".\\", StringComparison.Ordinal)
+                || requirement.StartsWith("..\\", StringComparison.Ordinal)
+                || requirement.StartsWith('/')
+                || requirement.StartsWith(@"\\", StringComparison.Ordinal)
+                || requirement.Length > 2 && char.IsAsciiLetter(requirement[0]) && requirement[1] == ':' && (requirement[2] is '/' or '\\'))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool IsUvGenerated(string requirementsPath)
