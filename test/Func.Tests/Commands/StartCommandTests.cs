@@ -459,6 +459,49 @@ public class StartCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task StartCommand_WhenHostReportsFailure_ThrowsGracefulExceptionWithCause()
+    {
+        InMemoryHostEventStream source = new();
+        source.Write(new HostLogEntry(
+            DateTimeOffset.UnixEpoch,
+            "RpcFunctionInvocationDispatcher",
+            LogLevel.Error,
+            default,
+            "Exceeded language worker restart retry count for runtime:node.",
+            Exception: null,
+            new Dictionary<string, object?>
+            {
+                [HostLogAttributeKeys.CliEventKind] = CliEventKinds.HostFailed,
+                [HostLogAttributeKeys.WorkerRuntime] = "node",
+            })
+        {
+            ExceptionDetails = new HostLogExceptionDetails(
+                "WorkerProcessExitException",
+                "node exited with code 1",
+                InnerException: new HostLogExceptionDetails("System.Exception", "boom,boom")),
+        });
+        source.Complete();
+        _initializationRunner.RunAsync(
+                Arg.Any<StartInitializationContext>(),
+                Arg.Any<IStartInitializationRenderer>(),
+                Arg.Any<CancellationToken>())
+            .Returns(CreateInitializationResult(source));
+
+        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction, services =>
+        {
+            services.AddSingleton(_cliVersionProvider);
+            services.AddSingleton(_initializationRunner);
+        });
+        var root = Parser.CreateCommand(services);
+
+        var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
+        var ex = (await FluentActions.Awaiting(() => root.Parse($"run \"{_tempDir}\" --format=plain").InvokeAsync(config))
+            .Should().ThrowAsync<GracefulException>()).Which;
+        ex.Message.Should().Contain("node worker failed");
+        ex.Message.Should().Contain("Cause: WorkerProcessExitException: node exited with code 1 ---> System.Exception: boom,boom");
+    }
+
+    [Fact]
     public async Task StartCommand_WhenStartupInputPreventsHandoff_FallsBackWithoutOpeningATerminal()
     {
         var source = new InMemoryHostEventStream();

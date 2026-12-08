@@ -70,6 +70,8 @@ internal static class HostLogAttributeKeys
 
     public const string HostStartupDurationMs = "host.startup_duration_ms";
 
+    public const string WorkerRuntime = "worker.runtime";
+
     public const string Stream = "stream";
 
     public const string HttpMethod = "http.method";
@@ -97,6 +99,8 @@ internal static class CliEventKinds
     public const string Log = "log";
 
     public const string HostStateChanged = "host_state_changed";
+
+    public const string HostFailed = "host_failed";
 
     public const string FunctionDiscovered = "function_discovered";
 
