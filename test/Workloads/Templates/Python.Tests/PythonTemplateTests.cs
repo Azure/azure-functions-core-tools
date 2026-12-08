@@ -52,7 +52,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         File.ReadAllText(Path.Combine(output, "function_app.py")).Should().Contain("app.register_functions(module.bp)");
         File.Exists(Path.Combine(output, "requirements.txt")).Should().BeFalse();
         File.ReadAllText(Path.Combine(output, "pyproject.toml")).Should().Contain("azure-functions");
-        File.ReadAllText(Path.Combine(output, ".python-version")).Trim().Should().Be("3.14");
+        File.ReadAllText(Path.Combine(output, ".python-version")).Trim().Should().Be("3.15");
         result.CreationResult.PostActions.Should().ContainSingle();
         string[] ignoredFiles = File.ReadAllLines(Path.Combine(output, ".funcignore"));
         ignoredFiles.Should().Contain([".git*", "local.settings.json", ".venv/", "venv/"]);
@@ -118,7 +118,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "pyproject.toml")).Should().Contain($"name = \"{expected}\"");
-        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, ".python-version")).Trim().Should().Be("3.14");
+        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, ".python-version")).Trim().Should().Be("3.15");
         AssertCleanOutput(result.OutputBaseDirectory!);
     }
 
