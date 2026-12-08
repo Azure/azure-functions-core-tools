@@ -50,5 +50,15 @@
   },
   "primaryOutputs": [
     { "path": "functions/function_FunctionName.py" }
+  ],
+  "postActions": [
+    {
+      "description": "Check that function_app.py registers the new function.",
+      "actionId": "98F25062-4FA8-443A-9D81-BAB23C31F0BA",
+      "continueOnError": true,
+      "manualInstructions": [
+        { "text": "If function_app.py doesn't load functions/function_*.py modules, import the new module from functions and pass its bp to app.register_functions." }
+      ]
+    }
   ]
 }

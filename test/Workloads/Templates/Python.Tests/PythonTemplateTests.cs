@@ -185,6 +185,28 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("httptrigger")]
+    [InlineData("timertrigger")]
+    [InlineData("blobtrigger")]
+    [InlineData("eventgridblobtrigger")]
+    [InlineData("queuetrigger")]
+    [InlineData("eventgridtrigger")]
+    [InlineData("eventhubtrigger")]
+    [InlineData("servicebusqueuetrigger")]
+    [InlineData("servicebustopictrigger")]
+    [InlineData("cosmosdbtrigger")]
+    public async Task Item_DeclaresRegisterFunctionPostAction(string shortName)
+    {
+        ITemplateInfo template = await _host.GetTemplateAsync(shortName, cancellationToken: TestContext.Current.CancellationToken);
+
+        ITemplateCreationResult result = await _host.InstantiateAsync(template, "Example", cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        IPostAction action = result.CreationResult!.PostActions.Should().ContainSingle(a => a.ActionId == new Guid("98F25062-4FA8-443A-9D81-BAB23C31F0BA")).Subject;
+        action.ContinueOnError.Should().BeTrue();
+    }
+
+    [Theory]
     [InlineData("blobtrigger", "Connection", "connection", "connection=\"MySetting\"")]
     [InlineData("blobtrigger", "Path", "path", "path=\"MySetting/{name}\"")]
     [InlineData("eventgridblobtrigger", "Connection", "connection", "connection=\"MySetting\"")]

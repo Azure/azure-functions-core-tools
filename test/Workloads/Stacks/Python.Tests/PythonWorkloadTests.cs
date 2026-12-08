@@ -44,4 +44,15 @@ public class PythonWorkloadTests
 
         builder.Received(1).AddProjectFactory(Arg.Any<PythonProjectFactory>());
     }
+
+    [Fact]
+    public void Configure_AddsRegisterFunctionPostAction()
+    {
+        FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
+        builder.Services.Returns(new ServiceCollection());
+
+        new PythonWorkload(Stack.Descriptor).Configure(builder);
+
+        builder.Received(1).AddTemplateComponent<PythonRegisterFunctionPostActionProcessor>();
+    }
 }

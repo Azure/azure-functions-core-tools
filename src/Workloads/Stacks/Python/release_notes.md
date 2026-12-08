@@ -2,6 +2,7 @@
 
 ## 1.0.0-preview.3
 
+- Show how to register a `func new` blueprint in an existing `function_app.py` that doesn't use v5 discovery.
 - Retarget the stack workload to `net11.0` for the .NET 11-based Azure Functions CLI; generated Python applications are unchanged.
 - Reject Python 3.9 virtual environments when running a Functions app. (#5959)
 - Add a workload template root with placeholder scaffolding for future Python templates. (#5960)
