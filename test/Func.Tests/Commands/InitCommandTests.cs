@@ -4243,6 +4243,24 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Init_InvalidDetectedAttribute_ReportsAndDoesNotAdopt()
+    {
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(root.Path, "host.json"), """{"version":"2.0"}""");
+        FakeProjectStack initializer = new("python", [_python], attributes: new Dictionary<string, string> { ["model"] = "v 2" })
+        {
+            Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
+        };
+
+        int result = await RunInitAsync(root.Path, [initializer], stack: "python");
+
+        result.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("Attribute 'model' in 'stack 'python'' has an invalid value.")
+            .And.NotContain("Could not detect project attributes");
+        File.Exists(Path.Combine(root.Path, ".func", "config.json")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Init_UnexpectedAttributeDetectionFailure_IsNotReportedAsUserError()
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();

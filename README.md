@@ -99,8 +99,12 @@ clipboard behavior, and terminal compatibility.
 ## Architecture
 
 The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`.
-`func new` filters installed item templates by the project's effective language, binds template options, and uses native
-preflight before adding files.
+`func new` filters installed item templates by the project's effective language and checks the selected template's
+native constraints against attributes read from the current project files. Only `Allowed` proceeds to option binding
+and native preflight; a refused template writes no project files, including with `--force`.
+`func new` reads these attributes once, before it selects a template. If the stack can't read them (for example, from a
+malformed `package.json`) or returns an invalid attribute, `func new` exits 1 before selecting any template, including
+templates without constraints, and writes nothing, as `func init` stops before it runs a template.
 
 `func new --list` remains unavailable. `func new` skips first-run setup and fails without modifying a directory that is
 not a recognized Functions project.

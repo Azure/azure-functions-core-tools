@@ -136,9 +136,9 @@ original declaration. An alias matching one variant does not widen to its siblin
 establish a family. Preserve established supported IDs and known aliases; changes to alias, case or precedence policy
 require agreement. A concrete catalog selection stays pinned to its issued candidate; family selection is explicit.
 
-`func init` evaluates the selected project template against one captured context before preflight or any destination
+`func init` and `func new` evaluate the selected template against one captured context before preflight or any destination
 change. Failed, restricted, unknown, and unevaluated required constraints block creation, including with `--force`.
-The native duplicate-identity precedence is unchanged. Item filtering in `func new` remains a separate increment.
+The native duplicate-identity precedence is unchanged. Constraint-based item listing in `func new` remains a separate increment.
 
 ### Stack constraints and attributes
 
@@ -200,7 +200,8 @@ selected stack, language, and detected attributes, so a matching constraint is `
 yet. Forced creation also detects the current attributes before evaluating constraints and replacing the destination.
 A missing attribute produces `NotEvaluated` with the guidance
 **`Verify the project files and installed stack workload, or choose a compatible template.`**
-Init prints the template identity, constraint type, native status, reason, and available guidance, then exits 1.
+Init and new print the template identity, constraint type, native status, reason, and available guidance, then exit 1.
+`func new` resolves a project before evaluation, so its selected-template path does not show **"Run 'func init' first."**
 **`--force` never bypasses a constraint.**
 
 `IProjectStack.ReadProjectAttributesAsync` receives the target working directory and reads facts only from its existing
@@ -384,22 +385,30 @@ validates `--format` before discovery or writes. Supported formats are `plain` a
 
 Creation proceeds as follows:
 
-1. Resolve the project and effective language, then discover installed item templates using native item-type and
-   language filters.
+1. Resolve the project and effective language. Call the stack's `ReadProjectAttributesAsync` once for the resolved
+   project directory, validate and snapshot its returned facts, then discover installed item templates using native
+   item-type and language filters. Facts come only from existing files, are never saved, and are read again next run.
+   Omitted facts stay unknown. `ProjectAttributeResolutionException` and attributes that break the shared rules use the
+   existing plain/JSON failure paths, as in `func init`. Because this read precedes selection, such a project stops
+   `func new` for every item template, including templates without constraints. Cancellation and unexpected failures
+   propagate.
 2. Match the template reference against eligible identities before short names; otherwise prompt with stable, unique
    display labels when interactive prompting is available. Without a template and without prompting (`--non-interactive`,
    JSON output, or no terminal), fail and list the available templates with an example such as `func new httptrigger`.
    Like `func templates list`, the picker and these lists omit templates whose `func.host.json` sets `isHidden`; an
    explicit identity or short name still selects them, as in `dotnet new`.
-3. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
+3. Evaluate the selected template through `Templater.EvaluateConstraintsAsync`, as in `func init`. Any result other
+   than `Allowed` exits 1 with the native reason and guidance before name prompting, preflight or writes. `--force`
+   does not bypass this check. Language-based listing and selection are unchanged; a listed template can be refused.
+4. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
    the selected template's options), and require a nonblank
    function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the
    Template Engine unchanged, clearing the choice; when preflight rejects a choice value, the error lists the template's
    valid values.
-4. Run native template dry-run preflight before creation. Without `--force`, any existing item-template output blocks
+5. Run native template dry-run preflight before creation. Without `--force`, any existing item-template output blocks
    creation. With `--force`, only files the item template changes may be overwritten; the project directory is never
    cleared.
-5. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed,
+6. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed,
    unsupported, or throwing action leaves those files intact and returns exit code 1 in either output mode; cancellation
    still stops the command.
 
@@ -525,7 +534,7 @@ This document defines the proposed initial contract. Archived task lists are not
 | `func new` | Retain item-only scope, candidate-specific validation and noninteractive failure; the template is selected only positionally, `--template`/`-t` are removed so templates can define them, and `--output`/`-o` selects the project directory as in `func init`. `--path`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
 | `func init` | Explicit short-name or stack-owned exact identity selection; template-only generation; optional additive adoption templates; CLI-owned configuration. New noninteractive/dry-run options and a general action framework remain deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
-| Constraints | Native `func-stack` evaluation and shape validation protect init; item filtering is separate. |
+| Constraints | Native `func-stack` evaluation and shape validation protect `func init` and the selected `func new` item; constraint-based item listing is separate. |
 | Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall/list/update` commands are shipped. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |

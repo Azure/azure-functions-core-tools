@@ -79,7 +79,8 @@ internal static class TestParser
         services.AddSingleton<ITemplaterFactory>(provider =>
             new TemplaterFactory(
                 provider.GetRequiredService<CliConfigurationPathsOptions>(),
-                new FuncTemplateComponentsProvider([], [], provider.GetRequiredService<IInteractionService>())));
+                new FuncTemplateComponentsProvider([], [], provider.GetRequiredService<IInteractionService>()),
+                new Microsoft.TemplateEngine.Utils.PhysicalFileSystem()));
         services.AddProfiles();
         services.AddSingleton(Substitute.For<Cli.Projects.IFunctionsProjectResolver>());
         services.AddSingleton<Cli.Projects.InstalledProjectStackCatalog>();

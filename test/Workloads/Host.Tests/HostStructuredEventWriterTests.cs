@@ -228,6 +228,30 @@ public sealed class HostStructuredEventWriterTests
     }
 
     [Fact]
+    public void HostStructuredLoggerProvider_EnrichesHostFailureAttributes()
+    {
+        using var stderr = new StringWriter(CultureInfo.InvariantCulture);
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+        {
+            builder.SetMinimumLevel(LogLevel.Trace);
+            builder.AddProvider(new HostStructuredLoggerProvider(TextWriter.Null, stderr));
+        });
+
+        ILogger logger = loggerFactory.CreateLogger("Microsoft.Azure.WebJobs.Script.Rpc.RpcFunctionInvocationDispatcher");
+        logger.LogError(
+            new EventId(422, "WorkerRestartRetriesExceeded"),
+            new InvalidOperationException("worker exited"),
+            "Exceeded language worker restart retry count for runtime:{runtime}.",
+            "python");
+
+        using var document = JsonDocument.Parse(stderr.ToString());
+        JsonElement attributes = document.RootElement.GetProperty("attributes");
+        attributes.GetProperty("cli.event_kind").GetString().Should().Be("host_failed");
+        attributes.GetProperty("worker.runtime").GetString().Should().Be("python");
+        document.RootElement.GetProperty("exception").GetProperty("message").GetString().Should().Be("worker exited");
+    }
+
+    [Fact]
     public void HostStructuredLoggerProvider_EnrichesHttpRequestAttributes()
     {
         using var stdout = new StringWriter(CultureInfo.InvariantCulture);

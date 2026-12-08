@@ -486,7 +486,7 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public void Constructor_NullContext_Throws()
     {
-        Action act = () => _ = new Templater(null!, _hive, []);
+        Action act = () => _ = new Templater(null!, _hive, [], EngineFileSystem());
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("context");
     }
@@ -496,7 +496,7 @@ public sealed class TemplaterTests : IDisposable
     [InlineData("  ")]
     public void Constructor_BlankSettingsLocation_Throws(string settingsLocation)
     {
-        Action act = () => _ = new Templater(Context(), settingsLocation, []);
+        Action act = () => _ = new Templater(Context(), settingsLocation, [], EngineFileSystem());
 
         act.Should().Throw<ArgumentException>().WithParameterName("settingsLocation");
     }
@@ -504,9 +504,17 @@ public sealed class TemplaterTests : IDisposable
     [Fact]
     public void Constructor_NullComponents_Throws()
     {
-        Action act = () => _ = new Templater(Context(), _hive, null!);
+        Action act = () => _ = new Templater(Context(), _hive, null!, EngineFileSystem());
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("components");
+    }
+
+    [Fact]
+    public void Constructor_NullFileSystem_Throws()
+    {
+        Action act = () => _ = new Templater(Context(), _hive, [], null!);
+
+        act.Should().Throw<ArgumentNullException>().WithParameterName("fileSystem");
     }
 
     [Fact]
@@ -532,7 +540,7 @@ public sealed class TemplaterTests : IDisposable
         ICoreTemplateComponent registration = Substitute.For<ICoreTemplateComponent>();
         registration.InterfaceType.Returns(typeof(ITestComponent));
         registration.Instance.Returns(component);
-        using Templater templater = new(Context(), _hive, [registration]);
+        using Templater templater = new(Context(), _hive, [registration], EngineFileSystem());
 
         templater.Settings.Components.OfType<ITestComponent>().Should().ContainSingle()
             .Which.Should().BeSameAs(component);
@@ -558,8 +566,8 @@ public sealed class TemplaterTests : IDisposable
     }
 
     private Templater CreateTemplater()
-        => new(Context(), _hive,
-            new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get());
+        => new(Context(), _hive, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get(),
+            EngineFileSystem());
 
     private Templater CreateWorkloadTemplater(IWorkloadProvider provider)
     {
@@ -568,8 +576,11 @@ public sealed class TemplaterTests : IDisposable
         IReadOnlyList<ICoreTemplateComponent> components = new FuncTemplateComponentsProvider(
             [new TestTemplateComponent<ITemplatePackageProviderFactory>(factory)], [],
             Substitute.For<IInteractionService>()).Get();
-        return new(Context(), _hive, components);
+        return new(Context(), _hive, components, EngineFileSystem());
     }
+
+    private static Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem EngineFileSystem()
+        => new Microsoft.TemplateEngine.Utils.PhysicalFileSystem();
 
     private static RuntimeWorkloadInfo CreateWorkload(string templateRoot, string packageId = "Test.Workload.A", string version = "1.0.0")
         => TestWorkloads.CreateInfo(packageId, version) with
