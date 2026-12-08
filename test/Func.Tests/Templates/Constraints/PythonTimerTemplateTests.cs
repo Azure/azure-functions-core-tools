@@ -70,7 +70,7 @@ public sealed class PythonTimerTemplateTests : IAsyncDisposable
         string contents = File.ReadAllText(Path.Combine(output, "functions", "function_NightlyTimer.py"));
         contents.Should().Contain("azure.functions").And.Contain("bp = func.Blueprint()")
             .And.Contain("bp.timer_trigger(schedule=\"0 */5 * * * *\"")
-            .And.Contain("name=\"function_NightlyTimer\"");
+            .And.Contain("name=\"NightlyTimer\"");
         Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Should().ContainSingle();
     }
 
