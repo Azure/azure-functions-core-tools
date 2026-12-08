@@ -2,7 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
+using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Tests.Update;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -96,6 +99,43 @@ public sealed class TemplateSearchTests
                     "A function that runs on a schedule.", []),
             ],
             o => o.WithStrictOrdering());
+    }
+
+    [Fact]
+    public async Task ReadMatchingAsync_ReturnsOnlyMatchingTemplates()
+    {
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Index));
+
+        TemplateSearchIndex index = await TemplateSearchIndex.ReadMatchingAsync(stream, "timer", TestContext.Current.CancellationToken);
+
+        index.Templates.Should().ContainSingle().Which.PackageId.Should().Be("Azure.Functions.Templates.Core");
+        index.SkippedEntryCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ReadMatchingAsync_ValidatesDuplicatePropertiesInNonmatchingTemplates()
+    {
+        const string json = """
+            {
+              "Version": "2.0",
+              "TemplatePackages": [
+                {
+                  "Name": "Example.Templates",
+                  "Templates": [
+                    {
+                      "Identity": "Example.Other", "Name": "Other", "ShortNameList": ["other"],
+                      "Ignored": { "name": 1, "NAME": 2 }
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(json));
+
+        Func<Task> act = () => TemplateSearchIndex.ReadMatchingAsync(stream, "timer", TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<InvalidDataException>().WithMessage("*duplicate property*");
     }
 
     [Fact]
@@ -222,12 +262,70 @@ public sealed class TemplateSearchTests
     [Fact]
     public async Task SearchAsync_DownloadsConfiguredIndexAndFiltersTemplates()
     {
-        var handler = new StubHttpMessageHandler((_, _) => Json(Index));
+        var lastModified = DateTimeOffset.Parse("2026-12-01T10:00:00Z");
+        var handler = new StubHttpMessageHandler((_, _) => Json(Index, "\"v1\"", lastModified));
+        var cache = new MemoryTemplateSearchCache();
 
-        IReadOnlyList<TemplateSearchResult> results = await CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+        IReadOnlyList<TemplateSearchResult> results = await CreateSearch(IndexUrl, handler, cache: cache)
+            .SearchAsync("timer", TestContext.Current.CancellationToken);
 
         results.Should().ContainSingle().Which.PackageId.Should().Be("Azure.Functions.Templates.Core");
         handler.LastRequest!.RequestUri.Should().Be(new Uri(IndexUrl));
+        cache.Entry.Should().BeEquivalentTo(new TemplateSearchCacheEntry("\"v1\"", lastModified, Index));
+    }
+
+    [Fact]
+    public async Task SearchAsync_ReusesCacheWhenServerReturnsNotModified()
+    {
+        var lastModified = DateTimeOffset.Parse("2026-12-01T10:00:00Z");
+        var cache = new MemoryTemplateSearchCache { Entry = new("\"v1\"", lastModified, Index) };
+        var handler = new StubHttpMessageHandler((_, _) => new HttpResponseMessage(HttpStatusCode.NotModified));
+
+        IReadOnlyList<TemplateSearchResult> results = await CreateSearch(IndexUrl, handler, cache: cache)
+            .SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.PackageId.Should().Be("Azure.Functions.Templates.Core");
+        handler.LastRequest!.Headers.IfNoneMatch.Should().ContainSingle().Which.Tag.Should().Be("\"v1\"");
+        handler.LastRequest.Headers.IfModifiedSince.Should().Be(lastModified);
+        cache.WriteCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task SearchAsync_RetriesUnconditionallyWhenNotModifiedCacheIsInvalid()
+    {
+        var cache = new MemoryTemplateSearchCache { Entry = new("\"v1\"", null, "not json") };
+        int requests = 0;
+        var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requests++;
+            return requests == 1
+                ? new HttpResponseMessage(HttpStatusCode.NotModified)
+                : Json(Index, "\"v2\"");
+        });
+
+        IReadOnlyList<TemplateSearchResult> results = await CreateSearch(IndexUrl, handler, cache: cache)
+            .SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle();
+        requests.Should().Be(2);
+        handler.LastRequest!.Headers.IfNoneMatch.Should().BeEmpty();
+        cache.Invalidated.Should().BeTrue();
+        cache.Entry!.ETag.Should().Be("\"v2\"");
+    }
+
+    [Fact]
+    public async Task SearchAsync_InvalidFreshIndexDoesNotLeaveOlderCacheEntry()
+    {
+        var cache = new MemoryTemplateSearchCache { Entry = new("\"v1\"", null, Index) };
+        var handler = new StubHttpMessageHandler((_, _) => Json("""{"Version":"1.0.0.0","TemplatePackages":[]}""", "\"v2\""));
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler, cache: cache)
+            .SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<TemplateSearchException>().WithMessage("*not supported*");
+        cache.Invalidated.Should().BeTrue();
+        cache.WriteCount.Should().Be(0);
+        cache.Entry.Should().BeNull();
     }
 
     [Theory]
@@ -384,9 +482,20 @@ public sealed class TemplateSearchTests
         return await TemplateSearchIndex.ReadAsync(stream, TestContext.Current.CancellationToken);
     }
 
-    private static HttpResponseMessage Json(string json) => new(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+    private static HttpResponseMessage Json(string json, string? etag = null, DateTimeOffset? lastModified = null)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        if (etag is not null)
+        {
+            response.Headers.ETag = EntityTagHeaderValue.Parse(etag);
+        }
 
-    private static TemplateSearch CreateSearch(string? indexUrl, HttpMessageHandler handler, TimeSpan? timeout = null)
+        response.Content.Headers.LastModified = lastModified;
+        return response;
+    }
+
+    private static TemplateSearch CreateSearch(
+        string? indexUrl, HttpMessageHandler handler, TimeSpan? timeout = null, ITemplateSearchCache? cache = null)
     {
         var factory = Substitute.For<IHttpClientFactory>();
         factory.CreateClient(TemplateSearch.HttpClientName).Returns(_ =>
@@ -399,7 +508,33 @@ public sealed class TemplateSearchTests
 
             return client;
         });
-        return new TemplateSearch(factory, Options.Create(new TemplateSearchOptions { IndexUrl = indexUrl }), NullLogger<TemplateSearch>.Instance);
+        cache ??= new MemoryTemplateSearchCache();
+        return new TemplateSearch(factory, Options.Create(new TemplateSearchOptions { IndexUrl = indexUrl }), cache, NullLogger<TemplateSearch>.Instance);
+    }
+
+    private sealed class MemoryTemplateSearchCache : ITemplateSearchCache
+    {
+        public TemplateSearchCacheEntry? Entry { get; set; }
+
+        public bool Invalidated { get; private set; }
+
+        public int WriteCount { get; private set; }
+
+        public Task<TemplateSearchCacheEntry?> ReadAsync(Uri indexUri, CancellationToken cancellationToken) => Task.FromResult(Entry);
+
+        public Task WriteAsync(Uri indexUri, TemplateSearchCacheEntry entry, CancellationToken cancellationToken)
+        {
+            Entry = entry;
+            WriteCount++;
+            return Task.CompletedTask;
+        }
+
+        public Task InvalidateAsync(Uri indexUri, CancellationToken cancellationToken)
+        {
+            Entry = null;
+            Invalidated = true;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class StalledStream : Stream

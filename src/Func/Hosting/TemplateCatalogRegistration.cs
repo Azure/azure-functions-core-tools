@@ -25,6 +25,7 @@ internal static class TemplateCatalogRegistration
         services.AddSingleton<IConfigureOptions<TemplateSearchOptions>, TemplateSearchOptionsSetup>();
         services.AddHttpClient(TemplateSearch.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler { AutomaticDecompression = DecompressionMethods.All });
+        services.AddSingleton<ITemplateSearchCache, TemplateSearchCache>();
         services.AddSingleton<TemplateSearch>();
         services.AddSingleton<TemplatePackageVerifier>();
         services.AddTemplateComponent<IInstallerFactory, TemplateNuGetInstallerFactory>();

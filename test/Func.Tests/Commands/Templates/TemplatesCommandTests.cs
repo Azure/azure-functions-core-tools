@@ -38,7 +38,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-templates-command-" + Guid.NewGuid().ToString("N"));
     private readonly TestInteractionService _interaction = new();
     private readonly TemplateSearch _search = Substitute.For<TemplateSearch>(
-        Substitute.For<IHttpClientFactory>(), Options.Create(new TemplateSearchOptions()), NullLogger<TemplateSearch>.Instance);
+        Substitute.For<IHttpClientFactory>(), Options.Create(new TemplateSearchOptions()), Substitute.For<ITemplateSearchCache>(), NullLogger<TemplateSearch>.Instance);
     private readonly TemplateCatalog _catalog = Substitute.For<TemplateCatalog>(
         Options.Create(new TemplateCatalogOptions()), (Func<PackageSource, NuGetProtocolSourceClient>)(_ => null!));
     private readonly ServiceProvider _services;

@@ -35,6 +35,19 @@ internal sealed class TemplateSearchIndex
     /// </summary>
     /// <exception cref="InvalidDataException">The stream is not a supported template search index.</exception>
     public static async Task<TemplateSearchIndex> ReadAsync(Stream stream, CancellationToken cancellationToken)
+        => await ReadCoreAsync(stream, searchText: null, cancellationToken);
+
+    /// <summary>
+    /// Parses an index and materializes only templates matching the supplied name or short name.
+    /// </summary>
+    public static async Task<TemplateSearchIndex> ReadMatchingAsync(Stream stream, string name, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        string searchText = name.Trim();
+        return await ReadCoreAsync(stream, searchText, cancellationToken);
+    }
+
+    private static async Task<TemplateSearchIndex> ReadCoreAsync(Stream stream, string? searchText, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stream);
         JsonNode? root;
@@ -50,7 +63,7 @@ internal sealed class TemplateSearchIndex
         try
         {
             EnsureUniquePropertyNames(root);
-            return Parse(root);
+            return Parse(root, searchText);
         }
         catch (ArgumentException ex)
         {
@@ -107,7 +120,7 @@ internal sealed class TemplateSearchIndex
         }
     }
 
-    private static TemplateSearchIndex Parse(JsonNode? root)
+    private static TemplateSearchIndex Parse(JsonNode? root, string? searchText)
     {
         if (root is not JsonObject index)
         {
@@ -147,11 +160,12 @@ internal sealed class TemplateSearchIndex
             string? packageDescription = GetString(package, "Description");
             foreach (JsonNode? templateNode in packageTemplates)
             {
-                if (TryReadTemplate(templateNode, packageId, packageVersion, packageDescription) is { } template)
+                (TemplateSearchResult? template, bool isValid) = TryReadTemplate(templateNode, packageId, packageVersion, packageDescription, searchText);
+                if (template is not null)
                 {
                     templates.Add(template);
                 }
-                else
+                else if (!isValid)
                 {
                     skipped++;
                 }
@@ -161,7 +175,8 @@ internal sealed class TemplateSearchIndex
         return new TemplateSearchIndex(templates, skipped);
     }
 
-    private static TemplateSearchResult? TryReadTemplate(JsonNode? node, string packageId, string? packageVersion, string? packageDescription)
+    private static (TemplateSearchResult? Template, bool IsValid) TryReadTemplate(
+        JsonNode? node, string packageId, string? packageVersion, string? packageDescription, string? searchText)
     {
         if (node is not JsonObject template
             || GetString(template, "Identity") is not { } identity
@@ -170,10 +185,15 @@ internal sealed class TemplateSearchIndex
             || string.IsNullOrWhiteSpace(name)
             || GetShortNames(template) is not { Count: > 0 } shortNames)
         {
-            return null;
+            return (null, false);
         }
 
-        return new TemplateSearchResult(
+        if (searchText is not null && !Matches(name, shortNames, searchText))
+        {
+            return (null, true);
+        }
+
+        return (new TemplateSearchResult(
             packageId,
             packageVersion,
             identity,
@@ -189,12 +209,15 @@ internal sealed class TemplateSearchIndex
             Tags = ReadTags(template["TagsCollection"]),
             Parameters = ReadParameters(template["Parameters"]),
             Stacks = GetStrings(template, "Stacks"),
-        };
+        }, true);
     }
 
     private static bool Matches(TemplateSearchResult template, string text)
-        => template.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
-            || template.ShortNames.Any(s => s.Contains(text, StringComparison.OrdinalIgnoreCase));
+        => Matches(template.Name, template.ShortNames, text);
+
+    private static bool Matches(string name, IReadOnlyList<string> shortNames, string text)
+        => name.Contains(text, StringComparison.OrdinalIgnoreCase)
+            || shortNames.Any(s => s.Contains(text, StringComparison.OrdinalIgnoreCase));
 
     private static string? GetString(JsonObject node, string propertyName)
         => node[propertyName] is JsonValue value && value.TryGetValue(out string? text) ? text : null;

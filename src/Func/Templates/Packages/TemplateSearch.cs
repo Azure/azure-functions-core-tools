@@ -1,6 +1,9 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using static Azure.Functions.Cli.Templates.Packages.UrlRedaction;
@@ -10,12 +13,17 @@ namespace Azure.Functions.Cli.Templates.Packages;
 /// <summary>
 /// Searches individual templates in the configured template search index, independently of NuGet package acquisition.
 /// </summary>
-internal class TemplateSearch(IHttpClientFactory httpClientFactory, IOptions<TemplateSearchOptions> options, ILogger<TemplateSearch> logger)
+internal class TemplateSearch(
+    IHttpClientFactory httpClientFactory,
+    IOptions<TemplateSearchOptions> options,
+    ITemplateSearchCache cache,
+    ILogger<TemplateSearch> logger)
 {
     internal const string HttpClientName = "FuncTemplateSearch";
 
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
     private readonly TemplateSearchOptions _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+    private readonly ITemplateSearchCache _cache = cache ?? throw new ArgumentNullException(nameof(cache));
     private readonly ILogger<TemplateSearch> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     /// <summary>
@@ -32,13 +40,52 @@ internal class TemplateSearch(IHttpClientFactory httpClientFactory, IOptions<Tem
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         Uri indexUri = GetIndexUri();
         string displayUrl = indexUri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
-        TemplateSearchIndex index = await DownloadAsync(indexUri, displayUrl, cancellationToken);
-        if (index.SkippedEntryCount > 0)
-        {
-            _logger.LogDebug("Skipped {Count} malformed entries in template search index {IndexUrl}", index.SkippedEntryCount, displayUrl);
-        }
+        IReadOnlyList<TemplateSearchResult> results = await DownloadAsync(indexUri, displayUrl, name, cancellationToken);
+        return results;
+    }
 
-        return index.Search(name);
+    private async Task<IReadOnlyList<TemplateSearchResult>> DownloadAsync(Uri indexUri, string displayUrl, string name, CancellationToken cancellationToken)
+    {
+        HttpClient client = _httpClientFactory.CreateClient(HttpClientName);
+        try
+        {
+            TemplateSearchCacheEntry? cached = await _cache.ReadAsync(indexUri, cancellationToken);
+            using HttpResponseMessage response = await SendAsync(client, indexUri, cached, cancellationToken);
+            if (response.StatusCode != HttpStatusCode.NotModified)
+            {
+                return await ReadResponseAsync(response, indexUri, displayUrl, name, cancellationToken);
+            }
+
+            response.Dispose();
+            if (cached is not null)
+            {
+                try
+                {
+                    return await ParseMatchingAsync(cached.Content, name, cancellationToken);
+                }
+                catch (InvalidDataException)
+                {
+                    await _cache.InvalidateAsync(indexUri, cancellationToken);
+                    _logger.LogDebug("The cached template search index is invalid; retrying without validators.");
+                }
+            }
+
+            using HttpResponseMessage retry = await SendAsync(client, indexUri, cached: null, cancellationToken);
+            return await ReadResponseAsync(retry, indexUri, displayUrl, name, cancellationToken);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            throw new TemplateSearchException(
+                $"Could not download the template search index from '{displayUrl}'. Check your connection and retry.", RedactException(ex));
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TemplateSearchException($"Timed out downloading the template search index from '{displayUrl}'. Retry later.", RedactException(ex));
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new TemplateSearchException($"The template search index at '{displayUrl}' is not supported: {RedactUrls(ex.Message)}", RedactException(ex));
+        }
     }
 
     private Uri GetIndexUri()
@@ -63,35 +110,51 @@ internal class TemplateSearch(IHttpClientFactory httpClientFactory, IOptions<Tem
         return uri;
     }
 
-    private async Task<TemplateSearchIndex> DownloadAsync(Uri indexUri, string displayUrl, CancellationToken cancellationToken)
+    private static async Task<HttpResponseMessage> SendAsync(
+        HttpClient client, Uri indexUri, TemplateSearchCacheEntry? cached, CancellationToken cancellationToken)
     {
-        HttpClient client = _httpClientFactory.CreateClient(HttpClientName);
-        try
+        using HttpRequestMessage request = new(HttpMethod.Get, indexUri);
+        if (cached?.ETag is { } etag)
         {
-            // Buffer the body so HttpClient.Timeout also covers a server that stalls after sending headers.
-            using HttpResponseMessage response = await client.GetAsync(indexUri, HttpCompletionOption.ResponseContentRead, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new TemplateSearchException(
-                    $"Could not download the template search index from '{displayUrl}': HTTP {(int)response.StatusCode} ({RedactUrls(response.ReasonPhrase ?? string.Empty)}). " +
-                    "Check the index URL and retry.");
-            }
-
-            await using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            return await TemplateSearchIndex.ReadAsync(stream, cancellationToken);
+            request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(etag));
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException)
+
+        if (cached?.LastModified is { } lastModified)
+        {
+            request.Headers.IfModifiedSince = lastModified;
+        }
+
+        return await client.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<TemplateSearchResult>> ReadResponseAsync(
+        HttpResponseMessage response, Uri indexUri, string displayUrl, string name, CancellationToken cancellationToken)
+    {
+        if (!response.IsSuccessStatusCode)
         {
             throw new TemplateSearchException(
-                $"Could not download the template search index from '{displayUrl}'. Check your connection and retry.", RedactException(ex));
+                $"Could not download the template search index from '{displayUrl}': HTTP {(int)response.StatusCode} ({RedactUrls(response.ReasonPhrase ?? string.Empty)}). " +
+                "Check the index URL and retry.");
         }
-        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+
+        await _cache.InvalidateAsync(indexUri, cancellationToken);
+        string content = await response.Content.ReadAsStringAsync(cancellationToken);
+        IReadOnlyList<TemplateSearchResult> results = await ParseMatchingAsync(content, name, cancellationToken);
+        TemplateSearchCacheEntry entry = new(response.Headers.ETag?.ToString(), response.Content.Headers.LastModified, content);
+        await _cache.WriteAsync(indexUri, entry, cancellationToken);
+        return results;
+    }
+
+    private async Task<IReadOnlyList<TemplateSearchResult>> ParseMatchingAsync(
+        string content, string name, CancellationToken cancellationToken)
+    {
+        using MemoryStream stream = new(Encoding.UTF8.GetBytes(content), writable: false);
+        TemplateSearchIndex index = await TemplateSearchIndex.ReadMatchingAsync(stream, name, cancellationToken);
+        if (index.SkippedEntryCount > 0)
         {
-            throw new TemplateSearchException($"Timed out downloading the template search index from '{displayUrl}'. Retry later.", RedactException(ex));
+            _logger.LogDebug("Skipped {Count} malformed entries in template search index", index.SkippedEntryCount);
         }
-        catch (InvalidDataException ex)
-        {
-            throw new TemplateSearchException($"The template search index at '{displayUrl}' is not supported: {RedactUrls(ex.Message)}", RedactException(ex));
-        }
+
+        return index.Search(name);
     }
 }

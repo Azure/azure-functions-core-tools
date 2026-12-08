@@ -72,7 +72,16 @@ to an absolute HTTP(S) URL; this variable is independent of the install feed.
 Without it, search fails with configuration guidance instead of returning an
 empty result. URLs with userinfo or a fragment are rejected without echoing the
 value. Query strings, such as SAS tokens, are sent but omitted from messages.
-The index is downloaded on every search, with no local cache.
+The CLI stores the raw index and its `ETag` and/or `Last-Modified` validator
+under the CLI home directory. Cache files are keyed by a SHA-256 hash of the
+full URL, so query credentials are not written to disk. Each search revalidates
+the entry with a conditional request; a `304 Not Modified` response reuses the
+cached body, while a server without validators is downloaded normally. Cached
+content is hash-checked and parsed before use. If a `304` points to invalid
+cached content, the CLI discards it and retries without validators. Cache
+read/write failures do not fail a successful network search. A fresh `200`
+invalidates the prior entry and is cached only after the new index validates;
+network failures do not silently fall back to stale results.
 
 ### Index format
 
@@ -161,7 +170,9 @@ The required name is trimmed and matched as a case-insensitive substring of
 the template name or any short name. Missing, empty, or whitespace-only names
 are rejected before downloading the index. Matching does not consider package
 IDs, classifications, languages, stacks, authors, or other metadata; additional
-filters are deferred.
+filters are deferred. The parser still validates the full index, including
+duplicate properties in ignored entries, but materializes full result objects
+only for matching templates.
 Results are one row per template, sorted by template name and then package ID,
 and show the template, short names, language, stacks, package ID, and version
 with an install hint. No matches produce a warning and exit code 0.

@@ -136,6 +136,7 @@ internal static class TestParser
         services.AddSingleton(Substitute.For<TemplateSearch>(
             Substitute.For<IHttpClientFactory>(),
             Options.Create(new TemplateSearchOptions()),
+            Substitute.For<ITemplateSearchCache>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TemplateSearch>.Instance));
 
         // Update: stub network, installation metadata, and updater boundaries.
