@@ -21,7 +21,7 @@ public sealed class PythonTimerTemplateTests : IAsyncDisposable
 
     public PythonTimerTemplateTests()
     {
-        WorkloadTemplateRoot root = new(Path.Combine(AppContext.BaseDirectory, "python-templates"),
+        WorkloadTemplateRoot root = new(Path.Combine(AppContext.BaseDirectory, "test-templates", "python"),
             "Func.Tests.PythonTemplates", "1.0.0", DateTime.UtcNow);
         _services = new ServiceCollection()
             .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.Path, "home")))
@@ -70,7 +70,7 @@ public sealed class PythonTimerTemplateTests : IAsyncDisposable
         string contents = File.ReadAllText(Path.Combine(output, "functions", "function_NightlyTimer.py"));
         contents.Should().Contain("azure.functions").And.Contain("bp = func.Blueprint()")
             .And.Contain("bp.timer_trigger(schedule=\"0 */5 * * * *\"")
-            .And.Contain("name=\"function_NightlyTimer\"");
+            .And.Contain("name=\"NightlyTimer\"");
         Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories).Should().ContainSingle();
     }
 
