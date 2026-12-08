@@ -1,11 +1,10 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
-using Xunit;
 
 namespace Azure.Functions.Cli.Workloads.PowerShell.Tests;
 
@@ -77,7 +76,7 @@ public class PowerShellFunctionsProjectTests : IDisposable
     {
         PowerShellFunctionsProject project = CreateProject();
         FunctionsProjectHostRunContext context = new(
-            _projectDir,
+            new TestFileSystem().GetDirectory(_projectDir.FullName),
             CreateWorker("powershell", "powershell"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
@@ -103,7 +102,7 @@ public class PowerShellFunctionsProjectTests : IDisposable
     }
 
     private PowerShellFunctionsProject CreateProject()
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), PowerShellWorkloadTests.Stack);
+        => new(new TestFileSystem().GetDirectory(_projectDir.FullName), PowerShellWorkloadTests.Stack);
 
     private static IFunctionsWorker CreateWorker(string workerId, string workerRuntime)
         => new TestFunctionsWorker(new FunctionsWorkerId(workerId), workerRuntime, "worker.config.json", "1.0.0");

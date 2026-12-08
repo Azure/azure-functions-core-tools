@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
@@ -202,7 +202,7 @@ public class PythonProjectFactoryTests : IDisposable
         => File.WriteAllText(Path.Combine(_projectDir.FullName, name), contents);
 
     private ProjectCreationContext CreateContext(DirectoryInfo? directory = null)
-        => new(WorkingDirectory.FromExplicit((directory ?? _projectDir).FullName));
+        => new(new SystemFileSystem().GetDirectory((directory ?? _projectDir).FullName));
 
     private async Task<IFunctionsWorker> ResolveWorkerAsync(FunctionsProject project)
     {

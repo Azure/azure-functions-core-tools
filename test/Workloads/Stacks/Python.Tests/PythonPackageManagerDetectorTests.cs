@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.Python.Tests;
@@ -257,7 +258,7 @@ public class PythonPackageManagerDetectorTests : IDisposable
         Detect().Should().Be(PythonPackageManager.Pip);
     }
 
-    private PythonPackageManager? Detect() => new PythonPackageManagerDetector().Inspect(_dir).Manager;
+    private PythonPackageManager? Detect() => new PythonPackageManagerDetector().Inspect(new SystemFileSystem().GetDirectory(_dir.FullName)).Manager;
 
     private void Write(string name, string content) => File.WriteAllText(Path.Combine(_dir.FullName, name), content);
 }

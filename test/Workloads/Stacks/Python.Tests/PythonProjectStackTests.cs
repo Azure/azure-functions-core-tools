@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using NSubstitute;
 
@@ -9,7 +9,7 @@ namespace Azure.Functions.Cli.Workloads.Python.Tests;
 
 public class PythonProjectStackTests : IDisposable
 {
-    private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("func-python-stack-");
+    private readonly IDirectory _directory = new SystemFileSystem().GetDirectory(Directory.CreateTempSubdirectory("func-python-stack-").FullName);
     private readonly IProjectStack _stack = PythonWorkloadTests.Stack;
 
     public void Dispose() => _directory.Delete(recursive: true);
@@ -18,7 +18,7 @@ public class PythonProjectStackTests : IDisposable
     public async Task ReadProjectAttributesAsync_MissingProjectReturnsNoFactsAndValidatesInputs()
     {
         IProjectStack stack = PythonWorkloadTests.Stack;
-        DirectoryInfo directory = new(Path.Combine(_directory.FullName, "new"));
+        IDirectory directory = _directory.GetDirectory("new");
 
         IEnumerable<KeyValuePair<string, string>> attributes = await stack.ReadProjectAttributesAsync(
             directory, TestContext.Current.CancellationToken);
@@ -53,7 +53,7 @@ public class PythonProjectStackTests : IDisposable
     [Fact]
     public async Task GetProjectAttributesAsync_RechecksFilesWithoutCachingFactsOrCreationDefaults()
     {
-        DirectoryInfo directory = new(Path.Combine(_directory.FullName, "new"));
+        IDirectory directory = _directory.GetDirectory("new");
         PythonProjectStack stack = PythonWorkloadTests.Stack;
         PythonProjectAttributes initial = await stack.GetProjectAttributesAsync(directory, TestContext.Current.CancellationToken);
         Directory.CreateDirectory(directory.FullName);
@@ -84,7 +84,7 @@ public class PythonProjectStackTests : IDisposable
         File.WriteAllText(Path.Combine(app, "function_app.py"), string.Empty);
 
         PythonProjectAttributes attributes = await PythonWorkloadTests.Stack.GetProjectAttributesAsync(
-            new DirectoryInfo(app), TestContext.Current.CancellationToken);
+            new SystemFileSystem().GetDirectory(app), TestContext.Current.CancellationToken);
 
         attributes.Should().Be(new PythonProjectAttributes(PythonPackageManager.Pip, true, true));
         attributes.ToEnumerable().Should().BeEquivalentTo(new Dictionary<string, string>
@@ -128,7 +128,7 @@ public class PythonProjectStackTests : IDisposable
     public async Task ReadProjectAttributesAsync_InterfaceSerializesTheTypedAttributes()
     {
         PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
-        DirectoryInfo directory = _directory;
+        IDirectory directory = _directory;
         using CancellationTokenSource cancellation = new();
         stack.GetProjectAttributesAsync(directory, cancellation.Token)
             .Returns(new ValueTask<PythonProjectAttributes>(new PythonProjectAttributes(PythonPackageManager.Uv, true, true)));
@@ -277,7 +277,7 @@ public class PythonProjectStackTests : IDisposable
 
     private sealed class UnreadableProjectStack(Exception failure) : PythonProjectStack(PythonWorkloadTests.Stack.Descriptor, new())
     {
-        internal override bool HasV2EntryPoint(DirectoryInfo directory, CancellationToken cancellationToken)
+        internal override bool HasV2EntryPoint(IDirectory directory, CancellationToken cancellationToken)
         {
             cancellationToken.Should().Be(TestContext.Current.CancellationToken);
             throw failure;
@@ -289,7 +289,7 @@ public class PythonProjectStackTests : IDisposable
     {
         PythonProjectStack stack = PythonWorkloadTests.Stack;
         ProjectInitContext context = new(ProjectInitOperation.Create, stack.SupportedLanguages[0],
-            WorkingDirectory.FromExplicit(Path.Combine(Path.GetTempPath(), "unused-project")), "App");
+            new SystemFileSystem().GetDirectory(Path.Combine(Path.GetTempPath(), "unused-project")), "App");
 
         (await stack.GetInitTemplateAsync(context, TestContext.Current.CancellationToken)).Should().Be("Azure.Functions.Cli.Python.Project.Python");
         (await stack.GetInitTemplateAsync(context with { Operation = ProjectInitOperation.Adopt },
@@ -301,7 +301,7 @@ public class PythonProjectStackTests : IDisposable
     {
         PythonProjectStack stack = PythonWorkloadTests.Stack;
         ProjectInitContext context = new(ProjectInitOperation.Create, stack.SupportedLanguages[0],
-            WorkingDirectory.FromExplicit(Path.Combine(Path.GetTempPath(), "unused-project")), null);
+            new SystemFileSystem().GetDirectory(Path.Combine(Path.GetTempPath(), "unused-project")), null);
         await Assert.ThrowsAsync<ArgumentNullException>(() => stack.GetInitTemplateAsync(null!, TestContext.Current.CancellationToken).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => stack.GetInitTemplateAsync(
             context with { Language = new("unknown", "Unknown") }, TestContext.Current.CancellationToken).AsTask());

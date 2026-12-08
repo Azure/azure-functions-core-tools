@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.PostActions;
 using NSubstitute;
@@ -115,7 +116,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
         string directory = Directory.CreateDirectory(Path.Combine(_root, "nested")).FullName;
         File.WriteAllText(Path.Combine(directory, "pyproject.toml"), "[project]\nname = 'app'");
         PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
-        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.GetProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<PythonProjectAttributes>(new PythonProjectAttributes(
                 manager == "uv" ? PythonPackageManager.Uv : PythonPackageManager.Pip, false)));
         _runner.RunAsync(Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>())
@@ -126,7 +127,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
 
         success.Should().Be(expected);
         await stack.Received(1).GetProjectAttributesAsync(
-            Arg.Is<DirectoryInfo>(working => working.FullName == directory), cancellation.Token);
+            Arg.Is<IDirectory>(working => working.FullName == directory), cancellation.Token);
         await _runner.Received(expected ? 1 : 0).RunAsync(
             directory, Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), cancellation.Token);
     }
@@ -181,7 +182,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
         File.WriteAllText(Path.Combine(_root, "pyproject.toml"), "[tool.uv]");
         ProjectAttributeResolutionException failure = new("Cannot read the Python entry point.", new IOException());
         PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
-        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.GetProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException<PythonProjectAttributes>(failure));
 
         bool success = await Processor(stack).ProcessAsync(Context(["pyproject.toml"]), TestContext.Current.CancellationToken);
@@ -202,7 +203,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
             .Should().ThrowAsync<OperationCanceledException>();
     }
 
-    private PythonRestorePostActionProcessor Processor(PythonProjectStack? stack = null) => new(_runner, stack ?? PythonWorkloadTests.Stack);
+    private PythonRestorePostActionProcessor Processor(PythonProjectStack? stack = null) => new(_runner, stack ?? PythonWorkloadTests.Stack, new SystemFileSystem());
 
     private PostActionContext Context(string[] primaryOutputs, IPostActionFileMatcher? matcher = null)
         => new(Processor().Id,

@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -20,11 +21,12 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// Project content and template-specific options are owned by the template.
 /// The stack and language are validated by <see cref="InitWorkflow.ResolveAsync"/> before this handler runs.
 /// </remarks>
-internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory)
+internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory, IFileSystem fileSystem)
 {
     private readonly InitWorkflow _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
     private readonly ITemplaterFactory _templaterFactory = templaterFactory
         ?? throw new ArgumentNullException(nameof(templaterFactory));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     /// <summary>
     /// Selects and preflights a template before persisting CLI configuration and running template creation.
@@ -36,9 +38,10 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         ArgumentNullException.ThrowIfNull(resolution);
 
         bool creating = resolution.Mode == InitMode.Create;
+        IDirectory projectDirectory = _fileSystem.GetDirectory(request.WorkingDirectory.Info.FullName);
         string? identity = resolution.TemplateIdentity ?? await resolution.Stack.GetInitTemplateAsync(
             new ProjectInitContext(creating ? ProjectInitOperation.Create : ProjectInitOperation.Adopt,
-                resolution.Language, request.WorkingDirectory, request.ProjectName), cancellationToken);
+                resolution.Language, projectDirectory, request.ProjectName), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (identity is null && !creating)
         {
@@ -52,7 +55,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 return 1;
             }
 
-            return await ReportSuccessAsync(request, resolution, cancellationToken);
+            return await ReportSuccessAsync(projectDirectory, resolution, cancellationToken);
         }
 
         if (string.IsNullOrWhiteSpace(identity))
@@ -69,7 +72,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         try
         {
             validatedAttributes = await TemplateCommand.ReadValidatedProjectAttributesAsync(
-                resolution.Stack, request.WorkingDirectory.Info, cancellationToken);
+                resolution.Stack, projectDirectory, cancellationToken);
         }
         catch (ProjectAttributeResolutionException ex)
         {
@@ -218,15 +221,15 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return 1;
         }
 
-        return await ReportSuccessAsync(request, resolution, cancellationToken);
+        return await ReportSuccessAsync(projectDirectory, resolution, cancellationToken);
     }
 
-    private async Task<int> ReportSuccessAsync(InitRequest request, InitResolution resolution, CancellationToken cancellationToken)
+    private async Task<int> ReportSuccessAsync(IDirectory projectDirectory, InitResolution resolution, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (resolution.Mode == InitMode.Create)
         {
-            return await _workflow.ReportInitializedAsync(request.WorkingDirectory.Info, resolution.Stack, cancellationToken);
+            return await _workflow.ReportInitializedAsync(projectDirectory, resolution.Stack, cancellationToken);
         }
 
         _workflow.WriteSuccess(resolution.Mode == InitMode.Complete

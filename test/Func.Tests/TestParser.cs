@@ -71,6 +71,7 @@ internal static class TestParser
         services.AddSingleton(Substitute.For<IPlatform>());
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddSingleton<IFileSystem, PhysicalFileSystem>();
+        services.AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>();
         services.AddSingleton(new CliConfigurationPathsOptions(
             Path.Combine(Path.GetTempPath(), "func-cli-tests", Guid.NewGuid().ToString("N"))));
         services.AddOptions<StackOptions>();

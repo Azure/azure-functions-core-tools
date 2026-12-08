@@ -2,20 +2,23 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
-using Xunit;
 
 namespace Azure.Functions.Cli.Workloads.Java.Tests;
 
 public class JavaFunctionsProjectTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
+    private readonly TestFileSystem _fileSystem = new();
 
     public JavaFunctionsProjectTests()
     {
         _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-java-project-" + Guid.NewGuid().ToString("N")));
+        _fileSystem.AddDirectory(_projectDir.FullName);
     }
 
     public void Dispose()
@@ -188,16 +191,29 @@ public class JavaFunctionsProjectTests : IDisposable
         Assert.Equal(expected, JavaFunctionsProject.IsBatchScript(fileName));
     }
 
-    private DirectoryInfo CreateStagedApp(string appName = "app")
+    [Fact]
+    public async Task ResolveMavenCommand_FindsWrapperInWorkingDirectoryFileSystem()
     {
-        DirectoryInfo dir = Directory.CreateDirectory(
+        string wrapperName = OperatingSystem.IsWindows() ? "mvnw.cmd" : "mvnw";
+        string wrapperPath = Path.Combine(_projectDir.FullName, wrapperName);
+        _fileSystem.AddFile(wrapperPath, string.Empty);
+        JavaFunctionsProject project = new(_fileSystem.GetDirectory(_projectDir.FullName), JavaWorkloadTests.Stack);
+
+        string? command = await project.ResolveMavenCommand(_projectDir.FullName, TestContext.Current.CancellationToken);
+
+        Assert.Equal(wrapperPath, command);
+    }
+
+    private IDirectory CreateStagedApp(string appName = "app")
+    {
+        IDirectory dir = _fileSystem.GetDirectory(
             Path.Combine(_projectDir.FullName, "target", "azure-functions", appName));
-        File.WriteAllText(Path.Combine(dir.FullName, "host.json"), "{}");
+        _fileSystem.AddFile(dir.GetFile("host.json").FullName, "{}");
         return dir;
     }
 
     private JavaFunctionsProject CreateProject(Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), JavaWorkloadTests.Stack)
+        => new(_fileSystem.GetDirectory(_projectDir.FullName), JavaWorkloadTests.Stack)
         {
             ResolveMavenCommand = (_, _) => Task.FromResult<string?>("mvn"),
             RunMavenPackage = (root, command, _, onOut, onErr, token) => runner(root, command, onOut, onErr, token),
@@ -207,7 +223,8 @@ public class JavaFunctionsProjectTests : IDisposable
     {
         IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
         worker.WorkerRuntime.Returns("java");
-        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+        return new(_fileSystem.GetDirectory(_projectDir.FullName), worker,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
     }
 
     private sealed class CapturingReporter : IFunctionsReporter

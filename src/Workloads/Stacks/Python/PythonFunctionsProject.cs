@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -47,12 +48,12 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     private static readonly string[] _venvFolderCandidates = [".venv", "venv", "env", ".virtualenv"];
     private static readonly string[] _uvExportArguments = ["export", "--frozen", "--no-dev", "--no-editable", "--no-emit-project"];
 
-    private readonly WorkingDirectory _workingDirectory;
+    private readonly IDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
     private readonly PythonProcessRunner _processes;
 
     public PythonFunctionsProject(
-        WorkingDirectory workingDirectory, PythonProjectStack stack, UvLocator locator, PythonProcessRunner processes, PythonSupportedVersions versions)
+        IDirectory workingDirectory, PythonProjectStack stack, UvLocator locator, PythonProcessRunner processes, PythonSupportedVersions versions)
     {
         ArgumentNullException.ThrowIfNull(locator);
         ArgumentNullException.ThrowIfNull(versions);
@@ -95,13 +96,15 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     // (projectRoot, uvPath, arguments, onErrorLine, ct) -> (exit code, captured stdout).
     internal Func<string, string, IReadOnlyList<string>, Action<string>, CancellationToken, Task<(int ExitCode, string Output)>> RunUvExport { get; set; }
 
-    public override WorkingDirectory WorkingDirectory => _workingDirectory;
+    public override IDirectory WorkingDirectory => _workingDirectory;
 
     public override PythonProjectStack Stack { get; }
 
     public override bool SupportsExtensionBundles => true;
 
     public override FunctionsWorkerReference WorkerReference => _workerReference;
+
+    private IFileSystem FileSystem => WorkingDirectory.FileSystem;
 
     public override async Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
     {
@@ -110,12 +113,12 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
         // Python has no compile step, so --no-build (context.SkipBuild) is a no-op
         // here: environment sync and package install are restore, not build.
-        string root = _workingDirectory.Info.FullName;
+        string root = _workingDirectory.FullName;
 
         PythonProjectAttributes attributes;
         try
         {
-            attributes = await Stack.GetProjectAttributesAsync(_workingDirectory.Info, cancellationToken);
+            attributes = await Stack.GetProjectAttributesAsync(_workingDirectory, cancellationToken);
         }
         catch (PythonManifestReadException ex)
         {
@@ -147,15 +150,15 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                 return;
             }
 
-            if (!File.Exists(Path.Combine(root, RequirementsFileName)))
+            IFile requirements = WorkingDirectory.GetFile(RequirementsFileName);
+            if (!requirements.Exists)
             {
                 throw new GracefulException(
                     $"uv was not found on PATH and this project has no {RequirementsFileName}. Install uv ({UvInstallUrl}) or add a {RequirementsFileName}.",
                     isUserError: true);
             }
 
-            string requirementsPath = Path.Combine(root, RequirementsFileName);
-            if (HasLocalDirectoryRequirement(File.ReadLines(requirementsPath)))
+            if (HasLocalDirectoryRequirement(ReadLines(requirements)))
             {
                 throw new GracefulException(
                     $"Pip fallback cannot install local directory dependencies from {RequirementsFileName} with hash checking. "
@@ -211,7 +214,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         // uv only uses the project environment (never $VIRTUAL_ENV unless --active), so follow it.
         string envPath = ResolveUvProjectEnvironment(root);
         string python = GetVenvExecutablePath(envPath, "python");
-        if (!File.Exists(python))
+        if (!FileSystem.FileExists(python))
         {
             throw new GracefulException(
                 $"No Python interpreter found at {python}. Check {UvProjectEnvironmentEnvVar} or re-run 'uv sync'.",
@@ -239,12 +242,12 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     // User-authored files are never overwritten.
     private async Task TryExportRequirementsAsync(FunctionsProjectHostRunContext context, string root, string uv, CancellationToken cancellationToken)
     {
-        string requirementsPath = Path.Combine(root, RequirementsFileName);
-        bool requirementsExisted = File.Exists(requirementsPath);
+        IFile requirements = WorkingDirectory.GetFile(RequirementsFileName);
+        bool requirementsExisted = requirements.Exists;
 
         try
         {
-            if (requirementsExisted && !IsUvGenerated(requirementsPath))
+            if (requirementsExisted && !IsUvGenerated(requirements))
             {
                 context.Reporter.WriteLog(
                     $"{RequirementsFileName} was not generated by uv and was left unchanged; it may be out of sync with uv.lock.",
@@ -269,9 +272,9 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
             if (HasLocalDirectoryRequirement(output.Split('\n')))
             {
-                if (requirementsExisted && IsUvGenerated(requirementsPath))
+                if (requirementsExisted && IsUvGenerated(requirements))
                 {
-                    File.Delete(requirementsPath);
+                    requirements.Delete();
                 }
 
                 context.Reporter.WriteLog(
@@ -281,8 +284,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                 return;
             }
 
-            using FileStream stream = new(
-                requirementsPath, requirementsExisted ? FileMode.Open : FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+            using Stream stream = requirements.Open(requirementsExisted ? FileMode.Open : FileMode.CreateNew, FileAccess.ReadWrite);
             string existing = string.Empty;
             if (requirementsExisted)
             {
@@ -360,9 +362,18 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         return false;
     }
 
-    private static bool IsUvGenerated(string requirementsPath)
+    private static IEnumerable<string> ReadLines(IFile file)
     {
-        foreach (string line in File.ReadLines(requirementsPath))
+        using StreamReader reader = new(file.OpenRead());
+        while (reader.ReadLine() is { } line)
+        {
+            yield return line;
+        }
+    }
+
+    private static bool IsUvGenerated(IFile requirements)
+    {
+        foreach (string line in ReadLines(requirements))
         {
             if (!string.IsNullOrWhiteSpace(line))
             {
@@ -390,15 +401,15 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     private async Task<(string EnvironmentPath, string? PythonVersion)> PreparePipEnvironmentAsync(
         FunctionsProjectHostRunContext context, string root, bool usePipFallback, CancellationToken cancellationToken)
     {
-        string requirementsPath = Path.Combine(root, RequirementsFileName);
-        if (context.Offline && File.Exists(requirementsPath))
+        IFile requirements = WorkingDirectory.GetFile(RequirementsFileName);
+        if (context.Offline && requirements.Exists)
         {
             throw new GracefulException(
                 "Python dependency synchronization from requirements.txt cannot run safely with --offline. Remove --offline to install dependencies.",
                 isUserError: true);
         }
 
-        (string venvPath, bool venvAlreadyExisted) = ResolveVenvPath(root);
+        (string venvPath, bool venvAlreadyExisted) = ResolveVenvPath();
 
         if (!venvAlreadyExisted)
         {
@@ -430,7 +441,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
         string? workerVersion = ValidateWorkerVersion(context, majorMinor, venvPath, PythonPackageManager.Pip);
 
-        if (File.Exists(requirementsPath))
+        if (requirements.Exists)
         {
             Task<int> RunAsync(IReadOnlyList<string> arguments) => RunPipProcess(
                 root, venvPython, arguments,
@@ -444,7 +455,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                 if (probeExitCode == PipModuleMissing)
                 {
                     if (Path.GetRelativePath(root, venvPath) != DefaultVenvFolderName
-                        || new DirectoryInfo(venvPath).Attributes.HasFlag(FileAttributes.ReparsePoint))
+                        || FileSystem.GetDirectory(venvPath).Attributes.HasFlag(FileAttributes.ReparsePoint))
                     {
                         throw new GracefulException(
                             $"pip is missing from {venvPath}. Seed pip in that environment yourself or install uv ({UvInstallUrl}).",
@@ -474,8 +485,8 @@ internal sealed class PythonFunctionsProject : FunctionsProject
             Action<string> onOutput = line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Info);
             Action<string> onError = line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error);
             int exitCode = usePipFallback
-                ? await RunAsync(["-I", "-m", "pip", "install", "--require-hashes", "-r", requirementsPath])
-                : await RunPipInstall(root, venvPython, requirementsPath, onOutput, onError, cancellationToken);
+                ? await RunAsync(["-I", "-m", "pip", "install", "--require-hashes", "-r", requirements.FullName])
+                : await RunPipInstall(root, venvPython, requirements.FullName, onOutput, onError, cancellationToken);
 
             if (exitCode != 0)
             {
@@ -556,24 +567,24 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     //   3. Fall back to creating .venv inside the project root.
     // Returns the resolved venv path and whether it already exists on disk; the
     // caller skips `python -m venv` when it does.
-    private (string Path, bool AlreadyExists) ResolveVenvPath(string projectRoot)
+    private (string Path, bool AlreadyExists) ResolveVenvPath()
     {
         string? activated = ReadEnvironmentVariable(VirtualEnvEnvVar);
-        if (!string.IsNullOrWhiteSpace(activated) && Directory.Exists(activated))
+        if (!string.IsNullOrWhiteSpace(activated) && FileSystem.DirectoryExists(activated))
         {
             return (activated, true);
         }
 
         foreach (string candidate in _venvFolderCandidates)
         {
-            string candidatePath = Path.Combine(projectRoot, candidate);
-            if (Directory.Exists(candidatePath))
+            IDirectory candidateDirectory = WorkingDirectory.GetDirectory(candidate);
+            if (candidateDirectory.Exists)
             {
-                return (candidatePath, true);
+                return (candidateDirectory.FullName, true);
             }
         }
 
-        return (Path.Combine(projectRoot, DefaultVenvFolderName), false);
+        return (WorkingDirectory.GetDirectory(DefaultVenvFolderName).FullName, false);
     }
 
     private async Task<int> DefaultRunCreateVenv(

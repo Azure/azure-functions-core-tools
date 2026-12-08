@@ -193,7 +193,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         IReadOnlyDictionary<string, string> attributes;
         try
         {
-            attributes = await ReadValidatedProjectAttributesAsync(stack, project.WorkingDirectory.Info, cancellationToken);
+            attributes = await ReadValidatedProjectAttributesAsync(stack, project.WorkingDirectory, cancellationToken);
         }
         catch (ProjectAttributeResolutionException ex)
         {
@@ -201,9 +201,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
+        string outputPath = project.WorkingDirectory.FullName;
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
-            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language, attributes)));
+            new TemplateEngineProjectContext(WorkingDirectory.FromExplicit(outputPath), stack.Descriptor.Identifier, language, attributes)));
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
         if (template is null)
@@ -254,7 +255,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         // Item templates add files to an existing project, so --force only lets the template overwrite the files it
         // creates; the rest of the project is never cleared.
         bool force = parseResult.GetValue(ForceOption);
-        string outputPath = project.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
             name, outputPath, parameters, force, dryRun: true, cancellationToken);
         if ((preflight.Status != CreationResultStatus.Success
