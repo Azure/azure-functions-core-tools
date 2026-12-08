@@ -19,7 +19,7 @@ public sealed class TemplateSearchCacheTests
         Uri indexUri = new("https://cdn.test/index.json?sig=secret");
         var resource = new Uri("https://cdn.test/redirected.json?sig=redirect-secret");
         var expected = new TemplateSearchCacheEntry(
-            TemplateSearchCache.GetUriKey(resource), "\"v1\"", DateTimeOffset.Parse("2026-12-01T10:00:00Z"), """{"Version":"2.0"}"""u8.ToArray());
+            TemplateSearchCache.GetUriKey(resource), "\"v1\"", DateTimeOffset.Parse("2026-12-01T10:00:00Z"), """{"TemplatePackages":[]}"""u8.ToArray());
         var fileSystem = new PhysicalFileSystem();
         var writer = new TemplateSearchCache(fileSystem, paths, TimeProvider.System, NullLogger<TemplateSearchCache>.Instance);
         var reader = new TemplateSearchCache(fileSystem, paths, TimeProvider.System, NullLogger<TemplateSearchCache>.Instance);
@@ -29,6 +29,10 @@ public sealed class TemplateSearchCacheTests
         (await reader.ReadAsync(indexUri, TestContext.Current.CancellationToken)).Should().BeEquivalentTo(expected with { IsFresh = true });
         IReadOnlyList<string> files = fileSystem.GetFiles(home.Path);
         files.Should().NotBeEmpty();
+        string metadata = await fileSystem.ReadAllTextIfExistsAsync(
+            files.Single(path => path.EndsWith(".metadata.json", StringComparison.Ordinal)),
+            TestContext.Current.CancellationToken) ?? throw new InvalidOperationException("Cache metadata was not written.");
+        metadata.Should().NotContain("\"Version\"");
         foreach (string file in files)
         {
             (await fileSystem.ReadAllTextIfExistsAsync(file, TestContext.Current.CancellationToken)).Should().NotContain("secret");
@@ -112,5 +116,5 @@ public sealed class TemplateSearchCacheTests
     }
 
     private static TemplateSearchCacheEntry Entry(Uri indexUri) =>
-        new(TemplateSearchCache.GetUriKey(indexUri), "\"v1\"", null, """{"Version":"2.0"}"""u8.ToArray());
+        new(TemplateSearchCache.GetUriKey(indexUri), "\"v1\"", null, """{"TemplatePackages":[]}"""u8.ToArray());
 }

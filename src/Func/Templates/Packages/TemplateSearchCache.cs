@@ -36,7 +36,6 @@ internal sealed class TemplateSearchCache(
     TimeProvider timeProvider,
     ILogger<TemplateSearchCache> logger) : ITemplateSearchCache
 {
-    private const int CacheVersion = 3;
     private const string CacheDirectoryName = "template-search";
 
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
@@ -122,7 +121,7 @@ internal sealed class TemplateSearchCache(
             }
 
             CacheMetadata metadata = new(
-                CacheVersion, contentHash, entry.ResourceKey, entry.ETag, entry.LastModified,
+                contentHash, entry.ResourceKey, entry.ETag, entry.LastModified,
                 _timeProvider.GetUtcNow(), entry.FreshnessLifetime);
             await _fileSystem.WriteAllTextAsync(GetMetadataPath(key), JsonSerializer.Serialize(metadata), cancellationToken);
 
@@ -185,8 +184,7 @@ internal sealed class TemplateSearchCache(
     private static string GetContentHash(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
 
     private static bool IsValidMetadata(CacheMetadata metadata)
-        => metadata.Version == CacheVersion
-            && IsValidHash(metadata.ContentHash)
+        => IsValidHash(metadata.ContentHash)
             && IsValidHash(metadata.ResourceKey)
             && metadata.FreshnessLifetime >= TimeSpan.Zero
             && metadata.FreshnessLifetime <= TimeSpan.FromHours(1)
@@ -196,6 +194,6 @@ internal sealed class TemplateSearchCache(
         => hash is { Length: 64 } && hash.All(Uri.IsHexDigit);
 
     private sealed record CacheMetadata(
-        int Version, string? ContentHash, string? ResourceKey, string? ETag, DateTimeOffset? LastModified,
+        string? ContentHash, string? ResourceKey, string? ETag, DateTimeOffset? LastModified,
         DateTimeOffset ValidatedAt, TimeSpan FreshnessLifetime);
 }

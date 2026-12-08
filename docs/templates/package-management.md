@@ -99,12 +99,12 @@ updates the local cache after the new index validates. It does not purge the CDN
 
 ### Index format
 
-The index uses the version `2.0` search cache format that `dotnet new search`
-reads (`Microsoft.TemplateSearch.Common` in the .NET SDK, matching the pinned
-Microsoft.TemplateEngine 11.0.100), plus a Functions-specific template `Stacks`
-list. The CLI reads it with `System.Text.Json` because the SDK's reader is
-internal and tied to its own providers. Compatibility is provisional until the
-Functions index producer is published. Expected shape:
+The index is a JSON object containing a `TemplatePackages` array. Package
+entries identify their NuGet package and contain its templates; template entries
+contain searchable names and optional metadata, including a Functions-specific
+`Stacks` list. No top-level schema or version is currently defined. The CLI
+reads the index with `System.Text.Json`. The expected shape is based on the
+current manifest sample and may evolve with the index producer:
 
 ```json
 {
@@ -152,24 +152,20 @@ Functions index producer is published. Expected shape:
         }
       ]
     }
-  ],
-  "Version": "2.0"
+  ]
 }
 ```
 
 - Property names are case-insensitive, so properties whose names differ only
   by case are duplicates and reject the index. Property order does not matter.
-  Unknown properties, such as the SDK's `TotalDownloads`, `Owners`,
-  `Reserved`, `IconUrl`, `ThirdPartyNotices`, `BaselineInfo`, and
-  `PostActions`, are ignored.
-- `Version` must be exactly `2.0`. Legacy `1.0.0.x` caches, a non-object root,
-  invalid JSON, or a missing `TemplatePackages` array are rejected.
+  Unknown properties are ignored.
+- A non-object root, invalid JSON, or a missing `TemplatePackages` array is
+  rejected.
 - A package needs `Name` (its NuGet package ID) and a `Templates` array;
   `Version` and `Description` are optional. A template needs `Identity`,
-  `Name`, and at least one `ShortNameList` entry. Matching the SDK reader, a
-  bare-string `ShortNameList` is also accepted. Search skips malformed package
-  or template entries, as the SDK reader does, and logs the skipped count at
-  debug level.
+  `Name`, and at least one `ShortNameList` entry. A bare-string
+  `ShortNameList` is also accepted. Search skips malformed package or template
+  entries and logs the skipped count at debug level.
 - Optional template properties are `GroupIdentity`, `Precedence` (an integer,
   default `0`), `Author`, `Description`, `Classifications` (string array),
   `TagsCollection` (object of string values), `Parameters`, and `Stacks`

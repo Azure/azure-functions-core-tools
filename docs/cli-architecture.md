@@ -95,9 +95,8 @@ func templates
 
 Like workload commands, install uses one feed: `--source`, then
 `FUNC_CLI_TEMPLATES_SOURCE`, then nuget.org. It does not read `NuGet.Config`.
-Search instead downloads a CDN-hosted JSON index in the `dotnet new search`
-cache format (version `2.0`), produced by scanning NuGet packages and indexing
-individual templates, and maps results to the package ID to install. A required
+Search instead downloads a JSON index produced by scanning NuGet packages and
+indexing individual templates, and maps results to the package ID to install. A required
 name matches template names or short names, ignoring case; additional filters
 are deferred. It does not query NuGet search or use the
 install feed configuration. Until a Functions index is published there is no

@@ -373,7 +373,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
                 if (path == "/search.json")
                 {
                     return Encoding.UTF8.GetBytes(
-                        """{"Version":"2.0","TemplatePackages":[{"Name":"test.templates","Version":"1.0.0","Templates":[{"Identity":"Test.Timer","Name":"Timer trigger","ShortNameList":["timer"]}]}]}""");
+                        """{"TemplatePackages":[{"Name":"test.templates","Version":"1.0.0","Templates":[{"Identity":"Test.Timer","Name":"Timer trigger","ShortNameList":["timer"]}]}]}""");
                 }
 
                 if (path == $"/registration/{PackageId}/index.json")

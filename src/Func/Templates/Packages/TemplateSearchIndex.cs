@@ -7,17 +7,14 @@ using System.Text.Json.Nodes;
 namespace Azure.Functions.Cli.Templates.Packages;
 
 /// <summary>
-/// Reads the Functions template search index: the version 2.0 <c>dotnet new search</c> cache format plus a template <c>Stacks</c> list.
+/// Reads package and template metadata from the Functions template search index.
 /// </summary>
 /// <remarks>
 /// Property names are case-insensitive, so names differing only by case are duplicates and reject the index.
-/// Malformed package or template entries are skipped, as the .NET SDK reader does;
-/// a malformed root, missing package list, or any other cache version is rejected.
+/// Malformed package or template entries are skipped; a malformed root or missing package list is rejected.
 /// </remarks>
 internal sealed class TemplateSearchIndex
 {
-    internal const string SupportedVersion = "2.0";
-
     private static readonly JsonNodeOptions _nodeOptions = new() { PropertyNameCaseInsensitive = true };
 
     private TemplateSearchIndex(IReadOnlyList<TemplateSearchResult> templates, int skippedEntryCount)
@@ -125,17 +122,6 @@ internal sealed class TemplateSearchIndex
         if (root is not JsonObject index)
         {
             throw new InvalidDataException("The index must be a JSON object.");
-        }
-
-        string? version = GetString(index, "Version");
-        if (version is null)
-        {
-            throw new InvalidDataException($"The index has no 'Version'. Expected version '{SupportedVersion}'.");
-        }
-
-        if (!string.Equals(version, SupportedVersion, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException($"Index version '{version}' is not supported. Expected version '{SupportedVersion}'.");
         }
 
         if (index["TemplatePackages"] is not JsonArray packages)

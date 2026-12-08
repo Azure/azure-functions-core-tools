@@ -16,9 +16,9 @@ namespace Azure.Functions.Cli.Tests.Templates.Packages;
 
 public sealed class TemplateSearchTests
 {
-    private const string IndexUrl = "https://cdn.test/templates/searchCacheV2.json";
+    private const string IndexUrl = "https://cdn.test/templates/search-index.json";
 
-    // The Functions index shape: the dotnet new search cache v2.0 format plus a template Stacks list. Optional properties may be omitted.
+    // The Functions index shape contains package and template metadata; optional properties may be omitted.
     private const string Index = """
         {
           "TemplatePackages": [
@@ -65,8 +65,7 @@ public sealed class TemplateSearchTests
                 }
               ]
             }
-          ],
-          "Version": "2.0"
+          ]
         }
         """;
 
@@ -117,7 +116,6 @@ public sealed class TemplateSearchTests
     {
         const string json = """
             {
-              "Version": "2.0",
               "TemplatePackages": [
                 {
                   "Name": "Example.Templates",
@@ -143,7 +141,6 @@ public sealed class TemplateSearchTests
     {
         const string json = """
             {
-              "Version": "2.0",
               "TemplatePackages": [
                 {
                   "Name": "Odd.Templates",
@@ -171,11 +168,10 @@ public sealed class TemplateSearchTests
     }
 
     [Fact]
-    public async Task ReadAsync_AcceptsWhatTheDotnetReaderAcceptsAndSkipsWhatItRejects()
+    public async Task ReadAsync_SkipsMalformedEntriesAndAcceptsBareShortName()
     {
         const string json = """
             {
-              "version": "2.0",
               "templatePackages": [
                 {
                   "name": "Lenient.Templates",
@@ -236,23 +232,20 @@ public sealed class TemplateSearchTests
     }
 
     [Theory]
-    [InlineData("""{ "TemplatePackages": [] }""", "no 'Version'")]
-    [InlineData("""{ "Version": "1.0.0.3", "TemplatePackages": [] }""", "'1.0.0.3' is not supported")]
-    [InlineData("""{ "Version": 2, "TemplatePackages": [] }""", "no 'Version'")]
-    [InlineData("""{ "Version": "2.0" }""", "no 'TemplatePackages' array")]
-    [InlineData("""{ "Version": "2.0", "TemplatePackages": {} }""", "no 'TemplatePackages' array")]
+    [InlineData("""{}""", "no 'TemplatePackages' array")]
+    [InlineData("""{ "TemplatePackages": {} }""", "no 'TemplatePackages' array")]
     [InlineData("""[]""", "must be a JSON object")]
-    [InlineData("""{ "Version": """, "not valid JSON")]
-    [InlineData("""{ "Version": "2.0", "version": "2.0", "TemplatePackages": [] }""", "duplicate property")]
-    [InlineData("""{ "Version": "2.0", "Version": "2.0", "TemplatePackages": [] }""", "duplicate property")]
-    [InlineData("""{ "Version": "2.0", "TemplatePackages": [ { "Name": "A", "name": "B", "Templates": [] } ] }""", "duplicate property")]
+    [InlineData("""{ "TemplatePackages": """, "not valid JSON")]
+    [InlineData("""{ "Metadata": "one", "metadata": "two", "TemplatePackages": [] }""", "duplicate property")]
+    [InlineData("""{ "Metadata": "one", "Metadata": "two", "TemplatePackages": [] }""", "duplicate property")]
+    [InlineData("""{ "TemplatePackages": [ { "Name": "A", "name": "B", "Templates": [] } ] }""", "duplicate property")]
     [InlineData(
-        """{ "Version": "2.0", "TemplatePackages": [ { "Name": "A", "Templates": [ { "Identity": "T", "identity": "U", "Name": "T", "ShortNameList": "t" } ] } ] }""",
+        """{ "TemplatePackages": [ { "Name": "A", "Templates": [ { "Identity": "T", "identity": "U", "Name": "T", "ShortNameList": "t" } ] } ] }""",
         "duplicate property")]
-    [InlineData("""{ "Version": "2.0", "TemplatePackages": [], "Metadata": { "x": 1, "X": 2 } }""", "duplicate property")]
-    [InlineData("""{ "Version": "2.0", "TemplatePackages": [ { "Name": "A", "Templates": [], "Extra": [ { "y": 1, "Y": 2 } ] } ] }""", "duplicate property")]
-    [InlineData("""{ "Version": "2.0", "TemplatePackages": [ { "Templates": [ { "z": 1, "Z": 2 } ] } ] }""", "duplicate property")]
-    public async Task ReadAsync_RejectsUnsupportedOrMalformedIndex(string json, string message)
+    [InlineData("""{ "TemplatePackages": [], "Metadata": { "x": 1, "X": 2 } }""", "duplicate property")]
+    [InlineData("""{ "TemplatePackages": [ { "Name": "A", "Templates": [], "Extra": [ { "y": 1, "Y": 2 } ] } ] }""", "duplicate property")]
+    [InlineData("""{ "TemplatePackages": [ { "Templates": [ { "z": 1, "Z": 2 } ] } ] }""", "duplicate property")]
+    public async Task ReadAsync_RejectsMalformedIndex(string json, string message)
     {
         Func<Task> act = () => ReadIndexAsync(json);
 
@@ -414,7 +407,7 @@ public sealed class TemplateSearchTests
     public async Task SearchAsync_InvalidFreshIndexDoesNotLeaveOlderCacheEntry()
     {
         var cache = new MemoryTemplateSearchCache { Entry = CacheEntry() };
-        var handler = new StubHttpMessageHandler((_, _) => Json("""{"Version":"1.0.0.0","TemplatePackages":[]}""", "\"v2\""));
+        var handler = new StubHttpMessageHandler((_, _) => Json("""{"Packages":[]}""", "\"v2\""));
 
         Func<Task> act = () => CreateSearch(IndexUrl, handler, cache: cache)
             .SearchAsync("timer", TestContext.Current.CancellationToken);
@@ -621,7 +614,7 @@ public sealed class TemplateSearchTests
     [Fact]
     public async Task SearchAsync_DuplicatePropertyIndexIsWrapped()
     {
-        var handler = new StubHttpMessageHandler((_, _) => Json("""{ "Version": "2.0", "VERSION": "2.0", "TemplatePackages": [] }"""));
+        var handler = new StubHttpMessageHandler((_, _) => Json("""{ "TemplatePackages": [], "templatepackages": [] }"""));
 
         Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
@@ -631,14 +624,14 @@ public sealed class TemplateSearchTests
     }
 
     [Fact]
-    public async Task SearchAsync_UnsupportedIndexIsWrapped()
+    public async Task SearchAsync_IndexWithoutTemplatePackagesIsWrapped()
     {
-        var handler = new StubHttpMessageHandler((_, _) => Json("""{ "Version": "1.0.0.0", "TemplatePackages": [] }"""));
+        var handler = new StubHttpMessageHandler((_, _) => Json("""{ "Packages": [] }"""));
 
         Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         var error = (await act.Should().ThrowAsync<TemplateSearchException>()).Which;
-        error.Message.Should().Contain("is not supported").And.Contain("Expected version '2.0'");
+        error.Message.Should().Contain("is not supported").And.Contain("TemplatePackages");
         error.InnerException.Should().BeOfType<InvalidDataException>();
     }
 

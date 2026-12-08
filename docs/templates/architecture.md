@@ -468,8 +468,8 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 [`func templates install/uninstall/update`](package-management.md) manages independently
 packaged templates rather than using the historical `func new` package-management
 commands. `func templates list` shows discovered individual templates from those
-packages and active workloads. `func templates search` reads a configured remote
-index in the `dotnet new search` cache format.
+packages and active workloads. `func templates search` reads package and template metadata from a configured
+remote JSON index.
 
 `TemplateCatalog.ResolvePackageAsync` validates the package ID and feed and
 resolves an exact version. `Templater.InstallPackageAsync` takes that resolved
@@ -523,7 +523,7 @@ For a known NuGet package ID, the CLI command delegates acquisition and lifecycl
 
 Managed-provider changes raise `TemplatePackagesChanged`; the engine refreshes its source list and checks/rebuilds the cache on subsequent discovery. A package can contain multiple templates; one package per authoring repository is the default publishing model, not an engine restriction.
 
-Remote template search reads a CDN-published JSON manifest built by scanning NuGet template packages and indexing individual templates. A required name matches template names or short names, ignoring case, and each result identifies its owning package ID; additional filters are deferred. The CLI does not query NuGet SearchQueryService. This index is separate from the local cache and is not required for installation by known package ID. `func templates search` reads it from `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` in the `dotnet new search` cache format (version `2.0`); there is no default URL until the Functions index is published. The package-management documentation describes Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
+Remote template search reads a JSON manifest built by scanning NuGet template packages and indexing individual templates. A required name matches template names or short names, ignoring case, and each result identifies its owning package ID; additional filters are deferred. The CLI does not query NuGet SearchQueryService. This index is separate from the local cache and is not required for installation by known package ID. `func templates search` reads the manifest from `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`; the package-management documentation describes the current package/template fields, Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
 <a id="normative-authority"></a>
 
 ## Scope and compatibility
