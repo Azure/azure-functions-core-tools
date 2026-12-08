@@ -6,10 +6,37 @@ using System.Security.Cryptography;
 namespace Azure.Functions.Cli.IO;
 
 /// <summary>
-/// Extension methods for <see cref="IFile"/> and <see cref="IDirectory"/>.
+/// Extension methods for <see cref="IFileSystem"/>, <see cref="IFile"/>, and <see cref="IDirectory"/>.
 /// </summary>
 public static partial class FileSystemExtensions
 {
+    extension(IFileSystem fileSystem)
+    {
+        /// <summary>
+        /// Determines whether a file exists at <paramref name="path"/>.
+        /// </summary>
+        /// <param name="path">The path to check.</param>
+        /// <returns><see langword="true"/> if the file exists; otherwise <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="fileSystem"/> is <see langword="null"/>.</exception>
+        public bool FileExists(string? path)
+        {
+            ArgumentNullException.ThrowIfNull(fileSystem);
+            return !string.IsNullOrWhiteSpace(path) && !path.Contains('\0') && fileSystem.GetFile(path).Exists;
+        }
+
+        /// <summary>
+        /// Determines whether a directory exists at <paramref name="path"/>.
+        /// </summary>
+        /// <param name="path">The path to check.</param>
+        /// <returns><see langword="true"/> if the directory exists; otherwise <see langword="false"/>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="fileSystem"/> is <see langword="null"/>.</exception>
+        public bool DirectoryExists(string? path)
+        {
+            ArgumentNullException.ThrowIfNull(fileSystem);
+            return !string.IsNullOrWhiteSpace(path) && !path.Contains('\0') && fileSystem.GetDirectory(path).Exists;
+        }
+    }
+
     extension(IFile file)
     {
         /// <summary>

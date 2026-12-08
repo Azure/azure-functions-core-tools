@@ -26,6 +26,75 @@ public sealed class FileSystemExtensionsTests : IDisposable
     }
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("\0")]
+    public void FileExists_InvalidPath_ReturnsFalse(string? path) =>
+        _fileSystem.FileExists(path).Should().BeFalse();
+
+    [Fact]
+    public void FileExists_ValidPath_ReflectsFileExistence()
+    {
+        string path = Path.Combine(_root.FullName, "a.txt");
+
+        _fileSystem.FileExists(path).Should().BeFalse();
+        File.WriteAllText(path, "content");
+        _fileSystem.FileExists(path).Should().BeTrue();
+    }
+
+    [Fact]
+    public void FileExists_NullFileSystem_Throws()
+    {
+        IFileSystem fileSystem = null!;
+
+        ((Func<bool>)(() => fileSystem.FileExists("a.txt"))).Should().Throw<ArgumentNullException>();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("dir\0name")]
+    public void DirectoryExists_InvalidPath_ReturnsFalse(string? path) =>
+        _fileSystem.DirectoryExists(path).Should().BeFalse();
+
+    [Fact]
+    public void DirectoryExists_ValidPath_ReflectsDirectoryExistence()
+    {
+        string path = Path.Combine(_root.FullName, "directory");
+        string filePath = Path.Combine(_root.FullName, "file.txt");
+        File.WriteAllText(filePath, "content");
+
+        _fileSystem.DirectoryExists(path).Should().BeFalse();
+        _fileSystem.DirectoryExists(filePath).Should().BeFalse();
+        Directory.CreateDirectory(path);
+        _fileSystem.DirectoryExists(path).Should().BeTrue();
+    }
+
+    [Fact]
+    public void DirectoryExists_NullFileSystem_Throws()
+    {
+        IFileSystem fileSystem = null!;
+
+        ((Func<bool>)(() => fileSystem.DirectoryExists(null))).Should().Throw<ArgumentNullException>();
+    }
+
+    [Fact]
+    public void DirectoryExists_UsesProvidedFileSystem()
+    {
+        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        IDirectory directory = Substitute.For<IDirectory>();
+        fileSystem.GetDirectory("candidate").Returns(directory);
+        directory.Exists.Returns(true);
+
+        bool exists = fileSystem.DirectoryExists("candidate");
+
+        exists.Should().BeTrue();
+        fileSystem.Received(1).GetDirectory("candidate");
+    }
+
+    [Theory]
     [InlineData(FileMode.Open, FileAccess.ReadWrite)]
     [InlineData(FileMode.Append, FileAccess.Write)]
     public void Open_ModeOnly_ForwardsDefaultAccessAndSharing(FileMode mode, FileAccess expectedAccess)

@@ -39,7 +39,7 @@ internal sealed class DotnetPathResolver(IFileSystem fileSystem) : IDotnetPathRe
     {
         // 1. DOTNET_HOST_PATH – set by the SDK to the absolute path of the running dotnet host.
         string? hostPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
-        if (!string.IsNullOrEmpty(hostPath) && _fileSystem.GetFile(hostPath).Exists)
+        if (!string.IsNullOrEmpty(hostPath) && _fileSystem.FileExists(hostPath))
         {
             return hostPath;
         }
@@ -48,7 +48,7 @@ internal sealed class DotnetPathResolver(IFileSystem fileSystem) : IDotnetPathRe
         string? processPath = Environment.ProcessPath;
         if (processPath is not null
             && Path.GetFileName(processPath).Equals(_dotnetExeName, StringComparison.OrdinalIgnoreCase)
-            && _fileSystem.GetFile(processPath).Exists)
+            && _fileSystem.FileExists(processPath))
         {
             return processPath;
         }
@@ -61,7 +61,7 @@ internal sealed class DotnetPathResolver(IFileSystem fileSystem) : IDotnetPathRe
             if (!string.IsNullOrEmpty(dotnetRoot))
             {
                 string candidate = Path.Combine(dotnetRoot, _dotnetExeName);
-                if (_fileSystem.GetFile(candidate).Exists)
+                if (_fileSystem.FileExists(candidate))
                 {
                     return candidate;
                 }
@@ -71,7 +71,7 @@ internal sealed class DotnetPathResolver(IFileSystem fileSystem) : IDotnetPathRe
         // 4. Well-known default install locations (platform-specific).
         foreach (string defaultPath in GetDefaultInstallPaths())
         {
-            if (_fileSystem.GetFile(defaultPath).Exists)
+            if (_fileSystem.FileExists(defaultPath))
             {
                 return defaultPath;
             }

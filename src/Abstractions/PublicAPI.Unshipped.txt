@@ -805,7 +805,12 @@ Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFi
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content, bool overwrite) -> System.Threading.Tasks.Task!
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content, bool overwrite, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystem!)
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystem!).DirectoryExists(string? path) -> bool
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystem!).FileExists(string? path) -> bool
 static Azure.Functions.Cli.IO.FileSystemExtensions.CopyTo(this Azure.Functions.Cli.IO.IDirectory! directory, string! destinationPath, bool overwrite = false) -> Azure.Functions.Cli.IO.IDirectory!
+static Azure.Functions.Cli.IO.FileSystemExtensions.DirectoryExists(this Azure.Functions.Cli.IO.IFileSystem! fileSystem, string? path) -> bool
+static Azure.Functions.Cli.IO.FileSystemExtensions.FileExists(this Azure.Functions.Cli.IO.IFileSystem! fileSystem, string? path) -> bool
 static Azure.Functions.Cli.IO.FileSystemExtensions.FindFileUpward(this Azure.Functions.Cli.IO.IDirectory! directory, string! relativePath) -> Azure.Functions.Cli.IO.IFile?
 static Azure.Functions.Cli.IO.FileSystemExtensions.Glob(this Azure.Functions.Cli.IO.IDirectory! directory, System.Collections.Generic.IEnumerable<string!>! include, System.Collections.Generic.IEnumerable<string!>? exclude = null) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
 static Azure.Functions.Cli.IO.FileSystemExtensions.Glob(this Azure.Functions.Cli.IO.IDirectory! directory, string! pattern) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
