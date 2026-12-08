@@ -14,10 +14,15 @@
     <ProjectReference Include="$(SrcRoot)Workloads/Stacks/DotNet/Workloads.DotNet.csproj" />
     <ProjectReference Include="$(SrcRoot)Workloads/Stacks/Node/Workloads.Node.csproj" />
     <ProjectReference Include="$(SrcRoot)Workloads/Stacks/PowerShell/Workloads.PowerShell.csproj" />
+    <ProjectReference Include="$(SrcRoot)Workloads/Stacks/Python/Workloads.Python.csproj" />
     <ProjectReference Include="$(SrcRoot)Workloads/Templates/Node/Workloads.Templates.Node.csproj"
                       ReferenceOutputAssembly="false" TargetPathPrefix="node-templates" />
+    <ProjectReference Include="$(SrcRoot)Workloads/Templates/PowerShell/Workloads.Templates.PowerShell.csproj"
+                      ReferenceOutputAssembly="false"
+                      TargetPathPrefix="test-templates/powershell" />
     <ProjectReference Include="$(SrcRoot)Workloads/Templates/Python/Workloads.Templates.Python.csproj"
-                      ReferenceOutputAssembly="false" TargetPathPrefix="python-templates" />
+                      ReferenceOutputAssembly="false"
+                      TargetPathPrefix="test-templates/python" />
   </ItemGroup>
 
   <Target Name="RecordCliProductOutput" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ResolveProjectReferences">

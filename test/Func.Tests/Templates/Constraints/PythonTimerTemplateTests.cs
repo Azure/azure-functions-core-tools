@@ -21,7 +21,7 @@ public sealed class PythonTimerTemplateTests : IAsyncDisposable
 
     public PythonTimerTemplateTests()
     {
-        WorkloadTemplateRoot root = new(Path.Combine(AppContext.BaseDirectory, "python-templates"),
+        WorkloadTemplateRoot root = new(Path.Combine(AppContext.BaseDirectory, "test-templates", "python"),
             "Func.Tests.PythonTemplates", "1.0.0", DateTime.UtcNow);
         _services = new ServiceCollection()
             .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.Path, "home")))

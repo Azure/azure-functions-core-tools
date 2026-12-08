@@ -1,39 +1,61 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Collections.ObjectModel;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.Python;
 
-internal class PythonProjectStack(StackDescriptor descriptor) : IProjectStack
+internal class PythonProjectStack(StackDescriptor descriptor, PythonPackageManagerDetector detector) : IProjectStack
 {
-    private static readonly IReadOnlyDictionary<string, string> _v2Attributes =
-        new ReadOnlyDictionary<string, string>(new Dictionary<string, string> { ["programmingModel"] = "v2" });
+    private readonly PythonPackageManagerDetector _detector = detector ?? throw new ArgumentNullException(nameof(detector));
 
     public StackDescriptor Descriptor { get; } = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("python", "Python", "py")];
 
-    public ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(
+    async ValueTask<IEnumerable<KeyValuePair<string, string>>> IProjectStack.ReadProjectAttributesAsync(
+        DirectoryInfo projectDirectory, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (await GetProjectAttributesAsync(projectDirectory, cancellationToken)).ToEnumerable();
+        }
+        catch (PythonManifestReadException ex)
+        {
+            throw new ProjectAttributeResolutionException(ex.Message, ex);
+        }
+    }
+
+    /// <summary>
+    /// Detects the current Python project attributes without supplying creation defaults.
+    /// </summary>
+    /// <exception cref="PythonManifestReadException">A project or required ancestor manifest could not be read.</exception>
+    /// <exception cref="ProjectAttributeResolutionException">Programming-model evidence could not be read.</exception>
+    internal virtual ValueTask<PythonProjectAttributes> GetProjectAttributesAsync(
         DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();
+
+        (PythonPackageManager? manager, bool workspaceMember) = _detector.Inspect(projectDirectory);
+        bool hasV2ProgrammingModel;
         try
         {
-            return new(HasV2EntryPoint(projectDirectory, cancellationToken) ? _v2Attributes : ReadOnlyDictionary<string, string>.Empty);
+            hasV2ProgrammingModel = HasV2EntryPoint(projectDirectory, cancellationToken);
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             // A missing entry point or project directory cannot establish the programming model.
-            return new(ReadOnlyDictionary<string, string>.Empty);
+            hasV2ProgrammingModel = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new ProjectAttributeResolutionException(
                 $"Couldn't read Python project attributes in '{projectDirectory.FullName}': {ex.Message}", ex);
         }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        return new(new PythonProjectAttributes(manager, workspaceMember, hasV2ProgrammingModel));
     }
 
     internal virtual bool HasV2EntryPoint(DirectoryInfo directory, CancellationToken cancellationToken)
