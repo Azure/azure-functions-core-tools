@@ -1,0 +1,6 @@
+{
+  "symbolInfo": {
+    "PackageManager": { "longName": "package-manager" },
+    "PythonVersion": { "longName": "python-version" }
+  }
+}

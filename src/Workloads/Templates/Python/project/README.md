@@ -12,6 +12,25 @@ in `function_app.py`. Register each blueprint separately.
 See the [Python developer reference](https://learn.microsoft.com/en-us/azure/azure-functions/functions-reference-python?pivots=python-mode-decorators)
 for more information.
 
-Create a Python virtual environment, install `requirements.txt`, and run
-`func run`. Timer triggers require `AzureWebJobsStorage`; the local setting uses
+When creating a project, `func init --stack python` gives an explicit
+`--package-manager pip` or `--package-manager uv` choice precedence.
+Existing uv- or pip-managed projects retain their detected package manager.
+For a fresh project with no explicit choice, the default is uv.
+Existing lock files can still affect restoration and later package-manager
+detection.
+
+For pip, create a Python virtual environment, install `requirements.txt`, and run
+`func run`.
+
+For uv, the template generates `pyproject.toml` and `.python-version` and runs `uv sync`.
+The default pin is Python 3.15, supported by the worker on all platforms.
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) first.
+Run `func run` or `uv run func run` to sync the uv environment and start the app.
+Non-root uv workspace members are not supported; use an independent project or
+exclude the app from workspace membership. `func init` also rejects a non-root
+workspace member before running `uv sync`; if restore fails, the scaffolded
+files remain in place. `func run --offline` stops before dependency
+synchronization; `uv run` may access the network before func starts.
+
+Timer triggers require `AzureWebJobsStorage`; the local setting uses
 Azurite by default. Keep `local.settings.json` out of source control.
