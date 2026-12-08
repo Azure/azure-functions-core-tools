@@ -358,6 +358,10 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [Theory]
     [InlineData("httptrigger")]
     [InlineData("timertrigger")]
+    [InlineData("servicebusqueuetrigger")]
+    [InlineData("servicebustopictrigger")]
+    [InlineData("eventhubtrigger")]
+    [InlineData("cosmosdbtrigger")]
     public async Task Item_Discovery_ExposesDistinctLanguageVariants(string shortName)
     {
         ITemplateInfo csharp = await GetTemplateAsync(shortName, "item", CSharp);
@@ -370,6 +374,10 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [Theory]
     [InlineData("httptrigger", "Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore")]
     [InlineData("timertrigger", "Microsoft.Azure.Functions.Worker.Extensions.Timer")]
+    [InlineData("servicebusqueuetrigger", "Microsoft.Azure.Functions.Worker.Extensions.ServiceBus")]
+    [InlineData("servicebustopictrigger", "Microsoft.Azure.Functions.Worker.Extensions.ServiceBus")]
+    [InlineData("eventhubtrigger", "Microsoft.Azure.Functions.Worker.Extensions.EventHubs")]
+    [InlineData("cosmosdbtrigger", "Microsoft.Azure.Functions.Worker.Extensions.CosmosDB")]
     public async Task FSharpItem_Generation_ReplacesNameAndNamespaceAndDeclaresPackageAction(string shortName, string package)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName, "item", FSharp);
@@ -385,22 +393,28 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         {
             source.Should().ContainAll("HttpRequest", "IActionResult", "Hello, world!");
         }
-        else
+        else if (shortName == "timertrigger")
         {
             source.Should().ContainAll("[<TimerTrigger(\"0 */5 * * * *\")>]", "ILogger<``MyFunction``>", "{NextOccurrence}");
         }
 
+        source.Should().NotContainAny("ConnectionValue", "NameValue", "ServiceBusQueueFunction", "ServiceBusTopicFunction", "EventHubFunction", "CosmosDBFunction");
         IPostAction[] actions = [.. result.CreationResult.PostActions];
+        actions.Should().HaveCount(2);
         IPostAction packageAction = actions.Single(action => action.ActionId == new Guid("B17581D1-C5C9-4489-8F0A-004BE667B814"));
         packageAction.Args["referenceType"].Should().Be("package");
         packageAction.Args["reference"].Should().Be(package);
         packageAction.Args["projectFileExtensions"].Should().Be(".fsproj");
         packageAction.Args["version"].Should().NotBeNullOrWhiteSpace();
-        packageAction.ManualInstructions.Should().Contain(package).And.NotContain("Compile");
+        packageAction.ManualInstructions.Should().Contain(package).And.Contain(packageAction.Args["version"]).And.NotContain("Compile");
         packageAction.ContinueOnError.Should().BeFalse();
         IPostAction instructionsAction = actions.Single(action => action.ActionId == new Guid("AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C"));
         instructionsAction.ManualInstructions.Should().Contain("<Compile Include=\"MyFunction.fs\" />")
             .And.Contain("before the file with the entry point (Program.fs)");
+        if (shortName is not ("httptrigger" or "timertrigger"))
+        {
+            instructionsAction.ManualInstructions.Should().Contain(package).And.Contain(packageAction.Args["version"]);
+        }
     }
 
     [Theory]
@@ -412,6 +426,10 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData("timertrigger", "123.my-app", "``_123``.``my_app``")]
     [InlineData("httptrigger", "Sample..type", "``Sample``.``type``")]
     [InlineData("timertrigger", "Sample..type", "``Sample``.``type``")]
+    [InlineData("servicebusqueuetrigger", "Sample.type", "``Sample``.``type``")]
+    [InlineData("servicebustopictrigger", "Sample.type", "``Sample``.``type``")]
+    [InlineData("eventhubtrigger", "123.my-app", "``_123``.``my_app``")]
+    [InlineData("cosmosdbtrigger", "Sample..type", "``Sample``.``type``")]
     public async Task FSharpItem_Namespace_EscapesSegments(string shortName, string? namespaceValue, string expectedNamespace)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName, "item", FSharp);
@@ -472,7 +490,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         string output = projectResult.OutputBaseDirectory!;
         string projectPath = Path.Combine(output, "Sample.App.fsproj");
         var project = XDocument.Load(projectPath);
-        foreach ((string shortName, string name) in new[] { ("httptrigger", "type"), ("timertrigger", "MyTimer") })
+        foreach ((string shortName, string name) in new[] { ("httptrigger", "type"), ("timertrigger", "MyTimer"), ("servicebusqueuetrigger", "MyQueue"), ("servicebustopictrigger", "MyTopic"), ("eventhubtrigger", "MyEvents"), ("cosmosdbtrigger", "MyCosmos") })
         {
             ITemplateInfo itemTemplate = await GetTemplateAsync(shortName, "item", FSharp);
             Dictionary<string, string?> parameters = new() { ["namespace"] = namespaceValue };
@@ -512,6 +530,57 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         JsonElement timerTrigger = timer.GetProperty("bindings").EnumerateArray()
             .Single(binding => binding.GetProperty("type").GetString() == "timerTrigger");
         timerTrigger.GetProperty("schedule").GetString().Should().Be("0 */5 * * * *");
+        foreach ((string name, string triggerType, string property, string expected) in new[]
+        {
+            ("MyQueue", "serviceBusTrigger", "queueName", "myqueue"),
+            ("MyTopic", "serviceBusTrigger", "topicName", "mytopic"),
+            ("MyEvents", "eventHubTrigger", "eventHubName", "samples-workitems"),
+            ("MyCosmos", "cosmosDBTrigger", "databaseName", "databaseName"),
+        })
+        {
+            JsonElement function = functions.Single(function => function.GetProperty("name").GetString() == name);
+            function.GetProperty("entryPoint").GetString().Should().Be($"{expectedNamespace}.{name}.Run");
+            JsonElement trigger = function.GetProperty("bindings").EnumerateArray()
+                .Single(binding => binding.GetProperty("type").GetString() == triggerType);
+            trigger.GetProperty(property).GetString().Should().Be(expected);
+        }
+    }
+
+    [Theory]
+    [InlineData("servicebusqueuetrigger", "[<ServiceBusTrigger(\"myqueue\", Connection = \"ServiceBusConnection\")>] message: ServiceBusReceivedMessage", "[<ServiceBusTrigger(\"custom-queue\", Connection = \"CustomConnection\")>]")]
+    [InlineData("servicebustopictrigger", "[<ServiceBusTrigger(\"mytopic\", \"mysubscription\", Connection = \"ServiceBusConnection\")>] message: ServiceBusReceivedMessage", "[<ServiceBusTrigger(\"custom-topic\", \"custom-subscription\", Connection = \"CustomConnection\")>]")]
+    [InlineData("eventhubtrigger", "[<EventHubTrigger(\"samples-workitems\", Connection = \"EventHubConnection\")>] events: EventData[]", "[<EventHubTrigger(\"custom-hub\", Connection = \"CustomConnection\")>]")]
+    [InlineData("cosmosdbtrigger", "[<CosmosDBTrigger(\"databaseName\", \"containerName\", Connection = \"CosmosDBConnection\", LeaseContainerName = \"leases\", CreateLeaseContainerIfNotExists = true)>] documents: IReadOnlyList<``DefaultFunctionDocument``>", "[<CosmosDBTrigger(\"custom-database\", \"custom-container\", Connection = \"CustomConnection\",")]
+    public async Task FSharpItem_BindingParameters_GenerateDefaultAndCustomBindings(string shortName, string defaultBinding, string customBinding)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName, "item", FSharp);
+        ITemplateCreationResult defaultResult = await GenerateAsync(template, "DefaultFunction", []);
+        defaultResult.Status.Should().Be(CreationResultStatus.Success, defaultResult.ErrorMessage);
+        File.ReadAllText(Path.Combine(defaultResult.OutputBaseDirectory!, "DefaultFunction.fs")).Should().Contain(defaultBinding);
+        Dictionary<string, string?> parameters = new()
+        {
+            ["Connection"] = "CustomConnection",
+            ["QueueName"] = "custom-queue",
+            ["TopicName"] = "custom-topic",
+            ["SubscriptionName"] = "custom-subscription",
+            ["EventHubName"] = "custom-hub",
+            ["DatabaseName"] = "custom-database",
+            ["ContainerName"] = "custom-container",
+        };
+        Dictionary<string, string?> bindingParameters = [];
+        foreach (KeyValuePair<string, string?> parameter in parameters)
+        {
+            if (template.ParameterDefinitions.ContainsKey(parameter.Key))
+            {
+                bindingParameters.Add(parameter.Key, parameter.Value);
+            }
+        }
+
+        ITemplateCreationResult result = await GenerateAsync(template, "CustomFunction", bindingParameters);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "CustomFunction.fs")).Should().Contain(customBinding);
+        template.HostConfigPlace.Should().EndWith("func.host.json");
     }
 
     [Theory]
