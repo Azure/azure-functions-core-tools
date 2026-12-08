@@ -409,18 +409,14 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         packageAction.Args["version"].Should().NotBeNullOrWhiteSpace();
         packageAction.ManualInstructions.Should().Contain(package).And.NotContain("Compile");
         packageAction.ContinueOnError.Should().BeFalse();
-        IPostAction[] instructionActions = [.. actions.Where(action => action.ActionId == new Guid("AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C"))];
-        instructionActions[0].ManualInstructions.Should().Contain("<Compile Include=\"MyFunction.fs\" />")
+        IPostAction instructionAction = actions.Single(action => action.ActionId == new Guid("AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C"));
+        instructionAction.ManualInstructions.Should().Contain("<Compile Include=\"MyFunction.fs\" />")
             .And.Contain("before the file with the entry point (Program.fs)");
         if (shortName == "eventgridblobtrigger")
         {
-            instructionActions.Should().HaveCount(2);
-            instructionActions[1].ManualInstructions.Should().Contain("Microsoft.Azure.Functions.Worker.BlobStorageExtensionStartup().Configure(builder)")
-                .And.Contain("Program.fs");
-        }
-        else
-        {
-            instructionActions.Should().ContainSingle();
+            actions.Should().Equal(instructionAction, packageAction);
+            instructionAction.ManualInstructions.Should().Contain("Microsoft.Azure.Functions.Worker.BlobStorageExtensionStartup().Configure(builder)")
+                .And.Contain("immediately below let builder = FunctionsApplication.CreateBuilder(args), with the same indentation");
         }
     }
 
@@ -486,12 +482,13 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
     [Theory(Explicit = true)]
     [Trait("Category", "Integration")]
-    [InlineData("Sample.type", "Sample.type")]
-    [InlineData("123.my-app", "_123.my_app")]
-    public async Task FSharpItems_Publish_GeneratesTriggerMetadata(string namespaceValue, string expectedNamespace)
+    [InlineData("Sample.type", "Sample.type", false)]
+    [InlineData("123.my-app", "_123.my_app", false)]
+    [InlineData("Sample.type", "Sample.type", true)]
+    public async Task FSharpItems_Publish_GeneratesTriggerMetadata(string namespaceValue, string expectedNamespace, bool noHttp)
     {
         ITemplateInfo projectTemplate = await GetTemplateAsync("func-proj", "project", FSharp);
-        ITemplateCreationResult projectResult = await GenerateAsync(projectTemplate, "Sample.App", new() { ["NoTelemetry"] = "true" });
+        ITemplateCreationResult projectResult = await GenerateAsync(projectTemplate, "Sample.App", new() { ["NoTelemetry"] = "true", ["NoHttp"] = noHttp ? "true" : "false" });
         projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
         string output = projectResult.OutputBaseDirectory!;
         string projectPath = Path.Combine(output, "Sample.App.fsproj");
@@ -502,6 +499,11 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
             ("eventgridblobtrigger", "MyBlob"),
         })
         {
+            if (noHttp && shortName == "httptrigger")
+            {
+                continue;
+            }
+
             ITemplateInfo itemTemplate = await GetTemplateAsync(shortName, "item", FSharp);
             Dictionary<string, string?> parameters = new() { ["namespace"] = namespaceValue };
             if (shortName == "httptrigger")
@@ -524,22 +526,25 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
         project.Save(projectPath);
         string programPath = Path.Combine(output, "Program.fs");
-        string configureWebApplication = "builder.ConfigureFunctionsWebApplication() |> ignore";
+        string createBuilder = "let builder = FunctionsApplication.CreateBuilder(args)";
         string program = File.ReadAllText(programPath);
-        program.Should().Contain(configureWebApplication);
-        File.WriteAllText(programPath, program.Replace(configureWebApplication, configureWebApplication + "\n    Microsoft.Azure.Functions.Worker.BlobStorageExtensionStartup().Configure(builder)"));
+        program.Should().Contain(createBuilder);
+        File.WriteAllText(programPath, program.Replace(createBuilder, createBuilder + "\n    Microsoft.Azure.Functions.Worker.BlobStorageExtensionStartup().Configure(builder)"));
 
         await PublishAsync(output, "Sample.App.fsproj");
 
         string publishOutput = Path.Combine(output, "bin", "Release", "net10.0", "publish");
         using var metadata = JsonDocument.Parse(File.ReadAllText(Path.Combine(publishOutput, "functions.metadata")));
         JsonElement[] functions = [.. metadata.RootElement.EnumerateArray()];
-        JsonElement http = functions.Single(function => function.GetProperty("name").GetString() == "type");
-        http.GetProperty("entryPoint").GetString().Should().Be($"{expectedNamespace}.type.Run");
-        JsonElement httpTrigger = http.GetProperty("bindings").EnumerateArray()
-            .Single(binding => binding.GetProperty("type").GetString() == "httpTrigger");
-        httpTrigger.GetProperty("authLevel").GetString().Should().Be("Anonymous");
-        httpTrigger.GetProperty("methods").EnumerateArray().Select(method => method.GetString()).Should().Equal("get", "post");
+        if (!noHttp)
+        {
+            JsonElement http = functions.Single(function => function.GetProperty("name").GetString() == "type");
+            http.GetProperty("entryPoint").GetString().Should().Be($"{expectedNamespace}.type.Run");
+            JsonElement httpTrigger = http.GetProperty("bindings").EnumerateArray()
+                .Single(binding => binding.GetProperty("type").GetString() == "httpTrigger");
+            httpTrigger.GetProperty("authLevel").GetString().Should().Be("Anonymous");
+            httpTrigger.GetProperty("methods").EnumerateArray().Select(method => method.GetString()).Should().Equal("get", "post");
+        }
         JsonElement timer = functions.Single(function => function.GetProperty("name").GetString() == "MyTimer");
         timer.GetProperty("entryPoint").GetString().Should().Be($"{expectedNamespace}.MyTimer.Run");
         JsonElement timerTrigger = timer.GetProperty("bindings").EnumerateArray()

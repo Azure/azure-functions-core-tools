@@ -62,11 +62,11 @@
   ],
   "postActions": [
     {
-      "description": "Add the generated F# file to the project compile order.",
+      "description": "Add the generated F# file to the project compile order and register the Blob Storage extension startup.",
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
       "applyFileRenamesToManualInstructions": true,
       "manualInstructions": [
-        { "text": "Add <Compile Include=\"EventGridBlobFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs)." }
+        { "text": "Add <Compile Include=\"EventGridBlobFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs).\nAdd Microsoft.Azure.Functions.Worker.BlobStorageExtensionStartup().Configure(builder) to Program.fs immediately below let builder = FunctionsApplication.CreateBuilder(args), with the same indentation." }
       ]
     },
     {
@@ -81,13 +81,6 @@
       },
       "manualInstructions": [
         { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Storage.Blobs version 6.8.2 to your .fsproj." }
-      ]
-    },
-    {
-      "description": "Register the Blob Storage extension startup, which F# projects don't run automatically.",
-      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
-      "manualInstructions": [
-        { "text": "Add Microsoft.Azure.Functions.Worker.BlobStorageExtensionStartup().Configure(builder) to Program.fs after builder.ConfigureFunctionsWebApplication() |> ignore." }
       ]
     }
   ]

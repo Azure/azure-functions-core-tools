@@ -50,8 +50,10 @@ the item template prints this instruction after creation.
 HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
 Event Grid Blob items also require
 `Microsoft.Azure.Functions.Worker.BlobStorageExtensionStartup().Configure(builder)`
-in `Program.fs`, because F# does not run the source generator that registers
-extension startup code; the item template prints this instruction too.
+in `Program.fs` immediately below `let builder = FunctionsApplication.CreateBuilder(args)`,
+with the same indentation. F# does not run the source generator that registers
+extension startup code; the item template prints both manual steps before
+attempting package installation, so they remain visible if installation fails.
 
 ## Target frameworks
 
