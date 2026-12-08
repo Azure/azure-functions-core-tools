@@ -16,7 +16,11 @@ using Microsoft.Extensions.Options;
 
 namespace Azure.Functions.Cli.Workloads.Host;
 
-internal sealed class FunctionsHostStartup(IConfiguration configuration, bool enableAuth, ScriptApplicationHostOptions hostOptions, IConfiguration cliConfiguration) : IStartup
+internal sealed class FunctionsHostStartup(
+    IConfiguration configuration,
+    bool enableAuth,
+    ScriptApplicationHostOptions hostOptions,
+    IConfiguration cliConfiguration) : IStartup
 {
     private readonly IConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     private readonly IConfiguration _cliConfiguration = cliConfiguration ?? throw new ArgumentNullException(nameof(cliConfiguration));

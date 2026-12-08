@@ -124,7 +124,12 @@ public class HostProcessStartInfoFactoryTests : IDisposable
             cliConfiguration["AzureFunctionsCli:Functions:0"] = "HttpFn";
             cliConfiguration["AzureFunctionsCli:Functions:1"] = "TimerFn";
         }
-        var context = CreateContext(port: null, enableAuth: false, functions: functions, environmentVariables: environmentVariables, cliConfiguration: cliConfiguration);
+        var context = CreateContext(
+            port: null,
+            enableAuth: false,
+            functions: functions,
+            environmentVariables: environmentVariables,
+            cliConfiguration: cliConfiguration);
 
         HostProcessLaunchInfo launchInfo = factory.Create(context);
 
@@ -151,7 +156,11 @@ public class HostProcessStartInfoFactoryTests : IDisposable
 
         HostProcessLaunchInfo launchInfo = factory.Create(context);
 
-        launchInfo.StartInfo.ArgumentList.Should().Equal("--urls", "http://127.0.0.1:7071", "--AzureFunctionsCli:Functions:0=a name=\"value\"", "--AzureFunctionsCli:Functions:1=--enable-auth");
+        launchInfo.StartInfo.ArgumentList.Should().Equal(
+            "--urls",
+            "http://127.0.0.1:7071",
+            "--AzureFunctionsCli:Functions:0=a name=\"value\"",
+            "--AzureFunctionsCli:Functions:1=--enable-auth");
     }
 
     [Theory]
@@ -281,7 +290,13 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         processFactory.DidNotReceive().Create(Arg.Any<ProcessStartInfo>());
     }
 
-    private HostProcessStartContext CreateContext(int? port, bool enableAuth, IReadOnlyList<string>? cors = null, IReadOnlyList<string>? functions = null, IDictionary<string, string>? environmentVariables = null, IReadOnlyDictionary<string, string>? cliConfiguration = null)
+    private HostProcessStartContext CreateContext(
+        int? port,
+        bool enableAuth,
+        IReadOnlyList<string>? cors = null,
+        IReadOnlyList<string>? functions = null,
+        IDictionary<string, string>? environmentVariables = null,
+        IReadOnlyDictionary<string, string>? cliConfiguration = null)
     {
         environmentVariables ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
