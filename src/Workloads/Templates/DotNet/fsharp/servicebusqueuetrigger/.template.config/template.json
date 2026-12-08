@@ -31,7 +31,8 @@
       "datatype": "string",
       "defaultValue": "ServiceBusConnection",
       "description": "The app setting that contains the Service Bus connection.",
-      "replaces": "ConnectionValue"
+      "replaces": "ConnectionValue",
+      "fileRename": "ConnectionValue"
     },
     "QueueName": {
       "type": "parameter",
@@ -62,11 +63,11 @@
   ],
   "postActions": [
     {
-      "description": "Add the generated F# file to the project compile order.",
+      "description": "Add the generated F# file to the project compile order and configure its connection.",
       "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
       "applyFileRenamesToManualInstructions": true,
       "manualInstructions": [
-        { "text": "Add <Compile Include=\"ServiceBusQueueFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs).\nAdd Microsoft.Azure.Functions.Worker.Extensions.ServiceBus version 5.24.0 to your .fsproj." }
+        { "text": "Add <Compile Include=\"ServiceBusQueueFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs).\nBefore running, set ConnectionValue__fullyQualifiedNamespace to <namespace>.servicebus.windows.net for an identity-based connection, or ConnectionValue to a connection string, in the Values section of local.settings.json or as an environment variable." }
       ]
     },
     {

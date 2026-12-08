@@ -410,11 +410,8 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         packageAction.ContinueOnError.Should().BeFalse();
         IPostAction instructionsAction = actions.Single(action => action.ActionId == new Guid("AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C"));
         instructionsAction.ManualInstructions.Should().Contain("<Compile Include=\"MyFunction.fs\" />")
-            .And.Contain("before the file with the entry point (Program.fs)");
-        if (shortName is not ("httptrigger" or "timertrigger"))
-        {
-            instructionsAction.ManualInstructions.Should().Contain(package).And.Contain(packageAction.Args["version"]);
-        }
+            .And.Contain("before the file with the entry point (Program.fs)")
+            .And.NotContain(package);
     }
 
     [Theory]
@@ -547,16 +544,17 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("servicebusqueuetrigger", "[<ServiceBusTrigger(\"myqueue\", Connection = \"ServiceBusConnection\")>] message: ServiceBusReceivedMessage", "[<ServiceBusTrigger(\"custom-queue\", Connection = \"CustomConnection\")>]")]
-    [InlineData("servicebustopictrigger", "[<ServiceBusTrigger(\"mytopic\", \"mysubscription\", Connection = \"ServiceBusConnection\")>] message: ServiceBusReceivedMessage", "[<ServiceBusTrigger(\"custom-topic\", \"custom-subscription\", Connection = \"CustomConnection\")>]")]
-    [InlineData("eventhubtrigger", "[<EventHubTrigger(\"samples-workitems\", Connection = \"EventHubConnection\")>] events: EventData[]", "[<EventHubTrigger(\"custom-hub\", Connection = \"CustomConnection\")>]")]
-    [InlineData("cosmosdbtrigger", "[<CosmosDBTrigger(\"databaseName\", \"containerName\", Connection = \"CosmosDBConnection\", LeaseContainerName = \"leases\", CreateLeaseContainerIfNotExists = true)>] documents: IReadOnlyList<``DefaultFunctionDocument``>", "[<CosmosDBTrigger(\"custom-database\", \"custom-container\", Connection = \"CustomConnection\",")]
-    public async Task FSharpItem_BindingParameters_GenerateDefaultAndCustomBindings(string shortName, string defaultBinding, string customBinding)
+    [InlineData("servicebusqueuetrigger", "[<ServiceBusTrigger(\"myqueue\", Connection = \"ServiceBusConnection\")>] message: ServiceBusReceivedMessage", "[<ServiceBusTrigger(\"custom-queue\", Connection = \"CustomConnection\")>]", "ServiceBusConnection", "__fullyQualifiedNamespace")]
+    [InlineData("servicebustopictrigger", "[<ServiceBusTrigger(\"mytopic\", \"mysubscription\", Connection = \"ServiceBusConnection\")>] message: ServiceBusReceivedMessage", "[<ServiceBusTrigger(\"custom-topic\", \"custom-subscription\", Connection = \"CustomConnection\")>]", "ServiceBusConnection", "__fullyQualifiedNamespace")]
+    [InlineData("eventhubtrigger", "[<EventHubTrigger(\"samples-workitems\", Connection = \"EventHubConnection\")>] events: EventData[]", "[<EventHubTrigger(\"custom-hub\", Connection = \"CustomConnection\")>]", "EventHubConnection", "__fullyQualifiedNamespace")]
+    [InlineData("cosmosdbtrigger", "[<CosmosDBTrigger(\"databaseName\", \"containerName\", Connection = \"CosmosDBConnection\", LeaseContainerName = \"leases\", CreateLeaseContainerIfNotExists = true)>] documents: IReadOnlyList<``DefaultFunctionDocument``>", "[<CosmosDBTrigger(\"custom-database\", \"custom-container\", Connection = \"CustomConnection\",", "CosmosDBConnection", "__accountEndpoint")]
+    public async Task FSharpItem_BindingParameters_GenerateDefaultAndCustomBindings(string shortName, string defaultBinding, string customBinding, string defaultConnection, string identitySuffix)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName, "item", FSharp);
         ITemplateCreationResult defaultResult = await GenerateAsync(template, "DefaultFunction", []);
         defaultResult.Status.Should().Be(CreationResultStatus.Success, defaultResult.ErrorMessage);
         File.ReadAllText(Path.Combine(defaultResult.OutputBaseDirectory!, "DefaultFunction.fs")).Should().Contain(defaultBinding);
+        ConnectionInstructions(defaultResult).Should().ContainAll($"set {defaultConnection}{identitySuffix} to ", $"or {defaultConnection} to a connection string").And.NotContain("ConnectionValue");
         Dictionary<string, string?> parameters = new()
         {
             ["Connection"] = "CustomConnection",
@@ -580,8 +578,11 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         File.ReadAllText(Path.Combine(result.OutputBaseDirectory!, "CustomFunction.fs")).Should().Contain(customBinding);
+        ConnectionInstructions(result).Should().ContainAll($"set CustomConnection{identitySuffix} to ", "or CustomConnection to a connection string").And.NotContain(defaultConnection);
         template.HostConfigPlace.Should().EndWith("func.host.json");
     }
+
+    private static string ConnectionInstructions(ITemplateCreationResult result) => result.CreationResult!.PostActions.Single(action => action.ActionId == new Guid("AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C")).ManualInstructions!;
 
     [Theory]
     [InlineData("httptrigger", "Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore",
