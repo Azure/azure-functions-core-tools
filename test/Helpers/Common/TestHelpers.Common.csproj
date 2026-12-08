@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <RootNamespace>Azure.Functions.Cli.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Aliases do not propagate to transitive dependencies; keep all filesystem assemblies out of the global namespace.
+      PrivateAssets excludes compile assets so consuming test projects never see these types, while runtime assets still flow.
+    -->
+    <PackageReference Include="TestableIO.System.IO.Abstractions.TestingHelpers" Aliases="TestableIO" PrivateAssets="compile;contentfiles;analyzers;build" />
+    <PackageReference Include="TestableIO.System.IO.Abstractions.Wrappers" Aliases="TestableIO" PrivateAssets="compile;contentfiles;analyzers;build" />
+    <PackageReference Include="Testably.Abstractions.FileSystem.Interface" Aliases="TestableIO" PrivateAssets="compile;contentfiles;analyzers;build" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(SrcRoot)Abstractions/Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>
