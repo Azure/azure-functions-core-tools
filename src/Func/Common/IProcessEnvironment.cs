@@ -11,4 +11,9 @@ internal interface IProcessEnvironment
 {
     /// <summary>Returns the value of <paramref name="name"/>, or <c>null</c> when unset.</summary>
     public string? Get(string name);
+
+    /// <summary>
+    /// Returns the names of variables present in the current process environment.
+    /// </summary>
+    public IEnumerable<string> GetNames();
 }

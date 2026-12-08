@@ -20,6 +20,15 @@
       "fileRename": "FunctionName"
     }
   },
+  "constraints": {
+    "stack": {
+      "type": "func-stack",
+      "args": {
+        "name": "python",
+        "attributes": { "programmingModel": "v2" }
+      }
+    }
+  },
   "forms": {
     "pythonName": {
       "identifier": "replace",
