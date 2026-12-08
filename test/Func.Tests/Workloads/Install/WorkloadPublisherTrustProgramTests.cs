@@ -6,7 +6,6 @@ using System.Net.Sockets;
 using System.Text;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
-using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Tests.Workloads.Install;

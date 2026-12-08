@@ -7,7 +7,6 @@ using Azure.Functions.Cli.Projects;
 using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
-using Xunit;
 
 namespace Azure.Functions.Cli.Workloads.Java.Tests;
 

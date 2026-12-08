@@ -4,7 +4,6 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 

@@ -3,7 +3,6 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands.Workload;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;

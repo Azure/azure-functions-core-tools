@@ -6,7 +6,6 @@ using Azure.Functions.Cli.Workloads.Host.Interop;
 using Azure.Functions.Cli.Workloads.Host.Startup;
 using Microsoft.Win32.SafeHandles;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 
 namespace Azure.Functions.Cli.Workloads.Host.Tests;
 

@@ -3,7 +3,6 @@
 
 using System.Collections.ObjectModel;
 using System.Text;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.IO;
@@ -12,7 +11,6 @@ using Azure.Functions.Cli.Templates.Engine;
 using CliIO = global::Azure.Functions.Cli.IO;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
-using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
 using Status = Microsoft.TemplateEngine.Abstractions.Constraints.TemplateConstraintResult.Status;

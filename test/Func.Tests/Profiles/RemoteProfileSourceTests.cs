@@ -10,7 +10,6 @@ using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Tests.IO;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
-using Xunit;
 
 namespace Azure.Functions.Cli.Tests.Profiles;
 

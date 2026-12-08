@@ -4,7 +4,6 @@
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
-using Azure.Functions.Cli.Workloads;
 using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Commands.Setup;

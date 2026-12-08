@@ -4,7 +4,6 @@
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
-using IO = Azure.Functions.Cli.IO;
 using Microsoft.Extensions.Options;
 
 namespace Azure.Functions.Cli.Update;

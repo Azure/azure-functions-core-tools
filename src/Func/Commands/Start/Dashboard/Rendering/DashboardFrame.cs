@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Globalization;
-using Spectre.Console;
 using Spectre.Console.Rendering;
 
 namespace Azure.Functions.Cli.Hosting.Dashboard.Rendering;

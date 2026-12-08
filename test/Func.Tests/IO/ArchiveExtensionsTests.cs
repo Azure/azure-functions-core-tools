@@ -5,7 +5,6 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Text;
 using Azure.Functions.Cli.IO;
-using Azure.Functions.Cli.Tests.IO;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.IO;

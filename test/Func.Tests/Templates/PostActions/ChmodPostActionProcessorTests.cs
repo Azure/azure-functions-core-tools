@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.ComponentModel;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.PostActions;

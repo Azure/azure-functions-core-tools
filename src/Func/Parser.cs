@@ -4,7 +4,6 @@
 using System.CommandLine;
 using System.CommandLine.Help;
 using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;

@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Console.Theme;
-using Spectre.Console;
 
 namespace Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 

@@ -12,9 +12,7 @@ using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Update;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
-using NSubstitute.ExceptionExtensions;
 using Semver;
-using Xunit;
 
 namespace Azure.Functions.Cli.Tests.Update;
 

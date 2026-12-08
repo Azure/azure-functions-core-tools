@@ -3,7 +3,6 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Text;
 using Azure.Functions.Cli.Console.Terminal;
 using Spectre.Console;
 

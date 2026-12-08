@@ -4,7 +4,6 @@
 using System.Formats.Tar;
 using System.IO.Compression;
 using Azure.Functions.Cli.IO;
-using IO = Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
 using Microsoft.Extensions.Logging;
