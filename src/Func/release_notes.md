@@ -6,6 +6,7 @@
 - Route `func new` through the project's workload item templates and evaluate template constraints before creating files. (#5944, #6127)
 - Run template post-actions (restore, add reference, run script, chmod, and instruction display) during project initialization, with script execution consent, and show workload post-action status and output. (#5963, #5998, #6011, #6012, #6030, #6038, #6039, #6054)
 - Add `func templates install`, `uninstall`, `list [filter]`, and `update` commands for managed NuGet template packages. `list` supports `--format table` (default, also available as `default`) or `--format json`; `update` supports `--check-only` (`--dry-run`) to report available updates without changing the template hive. (#5971, #6051, #6106, #6107, #6114, #6124)
+- Add `func templates details <template>` to show template metadata, options, and the package or workload that provides it. (#6188)
 - Replace `--json` with `--format` on `func workload list`, `func workload search`, and `func profile list`. (#6109)
 - Allow `func run` and `func start` to use `--port 0` for an OS-assigned available port and report the selected URL in plain, JSON, and dashboard output. Requires host workload 4.1055.100-rc.1 or later. (#5861)
 - Bind local runs to `127.0.0.1` by default. Support `--address` and `Host.LocalHttpAddress` for selecting another interface, with command-line options taking precedence. Preserve explicit noncanonical addresses in reported URLs. (#5861)
