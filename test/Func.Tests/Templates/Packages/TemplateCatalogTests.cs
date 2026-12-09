@@ -186,7 +186,8 @@ public sealed class TemplateCatalogTests
 
         Func<Task> act = () => catalog.OpenPackageAsync("test.templates", NuGetVersion.Parse("1.0.0"), null, TestContext.Current.CancellationToken);
 
-        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*Cannot read template feed*");
+        (await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("Cannot read the default template source.*"))
+            .Which.Message.Should().NotContainEquivalentOf("nuget");
     }
 
     [Fact]
@@ -274,7 +275,7 @@ public sealed class TemplateCatalogTests
             ? catalog.OpenPackageAsync("test.templates", NuGetVersion.Parse("1.0.0"), "https://explicit.test/index.json", TestContext.Current.CancellationToken)
             : catalog.ResolveVersionAsync("test.templates", null, "https://explicit.test/index.json", false, TestContext.Current.CancellationToken);
 
-        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*Cannot read template feed*explicit.test*");
+        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*Cannot read the template source*explicit.test*");
         requests.Should().Be(1);
     }
 
