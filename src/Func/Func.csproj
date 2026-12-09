@@ -16,6 +16,15 @@
     <EnableDemoProject>true</EnableDemoProject>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(PackFuncAsTool)' == 'true'">
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <PackageId>Azure.Functions.Cli</PackageId>
+    <ToolCommandName>func</ToolCommandName>
+    <Description>Develop, run, and debug Azure Functions locally.</Description>
+    <TargetsForTfmSpecificContentInPackage Condition="'$(RuntimeIdentifier)' != ''">$(TargetsForTfmSpecificContentInPackage);PackFuncInstallationMetadata</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Azure.Functions.Cli.Tests" />
     <InternalsVisibleTo Include="Azure.Functions.Cli.TestHelpers.Templates" />
@@ -50,6 +59,19 @@
     <PackageReference Include="NuGet.Versioning" />
     <PackageReference Include="Semver" />
   </ItemGroup>
+
+  <Target Name="PackFuncInstallationMetadata">
+    <PropertyGroup>
+      <_FuncInstallationMetadataFile>$(IntermediateOutputPath)func.installation.json</_FuncInstallationMetadataFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_FuncInstallationMetadataFile)"
+                      Lines='{"schemaVersion":1,"updatePolicy":"external"}'
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <TfmSpecificPackageFile Include="$(_FuncInstallationMetadataFile)" PackagePath="tools/any/$(RuntimeIdentifier)/" />
+    </ItemGroup>
+  </Target>
 
   <!--
     Verifies that a single-file publish actually produced a single file (plus an
