@@ -63,6 +63,7 @@ extends:
             -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
             -p:DefaultNugetSource="$(nightly_feed_url)"
             -p:DefaultNugetSourceName=nightly
+            -p:FuncHomeBesideBinary=true
         - name: pack_dir
           readonly: true
           value: $(Build.ArtifactStagingDirectory)/pkg

@@ -36,6 +36,7 @@
       <_Parameter1>$(DefaultNugetSource)</_Parameter1>
       <_Parameter2>$(DefaultNugetSourceName)</_Parameter2>
     </AssemblyAttribute>
+    <AssemblyMetadata Include="FuncHomeBesideBinary" Value="true" Condition="'$(FuncHomeBesideBinary)' == 'true'" />
   </ItemGroup>
 
   <ItemGroup>
