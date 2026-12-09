@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Event Grid" ],
   "identity": "Azure.Functions.Cli.DotNet.EventGridTrigger.FSharp",
-  "groupIdentity": "Azure.Functions.Cli.DotNet.EventGridTrigger",
-  "name": "Azure Functions Event Grid trigger (F#)",
+  "groupIdentity": "Azure.Functions.Cli.EventGridTrigger",
+  "name": "Azure Functions Event Grid trigger",
   "description": "An Event Grid trigger that runs when an event is delivered.",
   "shortName": "eventgridtrigger",
   "tags": {

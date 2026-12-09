@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Blob" ],
   "identity": "Azure.Functions.Cli.DotNet.EventGridBlobTrigger.FSharp",
-  "groupIdentity": "Azure.Functions.Cli.DotNet.EventGridBlobTrigger",
-  "name": "Azure Functions Blob trigger using Event Grid (F#)",
+  "groupIdentity": "Azure.Functions.Cli.EventGridBlobTrigger",
+  "name": "Azure Functions Blob trigger using Event Grid",
   "description": "A Blob Storage trigger that uses Event Grid notifications to run when a blob is added or updated.",
   "shortName": "eventgridblobtrigger",
   "tags": {
