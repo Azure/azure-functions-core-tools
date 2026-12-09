@@ -5,6 +5,8 @@ using System.Globalization;
 using System.Text.Json;
 using Azure.Functions.Cli.Workloads.Host.Logging;
 using Microsoft.Azure.WebJobs.Script.Description;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Azure.Functions.Cli.Workloads.Host.Tests;
@@ -309,6 +311,29 @@ public sealed class HostStructuredEventWriterTests
         document.RootElement.GetProperty("message").GetString().Should().BeEmpty();
         document.RootElement.GetProperty("exception").GetProperty("message").GetString().Should().Be("boom");
         document.RootElement.GetProperty("state").GetProperty("FullName").GetString().Should().Be(functionName);
+    }
+
+    [Fact]
+    public void AddHostStructuredLogging_WritesFailedFunctionOnceWithoutHostResultsRecord()
+    {
+        using var stderr = new StringWriter(CultureInfo.InvariantCulture);
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+        {
+            builder.AddHostStructuredLogging();
+            builder.Services.RemoveAll<ILoggerProvider>();
+            builder.Services.AddSingleton<ILoggerProvider>(new HostStructuredLoggerProvider(TextWriter.Null, stderr));
+        });
+
+        var exception = new InvalidOperationException("boom");
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal) { ["FullName"] = "Functions.Boom", ["Succeeded"] = false };
+        loggerFactory.CreateLogger("Host.Results").Log(LogLevel.Error, new EventId(0), result, exception, static (_, _) => null!);
+        loggerFactory.CreateLogger("Function.Boom").LogError(exception, "Executed '{functionName}' (Failed, Id={invocationId}, Duration={executionDuration}ms)", "Functions.Boom", "ebc13634", 317);
+
+        string[] records = stderr.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        records.Should().ContainSingle();
+        using var document = JsonDocument.Parse(records[0]);
+        document.RootElement.GetProperty("category").GetString().Should().Be("Function.Boom");
+        document.RootElement.GetProperty("exception").GetProperty("message").GetString().Should().Be("boom");
     }
 
     [Fact]
