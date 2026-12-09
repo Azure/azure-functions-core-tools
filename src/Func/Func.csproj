@@ -31,6 +31,11 @@
     <InternalsVisibleTo Include="Azure.Functions.Cli.Performance.Microbenchmarks" />
     <!-- Required for NSubstitute (Castle DynamicProxy) to mock internal interfaces. -->
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />
+    <AssemblyAttribute Include="Azure.Functions.Cli.Common.DefaultNuGetSourceAttribute"
+                       Condition="'$(DefaultNugetSource)' != ''">
+      <_Parameter1>$(DefaultNugetSource)</_Parameter1>
+      <_Parameter2>$(DefaultNugetSourceName)</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 
   <ItemGroup>
