@@ -29,15 +29,28 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
     private readonly IWorkloadStore _store;
     private readonly WorkloadUpdateCommand _updateCommand;
     private readonly WorkloadCatalogOptions _catalogOptions;
+    private readonly IWorkloadRuntimeIdentifierProvider _runtimeIdentifierProvider;
 
     public Argument<string> WorkloadArgument { get; } = new("id")
     {
         Description = "Workload package id, alias, or path to a local package file.",
     };
 
-    public Option<string?> VersionOption { get; } = new("--version", "-v")
+    public Option<NuGetVersion?> VersionOption { get; } = new("--version", "-v")
     {
         Description = "Specific semver version to install. Default: the latest stable version in the catalog.",
+        Arity = ArgumentArity.ExactlyOne,
+        CustomParser = result =>
+        {
+            string value = result.Tokens[0].Value;
+            if (NuGetVersion.TryParse(value, out NuGetVersion? version))
+            {
+                return version;
+            }
+
+            result.AddError($"'{value}' is not a valid semver version.");
+            return null;
+        },
     };
 
     public Option<string?> SourceOption { get; } = new("--source")
@@ -70,7 +83,8 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         IWorkloadInstaller installer,
         IWorkloadStore store,
         WorkloadUpdateCommand updateCommand,
-        IOptions<WorkloadCatalogOptions> catalogOptions)
+        IOptions<WorkloadCatalogOptions> catalogOptions,
+        IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider)
         : base("install", "Install a workload.")
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
@@ -78,9 +92,9 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _updateCommand = updateCommand ?? throw new ArgumentNullException(nameof(updateCommand));
         _catalogOptions = catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));
+        _runtimeIdentifierProvider = runtimeIdentifierProvider ?? throw new ArgumentNullException(nameof(runtimeIdentifierProvider));
 
         WorkloadArgument.AddRequiredIdValidator();
-        VersionOption.AddSemVerValidator();
 
         Arguments.Add(WorkloadArgument);
         Options.Add(VersionOption);
@@ -94,9 +108,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         string workload = parseResult.GetValue(WorkloadArgument)!;
-        NuGetVersion? version = parseResult.GetValue(VersionOption) is { Length: > 0 } versionText
-            ? NuGetVersion.Parse(versionText)
-            : null;
+        NuGetVersion? version = parseResult.GetValue(VersionOption);
         string? source = parseResult.GetValue(SourceOption);
         bool? includePrerelease = parseResult.GetValue(IncludePrereleaseOption);
         bool exact = parseResult.GetValue(ExactOption);
@@ -164,7 +176,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             else if (result.NewerVersionAvailable is { } newerVersion)
             {
                 string packageId = result.Entry.LogicalPackage?.PackageId ?? result.Entry.PackageId;
-                _interaction.WriteHint($"A newer version of '{packageId}' is available: {newerVersion}. Run 'func workload update {packageId}' to upgrade.");
+                _interaction.WriteHint($"A newer version of '{packageId}' is available: {newerVersion}.");
             }
             return 0;
         }
@@ -268,12 +280,18 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
         if (requestedVersion is not null)
         {
-            string[] newerVersions = GetNewerInstalledVersions(installed, updateIdentifier, logical is not null, requestedVersion);
-            if (newerVersions.Length > 0)
+            IEnumerable<WorkloadEntry> samePackage = logical is not null
+                ? installed.Where(entry => string.Equals(entry.LogicalPackage?.PackageId, updateIdentifier, StringComparison.OrdinalIgnoreCase))
+                : installed.Where(entry => string.Equals(entry.PackageId, updateIdentifier, StringComparison.OrdinalIgnoreCase));
+            WorkloadEntry[] newer = FindNewerEntries(samePackage, requestedVersion, useLogicalVersion: logical is not null);
+            if (newer.Length > 0)
             {
+                string[] newerVersions = [.. newer.Select(entry => logical is not null ? entry.LogicalPackage!.PackageVersion : entry.PackageVersion)
+                    .Distinct(StringComparer.Ordinal)];
                 throw new GracefulException(
                     $"{FormatNewerInstalledVersions(display, newerVersions)} " +
-                    $"Uninstall with {FormatUninstallCommands(updateIdentifier, newerVersions)}, then install {requestedVersion}.",
+                    $"Uninstall with {FormatUninstallCommands(newer)}, then install {requestedVersion}. " +
+                    "If other versions remain installed, retry with --force.",
                     isUserError: true);
             }
         }
@@ -305,8 +323,13 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         string packageId = logical?.PackageId ?? entry.PackageId;
         string version = logical?.PackageVersion ?? entry.PackageVersion;
         IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
-        string[] newerVersions = GetNewerInstalledVersions(installed, packageId, logical is not null, NuGetVersion.Parse(version));
-        if (newerVersions.Length == 0)
+        string currentRid = _runtimeIdentifierProvider.Current;
+        IEnumerable<WorkloadEntry> compatible = installed.Where(candidate =>
+            candidate.Kind == entry.Kind
+            && string.Equals(candidate.PackageId, entry.PackageId, StringComparison.OrdinalIgnoreCase)
+            && WorkloadActivation.IsCompatible(candidate.RuntimeIdentifier, currentRid));
+        WorkloadEntry[] newer = FindNewerEntries(compatible, NuGetVersion.Parse(entry.PackageVersion), useLogicalVersion: false);
+        if (newer.Length == 0)
         {
             return null;
         }
@@ -314,25 +337,36 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         string activation = entry.Kind == WorkloadKind.Workload
             ? $"The CLI won't load {version} while a newer compatible version is installed. "
             : string.Empty;
+        string[] newerVersions = [.. newer.Select(candidate => candidate.PackageVersion).Distinct(StringComparer.Ordinal)];
         return $"{FormatNewerInstalledVersions(packageId, newerVersions)} " +
-            $"{activation}To remove the newer {(newerVersions.Length == 1 ? "version" : "versions")}, run {FormatUninstallCommands(packageId, newerVersions)}.";
+            $"{activation}To remove the newer {(newerVersions.Length == 1 ? "version" : "versions")}, run {FormatUninstallCommands(newer)}.";
     }
 
-    private static string[] GetNewerInstalledVersions(
-        IReadOnlyList<WorkloadEntry> installed, string packageId, bool logical, NuGetVersion requestedVersion)
-        => [.. installed
-            .Where(entry => logical
-                ? string.Equals(entry.LogicalPackage?.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
-                : !entry.IsImplicitlyInstalled && string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
-            .Select(entry => logical ? entry.LogicalPackage!.PackageVersion : entry.PackageVersion)
-            .Distinct(StringComparer.Ordinal)
-            .Select(version => (Text: version, Parsed: WorkloadActivation.ParseVersionOrZero(version)))
-            .Where(version => version.Parsed > requestedVersion)
-            .OrderByDescending(version => version.Parsed)
-            .Select(version => version.Text)];
+    private static WorkloadEntry[] FindNewerEntries(IEnumerable<WorkloadEntry> entries, NuGetVersion requestedVersion, bool useLogicalVersion)
+        => [.. entries.Select(entry => (Entry: entry, Version: WorkloadActivation.ParseVersionOrZero(
+                useLogicalVersion ? entry.LogicalPackage!.PackageVersion : entry.PackageVersion)))
+            .Where(candidate => candidate.Version > requestedVersion)
+            .OrderByDescending(candidate => candidate.Version)
+            .Select(candidate => candidate.Entry)];
 
-    private static string FormatUninstallCommands(string packageId, string[] versions)
-        => string.Join(" and ", versions.Select(version => $"'func workload uninstall {packageId} --version {version} --exact'"));
+    private static string FormatUninstallCommands(IEnumerable<WorkloadEntry> entries)
+    {
+        List<string> commands = [];
+        foreach (WorkloadEntry entry in entries)
+        {
+            if (entry.LogicalPackage is { } logical)
+            {
+                commands.Add($"'func workload uninstall {logical.PackageId} --version {logical.PackageVersion} --exact'");
+            }
+
+            if (!entry.IsImplicitlyInstalled)
+            {
+                commands.Add($"'func workload uninstall {entry.PackageId} --version {entry.PackageVersion} --exact'");
+            }
+        }
+
+        return string.Join(" and ", commands.Distinct(StringComparer.Ordinal));
+    }
 
     private static string FormatNewerInstalledVersions(string display, string[] versions)
         => versions.Length == 1

@@ -121,6 +121,7 @@ exits non-zero with the same hint.
 If `--version` requests a version older than the installed one, the CLI
 does not offer `update`. Without `--force`, it exits non-zero and tells the
 user to uninstall the newer versions before installing the requested version.
+Use `--force` on the retry if other versions remain installed.
 With `--force`, it installs side-by-side and prints the version-specific
 uninstall commands. The CLI won't load the older runtime workload while a
 newer compatible version is installed. If no newer version is installed but
