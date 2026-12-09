@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Cosmos DB" ],
+  "identity": "Azure.Functions.Cli.DotNet.CosmosDBTrigger.FSharp",
+  "groupIdentity": "Azure.Functions.Cli.CosmosDBTrigger",
+  "name": "Azure Functions Cosmos DB trigger",
+  "description": "An Azure Cosmos DB trigger that runs when documents change in a container.",
+  "shortName": "cosmosdbtrigger",
+  "tags": {
+    "language": "F#",
+    "stack": "dotnet",
+    "type": "item"
+  },
+  "sourceName": "CosmosDBFunction",
+  "symbols": {
+    "namespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "Company.Function",
+      "description": "The namespace for the function."
+    },
+    "FunctionNamespace": {
+      "type": "derived",
+      "valueSource": "namespace",
+      "valueTransform": "fsharpNamespace",
+      "replaces": "TemplateNamespace"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "CosmosDBConnection",
+      "description": "The app setting that contains the Cosmos DB connection.",
+      "replaces": "ConnectionValue",
+      "fileRename": "ConnectionValue"
+    },
+    "DatabaseName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "databaseName",
+      "description": "The database that contains the monitored container.",
+      "replaces": "DatabaseNameValue"
+    },
+    "ContainerName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "containerName",
+      "description": "The container to monitor.",
+      "replaces": "ContainerNameValue"
+    }
+  },
+  "forms": {
+    "fsharpNamespace": {
+      "identifier": "chain",
+      "steps": [ "safe_namespace", "collapseNamespaceDots", "escapeNamespaceSegments" ]
+    },
+    "collapseNamespaceDots": {
+      "identifier": "replace",
+      "pattern": "\\.{2,}",
+      "replacement": "."
+    },
+    "escapeNamespaceSegments": {
+      "identifier": "replace",
+      "pattern": "[^.]+",
+      "replacement": "``$&``"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "CosmosDBFunction.fs" }
+  ],
+  "postActions": [
+    {
+      "description": "Add the generated F# file to the project compile order and configure its connection.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "applyFileRenamesToManualInstructions": true,
+      "manualInstructions": [
+        { "text": "Add <Compile Include=\"CosmosDBFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs).\nBefore running, set ConnectionValue__accountEndpoint to https://<account>.documents.azure.com:443/ for an identity-based connection, or ConnectionValue to a connection string, in the Values section of local.settings.json or as an environment variable. With an identity-based connection, the leases container must already exist." }
+      ]
+    },
+    {
+      "description": "Add the Cosmos DB extension package.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.CosmosDB",
+        "version": "4.16.1",
+        "projectFileExtensions": ".fsproj"
+      },
+      "manualInstructions": [
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.CosmosDB version 4.16.1 to your .fsproj." }
+      ]
+    }
+  ]
+}

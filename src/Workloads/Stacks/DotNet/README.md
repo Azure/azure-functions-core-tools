@@ -2,8 +2,9 @@
 
 ## Bundled templates
 
-The workload package includes C# and F# project, HTTP trigger, and timer
-trigger templates from `Workloads.Templates.DotNet` under
+The workload package includes C# and F# project and trigger templates (F# adds
+Service Bus queue and topic, Event Hubs and Cosmos DB triggers to HTTP and timer)
+from `Workloads.Templates.DotNet` under
 `content/templates/csharp` and `content/templates/fsharp`, respectively.
 Its generated `workload.json` declares that directory as `templateRoot` so the CLI
 template engine can discover the templates after workload installation.
