@@ -226,6 +226,9 @@ in `package.json` `dependencies`, `devDependencies`, or `optionalDependencies`. 
 unsupported versions, or conflicting declarations omit the attribute, including when an optional dependency overrides
 a conflicting dependency. An unreadable or malformed `package.json` fails detection. Detection is not cached, so a
 manual dependency change is reflected on the next template run.
+Bundled JavaScript and TypeScript item templates require `programmingModel` = `v4`, so `func new` refuses
+to add them to v3 projects or projects whose model cannot be determined. Node project templates do not
+require an existing programming model.
 
 The Python stack detects `packageManager` as `pip` or `uv` from project manifests and lock files.
 It also reports `uvWorkspace` as `member` for a non-root uv workspace app and `programmingModel`
