@@ -17,6 +17,7 @@ compatibility, or acquire workloads automatically.
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 func templates list [filter] [--format <table|default|json>]
+func templates details <template> [--format <table|default|json>]
 func templates update [<package-id>] [--check-only|--dry-run]
 ```
 
@@ -199,6 +200,62 @@ and `type` appear when present in the template metadata. An empty result is
   }
 ]
 ```
+
+## Details
+
+`func templates details <template>` shows the template metadata and which
+package provides it.
+The reference matches a template identity first, case-insensitively, including
+hidden templates. Otherwise it matches the exact name or any short name of
+visible templates. When several templates match, each is shown and a hint
+suggests passing an identity. No match is a user error that points to
+`func templates list`. Like list, details uses local discovery only and does not
+contact a template package feed.
+
+The default output is a definition list (name, identity, short names,
+description, author, language, stack, type, group identity, precedence, hidden
+state, and provider) followed by a table of the template's visible `func new`
+options with type, choices, default, and whether each is required. The provider
+is a managed template package (package ID, version, and recorded feed), a
+workload (package ID and version), or unknown.
+
+`--format json` emits an array, one entry per match, and suppresses the CLI
+version advisory. Absent values are omitted:
+
+```json
+[
+  {
+    "name": "Azure Functions HTTP trigger (C#)",
+    "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
+    "shortNames": ["httptrigger"],
+    "language": "C#",
+    "stack": "dotnet",
+    "type": "item",
+    "precedence": 0,
+    "hidden": false,
+    "package": {
+      "kind": "workload",
+      "id": "Azure.Functions.Cli.Workloads.DotNet",
+      "version": "1.0.0",
+      "location": "<template root>"
+    },
+    "options": [
+      {
+        "option": "--authlevel",
+        "shortOption": "-a",
+        "parameter": "AuthLevel",
+        "type": "choice",
+        "defaultValue": "function",
+        "required": false,
+        "choices": ["function", "anonymous", "admin"]
+      }
+    ]
+  }
+]
+```
+
+`package.kind` is `templatePackage`, `workload`, or `unknown`; `feed` appears
+for managed template packages.
 
 ## Update
 

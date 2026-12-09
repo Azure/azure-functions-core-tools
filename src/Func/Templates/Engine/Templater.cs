@@ -99,6 +99,59 @@ internal sealed class Templater : IDisposable
     }
 
     /// <summary>
+    /// Finds templates by exact identity, falling back to exact visible names or short names, with their owning packages.
+    /// </summary>
+    /// <exception cref="System.Text.Json.JsonException">A template's host configuration is invalid.</exception>
+    /// <exception cref="IOException">A template source or host configuration could not be read.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to a template source or host configuration was denied.</exception>
+    internal async Task<IReadOnlyList<TemplateDetails>> FindTemplateDetailsAsync(string reference, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(reference);
+        string query = reference.Trim();
+        IReadOnlyList<FuncTemplateInfo> templates = (await ListAsync(cancellationToken)).Templates;
+        cancellationToken.ThrowIfCancellationRequested();
+
+        FuncTemplateInfo[] matches = [.. templates.Where(template => string.Equals(template.Identity, query, StringComparison.OrdinalIgnoreCase))];
+        if (matches.Length == 0)
+        {
+            matches = [.. templates.Where(template => !template.HostData.IsHidden
+                && (string.Equals(template.Name, query, StringComparison.OrdinalIgnoreCase)
+                    || template.ShortNameList.Contains(query, StringComparer.OrdinalIgnoreCase)))];
+        }
+
+        if (matches.Length == 0)
+        {
+            return [];
+        }
+
+        // Mount point URIs are compared ordinally, as the engine does when mapping templates to packages.
+        Dictionary<string, ITemplatePackage> packages = [with(StringComparer.Ordinal)];
+        foreach (ITemplatePackage package in await _packageManager.GetTemplatePackagesAsync(false, cancellationToken))
+        {
+            packages.TryAdd(package.MountPointUri, package);
+        }
+
+        return [.. matches
+            .OrderBy(template => template.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(template => template.Name, StringComparer.Ordinal)
+            .ThenBy(template => template.Identity, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(template => template.Identity, StringComparer.Ordinal)
+            .Select(template => new TemplateDetails(template, GetOrigin(template, packages)))];
+    }
+
+    private static TemplateOrigin GetOrigin(FuncTemplateInfo template, Dictionary<string, ITemplatePackage> packages)
+        => packages.GetValueOrDefault(template.MountPointUri) switch
+        {
+            TemplateNuGetPackage package => new(
+                TemplateOriginKind.TemplatePackage, package.MountPointUri, package.Identifier, package.Version, package.Source),
+            WorkloadTemplatePackageProviderFactory.Package package => new(
+                TemplateOriginKind.Workload, package.MountPointUri, package.Root.PackageId, package.Root.Version),
+            IManagedTemplatePackage package => new(
+                TemplateOriginKind.TemplatePackage, package.MountPointUri, package.Identifier, package.Version),
+            _ => new(TemplateOriginKind.Unknown, template.MountPointUri),
+        };
+
+    /// <summary>
     /// Lists project templates for <paramref name="language"/> using the engine's package-manager filters, keeping
     /// the engine's match details for each candidate.
     /// </summary>

@@ -70,7 +70,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Contain(d => d.ImplementationType == typeof(TemplatesCommand))
             .And.NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand)
                 || d.ImplementationType == typeof(TemplatesUninstallCommand) || d.ImplementationType == typeof(TemplatesListCommand)
-                || d.ImplementationType == typeof(TemplatesUpdateCommand));
+                || d.ImplementationType == typeof(TemplatesUpdateCommand) || d.ImplementationType == typeof(TemplatesDetailsCommand));
+        services.Should().Contain(d => d.ServiceType == typeof(TemplatesDetailsCommand)
+            && d.ImplementationType == typeof(TemplatesDetailsCommand));
         services.Should().Contain(d => d.ServiceType == typeof(TemplatesListCommand)
             && d.ImplementationType == typeof(TemplatesListCommand));
         services.Should().Contain(d => d.ServiceType == typeof(TemplatesUpdateCommand)
@@ -873,13 +875,159 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Details_JsonReportsInstalledTemplatePackage()
+    {
+        var version = NuGetVersion.Parse("1.0.0");
+        _catalog.OpenPackageAsync("test.templates", version, Feed, Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream(TemplatePackageArchives.MakeArchive(includeSecondTemplate: true)));
+        using (Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root))))
+        {
+            await templater.InstallPackageAsync(new("test.templates", version, Feed), TestContext.Current.CancellationToken);
+        }
+
+        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), "CLOCK", "--format", "json");
+
+        exitCode.Should().Be(0);
+        using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
+        JsonElement item = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+        item.GetProperty("identity").GetString().Should().Be("Test.Timer");
+        item.GetProperty("stack").GetString().Should().Be("python");
+        JsonElement package = item.GetProperty("package");
+        package.GetProperty("kind").GetString().Should().Be("templatePackage");
+        package.GetProperty("id").GetString().Should().Be("test.templates");
+        package.GetProperty("version").GetString().Should().Be("1.0.0");
+        package.GetProperty("feed").GetString().Should().Be(Feed);
+        package.TryGetProperty("uninstallCommand", out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Details_TableReportsWorkloadOriginAndVisibleOptions()
+    {
+        string templateRoot = Path.Combine(_root, "workload-templates", "http");
+        Directory.CreateDirectory(Path.Combine(templateRoot, ".template.config"));
+        await File.WriteAllTextAsync(Path.Combine(templateRoot, ".template.config", "template.json"), """
+            {
+              "identity": "Test.Http",
+              "name": "HTTP trigger",
+              "shortName": "http",
+              "author": "func-tests",
+              "tags": { "type": "item", "language": "Python" },
+              "symbols": {
+                "AuthLevel": {
+                  "type": "parameter", "datatype": "choice", "defaultValue": "function", "description": "Auth level.",
+                  "choices": [ { "choice": "function" }, { "choice": "anonymous" } ]
+                },
+                "Route": { "type": "parameter", "datatype": "text", "isRequired": true, "description": "Route." },
+                "Internal": { "type": "parameter", "datatype": "text" }
+              }
+            }
+            """, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(templateRoot, ".template.config", "func.host.json"), """
+            {
+              "symbolInfo": {
+                "AuthLevel": { "longName": "auth-level", "shortName": "a" },
+                "Route": { "longName": "route" },
+                "Internal": { "longName": "internal", "isHidden": true }
+              }
+            }
+            """, TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(templateRoot, "function.txt"), "content", TestContext.Current.CancellationToken);
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(Path.GetDirectoryName(templateRoot)!, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
+
+        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), "Test.Http");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain([
+            "  Name    HTTP trigger",
+            "  Identity    Test.Http",
+            "  Author    func-tests",
+            "  Language    Python",
+            "  Provided by    Workload",
+            "  Package    Test.Workload",
+            "  Version    2.0.0",
+            "TABLE: [Option, Type, Default, Required, Description]",
+            "  ROW: [--auth-level, -a, choice: function, anonymous, function, , Auth level.]",
+            "  ROW: [--route, text, , yes, Route.]",
+        ]);
+        _interaction.Lines.Should().NotContain(line => line.StartsWith("  Remove with", StringComparison.Ordinal));
+        _interaction.Lines.Should().NotContain(line => line.Contains("--internal"));
+    }
+
+    [Fact]
+    public async Task Details_HiddenTemplatesMatchOnlyByIdentity()
+    {
+        string templateRoot = TemplateFixtures.WriteBasicPackage(_root, itemHostJson: """{"isHidden":true}""");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
+        var command = new TemplatesDetailsCommand(_factory, _interaction);
+
+        int exitCode = await InvokeAsync(command, TemplateFixtures.ItemTemplateIdentity.ToUpperInvariant());
+        Func<Task> byShortName = () => InvokeAsync(command, TemplateFixtures.ItemTemplateShortName);
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain("  Hidden    yes");
+        var error = (await byShortName.Should().ThrowAsync<GracefulException>()).Which;
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Contain("No template matches").And.Contain("func templates list");
+    }
+
+    [Fact]
+    public async Task Details_ReportsEveryTemplateSharingAShortName()
+    {
+        string first = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "first"), "Test.First", "Shared");
+        string second = TemplateFixtures.WriteItemPackage(Path.Combine(_root, "second"), "Test.Second", "Shared");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadTemplateRoot(first, "First.Workload", "1.0.0", DateTime.UtcNow),
+            new WorkloadTemplateRoot(second, "Second.Workload", "1.0.0", DateTime.UtcNow),
+        ]);
+
+        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), "func-tests-item");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().ContainInOrder(
+            "HINT: 2 templates match 'func-tests-item'. Pass a template identity to show only one.",
+            "RULE: Test.First",
+            "  Package    First.Workload",
+            "HINT: This template has no options.",
+            "RULE: Test.Second",
+            "  Package    Second.Workload");
+    }
+
+    [Theory]
+    [InlineData(true, "templates", "details", "timer", "--format", "json")]
+    [InlineData(true, "templates", "details", "timer", "--format=JSON")]
+    [InlineData(false, "templates", "details", "timer")]
+    [InlineData(false, "templates", "details", "timer", "--format", "table")]
+    [InlineData(false, "templates", "details", "timer", "--format")]
+    [InlineData(false, "templates", "list", "--format", "json")]
+    public void Details_AdvisoryPolicyUsesParsedFormat(bool expected, params string[] args)
+    {
+        var parsed = TestParser.CreateRoot(_interaction).Parse(args, new ParserConfiguration { EnablePosixBundling = false });
+
+        TemplatesDetailsCommand.ShouldSuppressAdvisories(parsed).Should().Be(expected);
+    }
+
+    [Fact]
+    public void Details_NullDependenciesAreRejected()
+    {
+        Action missingFactory = () => _ = new TemplatesDetailsCommand(null!, _interaction);
+        Action missingInteraction = () => _ = new TemplatesDetailsCommand(_factory, null!);
+
+        missingFactory.Should().Throw<ArgumentNullException>().WithParameterName("templaterFactory");
+        missingInteraction.Should().Throw<ArgumentNullException>().WithParameterName("interaction");
+    }
+
+    [Fact]
     public void Parent_ContainsOnlyApprovedSubcommandsWithoutProjectPath()
     {
         var parent = new TemplatesCommand(
             new TemplatesInstallCommand(_catalog, _factory, _interaction), new TemplatesUninstallCommand(_factory, _interaction),
-            new TemplatesListCommand(_factory, _interaction), new TemplatesUpdateCommand(_factory, _interaction));
+            new TemplatesListCommand(_factory, _interaction), new TemplatesDetailsCommand(_factory, _interaction),
+            new TemplatesUpdateCommand(_factory, _interaction));
 
-        parent.Subcommands.Select(c => c.Name).Should().Equal("install", "uninstall", "list", "update");
+        parent.Subcommands.Select(c => c.Name).Should().Equal("install", "uninstall", "list", "details", "update");
         parent.Arguments.Should().BeEmpty();
         parent.Subcommands.SelectMany(c => c.Options).Should().NotContain(o => o.Name == "--stack" || o.Name == "--skip");
     }
