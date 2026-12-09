@@ -166,18 +166,24 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
                 WriteNextStepsHintIfApplicable(result.Entry);
             }
 
-            string? sideBySideWarning = force && version is not null && !LooksLikeLocalPackagePath(workload)
-                ? await GetSideBySideWarningAsync(result.Entry, cancellationToken)
-                : null;
+            if (version is null || LooksLikeLocalPackagePath(workload))
+            {
+                return 0;
+            }
+
+            string? sideBySideWarning = force ? await GetSideBySideWarningAsync(result.Entry, cancellationToken) : null;
             if (sideBySideWarning is not null)
             {
                 _interaction.WriteWarning(sideBySideWarning);
+                return 0;
             }
-            else if (result.NewerVersionAvailable is { } newerVersion)
+
+            string packageId = result.Entry.LogicalPackage?.PackageId ?? result.Entry.PackageId;
+            if (await _installer.FindNewerVersionAsync(packageId, version, source, includePrerelease, cancellationToken) is { } newerVersion)
             {
-                string packageId = result.Entry.LogicalPackage?.PackageId ?? result.Entry.PackageId;
                 _interaction.WriteHint($"A newer version of '{packageId}' is available: {newerVersion}.");
             }
+
             return 0;
         }
         catch (WorkloadCatalogException ex)
@@ -271,6 +277,20 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
         if (match is null)
         {
+            // A physical package owned only by its logical package can still be
+            // requested directly; a newer copy would keep winning activation.
+            if (requestedVersion is not null)
+            {
+                WorkloadEntry[] newerPhysical = FindNewerEntries(
+                    installed.Where(e => string.Equals(e.PackageId, identifier, StringComparison.OrdinalIgnoreCase)),
+                    requestedVersion,
+                    useLogicalVersion: false);
+                if (newerPhysical.Length > 0)
+                {
+                    throw CreateNewerInstalledException(identifier, newerPhysical, requestedVersion, useLogicalVersion: false);
+                }
+            }
+
             return null;
         }
 
@@ -286,13 +306,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             WorkloadEntry[] newer = FindNewerEntries(samePackage, requestedVersion, useLogicalVersion: logical is not null);
             if (newer.Length > 0)
             {
-                string[] newerVersions = [.. newer.Select(entry => logical is not null ? entry.LogicalPackage!.PackageVersion : entry.PackageVersion)
-                    .Distinct(StringComparer.Ordinal)];
-                throw new GracefulException(
-                    $"{FormatNewerInstalledVersions(display, newerVersions)} " +
-                    $"Uninstall with {FormatUninstallCommands(newer)}, then install {requestedVersion}. " +
-                    "If other versions remain installed, retry with --force.",
-                    isUserError: true);
+                throw CreateNewerInstalledException(display, newer, requestedVersion, useLogicalVersion: logical is not null);
             }
         }
 
@@ -366,6 +380,21 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         }
 
         return string.Join(" and ", commands.Distinct(StringComparer.Ordinal));
+    }
+
+    private static GracefulException CreateNewerInstalledException(
+        string display,
+        WorkloadEntry[] newer,
+        NuGetVersion requestedVersion,
+        bool useLogicalVersion)
+    {
+        string[] newerVersions = [.. newer.Select(entry => useLogicalVersion ? entry.LogicalPackage!.PackageVersion : entry.PackageVersion)
+            .Distinct(StringComparer.Ordinal)];
+        return new GracefulException(
+            $"{FormatNewerInstalledVersions(display, newerVersions)} " +
+            $"Uninstall with {FormatUninstallCommands(newer)}, then install {requestedVersion}. " +
+            "If other versions remain installed, retry with --force.",
+            isUserError: true);
     }
 
     private static string FormatNewerInstalledVersions(string display, string[] versions)

@@ -685,6 +685,32 @@ public class WorkloadInstallCommandTests
             default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public async Task Install_OlderPhysicalPackageWithNewerLogicalOwnedCopy_RequiresUninstallBeforeInstalling()
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadEntry
+            {
+                PackageId = "Test.Workload.win-x64",
+                PackageVersion = "2.0.0",
+                IsImplicitlyInstalled = true,
+                LogicalPackage = new LogicalPackage { PackageId = "Test.Workload", PackageVersion = "2.0.0" },
+            },
+        ]);
+
+        GracefulException error = (await FluentActions.Awaiting(
+                () => InvokeAsync(NewInstall(), "Test.Workload.win-x64", "--exact", "--version", "1.0.0"))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Contain("func workload uninstall Test.Workload --version 2.0.0 --exact")
+            .And.Contain("then install 1.0.0")
+            .And.NotContain("func workload uninstall Test.Workload.win-x64");
+        await _installer.DidNotReceiveWithAnyArgs().InstallFromCatalogAsync(
+            default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -729,7 +755,7 @@ public class WorkloadInstallCommandTests
                     Kind = WorkloadKind.Workload,
                     LogicalPackage = logicalInstall ? new LogicalPackage { PackageId = "Test.Workload", PackageVersion = "1.0.0" } : null,
                 },
-                AlreadyInstalled: false) { NewerVersionAvailable = "2.0.0" });
+                AlreadyInstalled: false));
 
         int exit = await InvokeAsync(NewInstall(), "test", "--version", "1.0.0", "--force");
 
@@ -743,6 +769,7 @@ public class WorkloadInstallCommandTests
             && !l.Contains("func workload uninstall Test.Workload.win-x64 --version 1.2.0 --exact")
             && !l.Contains("3.0.0"));
         _interaction.Lines.Should().NotContain(l => l.Contains("func workload update"));
+        await _installer.DidNotReceiveWithAnyArgs().FindNewerVersionAsync(default!, default!, default, default, TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -753,7 +780,9 @@ public class WorkloadInstallCommandTests
                 Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(new WorkloadInstallResult(
                 new WorkloadEntry { PackageId = "test.workload", PackageVersion = "1.0.0" },
-                AlreadyInstalled: false) { NewerVersionAvailable = "2.0.0" });
+                AlreadyInstalled: false));
+        _installer.FindNewerVersionAsync("test.workload", NuGetVersion.Parse("1.0.0"), null, null, Arg.Any<CancellationToken>())
+            .Returns("2.0.0");
 
         var cmd = NewInstall();
         int exit = await InvokeAsync(cmd, "Test.Workload", "--version", "1.0.0");

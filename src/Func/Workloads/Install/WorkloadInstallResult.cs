@@ -13,10 +13,4 @@ namespace Azure.Functions.Cli.Workloads.Install;
 /// <see langword="true"/> when the same (<c>packageId</c>, <c>version</c>)
 /// was already installed and the call was a no-op.
 /// </param>
-internal sealed record WorkloadInstallResult(WorkloadEntry Entry, bool AlreadyInstalled)
-{
-    /// <summary>
-    /// Gets the latest catalog version when it is newer than an explicitly requested version.
-    /// </summary>
-    public string? NewerVersionAvailable { get; init; }
-}
+internal sealed record WorkloadInstallResult(WorkloadEntry Entry, bool AlreadyInstalled);
