@@ -241,13 +241,13 @@ version advisory. Absent values are omitted:
     },
     "options": [
       {
-        "option": "--authlevel",
+        "option": "--auth-level",
         "shortOption": "-a",
-        "parameter": "AuthLevel",
+        "parameter": "AuthorizationLevel",
         "type": "choice",
-        "defaultValue": "function",
+        "defaultValue": "Function",
         "required": false,
-        "choices": ["function", "anonymous", "admin"]
+        "choices": ["Anonymous", "Function", "Admin"]
       }
     ]
   }
