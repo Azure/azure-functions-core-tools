@@ -198,7 +198,7 @@ public sealed class NodeTemplateBuildTests : IDisposable
         string hive = Path.Combine(_root, "hive");
         string project = Path.Combine(_root, "project");
         await RunAsync("dotnet", _root, ["new", "install", template, "--debug:custom-hive", hive]);
-        await RunAsync("dotnet", _root, ["new", "func-node", "--name", "app", "--output", project, "--debug:custom-hive", hive]);
+        await RunAsync("dotnet", _root, ["new", "func-proj", "--name", "app", "--output", project, "--debug:custom-hive", hive]);
         return project;
     }
 

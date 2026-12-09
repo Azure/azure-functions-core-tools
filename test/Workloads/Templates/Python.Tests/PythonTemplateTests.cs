@@ -17,7 +17,8 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
     [Theory]
-    [InlineData("func-python", "project", "Azure.Functions.Cli.Python.Project.Python")]
+    [InlineData("func-proj", "project", "Azure.Functions.Cli.Python.Project.Python")]
+    [InlineData("python", "project", "Azure.Functions.Cli.Python.Project.Python")]
     [InlineData("httptrigger", "item", "Azure.Functions.Cli.Python.HttpTrigger.Python")]
     [InlineData("timertrigger", "item", "Azure.Functions.Cli.Python.TimerTrigger.Python")]
     [InlineData("blobtrigger", "item", "Azure.Functions.Cli.Python.BlobTrigger.Python")]
@@ -41,7 +42,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     [Fact]
     public async Task Project_GeneratesUsableProjectWithoutTemplateMetadata()
     {
-        ITemplateInfo template = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateInfo template = await _host.GetTemplateAsync("func-proj", cancellationToken: TestContext.Current.CancellationToken);
 
         ITemplateCreationResult result = await _host.InstantiateAsync(
             template, "SampleProject", cancellationToken: TestContext.Current.CancellationToken);
@@ -74,7 +75,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     [InlineData("pip", "3.13")]
     public async Task Project_PackageManager_ProducesOnlySelectedManifest(string manager, string version)
     {
-        ITemplateInfo template = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateInfo template = await _host.GetTemplateAsync("func-proj", cancellationToken: TestContext.Current.CancellationToken);
         ITemplateCreationResult result = await _host.InstantiateAsync(template, "Sample Project",
             new Dictionary<string, string?>
             {
@@ -110,7 +111,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     [InlineData("...", "function-app")]
     public async Task Project_Uv_DerivesValidPackageName(string name, string expected)
     {
-        ITemplateInfo template = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateInfo template = await _host.GetTemplateAsync("func-proj", cancellationToken: TestContext.Current.CancellationToken);
 
         ITemplateCreationResult result = await _host.InstantiateAsync(template, name,
             new Dictionary<string, string?> { ["PackageManager"] = "uv" },
@@ -125,7 +126,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     [Fact]
     public async Task Project_InvalidPackageManager_IsRejected()
     {
-        ITemplateInfo template = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateInfo template = await _host.GetTemplateAsync("func-proj", cancellationToken: TestContext.Current.CancellationToken);
         ITemplateCreationResult result = await _host.InstantiateAsync(template, "SampleProject",
             new Dictionary<string, string?> { ["PackageManager"] = "invalid" },
             cancellationToken: TestContext.Current.CancellationToken);
@@ -160,7 +161,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
         }
 
         await using var host = new TemplateTestHost(packageRoot);
-        ITemplateInfo template = await host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateInfo template = await host.GetTemplateAsync("func-proj", cancellationToken: TestContext.Current.CancellationToken);
 
         ITemplateCreationResult result = await host.InstantiateAsync(
             template, "SampleProject", cancellationToken: TestContext.Current.CancellationToken);
@@ -354,7 +355,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
     [Fact]
     public async Task Items_CoexistInGeneratedProjectWithoutReplacingApplication()
     {
-        ITemplateInfo project = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateInfo project = await _host.GetTemplateAsync("func-proj", cancellationToken: TestContext.Current.CancellationToken);
         ITemplateInfo http = await _host.GetTemplateAsync("httptrigger", cancellationToken: TestContext.Current.CancellationToken);
         ITemplateInfo timer = await _host.GetTemplateAsync("timertrigger", cancellationToken: TestContext.Current.CancellationToken);
         ITemplateCreationResult projectResult = await _host.InstantiateAsync(
@@ -387,7 +388,7 @@ public sealed class PythonTemplateTests : IAsyncLifetime
             "blobtrigger", "eventgridblobtrigger", "queuetrigger", "eventgridtrigger",
             "eventhubtrigger", "servicebusqueuetrigger", "servicebustopictrigger", "cosmosdbtrigger",
         ];
-        ITemplateInfo project = await _host.GetTemplateAsync("func-python", cancellationToken: TestContext.Current.CancellationToken);
+        ITemplateInfo project = await _host.GetTemplateAsync("func-proj", cancellationToken: TestContext.Current.CancellationToken);
         ITemplateCreationResult projectResult = await _host.InstantiateAsync(
             project, "SampleProject", cancellationToken: TestContext.Current.CancellationToken);
         projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);

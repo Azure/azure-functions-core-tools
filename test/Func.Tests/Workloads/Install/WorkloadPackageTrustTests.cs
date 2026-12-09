@@ -273,7 +273,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
                 pointer ? WorkloadOwnershipKind.Logical : WorkloadOwnershipKind.Explicit),
         };
 
-        await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary NuGet author signature*");
+        await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary package author signature*");
         await Store.DidNotReceive().SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
         await Store.DidNotReceive().MoveExplicitOwnershipAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadEntry>(),
             Arg.Any<CancellationToken>());
@@ -362,7 +362,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         {
             using var snapshot = await new TestRootTrust(root).AcquireAsync(signed, false, CancellationToken.None);
         };
-        await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary NuGet author signature*");
+        await act.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*primary package author signature*");
 
         using WorkloadPackageSnapshot bypassed = await new WorkloadPackageTrust().AcquireAsync(
             signed, allowUntrusted: true, cancellationToken: CancellationToken.None);

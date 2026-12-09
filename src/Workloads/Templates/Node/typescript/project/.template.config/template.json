@@ -3,10 +3,10 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Cloud" ],
   "identity": "Azure.Functions.Cli.Node.Project.TypeScript",
-  "groupIdentity": "Azure.Functions.Cli.Node.Project",
-  "name": "Azure Functions TypeScript project",
+  "groupIdentity": "Azure.Functions.Cli.Project",
+  "name": "Azure Functions project",
   "description": "A Node.js Azure Functions project using the v4 programming model.",
-  "shortName": "func-node",
+  "shortName": [ "func-proj", "typescript" ],
   "tags": {
     "language": "TypeScript",
     "stack": "node",

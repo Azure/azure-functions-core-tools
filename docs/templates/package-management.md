@@ -191,7 +191,7 @@ and `type` appear when present in the template metadata. An empty result is
 ```json
 [
   {
-    "name": "Azure Functions HTTP trigger (C#)",
+    "name": "Azure Functions HTTP trigger",
     "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
     "shortNames": ["httptrigger"],
     "language": "C#",

@@ -40,7 +40,7 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
 
     public Option<string?> SourceOption { get; } = new("--source")
     {
-        Description = "NuGet package source to use for workload resolution and installation.",
+        Description = "Package source URL to use for workload resolution and installation.",
     };
 
     public Option<bool?> PrereleaseOption { get; } = new("--prerelease")

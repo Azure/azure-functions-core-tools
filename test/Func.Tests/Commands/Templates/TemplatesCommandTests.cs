@@ -148,7 +148,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
-        error.Message.Should().Contain("not installed").And.Contain("NuGet package ID");
+        error.Message.Should().Contain("not installed").And.Contain("package ID").And.NotContainEquivalentOf("nuget");
         error.InnerException.Should().BeOfType<TemplatePackageException>();
     }
 
@@ -531,9 +531,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
     [Theory]
     [InlineData("missing.templates", "not installed", false)]
-    [InlineData("not a package", "NuGet package ID", false)]
+    [InlineData("not a package", "remote package ID", false)]
     [InlineData("missing.templates", "not installed", true)]
-    [InlineData("not a package", "NuGet package ID", true)]
+    [InlineData("not a package", "remote package ID", true)]
     public async Task Update_InvalidOrUnknownPackageIsUserError(string packageId, string message, bool checkOnly)
     {
         var command = new TemplatesUpdateCommand(_factory, _interaction);
