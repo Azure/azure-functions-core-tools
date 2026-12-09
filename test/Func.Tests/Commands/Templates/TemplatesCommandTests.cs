@@ -146,7 +146,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
-        error.Message.Should().Contain("not installed").And.Contain("NuGet package ID");
+        error.Message.Should().Contain("not installed").And.Contain("package ID").And.NotContainEquivalentOf("nuget");
         error.InnerException.Should().BeOfType<TemplatePackageException>();
     }
 
@@ -206,13 +206,85 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         else
         {
             _interaction.Lines.Should().Equal(
-                "TABLE: [Template, Short names, Language, Stack, Type]",
-                "  ROW: [Func Tests Other Type, func-tests-other-type, , , solution]",
-                "  ROW: [Func Tests Project, func-tests-project, python, , project]",
-                "  ROW: [Func Tests Untyped, func-tests-untyped, , , ]",
-                "  ROW: [Test, test, , , item]",
-                "  ROW: [Timer trigger, timer, clock, Python, python, item]");
+                "TABLE: [Template, Short names, Language, Type]",
+                "  ROW: [Func Tests Other Type, func-tests-other-type, , solution]",
+                "  ROW: [Func Tests Project, func-tests-project, python, project]",
+                "  ROW: [Func Tests Untyped, func-tests-untyped, , ]",
+                "  ROW: [Test, test, , item]",
+                "  ROW: [Timer trigger, timer, clock, Python, item]");
         }
+    }
+
+    [Fact]
+    public async Task List_TableCollapsesExplicitGroupsAndKeepsUngroupedTemplatesSeparate()
+    {
+        string package = Path.Combine(_root, "grouped");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Http.CSharp", "HTTP trigger", ["httptrigger", "http-cs"],
+            groupIdentity: "Test.Http", language: "C#");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Http.Python", "HTTP trigger", ["httptrigger", "http-py"],
+            groupIdentity: "Test.Http", language: "Python");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Http.Python2", "HTTP trigger", ["HTTPTRIGGER"],
+            groupIdentity: "test.http", language: "python");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Http.Loose", "HTTP trigger", ["httptrigger"], language: "Go");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Proj.Java", "Functions project", ["func-proj", "java"],
+            groupIdentity: "Test.Proj", language: "Java", type: "project");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Proj.Go", "Functions project", ["func-proj", "go"],
+            groupIdentity: "Test.Proj", language: "Go", type: "project");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
+
+        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction));
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Equal(
+            "TABLE: [Template, Short names, Language, Type]",
+            "  ROW: [Functions project, func-proj, go, java, Go, Java, project]",
+            "  ROW: [HTTP trigger, httptrigger, http-cs, http-py, C#, Python, item]",
+            "  ROW: [HTTP trigger, httptrigger, Go, item]");
+    }
+
+    [Fact]
+    public async Task List_TableNamesGroupsAfterHighestPrecedenceTemplateAndSortsByThatName()
+    {
+        string package = Path.Combine(_root, "precedence");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Http.Low", "Alpha HTTP", ["http-low"], groupIdentity: "Test.Http");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Http.High", "Zulu HTTP", ["http-high"], groupIdentity: "Test.Http",
+            precedence: 10);
+        TemplateFixtures.WriteListedTemplate(package, "Test.Tie.Second", "Gamma tie", ["tie-gamma"], groupIdentity: "Test.Tie",
+            precedence: 5);
+        TemplateFixtures.WriteListedTemplate(package, "Test.Tie.First", "Beta tie", ["tie-beta"], groupIdentity: "Test.Tie",
+            precedence: 5);
+        TemplateFixtures.WriteListedTemplate(package, "Test.Middle", "Middle", ["middle"]);
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
+
+        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction));
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Equal(
+            "TABLE: [Template, Short names, Language, Type]",
+            "  ROW: [Beta tie, tie-beta, tie-gamma, , item]",
+            "  ROW: [Middle, middle, , item]",
+            "  ROW: [Zulu HTTP, http-low, http-high, , item]");
+    }
+
+    [Fact]
+    public async Task List_JsonKeepsOneEntryPerGroupedTemplate()
+    {
+        string package = Path.Combine(_root, "grouped");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Http.CSharp", "HTTP trigger", ["httptrigger"],
+            groupIdentity: "Test.Http", language: "C#");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Http.Python", "HTTP trigger", ["httptrigger"],
+            groupIdentity: "Test.Http", language: "Python");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
+
+        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction), "--format", "json");
+
+        exitCode.Should().Be(0);
+        using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
+        document.RootElement.EnumerateArray().Select(item => (item.GetProperty("identity").GetString(), item.GetProperty("language").GetString()))
+            .Should().Equal(("Test.Http.CSharp", "C#"), ("Test.Http.Python", "Python"));
     }
 
     [Theory]
@@ -529,9 +601,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
     [Theory]
     [InlineData("missing.templates", "not installed", false)]
-    [InlineData("not a package", "NuGet package ID", false)]
+    [InlineData("not a package", "remote package ID", false)]
     [InlineData("missing.templates", "not installed", true)]
-    [InlineData("not a package", "NuGet package ID", true)]
+    [InlineData("not a package", "remote package ID", true)]
     public async Task Update_InvalidOrUnknownPackageIsUserError(string packageId, string message, bool checkOnly)
     {
         var command = new TemplatesUpdateCommand(_factory, _interaction);

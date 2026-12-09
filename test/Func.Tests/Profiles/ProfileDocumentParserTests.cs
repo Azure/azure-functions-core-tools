@@ -82,7 +82,7 @@ public class ProfileDocumentParserTests
 
         ProfileConfigurationException ex = FluentActions.Invoking(() => _parser.ParseCustomProfiles(json, Source(ProfileSourceKind.Project))).Should().ThrowExactly<ProfileConfigurationException>().Which;
 
-        ex.Message.Should().ContainEquivalentOf("invalid NuGet version range");
+        ex.Message.Should().ContainEquivalentOf("invalid version range");
         ex.Message.Should().Contain("host.version");
     }
 

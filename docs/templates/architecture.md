@@ -18,8 +18,8 @@ Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter a
 Bundled templates share a display name and `groupIdentity` per family across all stacks and languages: `Azure.Functions.Cli.Project`
 for projects, `Azure.Functions.Cli.HttpTrigger` for HTTP triggers, and equivalent groups for other trigger families.
 Project short names are `func-proj` plus the canonical language name: `csharp`, `fsharp`, `go`, `java`, `javascript`,
-`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. This metadata enables future
-grouped presentation; `func templates list` currently still renders each language variant separately.
+`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. The `func templates list` table
+collapses each explicit group into one row; its JSON output keeps one entry per template.
 
 `func init` resolves an explicit template short name or asks `IProjectStack.GetInitTemplateAsync` for the default identity, then resolves the exact identity for the selected language, evaluates native constraints, binds host aliases, dry-runs validation, and instantiates the result. Creation requires a template with no handwritten fallback. Unnamed adoption may select no template or an operation-specific template that only adds files. `func new` uses the item-template discovery API. A workload's optional `templateRoot` is persisted in the workload store and exposed to the engine as a read-only source without managed installation. Selected-content integrity and private rendering remain proposed work.
 
@@ -472,8 +472,8 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 
 [`func templates install/uninstall/update`](package-management.md) manages independently
 packaged templates rather than using the historical `func new` package-management
-commands. `func templates list` shows discovered individual templates from those
-packages and active workloads.
+commands. `func templates list` shows discovered templates from those
+packages and active workloads, grouping table rows by explicit `groupIdentity`.
 
 `TemplateCatalog.ResolvePackageAsync` validates the package ID and feed and
 resolves an exact version. `Templater.InstallPackageAsync` takes that resolved

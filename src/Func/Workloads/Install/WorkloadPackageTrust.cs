@@ -95,7 +95,7 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
             }
             catch (ArgumentOutOfRangeException ex)
             {
-                throw Reject("The NuGet author signature timestamp is invalid.", ex);
+                throw Reject("The package author signature timestamp is invalid.", ex);
             }
 
             if (signature is null && allowUntrusted)
@@ -105,7 +105,7 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
 
             if (!allowUntrusted && (signature is null || signature.Type != SignatureType.Author))
             {
-                throw Reject("A primary NuGet author signature is required.");
+                throw Reject("A primary package author signature is required.");
             }
 
             PackageSignatureVerifier verifier = allowUntrusted
@@ -123,13 +123,13 @@ internal class WorkloadPackageTrust : IWorkloadPackageTrust
             }
             catch (ArgumentOutOfRangeException ex)
             {
-                throw Reject("The NuGet author signature timestamp is invalid.", ex);
+                throw Reject("The package author signature timestamp is invalid.", ex);
             }
 
             if (!result.IsValid)
             {
                 string details = string.Join(" ", result.Results.SelectMany(r => r.GetErrorIssues()).Select(issue => issue.Message));
-                throw Reject($"The NuGet author signature, package integrity, or timestamp is invalid. {details}");
+                throw Reject($"The package author signature, package integrity, or timestamp is invalid. {details}");
             }
         }
         catch (Exception ex) when (ex is CryptographicException or PackagingException or InvalidDataException or System.Xml.XmlException)

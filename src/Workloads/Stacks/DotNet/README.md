@@ -4,8 +4,9 @@
 
 The workload package includes C# and F# project and trigger templates from
 `Workloads.Templates.DotNet` under `content/templates/csharp` and
-`content/templates/fsharp`, respectively. F# has HTTP, Timer, Queue, Event Grid
-and Event Grid Blob triggers.
+`content/templates/fsharp`, respectively. F# includes HTTP, Timer, Queue Storage,
+Event Grid, Event Grid Blob, Service Bus queue and topic, Event Hubs, and Cosmos
+DB triggers.
 Its generated `workload.json` declares that directory as `templateRoot` so the CLI
 template engine can discover the templates after workload installation.
 
