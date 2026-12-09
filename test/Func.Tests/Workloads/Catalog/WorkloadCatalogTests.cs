@@ -59,7 +59,7 @@ public sealed class WorkloadCatalogTests
     [Fact]
     public async Task ResolveAlias_FindsUntaggedWorkloadOnNuGetOrg()
     {
-        var nuget = new PackageSource(PackageSourceProvider.DefaultSourceUrl);
+        var nuget = new PackageSource(Constants.DefaultNuGetSource.Url, Constants.DefaultNuGetSource.Name);
         var index = new ServiceIndexResourceV3(JObject.Parse("""
             {"version":"3.0.0","resources":[
                 {"@id":"https://legacy.test/query","@type":"SearchQueryService"},
