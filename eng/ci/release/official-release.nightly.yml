@@ -1,5 +1,5 @@
 # Nightly build of vnext: packs the func .NET tool, Abstractions, and every workload, then
-# publishes them to the internal func-nightly feed.
+# publishes them to the public nightly feed.
 
 schedules:
 - cron: "0 8 * * *"   # 12am PST
@@ -53,9 +53,16 @@ extends:
         - name: build_solution
           readonly: true
           value: Azure.Functions.Cli.slnx
+        # Nightly func builds resolve workloads and templates from this feed by default.
+        - name: nightly_feed_url
+          readonly: true
+          value: https://pkgs.dev.azure.com/azfunc/public/_packaging/nightly/nuget/v3/index.json
         - name: build_args
           readonly: true
-          value: -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
+          value: >-
+            -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
+            -p:DefaultNugetSource="$(nightly_feed_url)"
+            -p:DefaultNugetSourceName=nightly
         - name: pack_dir
           readonly: true
           value: $(Build.ArtifactStagingDirectory)/pkg
@@ -68,11 +75,11 @@ extends:
             path: $(pack_dir)
             artifact: drop_packages
           - output: nuget
-            displayName: Push packages to func-nightly
+            displayName: Push packages to nightly feed
             packageParentPath: $(Build.ArtifactStagingDirectory)
             packagesToPush: $(pack_dir)/*.nupkg;!$(pack_dir)/*.symbols.nupkg
             nuGetFeedType: internal
-            publishVstsFeed: internal/func-nightly
+            publishVstsFeed: public/nightly
             allowPackageConflicts: false
 
         steps:
