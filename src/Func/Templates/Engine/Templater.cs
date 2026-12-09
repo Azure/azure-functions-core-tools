@@ -161,7 +161,7 @@ internal sealed class Templater : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(template);
         using TemplateConstraintManager manager = new(_settings);
-        return (await manager.EvaluateConstraintsAsync([template.Template], cancellationToken)).Single().Result;
+        return (await manager.EvaluateConstraintsAsync([template], cancellationToken)).Single().Result;
     }
 
     /// <summary>

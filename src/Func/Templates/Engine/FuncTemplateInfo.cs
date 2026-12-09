@@ -23,6 +23,8 @@ internal sealed class FuncTemplateInfo(ITemplateInfo template,
     : ITemplateInfo
 {
     private readonly IEngineEnvironmentSettings? _settings = settings;
+    private readonly Lazy<IReadOnlyList<TemplateConstraintInfo>> _constraints =
+        new(() => CreateConstraints(template.Constraints, template.TagsCollection));
 
     public ITemplateInfo Template { get; } = template ?? throw new ArgumentNullException(nameof(template));
 
@@ -56,7 +58,22 @@ internal sealed class FuncTemplateInfo(ITemplateInfo template,
 
     public IReadOnlyList<Guid> PostActions => Template.PostActions;
 
-    public IReadOnlyList<TemplateConstraintInfo> Constraints => Template.Constraints;
+    public IReadOnlyList<TemplateConstraintInfo> Constraints => _constraints.Value;
+
+    private static IReadOnlyList<TemplateConstraintInfo> CreateConstraints(
+        IReadOnlyList<TemplateConstraintInfo> constraints, IReadOnlyDictionary<string, string> tags)
+    {
+        if (constraints.Any(constraint => string.Equals(constraint.Type, "func-stack", StringComparison.Ordinal))
+            || !tags.TryGetValue("stack", out string? stack)
+            || string.IsNullOrWhiteSpace(stack))
+        {
+            return constraints;
+        }
+
+        // We only add the "func-stack" constraint if it is not already present and the "stack" tag is defined.
+        // We add it to assert the required stack is installed.
+        return [.. constraints, new("func-stack", $$"""{"name":"{{JsonEncodedText.Encode(stack.Trim())}}"}""")];
+    }
 
     public bool PreferDefaultName => Template.PreferDefaultName;
 
