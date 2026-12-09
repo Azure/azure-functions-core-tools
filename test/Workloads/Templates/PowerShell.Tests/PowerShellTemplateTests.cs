@@ -17,7 +17,8 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
     [Theory]
-    [InlineData("func-powershell", "project", "Azure.Functions.Cli.PowerShell.Project")]
+    [InlineData("func-proj", "project", "Azure.Functions.Cli.PowerShell.Project")]
+    [InlineData("powershell", "project", "Azure.Functions.Cli.PowerShell.Project")]
     [InlineData("httptrigger", "item", "Azure.Functions.Cli.PowerShell.HttpTrigger")]
     [InlineData("timertrigger", "item", "Azure.Functions.Cli.PowerShell.TimerTrigger")]
     public async Task Templates_AreDiscoveredFromWorkload(string shortName, string type, string identity)
@@ -38,7 +39,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [InlineData(true, true, true)]
     public async Task Project_Options_GenerateConsistentLayout(bool noHttp, bool noBundle, bool managedDependencies)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-powershell");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
         Dictionary<string, string?> parameters = [];
         if (noHttp)
         {
@@ -112,7 +113,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [Fact]
     public async Task Project_ManagedIdentity_AddsGuardedLoginToProfile()
     {
-        ITemplateInfo template = await GetTemplateAsync("func-powershell");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
 
         ITemplateCreationResult result = await GenerateAsync(template, "App", new Dictionary<string, string?> { ["ManagedIdentity"] = "true" });
 
@@ -126,7 +127,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [Fact]
     public async Task Project_EnableAzureRmAlias_AddsGuardedAliasToProfile()
     {
-        ITemplateInfo template = await GetTemplateAsync("func-powershell");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
 
         ITemplateCreationResult result = await GenerateAsync(template, "App", new Dictionary<string, string?> { ["EnableAzureRmAlias"] = "true" });
 
@@ -140,7 +141,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [Fact]
     public async Task Project_RuntimeVersion_DefaultsToAndOffersOnly76()
     {
-        ITemplateInfo template = await GetTemplateAsync("func-powershell");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
 
         ITemplateParameter parameter = template.ParameterDefinitions["RuntimeVersion"];
         parameter.DefaultValue.Should().Be("7.6");
@@ -153,7 +154,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [InlineData("7.3", CreationResultStatus.InvalidParamValues)]
     public async Task Project_RuntimeVersion_ValidatesAndSubstitutesChoice(string version, CreationResultStatus expectedStatus)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-powershell");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
 
         ITemplateCreationResult result = await GenerateAsync(template, "App", new Dictionary<string, string?> { ["RuntimeVersion"] = version });
 
@@ -172,7 +173,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [InlineData("Nightly", CreationResultStatus.InvalidParamValues)]
     public async Task Project_BundlesChannel_ValidatesAndSubstitutesChoice(string channel, CreationResultStatus expectedStatus)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-powershell");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
 
         ITemplateCreationResult result = await GenerateAsync(template, "App", new Dictionary<string, string?> { ["BundlesChannel"] = channel });
 
@@ -256,7 +257,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [Fact]
     public async Task ProjectAndItems_CoexistWithoutOverwritingExistingFiles()
     {
-        ITemplateInfo project = await GetTemplateAsync("func-powershell");
+        ITemplateInfo project = await GetTemplateAsync("func-proj");
         ITemplateInfo http = await GetTemplateAsync("httptrigger");
         ITemplateInfo timer = await GetTemplateAsync("timertrigger");
         ITemplateCreationResult projectResult = await GenerateAsync(project, "App");

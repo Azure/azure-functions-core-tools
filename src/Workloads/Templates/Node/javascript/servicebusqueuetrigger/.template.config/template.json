@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Service Bus" ],
   "identity": "Azure.Functions.Cli.Node.ServiceBusQueueTrigger.JavaScript",
-  "groupIdentity": "Azure.Functions.Cli.Node.ServiceBusQueueTrigger",
-  "name": "Azure Functions Service Bus queue trigger (JavaScript)",
+  "groupIdentity": "Azure.Functions.Cli.ServiceBusQueueTrigger",
+  "name": "Azure Functions Service Bus queue trigger",
   "description": "A Service Bus trigger that runs when a message is added to a queue.",
   "shortName": "servicebusqueuetrigger",
   "tags": {

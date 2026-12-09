@@ -21,11 +21,13 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
 
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
-    [Fact]
-    public async Task Project_Discovery_ExposesDistinctLanguageVariants()
+    [Theory]
+    [InlineData("func-proj", "func-proj")]
+    [InlineData("csharp", "fsharp")]
+    public async Task Project_Discovery_ExposesDistinctLanguageVariants(string csharpShortName, string fsharpShortName)
     {
-        ITemplateInfo csharp = await GetTemplateAsync("func-dotnet", "project", CSharp);
-        ITemplateInfo fsharp = await GetTemplateAsync("func-dotnet", "project", FSharp);
+        ITemplateInfo csharp = await GetTemplateAsync(csharpShortName, "project", CSharp);
+        ITemplateInfo fsharp = await GetTemplateAsync(fsharpShortName, "project", FSharp);
 
         csharp.Identity.Should().Be("Azure.Functions.Cli.DotNet.Project.CSharp");
         fsharp.Identity.Should().Be("Azure.Functions.Cli.DotNet.Project.FSharp");
@@ -39,7 +41,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData(true, true)]
     public async Task Project_Options_GenerateConsistentStandaloneProject(bool noHttp, bool noTelemetry)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project");
+        ITemplateInfo template = await GetTemplateAsync("func-proj", "project");
         Dictionary<string, string?> parameters = [];
         if (noHttp)
         {
@@ -137,7 +139,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
         }
 
         await using var host = new TemplateTestHost(packageRoot);
-        ITemplateInfo template = await host.GetTemplateAsync("func-dotnet", language, TestContext.Current.CancellationToken);
+        ITemplateInfo template = await host.GetTemplateAsync("func-proj", language, TestContext.Current.CancellationToken);
 
         ITemplateCreationResult result = await host.InstantiateAsync(
             template, "Sample.App", new Dictionary<string, string?> { ["NoHttp"] = "true" },
@@ -158,7 +160,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData("net9.0", CreationResultStatus.InvalidParamValues)]
     public async Task Project_Framework_ValidatesAndSubstitutesChoice(string framework, CreationResultStatus expectedStatus)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project");
+        ITemplateInfo template = await GetTemplateAsync("func-proj", "project");
 
         ITemplateCreationResult result = await GenerateAsync(template, "FrameworkApp", new() { ["Framework"] = framework });
 
@@ -177,7 +179,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData(true, true)]
     public async Task FSharpProject_Options_GenerateConsistentStandaloneProject(bool noHttp, bool noTelemetry)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project", FSharp);
+        ITemplateInfo template = await GetTemplateAsync("func-proj", "project", FSharp);
         Dictionary<string, string?> parameters = [];
         if (noHttp)
         {
@@ -254,7 +256,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData("Sample..type", "``Sample``.``type``")]
     public async Task FSharpProject_Name_ProducesValidNamespaceSegments(string name, string expectedNamespace)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project", FSharp);
+        ITemplateInfo template = await GetTemplateAsync("func-proj", "project", FSharp);
 
         ITemplateCreationResult result = await GenerateAsync(template, name, []);
 
@@ -272,7 +274,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData("net9.0", CreationResultStatus.InvalidParamValues)]
     public async Task FSharpProject_Framework_ValidatesSupportedChoice(string framework, CreationResultStatus expectedStatus)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project", FSharp);
+        ITemplateInfo template = await GetTemplateAsync("func-proj", "project", FSharp);
 
         ITemplateCreationResult result = await GenerateAsync(template, "FrameworkApp", new() { ["Framework"] = framework });
 
@@ -290,7 +292,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData("net11.0")]
     public async Task CSharpProject_Publish_WithHttp_IncludesAspNetCoreFramework(string framework)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project", CSharp);
+        ITemplateInfo template = await GetTemplateAsync("func-proj", "project", CSharp);
         ITemplateCreationResult result = await GenerateAsync(template, "Sample.App", new() { ["Framework"] = framework });
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
 
@@ -314,7 +316,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     public async Task FSharpProject_Publish_GeneratesFunctionMetadata(
         string name, string expectedNamespace, bool noHttp, bool noTelemetry)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-dotnet", "project", FSharp);
+        ITemplateInfo template = await GetTemplateAsync("func-proj", "project", FSharp);
         ITemplateCreationResult result = await _host.InstantiateAsync(
             template, name,
             new Dictionary<string, string?>
@@ -464,7 +466,7 @@ public sealed class DotNetTemplateTests : IAsyncLifetime
     [InlineData("123.my-app", "_123.my_app")]
     public async Task FSharpItems_Publish_GeneratesTriggerMetadata(string namespaceValue, string expectedNamespace)
     {
-        ITemplateInfo projectTemplate = await GetTemplateAsync("func-dotnet", "project", FSharp);
+        ITemplateInfo projectTemplate = await GetTemplateAsync("func-proj", "project", FSharp);
         ITemplateCreationResult projectResult = await GenerateAsync(projectTemplate, "Sample.App", new() { ["NoTelemetry"] = "true" });
         projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
         string output = projectResult.OutputBaseDirectory!;

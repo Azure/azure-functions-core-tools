@@ -79,7 +79,7 @@ public sealed class NodeTemplateTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
     [Theory]
-    [InlineData("func-node", "project")]
+    [InlineData("func-proj", "project")]
     [InlineData("httptrigger", "item")]
     [InlineData("timertrigger", "item")]
     [InlineData("blobtrigger", "item")]
@@ -101,13 +101,24 @@ public sealed class NodeTemplateTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("javascript", JavaScript)]
+    [InlineData("typescript", TypeScript)]
+    public async Task Project_LanguageShortName_ResolvesSameTemplateAsSharedShortName(string shortName, string language)
+    {
+        ITemplateInfo template = await GetTemplateAsync(shortName, language, "project");
+        ITemplateInfo shared = await GetTemplateAsync("func-proj", language, "project");
+
+        template.Identity.Should().Be(shared.Identity);
+    }
+
+    [Theory]
     [InlineData(JavaScript, false, false)]
     [InlineData(JavaScript, true, true)]
     [InlineData(TypeScript, false, false)]
     [InlineData(TypeScript, true, true)]
     public async Task Project_Options_GenerateConsistentStandaloneProject(string language, bool noHttp, bool noBundle)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-node", language, "project");
+        ITemplateInfo template = await GetTemplateAsync("func-proj", language, "project");
         Dictionary<string, string?> parameters = [];
         if (noHttp)
         {
@@ -185,7 +196,7 @@ public sealed class NodeTemplateTests : IAsyncLifetime
     public async Task Project_BundlesChannel_ValidatesAndSubstitutesBundleId(
         string language, string channel, CreationResultStatus expectedStatus, string? expectedId)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-node", language, "project");
+        ITemplateInfo template = await GetTemplateAsync("func-proj", language, "project");
 
         ITemplateCreationResult result = await _host.InstantiateAsync(
             template, "bundleapp", new Dictionary<string, string?> { ["BundlesChannel"] = channel }, cancellationToken: TestContext.Current.CancellationToken);
@@ -340,7 +351,7 @@ public sealed class NodeTemplateTests : IAsyncLifetime
         string extension = ExtensionFor(language);
         string project = Path.Combine(_host.OutputDirectory, "app");
         string functions = Path.Combine(project, "src", "functions");
-        ITemplateInfo projectTemplate = await GetTemplateAsync("func-node", language, "project");
+        ITemplateInfo projectTemplate = await GetTemplateAsync("func-proj", language, "project");
         ITemplateInfo http = await GetTemplateAsync("httptrigger", language, "item");
         ITemplateInfo timer = await GetTemplateAsync("timertrigger", language, "item");
         ITemplateCreationResult created = await _host.InstantiateAsync(projectTemplate, "app", outputDirectory: project, cancellationToken: TestContext.Current.CancellationToken);
