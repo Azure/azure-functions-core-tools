@@ -143,15 +143,19 @@ Add a sibling `Directory.Version.props` for the workload version:
 </Project>
 ```
 
-And a `release_notes.md`:
+Add a `release_notes.md` for the upcoming release only:
 
 ```markdown
-# Azure.Functions.Cli.Workloads.Node
+## What's Changed
 
-## 1.0.0-preview.1
+<!-- Add one bullet per change and include the PR number, e.g. (#1234). -->
 
-- Initial scaffold of the Node.js workload (entry point + project stack).
+### Azure.Functions.Cli.Workloads.Node <version>
+
+- <entry>
 ```
+
+Replace `<version>` and `<entry>` when preparing the release. After publishing, reset the file to the blank template rather than keeping previous releases in it.
 
 The SDK generates the manifest and packages the workload's publish output. The generated `entryPoint` and the assembly's `CliWorkload` attribute identify the workload to activate. Do not maintain a second copy of the stack declaration in C# or hand-author SDK-generated tags.
 
