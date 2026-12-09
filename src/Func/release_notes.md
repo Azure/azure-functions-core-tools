@@ -1,21 +1,3 @@
-## 5.0.0-rc.1
-
-#### Changes
-
-- **Breaking:** `func init` creates projects from installed workload templates selected through project stacks. A positional argument now selects a template by short name; use `--output` (`-o`) to choose the destination instead of `func init my-app`. (#5942, #6126, #6135)
-- Route `func new` through the project's workload item templates and evaluate template constraints before creating files. (#5944, #6127)
-- Run template post-actions (restore, add reference, run script, chmod, and instruction display) during project initialization, with script execution consent, and show workload post-action status and output. (#5963, #5998, #6011, #6012, #6030, #6038, #6039, #6054)
-- Add `func templates install`, `uninstall`, `list [filter]`, and `update` commands for managed NuGet template packages. `list` supports `--format table` (default, also available as `default`) or `--format json`; `update` supports `--check-only` (`--dry-run`) to report available updates without changing the template hive. (#5971, #6051, #6106, #6107, #6114, #6124)
-- Replace `--json` with `--format` on `func workload list`, `func workload search`, and `func profile list`. (#6109)
-- Allow `func run` and `func start` to use `--port 0` for an OS-assigned available port and report the selected URL in plain, JSON, and dashboard output. Requires host workload 4.1055.100-rc.1 or later. (#5861)
-- Bind local runs to `127.0.0.1` by default. Support `--address` and `Host.LocalHttpAddress` for selecting another interface, with command-line options taking precedence. Preserve explicit noncanonical addresses in reported URLs. (#5861)
-- Fail `func run` with a clear error and nonzero exit code when the host stops restarting a failing language worker. (#6139)
-- Show failed functions as discovered rather than loaded, and explain storage requirements for triggers during `func run`. (#6160, #6161)
-- Use display names in the `func setup` language selection prompt and validate stack selections before adopting projects or running setup. (#5849, #5989)
-- Resolve a symlinked `func` executable when locating `func.installation.json`. (#6037)
-- Remove the `func quickstart` command and its template browsing and scaffolding functionality. (#5842, #5966)
-- Update `System.CommandLine` to 3.0.0. (#6152)
-
 ## 5.0.0-preview.7
 
 #### Changes
