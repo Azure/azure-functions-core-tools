@@ -662,6 +662,88 @@ public class WorkloadInstallCommandTests
     }
 
     [Fact]
+    public async Task Install_OlderThanInstalledVersion_RequiresUninstallBeforeInstalling()
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadEntry { PackageId = "Test.Workload", PackageVersion = "0.8.0", Aliases = ["test"] },
+            new WorkloadEntry { PackageId = "Test.Workload", PackageVersion = "1.0.0", Aliases = ["test"] },
+        ]);
+
+        var cmd = NewInstall();
+        GracefulException error = (await FluentActions.Awaiting(() => InvokeAsync(cmd, "test", "--version", "0.9.0"))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Contain("func workload uninstall Test.Workload --version 1.0.0 --exact")
+            .And.Contain("then install 0.9.0")
+            .And.NotContain("0.8.0")
+            .And.NotContain("func workload update");
+        await _installer.DidNotReceiveWithAnyArgs().InstallFromCatalogAsync(
+            default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Install_OlderLogicalVersionWithForce_WarnsHowToRemoveNewerVersions()
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadEntry
+            {
+                PackageId = "Test.Workload.win-x64",
+                PackageVersion = "2.0.0",
+                LogicalPackage = new LogicalPackage { PackageId = "Test.Workload", PackageVersion = "2.0.0" },
+            },
+            new WorkloadEntry
+            {
+                PackageId = "Test.Workload.win-x64",
+                PackageVersion = "1.1.0",
+                LogicalPackage = new LogicalPackage { PackageId = "Test.Workload", PackageVersion = "1.1.0" },
+            },
+        ]);
+        var version = NuGetVersion.Parse("1.0.0");
+        _installer.InstallFromCatalogAsync(
+                "test", version, null, null, false, true, Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+                cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(
+                new WorkloadEntry
+                {
+                    PackageId = "Test.Workload.win-x64",
+                    PackageVersion = "1.0.0",
+                    Kind = WorkloadKind.Workload,
+                    LogicalPackage = new LogicalPackage { PackageId = "Test.Workload", PackageVersion = "1.0.0" },
+                },
+                AlreadyInstalled: false) { NewerVersionAvailable = "2.0.0" });
+
+        int exit = await InvokeAsync(NewInstall(), "test", "--version", "1.0.0", "--force");
+
+        exit.Should().Be(0);
+        _interaction.Lines.Should().ContainSingle(l => l.StartsWith("WARNING:")
+            && l.Contains("won't load 1.0.0 while a newer compatible version is installed")
+            && l.Contains("func workload uninstall Test.Workload --version 2.0.0 --exact")
+            && l.Contains("func workload uninstall Test.Workload --version 1.1.0 --exact"));
+        _interaction.Lines.Should().NotContain(l => l.Contains("func workload update"));
+    }
+
+    [Fact]
+    public async Task Install_NewerCatalogVersionAvailable_WritesHint()
+    {
+        _installer.InstallFromCatalogAsync(
+                Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(),
+                Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(
+                new WorkloadEntry { PackageId = "test.workload", PackageVersion = "1.0.0" },
+                AlreadyInstalled: false) { NewerVersionAvailable = "2.0.0" });
+
+        var cmd = NewInstall();
+        int exit = await InvokeAsync(cmd, "Test.Workload", "--version", "1.0.0");
+
+        exit.Should().Be(0);
+        _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:")
+            && l.Contains("newer version of 'test.workload' is available: 2.0.0"));
+    }
+
+    [Fact]
     public async Task Install_AlreadyInstalled_ForceSkipsPromptAndInstalls()
     {
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(new[]

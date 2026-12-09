@@ -109,6 +109,26 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.Entry.PackageVersion.Should().Be("1.0.0");
+        result.NewerVersionAvailable.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task InstallFromCatalog_ExplicitOlderVersion_ReportsNewerCatalogVersion()
+    {
+        string nupkg = BuildNupkg();
+        var requested = NuGetVersion.Parse("1.0.0");
+        var resolved = NewResolved("test.workload", "1.0.0");
+        _catalog.ResolveVersionAsync("test.workload", requested, null, Arg.Any<CancellationToken>()).Returns(resolved);
+        _catalog.ResolveLatestVersionAsync("test.workload", false, requested, true, null, Arg.Any<CancellationToken>())
+            .Returns(NewResolved("test.workload", "2.0.0"));
+        _catalog.DownloadAsync(resolved, Arg.Any<CancellationToken>()).Returns(_ => File.OpenRead(nupkg));
+
+        WorkloadInstallResult result = await NewInstaller().InstallFromCatalogAsync(
+            "test.workload", requested, source: null, includePrerelease: false, exact: true, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.PackageVersion.Should().Be("1.0.0");
+        result.NewerVersionAvailable.Should().Be("2.0.0");
     }
 
     [Theory]

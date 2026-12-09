@@ -61,6 +61,16 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             WorkloadInstallPhase.Resolving, $"Resolving workload '{packageId}'"));
 
         ResolvedPackage resolved = await _packageSource.ResolveAsync(packageId, version, source, includePrerelease, exact, cancellationToken);
+        WorkloadInstallResult result = await InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken);
+
+        return version is null
+            ? result
+            : result with { NewerVersionAvailable = await FindNewerVersionAsync(resolved, includePrerelease, source, cancellationToken) };
+    }
+
+    private async Task<WorkloadInstallResult> InstallResolvedAsync(ResolvedPackage resolved, bool force,
+        IProgress<WorkloadInstallProgress>? progress, bool allowUntrusted, WorkloadStackRequirement? requiredStack, CancellationToken cancellationToken)
+    {
         WorkloadInstallResult? reused = force
             ? null
             : await _deploymentService.TryReuseExplicitAsync(resolved.PackageId, resolved.Version.ToNormalizedString(), requiredStack, cancellationToken);
@@ -230,6 +240,21 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         WorkloadEntry newEntry = await _deploymentService.UpdateAsync(currentEntry, implementation, implementationResolved.Source.Source, WorkloadOwnershipKind.Logical, newLogical, progress, cancellationToken);
 
         return new WorkloadUpdateResult(newEntry, currentLogical.PackageVersion, false);
+    }
+
+    private async Task<string?> FindNewerVersionAsync(ResolvedPackage resolved, bool? includePrerelease, string? source, CancellationToken cancellationToken)
+    {
+        try
+        {
+            ResolvedPackage? latest = await _packageSource.ResolveLatestVersionAsync(
+                resolved.PackageId, includePrerelease, resolved.Version, allowMajor: true, source, cancellationToken);
+            return latest is not null && latest.Version > resolved.Version ? latest.Version.ToNormalizedString() : null;
+        }
+        catch (WorkloadCatalogException)
+        {
+            // The install already succeeded; a failed newer-version lookup only drops an informational hint.
+            return null;
+        }
     }
 
     private static LogicalPackage CreateLogicalPackage(InspectedWorkloadPackage pointer, string source)

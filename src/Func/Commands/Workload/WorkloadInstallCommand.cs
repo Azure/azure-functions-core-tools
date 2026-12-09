@@ -52,7 +52,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
     public Option<bool> ForceOption { get; } = new("--force", "-f")
     {
-        Description = "Overwrite an existing install of the same id and version.",
+        Description = "Install side-by-side with other versions, or overwrite an install of the same version.",
     };
 
     public Option<bool> AllowUntrustedOption { get; } = new("--allow-untrusted")
@@ -94,7 +94,9 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         string workload = parseResult.GetValue(WorkloadArgument)!;
-        string? versionText = parseResult.GetValue(VersionOption);
+        NuGetVersion? version = parseResult.GetValue(VersionOption) is { Length: > 0 } versionText
+            ? NuGetVersion.Parse(versionText)
+            : null;
         string? source = parseResult.GetValue(SourceOption);
         bool? includePrerelease = parseResult.GetValue(IncludePrereleaseOption);
         bool exact = parseResult.GetValue(ExactOption);
@@ -108,12 +110,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
         if (!force && !LooksLikeLocalPackagePath(workload))
         {
-            // Spec §4.1: when any version of <package> is already installed,
-            // prompt the user to use `update` instead. --force skips the
-            // prompt entirely. Non-interactive contexts treat the prompt as
-            // a decline and exit non-zero with the same hint. Local .nupkg
-            // installs bypass the check since the resolver path differs.
-            int? earlyExit = await HandleAlreadyInstalledAsync(workload, exact, source, includePrerelease, allowUntrusted, cancellationToken);
+            int? earlyExit = await HandleAlreadyInstalledAsync(workload, version, exact, source, includePrerelease, allowUntrusted, cancellationToken);
             if (earlyExit is { } code)
             {
                 return code;
@@ -134,7 +131,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
                         ? await _installer.InstallFromPackageAsync(workload, force, progress, allowUntrusted, ct)
                         : await _installer.InstallFromCatalogAsync(
                             workload,
-                            string.IsNullOrEmpty(versionText) ? null : NuGetVersion.Parse(versionText),
+                            version,
                             source,
                             includePrerelease,
                             exact,
@@ -155,6 +152,19 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             {
                 _interaction.WriteSuccess(message);
                 WriteNextStepsHintIfApplicable(result.Entry);
+            }
+
+            string? sideBySideWarning = force && version is not null && !LooksLikeLocalPackagePath(workload)
+                ? await GetSideBySideWarningAsync(result.Entry, cancellationToken)
+                : null;
+            if (sideBySideWarning is not null)
+            {
+                _interaction.WriteWarning(sideBySideWarning);
+            }
+            else if (result.NewerVersionAvailable is { } newerVersion)
+            {
+                string packageId = result.Entry.LogicalPackage?.PackageId ?? result.Entry.PackageId;
+                _interaction.WriteHint($"A newer version of '{packageId}' is available: {newerVersion}. Run 'func workload update {packageId}' to upgrade.");
             }
             return 0;
         }
@@ -201,6 +211,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
     private async Task<int?> HandleAlreadyInstalledAsync(
         string identifier,
+        NuGetVersion? requestedVersion,
         bool exact,
         string? source,
         bool? includePrerelease,
@@ -254,6 +265,19 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         string display = match.Stack?.DisplayName ?? identifier;
         string installedVersion = logical?.PackageVersion ?? match.PackageVersion;
         string updateIdentifier = logical?.PackageId ?? match.PackageId;
+
+        if (requestedVersion is not null)
+        {
+            string[] newerVersions = GetNewerInstalledVersions(installed, updateIdentifier, logical is not null, requestedVersion);
+            if (newerVersions.Length > 0)
+            {
+                throw new GracefulException(
+                    $"{FormatNewerInstalledVersions(display, newerVersions)} " +
+                    $"Uninstall with {FormatUninstallCommands(updateIdentifier, newerVersions)}, then install {requestedVersion}.",
+                    isUserError: true);
+            }
+        }
+
         string prompt = $"'{display}' is already installed at {installedVersion}. Update instead?";
 
         if (!_interaction.IsInteractive)
@@ -274,6 +298,46 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
         return await DispatchToUpdateAsync(updateIdentifier, source, includePrerelease, allowUntrusted, cancellationToken);
     }
+
+    private async Task<string?> GetSideBySideWarningAsync(WorkloadEntry entry, CancellationToken cancellationToken)
+    {
+        LogicalPackage? logical = entry.LogicalPackage;
+        string packageId = logical?.PackageId ?? entry.PackageId;
+        string version = logical?.PackageVersion ?? entry.PackageVersion;
+        IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
+        string[] newerVersions = GetNewerInstalledVersions(installed, packageId, logical is not null, NuGetVersion.Parse(version));
+        if (newerVersions.Length == 0)
+        {
+            return null;
+        }
+
+        string activation = entry.Kind == WorkloadKind.Workload
+            ? $"The CLI won't load {version} while a newer compatible version is installed. "
+            : string.Empty;
+        return $"{FormatNewerInstalledVersions(packageId, newerVersions)} " +
+            $"{activation}To remove the newer {(newerVersions.Length == 1 ? "version" : "versions")}, run {FormatUninstallCommands(packageId, newerVersions)}.";
+    }
+
+    private static string[] GetNewerInstalledVersions(
+        IReadOnlyList<WorkloadEntry> installed, string packageId, bool logical, NuGetVersion requestedVersion)
+        => [.. installed
+            .Where(entry => logical
+                ? string.Equals(entry.LogicalPackage?.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
+                : !entry.IsImplicitlyInstalled && string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
+            .Select(entry => logical ? entry.LogicalPackage!.PackageVersion : entry.PackageVersion)
+            .Distinct(StringComparer.Ordinal)
+            .Select(version => (Text: version, Parsed: WorkloadActivation.ParseVersionOrZero(version)))
+            .Where(version => version.Parsed > requestedVersion)
+            .OrderByDescending(version => version.Parsed)
+            .Select(version => version.Text)];
+
+    private static string FormatUninstallCommands(string packageId, string[] versions)
+        => string.Join(" and ", versions.Select(version => $"'func workload uninstall {packageId} --version {version} --exact'"));
+
+    private static string FormatNewerInstalledVersions(string display, string[] versions)
+        => versions.Length == 1
+            ? $"A newer version of '{display}' is already installed: {versions[0]}."
+            : $"Newer versions of '{display}' are already installed: {string.Join(", ", versions)}.";
 
     private static GracefulException CreateAmbiguousInstalledAlias(string identifier, IReadOnlyList<string> packageIds)
         => new(
