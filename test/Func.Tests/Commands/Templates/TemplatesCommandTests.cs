@@ -938,8 +938,12 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         error.InnerException.Should().BeOfType<JsonException>();
     }
 
-    [Fact]
-    public async Task Details_TableReportsWorkloadOriginAndVisibleOptions()
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData("TaBlE", false)]
+    [InlineData("DeFaUlT", false)]
+    [InlineData(" JSON ", true)]
+    public async Task Details_ReportsWorkloadOriginAndVisibleOptions(string? format, bool json)
     {
         string templateRoot = Path.Combine(_root, "workload-templates", "http");
         Directory.CreateDirectory(Path.Combine(templateRoot, ".template.config"));
@@ -953,9 +957,14 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
               "symbols": {
                 "AuthLevel": {
                   "type": "parameter", "datatype": "choice", "defaultValue": "function", "description": "Auth level.",
+                  "defaultIfOptionWithoutValue": "anonymous",
                   "choices": [ { "choice": "function" }, { "choice": "anonymous" } ]
                 },
                 "Route": { "type": "parameter", "datatype": "text", "isRequired": true, "description": "Route." },
+                "Prefix": { "type": "parameter", "datatype": "string", "isRequired": "SetPrefix", "defaultValue": "" },
+                "Padding": { "type": "parameter", "datatype": "string", "isRequired": true, "isEnabled": "SetPrefix", "defaultValue": "  " },
+                "SetPrefix": { "type": "parameter", "datatype": "bool" },
+                "Disabled": { "type": "parameter", "datatype": "string", "isEnabled": false },
                 "Internal": { "type": "parameter", "datatype": "text" }
               }
             }
@@ -965,6 +974,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
               "symbolInfo": {
                 "AuthLevel": { "longName": "auth-level", "shortName": "a" },
                 "Route": { "longName": "route" },
+                "Prefix": { "longName": "prefix" },
+                "Padding": { "longName": "padding" },
+                "Disabled": { "longName": "disabled" },
                 "Internal": { "longName": "internal", "isHidden": true }
               }
             }
@@ -973,9 +985,30 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(Path.GetDirectoryName(templateRoot)!, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
 
-        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), "Test.Http");
+        string[] args = format is null ? ["Test.Http"] : ["Test.Http", "--format", format];
+        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), args);
 
         exitCode.Should().Be(0);
+        if (json)
+        {
+            using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
+            JsonElement item = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+            item.GetProperty("package").GetProperty("id").GetString().Should().Be("Test.Workload");
+            var options = item.GetProperty("options").EnumerateArray().ToDictionary(option => option.GetProperty("option").GetString()!);
+            options["--auth-level"].GetProperty("defaultValue").GetString().Should().Be("function");
+            options["--auth-level"].GetProperty("defaultIfOptionWithoutValue").GetString().Should().Be("anonymous");
+            options["--route"].GetProperty("required").GetBoolean().Should().BeTrue();
+            options["--prefix"].GetProperty("required").GetBoolean().Should().BeFalse();
+            options["--prefix"].GetProperty("requiredCondition").GetString().Should().Be("SetPrefix");
+            options["--prefix"].GetProperty("defaultValue").GetString().Should().BeEmpty();
+            options["--padding"].GetProperty("required").GetBoolean().Should().BeTrue();
+            options["--padding"].GetProperty("enabledCondition").GetString().Should().Be("SetPrefix");
+            options["--padding"].GetProperty("defaultValue").GetString().Should().Be("  ");
+            options["--disabled"].GetProperty("disabled").GetBoolean().Should().BeTrue();
+            options.Should().NotContainKey("--internal");
+            return;
+        }
+
         _interaction.Lines.Should().Contain([
             "  Name    HTTP trigger",
             "  Identity    Test.Http",
@@ -984,9 +1017,12 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             "  Provided by    Workload",
             "  Package    Test.Workload",
             "  Version    2.0.0",
-            "TABLE: [Option, Type, Default, Required, Description]",
-            "  ROW: [--auth-level, -a, choice: function, anonymous, function, , Auth level.]",
-            "  ROW: [--route, text, , yes, Route.]",
+            "TABLE: [Option, Type, Default, Requirements, Description]",
+            "  ROW: [--auth-level, -a, choice: function, anonymous, function\nWithout a value: anonymous, , Auth level.]",
+            "  ROW: [--route, text, , Required, Route.]",
+            "  ROW: [--prefix, string, \"\", Required if SetPrefix, ]",
+            "  ROW: [--padding, string, \"  \", Required\nEnabled if SetPrefix, ]",
+            "  ROW: [--disabled, string, , Disabled, ]",
         ]);
         _interaction.Lines.Should().NotContain(line => line.StartsWith("  Remove with", StringComparison.Ordinal));
         _interaction.Lines.Should().NotContain(line => line.Contains("--internal"));
@@ -1036,15 +1072,45 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Theory]
     [InlineData(true, "templates", "details", "timer", "--format", "json")]
     [InlineData(true, "templates", "details", "timer", "--format=JSON")]
+    [InlineData(true, "templates", "details", "timer", "--format", " JSON ")]
+    [InlineData(true, "templates", "details", "timer", "--format", "json", "--bad-option")]
     [InlineData(false, "templates", "details", "timer")]
     [InlineData(false, "templates", "details", "timer", "--format", "table")]
     [InlineData(false, "templates", "details", "timer", "--format")]
+    [InlineData(false, "--version", "templates", "details", "timer", "--format")]
+    [InlineData(false, "--version", "templates", "details", "timer", "--format", "1")]
     [InlineData(false, "templates", "list", "--format", "json")]
     public void Details_AdvisoryPolicyUsesParsedFormat(bool expected, params string[] args)
     {
         var parsed = TestParser.CreateRoot(_interaction).Parse(args, new ParserConfiguration { EnablePosixBundling = false });
+        var action = parsed.Action;
+        var errors = parsed.Errors.ToArray();
 
         TemplatesDetailsCommand.ShouldSuppressAdvisories(parsed).Should().Be(expected);
+        parsed.Action.Should().BeSameAs(action);
+        parsed.Errors.Should().Equal(errors);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("01")]
+    [InlineData("2")]
+    [InlineData("json,table")]
+    public async Task Details_RejectsUndocumentedFormatsBeforeOpeningTemplateHive(string format)
+    {
+        var factory = Substitute.For<ITemplaterFactory>();
+        var root = new RootCommand();
+        root.Subcommands.Add(new TemplatesDetailsCommand(factory, _interaction));
+        var parsed = root.Parse(["details", "timer", "--format", format]);
+        using StringWriter output = new();
+        using StringWriter error = new();
+
+        int exitCode = await parsed.InvokeAsync(new InvocationConfiguration { Output = output, Error = error },
+            TestContext.Current.CancellationToken);
+
+        exitCode.Should().NotBe(0);
+        error.ToString().Should().Contain("--format must be one of: table, default, json.");
+        factory.DidNotReceiveWithAnyArgs().Create(default!);
     }
 
     [Fact]

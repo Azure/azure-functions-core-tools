@@ -217,17 +217,20 @@ a template package feed.
 The default output is a definition list (name, identity, short names,
 description, author, language, stack, type, group identity, precedence, hidden
 state, and provider) followed by a table of the template's visible `func new`
-options with type, choices, default, and whether each is required. The provider
-is a managed template package (package ID, version, and recorded feed), a
-workload (package ID and version), or unknown.
+options with type, choices, defaults, and requirements. The table shows the
+conditions for required or enabled options without evaluating them and marks
+options that are always disabled. Defaults distinguish an omitted option from
+one passed without a value. The provider is a managed template package (package
+ID, version, and recorded feed), a workload (package ID and version), or unknown.
 
-`--format json` emits an array, one entry per match, and suppresses the CLI
-version advisory. Absent values are omitted:
+`--format` accepts `table`, `default` (an alias for `table`), or `json`,
+case-insensitively. JSON output emits an array, one entry per match, and
+suppresses the CLI version advisory. Absent values are omitted:
 
 ```json
 [
   {
-    "name": "Azure Functions HTTP trigger (C#)",
+    "name": "Azure Functions HTTP trigger",
     "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
     "shortNames": ["httptrigger"],
     "language": "C#",
@@ -258,6 +261,13 @@ version advisory. Absent values are omitted:
 
 `package.kind` is `templatePackage`, `workload`, or `unknown`; `feed` appears
 for managed template packages.
+
+Each option's `required` flag indicates that it is mandatory whenever it is
+enabled. When present, `requiredCondition` and `enabledCondition` contain the
+template's expressions, and `disabled: true` identifies an option that is never
+enabled. `defaultValue` applies when the option is omitted;
+`defaultIfOptionWithoutValue` applies when it is passed without a value.
+Literal string defaults, including empty strings and whitespace, are preserved.
 
 ## Update
 

@@ -27,7 +27,7 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
         Description = "Template identity, name, or short name.",
     };
 
-    private Option<DetailsFormat> FormatOption { get; } = new("--format")
+    private Option<string?> FormatOption { get; } = new("--format")
     {
         Description = "Output format: default (table) or json.",
     };
@@ -37,6 +37,7 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
+        FormatOption.Validators.Add(ValidateFormat);
         Arguments.Add(TemplateArgument);
         Options.Add(FormatOption);
     }
@@ -45,21 +46,14 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
     {
         ArgumentNullException.ThrowIfNull(parseResult);
 
-        if (parseResult.CommandResult.Command is not TemplatesDetailsCommand details)
-        {
-            return false;
-        }
-
-        OptionResult? format = parseResult.GetResult(details.FormatOption);
-        // Avoid changing parser errors or preempting help/version actions for malformed options.
-        return format is not null && !format.Errors.Any() && format.Tokens.Count == 1
-            && string.Equals(format.Tokens[0].Value, nameof(DetailsFormat.Json), StringComparison.OrdinalIgnoreCase);
+        return parseResult.CommandResult.Command is TemplatesDetailsCommand details
+            && UsesJsonFormat(parseResult, details.FormatOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         string reference = parseResult.GetValue(TemplateArgument)!.Trim();
-        bool json = parseResult.GetValue(FormatOption) == DetailsFormat.Json;
+        bool json = UsesJsonFormat(parseResult, FormatOption);
         if (reference.Length == 0)
         {
             throw new GracefulException("Specify a template identity, name, or short name. Run 'func templates list' to see installed templates.",
@@ -159,15 +153,57 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
             return;
         }
 
-        _interaction.WriteTable(["Option", "Type", "Default", "Required", "Description"],
+        _interaction.WriteTable(["Option", "Type", "Default", "Requirements", "Description"],
             item.Options.Select(option => new[]
             {
                 option.ShortOption is null ? option.Option : $"{option.Option}, {option.ShortOption}",
                 option.Choices is { Count: > 0 } choices ? $"{option.Type}: {Join(choices)}" : option.Type ?? string.Empty,
-                option.DefaultValue ?? string.Empty,
-                option.Required ? "yes" : string.Empty,
+                FormatDefaults(option),
+                FormatRequirements(option),
                 option.Description ?? string.Empty,
             }));
+    }
+
+    private static void ValidateFormat(OptionResult result)
+    {
+        if (CanReadValue(result) && result.GetValueOrDefault<string?>()?.Trim().ToLowerInvariant() is not ("table" or "default" or "json"))
+        {
+            result.AddError("--format must be one of: table, default, json.");
+        }
+    }
+
+    private static string FormatDefaults(TemplateOptionItem option)
+    {
+        string value = FormatLiteralDefault(option.DefaultValue);
+        if (option.DefaultIfOptionWithoutValue is not { } withoutValue)
+        {
+            return value;
+        }
+
+        string fallback = $"Without a value: {FormatLiteralDefault(withoutValue)}";
+        return value.Length == 0 ? fallback : $"{value}\n{fallback}";
+    }
+
+    private static string FormatLiteralDefault(string? value)
+        => value is null ? string.Empty : string.IsNullOrWhiteSpace(value) ? JsonSerializer.Serialize(value) : value;
+
+    private static string FormatRequirements(TemplateOptionItem option)
+    {
+        if (option.Disabled is true)
+        {
+            return "Disabled";
+        }
+
+        string required = option.RequiredCondition is { } condition
+            ? $"Required if {condition}"
+            : option.Required ? "Required" : string.Empty;
+        if (option.EnabledCondition is not { } enabledCondition)
+        {
+            return required;
+        }
+
+        string enabled = $"Enabled if {enabledCondition}";
+        return required.Length == 0 ? enabled : $"{required}\n{enabled}";
     }
 
     private static TemplateDetailsItem CreateItem(TemplateDetails details)
@@ -200,13 +236,19 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
                 continue;
             }
 
+            TemplateParameterPrecedence precedence = parameter.Precedence;
+            bool disabled = precedence.PrecedenceDefinition == PrecedenceDefinition.Disabled;
             yield return new(
                 $"--{symbol.LongName}",
                 string.IsNullOrEmpty(symbol.ShortName) ? null : $"-{symbol.ShortName}",
                 parameter.Name,
                 NullIfEmpty(parameter.DataType),
-                NullIfEmpty(parameter.DefaultValue),
-                parameter.Precedence.PrecedenceDefinition == PrecedenceDefinition.Required,
+                parameter.DefaultValue,
+                string.IsNullOrEmpty(parameter.DefaultIfOptionWithoutValue) ? null : parameter.DefaultIfOptionWithoutValue,
+                !disabled && precedence.IsRequired,
+                precedence.IsRequiredCondition,
+                precedence.IsEnabledCondition,
+                disabled ? true : null,
                 NullIfEmpty(parameter.Description),
                 parameter.Choices is { Count: > 0 } choices ? [.. choices.Keys] : null);
         }
@@ -230,13 +272,6 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
     private static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
     private static string Join(IEnumerable<string> values) => string.Join(", ", values);
-
-    private enum DetailsFormat
-    {
-        Table,
-        Default = Table,
-        Json,
-    }
 
     private sealed record TemplateDetailsItem(
         string Name,
@@ -262,7 +297,11 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
         string Parameter,
         string? Type,
         string? DefaultValue,
+        string? DefaultIfOptionWithoutValue,
         bool Required,
+        string? RequiredCondition,
+        string? EnabledCondition,
+        bool? Disabled,
         string? Description,
         IReadOnlyList<string>? Choices);
 }
