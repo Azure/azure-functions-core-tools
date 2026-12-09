@@ -92,7 +92,8 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
 
         allowAdvisories = !newJson && !string.Equals(commandName, "update", StringComparison.OrdinalIgnoreCase)
             && !SetupCommand.ShouldSuppressAdvisories(commandParseResult)
-            && !TemplatesListCommand.ShouldSuppressAdvisories(commandParseResult);
+            && !TemplatesListCommand.ShouldSuppressAdvisories(commandParseResult)
+            && !TemplatesDetailsCommand.ShouldSuppressAdvisories(commandParseResult);
         if (allowAdvisories)
         {
             versionCheckTask = VersionChecker.CheckForUpdateAsync(cts.Token);

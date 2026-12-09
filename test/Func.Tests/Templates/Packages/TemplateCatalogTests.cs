@@ -15,6 +15,21 @@ namespace Azure.Functions.Cli.Tests.Templates.Packages;
 
 public sealed class TemplateCatalogTests
 {
+    public static TheoryData<string?, string?, string> SourcePrecedenceCases => new()
+    {
+        { null, null, Constants.DefaultNuGetSource.Url },
+        { null, "  ", Constants.DefaultNuGetSource.Url },
+        { null, "https://env.test/v3/index.json", "https://env.test/v3/index.json" },
+        { "https://cli.test/v3/index.json", "https://env.test/v3/index.json", "https://cli.test/v3/index.json" },
+    };
+
+    public static TheoryData<string?, string?, string> CatalogOperationCases => new()
+    {
+        { null, null, Constants.DefaultNuGetSource.Url },
+        { null, "https://env.test/index.json", "https://env.test/index.json" },
+        { "http://explicit.test/index.json", "https://env.test/index.json", "http://explicit.test/index.json" },
+    };
+
     [Fact]
     public void Options_UseOnlyTemplateSource()
     {
@@ -32,11 +47,17 @@ public sealed class TemplateCatalogTests
         environment.DidNotReceive().Get("FUNC_CLI_WORKLOADS_PRERELEASE");
     }
 
+    [Fact]
+    public void Source_DefaultUsesNuGetSourceName()
+    {
+        var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions()),
+            source => new NuGetProtocolSourceClient(TestRepository.Build(source)));
+
+        catalog.GetSource(null).Name.Should().Be(Constants.DefaultNuGetSource.Name);
+    }
+
     [Theory]
-    [InlineData(null, null, "https://api.nuget.org/v3/index.json")]
-    [InlineData(null, "  ", "https://api.nuget.org/v3/index.json")]
-    [InlineData(null, "https://env.test/v3/index.json", "https://env.test/v3/index.json")]
-    [InlineData("https://cli.test/v3/index.json", "https://env.test/v3/index.json", "https://cli.test/v3/index.json")]
+    [MemberData(nameof(SourcePrecedenceCases))]
     public void Source_UsesIndependentPrecedence(string? explicitSource, string? environmentSource, string expected)
     {
         var catalog = new TemplateCatalog(Options.Create(new TemplateCatalogOptions { Source = environmentSource }),
@@ -77,9 +98,7 @@ public sealed class TemplateCatalogTests
     }
 
     [Theory]
-    [InlineData(null, null, "https://api.nuget.org/v3/index.json")]
-    [InlineData(null, "https://env.test/index.json", "https://env.test/index.json")]
-    [InlineData("http://explicit.test/index.json", "https://env.test/index.json", "http://explicit.test/index.json")]
+    [MemberData(nameof(CatalogOperationCases))]
     public async Task CatalogOperations_UseOnlyTheResolvedFeed(string? explicitSource, string? environmentSource, string expected)
     {
         byte[] payload = [1, 2, 3];

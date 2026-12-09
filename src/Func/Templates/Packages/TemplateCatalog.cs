@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.RegularExpressions;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 using NuGet.Protocol.Core.Types;
@@ -108,7 +109,7 @@ internal class TemplateCatalog(
     }
 
     /// <summary>
-    /// Resolves the command source, then the template environment source, then nuget.org.
+    /// Resolves the command source, then the template environment source, then the build-time default.
     /// </summary>
     /// <exception cref="ArgumentException">The source is not an HTTP(S) feed URI.</exception>
     public virtual PackageSource GetSource(string? source)
@@ -116,7 +117,7 @@ internal class TemplateCatalog(
         string? selected = source ?? _options.Source;
         if (string.IsNullOrWhiteSpace(selected) && source is null)
         {
-            return new PackageSource(PackageSourceProvider.DefaultSourceUrl);
+            return new PackageSource(Constants.DefaultNuGetSource.Url, Constants.DefaultNuGetSource.Name);
         }
 
         try
@@ -171,7 +172,7 @@ internal class TemplateCatalog(
 
     // Hides the default source's provider-specific URL; explicit sources stay visible (redacted) for troubleshooting.
     private static string DescribeSource(string source)
-        => string.Equals(source, PackageSourceProvider.DefaultSourceUrl, StringComparison.OrdinalIgnoreCase)
+        => string.Equals(source, Constants.DefaultNuGetSource.Url, StringComparison.OrdinalIgnoreCase)
             ? "default template source"
             : $"template source '{RedactUrls(source)}'";
 

@@ -1,3 +1,4 @@
 ### Azure Functions CLI <version>
 
+- Add `func templates details <template>` to show template metadata, options, and the package or workload that provides it. (#6188)
 - Fix `func workload install --force` failing on Windows with "Access to the path ... is denied" and leaving a partially deleted workload registered. Installing, reinstalling, or updating a workload now places it in a new directory and switches the registry to it in one step, so an install directory is never changed while it's registered. Workloads installed or changed by this version are also not removed while another CLI process, such as a running `func start`, uses them. Directories the CLI created that are no longer registered are removed afterward, or by a later workload change once no process uses them. Concurrent workload changes from separate CLI processes now wait for each other instead of overwriting each other's registry updates. (#5856)
