@@ -165,7 +165,7 @@ precedence policy.
 
 ## List
 
-`func templates list` shows individual, non-hidden templates from managed
+`func templates list` shows non-hidden templates from managed
 packages and active workload roots, including both project and item templates.
 It sorts by template name and identity. The optional `filter` matches a
 case-insensitive substring of the template name or any short name; it does not
@@ -178,12 +178,18 @@ updates. The normal CLI version advisory is separate: for table output it may
 contact GitHub when the cached check is absent or expired. `--format json`
 suppresses that advisory to keep standard output valid JSON.
 
-The default format shows a table of template name, short names, language, stack,
-and type, using the same table presentation as `func workload list`. Pass
+The default format shows a table of template name, short names, language, and
+type, using the same table presentation as `func workload list`. Templates that
+share an explicit `groupIdentity` collapse into one row named after the
+group's highest-`precedence` template (ties use the listing order), sorted by
+that name, and listing the deduplicated union of their short names and
+languages; templates without a
+group identity are never merged, even when their names match. Long cells wrap
+onto additional lines rather than being truncated. Pass
 `--format table` or `--format default` to select this output explicitly;
 `default` is an alias for `table`. An empty list or unmatched filter prints
-guidance. `--format json`
-emits an array with `name`, `identity`, and `shortNames`; `language`, `stack`,
+guidance. `--format json` emits one entry per template, without grouping, as
+an array with `name`, `identity`, and `shortNames`; `language`, `stack`,
 and `type` appear when present in the template metadata. An empty result is
 `[]`. `--format` accepts `table`, `default`, or `json`:
 
