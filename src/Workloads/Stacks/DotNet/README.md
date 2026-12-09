@@ -2,10 +2,11 @@
 
 ## Bundled templates
 
-The workload package includes C# and F# project and trigger templates (F# adds
-Service Bus queue and topic, Event Hubs and Cosmos DB triggers to HTTP and timer)
-from `Workloads.Templates.DotNet` under
-`content/templates/csharp` and `content/templates/fsharp`, respectively.
+The workload package includes C# and F# project and trigger templates from
+`Workloads.Templates.DotNet` under `content/templates/csharp` and
+`content/templates/fsharp`, respectively. F# includes HTTP, Timer, Queue Storage,
+Event Grid, Event Grid Blob, Service Bus queue and topic, Event Hubs, and Cosmos
+DB triggers.
 Its generated `workload.json` declares that directory as `templateRoot` so the CLI
 template engine can discover the templates after workload installation.
 
@@ -48,6 +49,12 @@ F# item templates emit `.fs` files and declare `.fsproj` package
 references. Add each generated file to a `Compile` item before `Program.fs`;
 the item template prints this instruction after creation.
 HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
+Event Grid Blob items also require
+`Microsoft.Azure.Functions.Worker.BlobStorageExtensionStartup().Configure(builder)`
+in `Program.fs` immediately below `let builder = FunctionsApplication.CreateBuilder(args)`,
+with the same indentation. F# does not run the source generator that registers
+extension startup code; the item template prints both manual steps before
+attempting package installation, so they remain visible if installation fails.
 
 ## Target frameworks
 
