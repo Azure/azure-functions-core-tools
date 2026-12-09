@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Event Hubs" ],
   "identity": "Azure.Functions.Cli.Node.EventHubTrigger.JavaScript",
-  "groupIdentity": "Azure.Functions.Cli.Node.EventHubTrigger",
-  "name": "Azure Functions Event Hubs trigger (JavaScript)",
+  "groupIdentity": "Azure.Functions.Cli.EventHubTrigger",
+  "name": "Azure Functions Event Hubs trigger",
   "description": "An Event Hubs trigger that runs when a batch of events is received.",
   "shortName": "eventhubtrigger",
   "tags": {

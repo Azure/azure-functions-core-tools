@@ -90,7 +90,7 @@ public sealed class JavaTemplateMavenPackagingTests : IAsyncLifetime
     private async Task<string> GenerateProjectAsync(params (string ShortName, string Name, string? AuthLevel)[] items)
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        ITemplateInfo projectTemplate = await _host.GetTemplateAsync("func-java", "Java", cancellationToken);
+        ITemplateInfo projectTemplate = await _host.GetTemplateAsync("func-proj", "Java", cancellationToken);
         ITemplateCreationResult project = await _host.InstantiateAsync(
             projectTemplate, "Sample.App", new Dictionary<string, string?> { ["PackageName"] = PackageName }, cancellationToken: cancellationToken);
         project.Status.Should().Be(CreationResultStatus.Success, project.ErrorMessage);

@@ -262,7 +262,7 @@ internal sealed class Templater : IDisposable
 
         TemplateNuGetPackage package = await FindPackageAsync(packageId, cancellationToken)
             ?? throw new TemplatePackageException(
-                $"Template package '{packageId}' is not installed. Supply its NuGet package ID, not a template name.");
+                $"Template package '{packageId}' is not installed. Supply its package ID, not a template name.");
         UninstallResult result = (await package.ManagedProvider.UninstallAsync([package], cancellationToken)).Single();
         if (!result.Success)
         {
@@ -293,7 +293,7 @@ internal sealed class Templater : IDisposable
         if (packageId is not null && packages.Length == 0)
         {
             throw new TemplatePackageException(
-                $"Template package '{packageId}' is not installed. Supply its NuGet package ID, not a template name.");
+                $"Template package '{packageId}' is not installed. Supply its package ID, not a template name.");
         }
 
         foreach (TemplateNuGetPackage package in packages)

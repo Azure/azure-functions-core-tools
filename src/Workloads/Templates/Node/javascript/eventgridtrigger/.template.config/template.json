@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Event Grid" ],
   "identity": "Azure.Functions.Cli.Node.EventGridTrigger.JavaScript",
-  "groupIdentity": "Azure.Functions.Cli.Node.EventGridTrigger",
-  "name": "Azure Functions Event Grid trigger (JavaScript)",
+  "groupIdentity": "Azure.Functions.Cli.EventGridTrigger",
+  "name": "Azure Functions Event Grid trigger",
   "description": "An Event Grid trigger that runs when an event is delivered.",
   "shortName": "eventgridtrigger",
   "tags": {

@@ -139,6 +139,30 @@ internal static class TemplateFixtures
         return packageDirectory;
     }
 
+    /// <summary>
+    /// Writes a minimal template with optional group identity and language into its own folder.
+    /// </summary>
+    public static void WriteListedTemplate(
+        string packageDirectory, string identity, string name, string[] shortNames, string? groupIdentity = null,
+        string? language = null, string type = "item", int precedence = 0)
+    {
+        string group = groupIdentity is null ? string.Empty : $"\"groupIdentity\": {JsonSerializer.Serialize(groupIdentity)},";
+        group += $"\"precedence\": {precedence},";
+        string languageTag = language is null ? string.Empty : $", \"language\": {JsonSerializer.Serialize(language)}";
+        WriteTemplate(
+            Path.Combine(packageDirectory, identity),
+            $$"""
+            {
+              "identity": "{{identity}}",
+              {{group}}
+              "name": "{{name}}",
+              "shortName": {{JsonSerializer.Serialize(shortNames)}},
+              "tags": { "type": "{{type}}"{{languageTag}} }
+            }
+            """,
+            ("Content.txt", "content"));
+    }
+
     public static string WriteInitProjectPackage(
         string parentDirectory,
         string shortName = InitProjectTemplateShortName,

@@ -32,7 +32,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
     public Argument<string> WorkloadArgument { get; } = new("id")
     {
-        Description = "Workload package id, alias, or path to a local .nupkg.",
+        Description = "Workload package id, alias, or path to a local package file.",
     };
 
     public Option<string?> VersionOption { get; } = new("--version", "-v")
