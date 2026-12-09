@@ -101,22 +101,27 @@ internal sealed class Templater : IDisposable
     /// <summary>
     /// Finds templates by exact identity, falling back to exact visible names or short names, with their owning packages.
     /// </summary>
-    /// <exception cref="System.Text.Json.JsonException">A template's host configuration is invalid.</exception>
+    /// <exception cref="System.Text.Json.JsonException">A matching template's host configuration is invalid.</exception>
     /// <exception cref="IOException">A template source or host configuration could not be read.</exception>
     /// <exception cref="UnauthorizedAccessException">Access to a template source or host configuration was denied.</exception>
     internal async Task<IReadOnlyList<TemplateDetails>> FindTemplateDetailsAsync(string reference, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reference);
+        ObjectDisposedException.ThrowIf(_disposed, this);
         string query = reference.Trim();
-        IReadOnlyList<FuncTemplateInfo> templates = (await ListAsync(cancellationToken)).Templates;
+        IReadOnlyList<ITemplateInfo> templates = await _packageManager.GetTemplatesAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        FuncTemplateInfo[] matches = [.. templates.Where(template => string.Equals(template.Identity, query, StringComparison.OrdinalIgnoreCase))];
+        FuncTemplateInfo[] matches = [.. templates
+            .Where(template => string.Equals(template.Identity, query, StringComparison.OrdinalIgnoreCase))
+            .Select(template => FuncTemplateInfo.Create(template, _settings))];
         if (matches.Length == 0)
         {
-            matches = [.. templates.Where(template => !template.HostData.IsHidden
-                && (string.Equals(template.Name, query, StringComparison.OrdinalIgnoreCase)
-                    || template.ShortNameList.Contains(query, StringComparer.OrdinalIgnoreCase)))];
+            matches = [.. templates
+                .Where(template => string.Equals(template.Name, query, StringComparison.OrdinalIgnoreCase)
+                    || template.ShortNameList.Contains(query, StringComparer.OrdinalIgnoreCase))
+                .Select(template => FuncTemplateInfo.Create(template, _settings))
+                .Where(template => !template.HostData.IsHidden)];
         }
 
         if (matches.Length == 0)

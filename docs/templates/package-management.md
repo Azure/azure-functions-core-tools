@@ -209,8 +209,10 @@ The reference matches a template identity first, case-insensitively, including
 hidden templates. Otherwise it matches the exact name or any short name of
 visible templates. When several templates match, each is shown and a hint
 suggests passing an identity. No match is a user error that points to
-`func templates list`. Like list, details uses local discovery only and does not
-contact a template package feed.
+`func templates list`. Details reads `func.host.json` only for templates that
+match the reference, so malformed host metadata on unrelated templates does not
+block lookup. Like list, details uses local discovery only and does not contact
+a template package feed.
 
 The default output is a definition list (name, identity, short names,
 description, author, language, stack, type, group identity, precedence, hidden

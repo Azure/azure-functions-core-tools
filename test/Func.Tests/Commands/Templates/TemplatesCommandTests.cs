@@ -900,6 +900,44 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         package.TryGetProperty("uninstallCommand", out _).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("Test")]
+    [InlineData("Healthy template")]
+    [InlineData(TemplateFixtures.ItemTemplateShortName)]
+    public async Task Details_UnrelatedInvalidHostMetadataDoesNotBlockLookup(string reference)
+    {
+        string templateRoot = TemplateFixtures.WriteItemPackage(_root, "Test", "Healthy template");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(templateRoot, "Healthy.Workload", "2.0.0", DateTime.UtcNow)]);
+        var version = NuGetVersion.Parse("1.0.0");
+        _catalog.OpenPackageAsync("test.templates", version, Feed, Arg.Any<CancellationToken>())
+            .Returns(_ => new MemoryStream(TemplatePackageArchives.MakeArchive(invalidHost: true)));
+        using (Templater templater = _factory.Create(new(WorkingDirectory.FromExplicit(_root))))
+        {
+            await templater.InstallPackageAsync(new("test.templates", version, Feed), TestContext.Current.CancellationToken);
+        }
+
+        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), reference);
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain("  Name    Healthy template").And.Contain("  Package    Healthy.Workload");
+    }
+
+    [Fact]
+    public async Task Details_InvalidHostMetadataOnMatchIsAnActionableUserError()
+    {
+        string templateRoot = TemplateFixtures.WriteBasicPackage(_root, itemHostJson: "{");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
+
+        Func<Task> act = () => InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), TemplateFixtures.ItemTemplateShortName);
+
+        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Contain(TemplateFixtures.ItemTemplateIdentity).And.Contain("func.host.json");
+        error.InnerException.Should().BeOfType<JsonException>();
+    }
+
     [Fact]
     public async Task Details_TableReportsWorkloadOriginAndVisibleOptions()
     {
