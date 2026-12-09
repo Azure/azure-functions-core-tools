@@ -146,10 +146,6 @@ Add a sibling `Directory.Version.props` for the workload version:
 Add a `release_notes.md` for the upcoming release only:
 
 ```markdown
-## What's Changed
-
-<!-- Add one bullet per change and include the PR number, e.g. (#1234). -->
-
 ### Azure.Functions.Cli.Workloads.Node <version>
 
 - <entry>
