@@ -1,0 +1,105 @@
+# Nightly build of vnext: packs the func .NET tool, Abstractions, and every workload, then
+# publishes them to the internal func-nightly feed.
+
+schedules:
+- cron: "0 8 * * *"   # 12am PST
+  displayName: Nightly Release
+  branches:
+    include:
+    - vnext
+  always: false   # skip when vnext has no new commits since the last successful scheduled run
+
+trigger: none
+pr: none
+
+resources:
+  repositories:
+  - repository: 1es
+    type: git
+    name: 1ESPipelineTemplates/1ESPipelineTemplates
+    ref: refs/tags/release
+  - repository: eng
+    type: git
+    name: engineering
+    ref: refs/tags/release
+
+variables:
+- template: /ci/variables/cfs.yml@eng
+
+extends:
+  template: v1/1ES.Official.PipelineTemplate.yml@1es
+  parameters:
+    pool:
+      name: 1es-pool-azfunc
+      image: 1es-ubuntu-24.04-min
+      os: linux
+
+    sdl:
+      sourceAnalysisPool:
+        name: 1es-pool-azfunc
+        image: 1es-windows-2022
+        os: windows
+      codeql:
+         runSourceLanguagesInSourceAnalysis: true
+
+    stages:
+    - stage: Build
+      jobs:
+      - job: build
+
+        variables:
+        - template: /eng/ci/templates/variables/build.yml@self
+        - template: /eng/ci/templates/variables/test-reporting.yml@self
+        - name: build_solution
+          readonly: true
+          value: Azure.Functions.Cli.slnx
+        - name: build_args
+          readonly: true
+          value: -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
+        - name: pack_dir
+          readonly: true
+          value: $(Build.ArtifactStagingDirectory)/pkg
+
+        templateContext:
+          outputParentDirectory: $(Build.ArtifactStagingDirectory)
+          outputs:
+          - output: pipelineArtifact
+            displayName: Publish packages artifact
+            path: $(pack_dir)
+            artifact: drop_packages
+          - output: nuget
+            displayName: Push packages to func-nightly
+            packageParentPath: $(Build.ArtifactStagingDirectory)
+            packagesToPush: $(pack_dir)/*.nupkg;!$(pack_dir)/*.symbols.nupkg
+            nuGetFeedType: internal
+            publishVstsFeed: internal/func-nightly
+            allowPackageConflicts: false
+
+        steps:
+        - template: /eng/ci/templates/steps/setup-dependencies.yml@self
+
+        - script: dotnet restore "$(build_solution)" -v m $(build_args)
+          displayName: Restore
+
+        - script: dotnet build "$(build_solution)" -c release -v m --no-restore $(build_args)
+          displayName: Build
+
+        - script: >-
+            dotnet test "$(build_solution)" -c release -v m --no-build
+            --report-azdo $(test_reporting_args) $(build_args)
+          displayName: Unit tests
+          env:
+            SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+        - template: /eng/ci/templates/steps/publish-fork-test-results.yml@self
+
+        - script: >-
+            dotnet pack "$(build_solution)" -c release -v m --no-build
+            -o "$(pack_dir)" $(build_args)
+          displayName: Pack workloads
+
+        # Not --no-build: tool packing compiles each RID-specific func build before bundling it.
+        - script: >-
+            dotnet pack src/Func/Func.csproj -c release -v m --no-restore
+            -p:PackFuncAsTool=true -o "$(pack_dir)" $(build_args)
+          displayName: Pack func .NET tool
