@@ -78,6 +78,15 @@
     </ItemGroup>
   </Target>
 
+  <!-- Keep symbols out of the tool payload. -->
+  <Target Name="ExcludeFuncToolSymbols"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(PackFuncAsTool)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+
   <!--
     Verifies that a single-file publish actually produced a single file (plus an
     optional .pdb). Guards against silent regressions when a new dependency or
