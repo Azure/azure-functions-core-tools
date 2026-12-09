@@ -3,9 +3,10 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Cloud" ],
   "identity": "Azure.Functions.Cli.Python.Project.Python",
-  "name": "Azure Functions Python project",
+  "groupIdentity": "Azure.Functions.Cli.Project",
+  "name": "Azure Functions project",
   "description": "A Python v2 programming model Functions project.",
-  "shortName": "func-python",
+  "shortName": [ "func-proj", "python" ],
   "tags": {
     "language": "Python",
     "stack": "python",

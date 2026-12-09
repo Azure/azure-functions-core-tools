@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Cosmos DB" ],
   "identity": "Azure.Functions.Cli.Node.CosmosDBTrigger.JavaScript",
-  "groupIdentity": "Azure.Functions.Cli.Node.CosmosDBTrigger",
-  "name": "Azure Functions Cosmos DB trigger (JavaScript)",
+  "groupIdentity": "Azure.Functions.Cli.CosmosDBTrigger",
+  "name": "Azure Functions Cosmos DB trigger",
   "description": "An Azure Cosmos DB trigger that runs when documents change in a container.",
   "shortName": "cosmosdbtrigger",
   "tags": {

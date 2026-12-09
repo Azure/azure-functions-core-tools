@@ -22,7 +22,8 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
     [Theory]
-    [InlineData("func-java", "project", "Azure.Functions.Cli.Java.Project")]
+    [InlineData("func-proj", "project", "Azure.Functions.Cli.Java.Project")]
+    [InlineData("java", "project", "Azure.Functions.Cli.Java.Project")]
     [InlineData("httptrigger", "item", "Azure.Functions.Cli.Java.HttpTrigger")]
     [InlineData("timertrigger", "item", "Azure.Functions.Cli.Java.TimerTrigger")]
     [InlineData("blobtrigger", "item", "Azure.Functions.Cli.Java.BlobTrigger")]
@@ -78,7 +79,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [InlineData(false, true, "com.example.orders", "com.example.orders")]
     public async Task Project_Options_GenerateUsableProject(bool noHttp, bool noBundle, string? packageName, string expectedPackage)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-java");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
         Dictionary<string, string?> parameters = [];
         if (noHttp)
         {
@@ -144,7 +145,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     public async Task Project_BundlesChannel_ValidatesAndSubstitutesBundleId(
         string channel, CreationResultStatus expectedStatus, string? expectedId)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-java");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
 
         ITemplateCreationResult result = await GenerateAsync(template, "app", new Dictionary<string, string?> { ["BundlesChannel"] = channel });
 
@@ -166,7 +167,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [InlineData("console", "console")]
     public async Task Project_Name_IsNormalizedForMavenAndFunctionsApp(string name, string expected)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-java");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
 
         ITemplateCreationResult result = await GenerateAsync(template, name);
 
@@ -179,7 +180,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [Fact]
     public async Task Project_LongName_IsLimitedToFunctionsAppNameLength()
     {
-        ITemplateInfo template = await GetTemplateAsync("func-java");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
         string name = new('a', 70);
 
         ITemplateCreationResult result = await GenerateAsync(template, name);
@@ -190,8 +191,8 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("func-java", "com.example.orders", "com.example.orders", "FunctionHelloWorldSample.java")]
-    [InlineData("func-java", "com.class.1orders", "com.pkg_class.pkg1orders", "FunctionHelloWorldSample.java")]
+    [InlineData("func-proj", "com.example.orders", "com.example.orders", "FunctionHelloWorldSample.java")]
+    [InlineData("func-proj", "com.class.1orders", "com.pkg_class.pkg1orders", "FunctionHelloWorldSample.java")]
     [InlineData("httptrigger", "com.class.1orders", "com.pkg_class.pkg1orders", "FunctionOrders.java")]
     [InlineData("timertrigger", "java.CON", "pkg_java.pkg_CON", "FunctionOrders.java")]
     [InlineData("httptrigger", "../outside", "_outside", "FunctionOrders.java")]
@@ -205,7 +206,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
         result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
         string output = result.OutputBaseDirectory!;
         File.ReadAllText(SourcePath(output, expectedPackage, fileName)).Should().Contain($"package {expectedPackage};");
-        if (shortName == "func-java")
+        if (shortName == "func-proj")
         {
             var pom = XDocument.Load(Path.Combine(output, "pom.xml"));
             pom.Root!.Element(_maven + "groupId")!.Value.Should().Be(expectedPackage);
@@ -389,7 +390,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [Fact]
     public async Task ProjectAndItems_CoexistWithoutOverwritingFunctions()
     {
-        ITemplateInfo project = await GetTemplateAsync("func-java");
+        ITemplateInfo project = await GetTemplateAsync("func-proj");
         ITemplateInfo http = await GetTemplateAsync("httptrigger");
         ITemplateInfo timer = await GetTemplateAsync("timertrigger");
         Dictionary<string, string?> parameters = new() { ["PackageName"] = "com.example.functions" };
@@ -427,7 +428,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
             "blobtrigger", "eventgridblobtrigger", "queuetrigger", "eventgridtrigger",
             "eventhubtrigger", "servicebusqueuetrigger", "servicebustopictrigger", "cosmosdbtrigger",
         ];
-        ITemplateInfo project = await GetTemplateAsync("func-java");
+        ITemplateInfo project = await GetTemplateAsync("func-proj");
         Dictionary<string, string?> parameters = new() { ["PackageName"] = "com.example.functions" };
         ITemplateCreationResult projectResult = await GenerateAsync(project, "App", parameters);
         projectResult.Status.Should().Be(CreationResultStatus.Success, projectResult.ErrorMessage);
@@ -451,7 +452,7 @@ public sealed class JavaTemplateTests : IAsyncLifetime
     [InlineData("Get-Orders", "GetOrders", "FunctionGetOrders.java")]
     public async Task Item_ExistingFunction_IsNotOverwritten(string? existingName, string conflictingName, string fileName)
     {
-        ITemplateInfo project = await GetTemplateAsync("func-java");
+        ITemplateInfo project = await GetTemplateAsync("func-proj");
         ITemplateInfo http = await GetTemplateAsync("httptrigger");
         Dictionary<string, string?> parameters = new() { ["PackageName"] = "com.example.functions" };
         ITemplateCreationResult projectResult = await GenerateAsync(project, "App", parameters);

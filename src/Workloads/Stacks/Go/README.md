@@ -15,7 +15,7 @@ func workload install go
 
 ## Templates
 
-The workload includes TemplateEngine templates for a Go project (`func-go`)
+The workload includes TemplateEngine templates for a Go project (`func-proj` or `go`)
 and these triggers: `blobtrigger`, `cosmosdbtrigger`, `eventgridblobtrigger`,
 `eventgridtrigger`, `eventhubtrigger`, `httptrigger`, `queuetrigger`,
 `servicebusqueuetrigger`, `servicebustopictrigger`, and `timertrigger`. The

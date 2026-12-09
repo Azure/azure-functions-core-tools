@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "HTTP" ],
   "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
-  "groupIdentity": "Azure.Functions.Cli.DotNet.HttpTrigger",
-  "name": "Azure Functions HTTP trigger (C#)",
+  "groupIdentity": "Azure.Functions.Cli.HttpTrigger",
+  "name": "Azure Functions HTTP trigger",
   "description": "An HTTP trigger using ASP.NET Core integration.",
   "shortName": "httptrigger",
   "tags": {
