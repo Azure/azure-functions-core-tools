@@ -278,4 +278,47 @@ public sealed class HostStructuredEventWriterTests
         attributes.GetProperty("http.status_code").GetInt32().Should().Be(200);
         attributes.GetProperty("duration_ms").GetDouble().Should().Be(42.25);
     }
+
+    // Mirrors the WebJobs SDK's internal LogFunctionResult, which logs failed results with a formatter that returns null.
+    [Theory]
+    [InlineData("Functions.Boom", "This function was programmatically called via the host APIs.")]
+    [InlineData("Functions.QBoom", "New queue message detected on 'triage-q'.")]
+    public void HostStructuredLoggerProvider_WritesFailedFunctionResultWithNullMessage(string functionName, string triggerReason)
+    {
+        using var stderr = new StringWriter(CultureInfo.InvariantCulture);
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+        {
+            builder.SetMinimumLevel(LogLevel.Trace);
+            builder.AddProvider(new HostStructuredLoggerProvider(TextWriter.Null, stderr));
+        });
+
+        ILogger logger = loggerFactory.CreateLogger("Host.Results");
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["FullName"] = functionName,
+            ["TriggerReason"] = triggerReason,
+            ["Succeeded"] = false,
+        };
+
+        Action log = () => logger.Log(LogLevel.Error, new EventId(0), result, new InvalidOperationException("boom"), static (_, _) => null!);
+
+        log.Should().NotThrow();
+        using var document = JsonDocument.Parse(stderr.ToString());
+        document.RootElement.GetProperty("category").GetString().Should().Be("Host.Results");
+        document.RootElement.GetProperty("level").GetString().Should().Be("error");
+        document.RootElement.GetProperty("message").GetString().Should().BeEmpty();
+        document.RootElement.GetProperty("exception").GetProperty("message").GetString().Should().Be("boom");
+        document.RootElement.GetProperty("state").GetProperty("FullName").GetString().Should().Be(functionName);
+    }
+
+    [Fact]
+    public void HostLogSemanticEnricher_AcceptsNullMessage()
+    {
+        var state = new Dictionary<string, object?>(StringComparer.Ordinal) { ["functionName"] = "Boom" };
+
+        IReadOnlyDictionary<string, object?> attributes = HostLogSemanticEnricher.BuildAttributes("Host.Results", new EventId(0), null, state, []);
+
+        attributes.Should().ContainKey("function.name").WhoseValue.Should().Be("Boom");
+        attributes.Should().NotContainKey("cli.event_kind");
+    }
 }
