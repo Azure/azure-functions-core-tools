@@ -22,8 +22,8 @@
 .PARAMETER Prerelease
     Include pre-release versions when resolving latest.
 
-.PARAMETER Staging
-    Download from the staging CDN instead of production.
+.PARAMETER Channel
+    Release channel to download from: stable or staging. Defaults to stable.
 
 .PARAMETER Force
     Overwrite an existing installation.
@@ -44,7 +44,8 @@ param(
     [string] $InstallPath = "",
     [string] $Version = "",
     [switch] $Prerelease,
-    [switch] $Staging,
+    [ValidateSet('stable', 'staging')]
+    [string] $Channel = 'stable',
     [switch] $Force,
     [switch] $SkipPath,
     [switch] $KeepArchive,
@@ -59,8 +60,11 @@ $Script:UserAgent = 'func-cli-install.ps1/1.0'
 $Script:ArchiveDownloadTimeoutSec = 600
 $Script:HeadRequestTimeoutSec = 60
 $Script:DefaultInstallDir = Join-Path $HOME '.azure-functions'
-$Script:DownloadBaseUrl = if ($Staging) { 'https://cdn-staging.functions.azure.com' } else { 'https://cdn.functions.azure.com' }
-$Script:VersionManifestUrl = "$Script:DownloadBaseUrl/public/cli/v5/version.json"
+$Script:DownloadBaseUrl = switch ($Channel) {
+    'staging' { 'https://cdn-staging.functions.azure.com/public' }
+    default { 'https://cdn.functions.azure.com/public' }
+}
+$Script:VersionManifestUrl = "$Script:DownloadBaseUrl/cli/v5/version.json"
 $Script:InstallationMetadataFile = 'func.installation.json'
 $Script:InstallationMetadataJson = '{"schemaVersion":1,"updatePolicy":"in-place"}'
 
@@ -164,7 +168,7 @@ PARAMETERS:
     -InstallPath <string>       Directory to install the CLI (default: `$HOME\.azure-functions)
     -Version <string>           Specific version to install (default: latest 5.x stable)
     -Prerelease                 Include pre-release versions when resolving latest
-    -Staging                    Download from the staging CDN instead of production
+    -Channel <string>           Release channel: stable or staging (default: stable)
     -Force                      Overwrite an existing installation
     -SkipPath                   Do not update PATH or shell profile
     -KeepArchive                Keep the downloaded archive after install
@@ -365,7 +369,7 @@ if ($Version) {
 
 $assetExt = if ($os -eq 'win') { 'zip' } else { 'tar.gz' }
 $assetName = "func-$rid.$assetExt"
-$downloadUrl = "$Script:DownloadBaseUrl/public/cli/v5/$Version/$assetName"
+$downloadUrl = "$Script:DownloadBaseUrl/cli/v5/$Version/$assetName"
 
 # Probe availability up front so an unavailable version fails with a clear message
 # instead of a raw download error. Skipped under -WhatIf (no network side effect).

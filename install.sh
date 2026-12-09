@@ -13,8 +13,8 @@ readonly USER_AGENT="func-cli-install.sh/1.0"
 readonly ARCHIVE_DOWNLOAD_TIMEOUT_SEC=600
 readonly HEAD_REQUEST_TIMEOUT_SEC=60
 readonly DEFAULT_INSTALL_DIR="$HOME/.azure-functions"
-readonly PROD_DOWNLOAD_BASE_URL="https://cdn.functions.azure.com"
-readonly STAGING_DOWNLOAD_BASE_URL="https://cdn-staging.functions.azure.com"
+readonly STABLE_DOWNLOAD_BASE_URL="https://cdn.functions.azure.com/public"
+readonly STAGING_DOWNLOAD_BASE_URL="https://cdn-staging.functions.azure.com/public"
 readonly INSTALLATION_METADATA_FILE="func.installation.json"
 readonly INSTALLATION_METADATA_JSON='{"schemaVersion":1,"updatePolicy":"in-place"}'
 readonly RED='\033[0;31m'
@@ -27,7 +27,7 @@ readonly RESET='\033[0m'
 INSTALL_DIR="${INSTALL_DIR:-}"
 VERSION="${VERSION:-}"
 PRERELEASE="${PRERELEASE:-false}"
-STAGING=false
+CHANNEL=stable
 FORCE="${FORCE:-false}"
 SKIP_PATH=false
 KEEP_ARCHIVE=false
@@ -101,7 +101,7 @@ OPTIONS:
     -i, --install-path PATH     Directory to install the CLI (default: $HOME/.azure-functions)
         --version VERSION       Specific version to install (default: latest 5.x stable)
         --prerelease            Include pre-release versions when resolving latest
-        --staging               Download from the staging CDN instead of production
+        --channel CHANNEL       Release channel: stable or staging (default: stable)
     -f, --force                 Overwrite an existing installation
         --skip-path             Do not update PATH or shell profile
     -k, --keep-archive          Keep the downloaded archive and temp directory after install
@@ -141,7 +141,9 @@ parse_args() {
                 [[ $# -lt 2 || -z "$2" ]] && { say_error "Option '$1' requires a value"; exit 1; }
                 VERSION="$2"; shift 2 ;;
             --prerelease) PRERELEASE=true; shift ;;
-            --staging)    STAGING=true; shift ;;
+            --channel)
+                [[ $# -lt 2 || -z "$2" ]] && { say_error "Option '$1' requires a value"; exit 1; }
+                CHANNEL="$2"; shift 2 ;;
             -f|--force)   FORCE=true; shift ;;
             --skip-path)  SKIP_PATH=true; shift ;;
             -k|--keep-archive) KEEP_ARCHIVE=true; shift ;;
@@ -166,12 +168,15 @@ fi
 
 INSTALL_DIR="${INSTALL_DIR:-$DEFAULT_INSTALL_DIR}"
 
-if [[ "$STAGING" == true ]]; then
-    readonly DOWNLOAD_BASE_URL="$STAGING_DOWNLOAD_BASE_URL"
-else
-    readonly DOWNLOAD_BASE_URL="$PROD_DOWNLOAD_BASE_URL"
-fi
-readonly VERSION_MANIFEST_URL="${DOWNLOAD_BASE_URL}/public/cli/v5/version.json"
+case "$CHANNEL" in
+    stable)  readonly DOWNLOAD_BASE_URL="$STABLE_DOWNLOAD_BASE_URL" ;;
+    staging) readonly DOWNLOAD_BASE_URL="$STAGING_DOWNLOAD_BASE_URL" ;;
+    *)
+        say_error "Invalid channel '${CHANNEL}'. Use one of: stable, staging."
+        exit 1
+        ;;
+esac
+readonly VERSION_MANIFEST_URL="${DOWNLOAD_BASE_URL}/cli/v5/version.json"
 
 # --- Platform detection ---
 
@@ -398,7 +403,7 @@ resolve_version() {
 resolve_version
 
 ASSET_NAME="func-${RID}.tar.gz"
-DOWNLOAD_URL="${DOWNLOAD_BASE_URL}/public/cli/v5/${VERSION}/${ASSET_NAME}"
+DOWNLOAD_URL="${DOWNLOAD_BASE_URL}/cli/v5/${VERSION}/${ASSET_NAME}"
 
 say_info "Installing func CLI ${VERSION} (${RID})..."
 
