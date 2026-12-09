@@ -172,7 +172,7 @@ internal class TemplateCatalog(
 
     // Hides the default source's provider-specific URL; explicit sources stay visible (redacted) for troubleshooting.
     private static string DescribeSource(string source)
-        => string.Equals(source, PackageSourceProvider.DefaultSourceUrl, StringComparison.OrdinalIgnoreCase)
+        => string.Equals(source, Constants.DefaultNuGetSource.Url, StringComparison.OrdinalIgnoreCase)
             ? "default template source"
             : $"template source '{RedactUrls(source)}'";
 
