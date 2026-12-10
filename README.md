@@ -178,6 +178,22 @@ export PATH="$PATH:$(pwd)/out/bin/Func/debug"
 func <command>
 ```
 
+### Package as a .NET tool
+
+From the repository root, build and install the tool from the local package output:
+
+```bash
+dotnet pack src/Func/Func.csproj -c Release -p:PackFuncAsTool=true
+dotnet tool install --global Azure.Functions.Cli --source ./out/pkg/release --prerelease
+func --version
+```
+
+Packing produces an `Azure.Functions.Cli` pointer package and one self-contained
+package per supported runtime. The .NET SDK selects the matching package when
+installing the tool. When publishing to a feed, publish the runtime packages
+before the pointer. Update a global tool installation with
+`dotnet tool update --global Azure.Functions.Cli` using the same feed.
+
 ### Set Up Language Workloads
 
 `func setup` installs the host and the selected language's stack and worker workloads,

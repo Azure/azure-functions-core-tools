@@ -17,6 +17,7 @@ compatibility, or acquire workloads automatically.
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 func templates list [filter] [--format <table|default|json>]
+func templates details <template> [--format <table|default|json>]
 func templates update [<package-id>] [--check-only|--dry-run]
 ```
 
@@ -205,6 +206,74 @@ and `type` appear when present in the template metadata. An empty result is
   }
 ]
 ```
+
+## Details
+
+`func templates details <template>` shows the template metadata and which
+package provides it.
+The reference matches a template identity first, case-insensitively, including
+hidden templates. Otherwise it matches the exact name or any short name of
+visible templates. When several templates match, each is shown and a hint
+suggests passing an identity. No match is a user error that points to
+`func templates list`. Details reads `func.host.json` only for templates that
+match the reference, so malformed host metadata on unrelated templates does not
+block lookup. Like list, details uses local discovery only and does not contact
+a template package feed.
+
+The default output is a definition list (name, identity, short names,
+description, author, language, stack, type, group identity, precedence, hidden
+state, and provider) followed by a table of the template's visible `func new`
+options with type, choices, defaults, and requirements. The table shows the
+conditions for required or enabled options without evaluating them and marks
+options that are always disabled. Defaults distinguish an omitted option from
+one passed without a value. The provider is a managed template package (package
+ID, version, and recorded feed), a workload (package ID and version), or unknown.
+
+`--format` accepts `table`, `default` (an alias for `table`), or `json`,
+case-insensitively. JSON output emits an array, one entry per match, and
+suppresses the CLI version advisory. Absent values are omitted:
+
+```json
+[
+  {
+    "name": "Azure Functions HTTP trigger",
+    "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
+    "shortNames": ["httptrigger"],
+    "language": "C#",
+    "stack": "dotnet",
+    "type": "item",
+    "precedence": 0,
+    "hidden": false,
+    "package": {
+      "kind": "workload",
+      "id": "Azure.Functions.Cli.Workloads.DotNet",
+      "version": "1.0.0",
+      "location": "<template root>"
+    },
+    "options": [
+      {
+        "option": "--auth-level",
+        "shortOption": "-a",
+        "parameter": "AuthorizationLevel",
+        "type": "choice",
+        "defaultValue": "Function",
+        "required": false,
+        "choices": ["Anonymous", "Function", "Admin"]
+      }
+    ]
+  }
+]
+```
+
+`package.kind` is `templatePackage`, `workload`, or `unknown`; `feed` appears
+for managed template packages.
+
+Each option's `required` flag indicates that it is mandatory whenever it is
+enabled. When present, `requiredCondition` and `enabledCondition` contain the
+template's expressions, and `disabled: true` identifies an option that is never
+enabled. `defaultValue` applies when the option is omitted;
+`defaultIfOptionWithoutValue` applies when it is passed without a value.
+Literal string defaults, including empty strings and whitespace, are preserved.
 
 ## Update
 

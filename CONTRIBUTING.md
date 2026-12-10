@@ -48,6 +48,21 @@ dotnet build
 
 The output will be in `out/bin/Func/debug/`.
 
+The default NuGet v3 feed for workload and template packages is
+`https://api.nuget.org/v3/index.json` (named `nuget.org`). To bake a different
+feed and optionally set its source name in a special build:
+
+```powershell
+dotnet publish .\src\Func\Func.csproj -c Release -r win-x64 -p:DefaultNugetSource=https://packages.example.com/v3/index.json -p:DefaultNugetSourceName=internal-feed
+```
+
+The values are embedded in the CLI assembly as an attribute and exposed through
+`Constants.DefaultNuGetSource`. `DefaultNugetSourceName` can be empty; the CLI
+passes it through as the NuGet source's display name.
+Runtime `--source` options and the `FUNC_CLI_WORKLOADS_SOURCE` /
+`FUNC_CLI_TEMPLATES_SOURCE` environment variables still take precedence.
+This property does not change the feeds used to restore or build the repository.
+
 ### Running the CLI
 
 **Running and debugging:**
