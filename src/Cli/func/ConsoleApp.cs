@@ -27,7 +27,6 @@ namespace Azure.Functions.Cli
 
         // Global options that should be filtered out during action parsing
         private static readonly HashSet<string> _globalFlags = new(StringComparer.OrdinalIgnoreCase) { "--version", "--verbose" };
-        private static readonly HashSet<string> _globalOptionsWithValues = new(StringComparer.OrdinalIgnoreCase) { "--script-root", "--prefix" };
 
         internal ConsoleApp(string[] args, Assembly assembly, IContainer container)
         {
@@ -421,22 +420,15 @@ namespace Azure.Functions.Cli
         /// <summary>
         /// Filters out global options and their values from the argument list.
         /// Global flags: --version, --verbose
-        /// Global options with values: --script-root, --prefix.
+        /// Global options with values (--script-root, --prefix and their equals forms)
+        /// are stripped by Azure.Functions.Cli.Common.GlobalOptions.FilterOut.
         /// </summary>
         private static IEnumerable<string> FilterOutGlobalOptions(string[] args)
         {
-            for (int i = 0; i < args.Length; i++)
+            foreach (var arg in GlobalOptions.FilterOut(args))
             {
-                var arg = args[i];
-
                 if (_globalFlags.Contains(arg))
                 {
-                    continue;
-                }
-
-                if (_globalOptionsWithValues.Contains(arg))
-                           {
-                    i++; // Skip the next argument (the value)
                     continue;
                 }
 
@@ -447,33 +439,26 @@ namespace Azure.Functions.Cli
         /// <summary>
         /// This method will update Environment.CurrentDirectory
         /// if there is a --script-root or a --prefix provided on the commandline.
+        /// Both the space form (<c>--script-root &lt;PATH&gt;</c>) and the equals
+        /// form (<c>--script-root=&lt;PATH&gt;</c>) are recognised. A trailing
+        /// token without a value raises a <see cref="CliException"/> so the
+        /// user is told the option is incomplete instead of silently doing
+        /// nothing (issue #6101).
         /// </summary>
         private void UpdateCurrentDirectory(string[] args)
         {
-            for (var i = 0; i < args.Length; i++)
+            if (!GlobalOptions.TryGetValue(args, out _, out var name, out var value))
             {
-                if (_globalOptionsWithValues.Contains(args[i]) && i + 1 < args.Length)
-                {
-                    _telemetryEvent.PrefixOrScriptRoot = true;
-
-                // Path.Combine takes care of checking if the path is full path or not.
-                // For example, Path.Combine(@"C:\temp", @"dir\dir")    => "C:\temp\dir\dir"
-                //              Path.Combine(@"C:\temp", @"C:\Windows") => "C:\Windows"
-                //              Path.Combine("/usr/bin", "dir/dir")     => "/usr/bin/dir/dir"
-                //              Path.Combine("/usr/bin", "/opt/dir")    => "/opt/dir"
-                    var path = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, args[i + 1]));
-                    if (FileSystemHelpers.DirectoryExists(path))
-                    {
-                        Environment.CurrentDirectory = path;
-                    }
-                    else
-                    {
-                        throw new CliException($"\"{path}\" doesn't exist.");
-                    }
-
-                    return;
-                }
+                return;
             }
+
+            if (value == null)
+            {
+                throw new CliException($"{name} requires a <PATH> value.");
+            }
+
+            _telemetryEvent.PrefixOrScriptRoot = true;
+            GlobalOptions.ApplyScriptRoot(value);
         }
 
         /// <summary>
