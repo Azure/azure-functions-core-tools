@@ -26,15 +26,13 @@ namespace Azure.Functions.Cli.Commands;
 /// <remarks>
 /// Options this command does not own belong to the selected template and are bound once it is selected.
 /// </remarks>
-internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
+internal sealed partial class NewCommand : TemplateCommand, IBuiltInCommand
 {
     private const string ListUnavailableMessage =
         "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new "
             + "templating engine.";
 
     private const string ReservedFunctionName = "host";
-
-    private static readonly Regex _functionNamePattern = new(@"^[A-Za-z][A-Za-z0-9_-]{0,127}\z", RegexOptions.CultureInvariant);
 
     // As with func init's template name, a '-'-prefixed token, which may be a template option, is never the template.
     // The argument accepts the whole run of argument tokens and passes the rest on in their original order.
@@ -464,9 +462,9 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         name = name?.Trim();
         if (!string.IsNullOrEmpty(name))
         {
-            if (!IsValidFunctionName(name))
+            if (GetInvalidNameMessage(name) is string error)
             {
-                WriteError(DescribeInvalidName(name));
+                WriteError(error);
                 return null;
             }
 
@@ -487,9 +485,9 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             {
                 _interaction.WriteWarning("The function name cannot be blank.");
             }
-            else if (!IsValidFunctionName(name))
+            else if (GetInvalidNameMessage(name) is string warning)
             {
-                _interaction.WriteWarning(DescribeInvalidName(name));
+                _interaction.WriteWarning(warning);
             }
             else
             {
@@ -499,12 +497,19 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     }
 
     // Mirrors the Functions host's function name rule, so the name can't be a path and the host will load it.
-    private static bool IsValidFunctionName(string name)
-        => _functionNamePattern.IsMatch(name) && !string.Equals(name, ReservedFunctionName, StringComparison.OrdinalIgnoreCase);
+    // Returns null when the name is valid.
+    private static string? GetInvalidNameMessage(string name)
+    {
+        if (!FunctionNamePattern().IsMatch(name))
+        {
+            return $"'{name}' is not a valid function name. Use 1-128 letters, digits, '_' or '-', starting with a letter.";
+        }
 
-    private static string DescribeInvalidName(string name)
-        => $"'{name}' is not a valid function name. Use 1-128 letters, digits, '_' or '-', starting with a letter. "
-            + $"'{ReservedFunctionName}' is reserved.";
+        return string.Equals(name, ReservedFunctionName, StringComparison.OrdinalIgnoreCase) ? $"'{ReservedFunctionName}' is reserved for the Functions host. Choose another name." : null;
+    }
+
+    [GeneratedRegex(@"^[A-Za-z][A-Za-z0-9_-]{0,127}\z", RegexOptions.CultureInvariant)]
+    private static partial Regex FunctionNamePattern();
 
     private int RejectUnrecognizedTokens(IReadOnlyList<string> tokens, FuncTemplateInfo? template = null)
     {

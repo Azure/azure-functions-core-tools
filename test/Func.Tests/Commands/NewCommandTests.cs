@@ -546,8 +546,6 @@ public sealed class NewCommandTests : IDisposable
     [InlineData("1Orders")]
     [InlineData("_Orders")]
     [InlineData("Order s")]
-    [InlineData("host")]
-    [InlineData("HOST")]
     public async Task InvalidName_FailsWithoutWritingFiles(string name)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
@@ -557,9 +555,23 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", name);
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().Equal(
-            $"ERROR: '{name}' is not a valid function name. Use 1-128 letters, digits, '_' or '-', starting with a letter. "
-                + "'host' is reserved.");
+        _interaction.Lines.Should().Equal($"ERROR: '{name}' is not a valid function name. Use 1-128 letters, digits, '_' or '-', starting with a letter.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("host")]
+    [InlineData("HOST")]
+    public async Task ReservedName_FailsWithoutWritingFiles(string name)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", name);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal("ERROR: 'host' is reserved for the Functions host. Choose another name.");
         AssertOnlyProjectConfig();
     }
 
@@ -605,8 +617,7 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(0, interaction.AllOutput);
         interaction.Lines.Should().Equal(
             "INPUT: Function name (default: HttpFunction)",
-            "WARNING: '../escape' is not a valid function name. Use 1-128 letters, digits, '_' or '-', starting with a letter. "
-                + "'host' is reserved.",
+            "WARNING: '../escape' is not a valid function name. Use 1-128 letters, digits, '_' or '-', starting with a letter.",
             "INPUT: Function name (default: HttpFunction)",
             $"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.",
             "  ./Orders.cs");
