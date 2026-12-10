@@ -771,6 +771,36 @@ public class WorkloadInstallCommandTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Install_OlderRequestResolvesToDifferentInstalledPackage_RequiresUninstall(bool logicalTarget)
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadEntry { PackageId = "Test.Workload", PackageVersion = "2.0.0", Aliases = ["test"] },
+            new WorkloadEntry
+            {
+                PackageId = logicalTarget ? "Other.Workload.win-x64" : "Other.Workload",
+                PackageVersion = "3.0.0",
+                IsImplicitlyInstalled = logicalTarget,
+                LogicalPackage = logicalTarget ? new LogicalPackage { PackageId = "Other.Workload", PackageVersion = "3.0.0" } : null,
+            },
+        ]);
+        StubCatalogAlias("other.workload", "1.0.0");
+        StubCatalogResult(packageId: "Other.Workload");
+
+        GracefulException error = (await FluentActions.Awaiting(
+                () => InvokeAsync(NewInstall(), "test", "--version", "1.0.0"))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Contain("func workload uninstall Other.Workload --version 3.0.0 --exact")
+            .And.NotContain("func workload uninstall Test.Workload");
+        await _installer.DidNotReceiveWithAnyArgs().InstallFromCatalogAsync(
+            default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Install_OlderVersionWithForce_WarnsHowToRemoveAllBlockingOwners(bool logicalInstall)

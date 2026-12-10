@@ -639,9 +639,10 @@ install` / `uninstall`.
    and `--force|-f` was not passed, resolve an explicitly requested older
    version against the selected catalog source before recommending
    uninstall. Report a missing version without uninstall guidance. If the
-   version resolves to the same workload, reject the install with
-   version-specific uninstall guidance. If it resolves to a different
-   package, continue installing that package. For other requests, prompt:
+   resolved package has a newer installed version, reject the install
+   with version-specific uninstall guidance for that package. If the
+   alias resolves to a different package without a newer installed
+   version, continue installing that package. For other requests, prompt:
    `'<packageId>' is already installed at <listed versions>. Install
    <new version> side-by-side? [y/N]:` Default: no.
    - **No** (or non-interactive context, e.g. no TTY) → exit non-zero
