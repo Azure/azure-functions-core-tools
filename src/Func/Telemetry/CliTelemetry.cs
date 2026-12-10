@@ -17,10 +17,10 @@ namespace Azure.Functions.Cli.Telemetry;
 /// spans and metrics share.
 /// </summary>
 /// <remarks>
-/// No OpenTelemetry SDK is wired up here. <c>Program.cs</c> conditionally
-/// attaches the Azure Monitor exporter at startup; when it doesn't, no
-/// listener is subscribed and the .NET diagnostic APIs are effectively
-/// no-ops — so call sites stay free of opt-out branches.
+/// No OpenTelemetry SDK is wired up here. <c>Program.cs</c> builds the Azure
+/// Monitor pipeline only when telemetry is enabled; otherwise no listener is
+/// subscribed and the .NET diagnostic APIs are effectively no-ops, so call
+/// sites stay free of opt-out branches.
 /// </remarks>
 internal static class CliTelemetry
 {
@@ -70,37 +70,12 @@ internal static class CliTelemetry
             .AddAttributes(GetResourceAttributes());
     }
 
-    /// <summary>
-    /// Applies the standard CLI service / OS / runtime attributes to an
-    /// existing <see cref="ResourceBuilder"/>. Used by the OTel hosting
-    /// integration via <c>ConfigureResource</c>.
-    /// </summary>
-    public static ResourceBuilder ConfigureResource(ResourceBuilder builder)
-    {
-        return builder
-            .AddService(serviceName: SourceName, serviceVersion: CliVersion)
-            .AddAttributes(GetResourceAttributes());
-    }
-
     private static readonly HashSet<string> _optOutFalseSentinels =
         [with(StringComparer.OrdinalIgnoreCase), "no", "n", "0", "false", "off"];
 
     /// <summary>
-    /// Returns the Azure Monitor connection string when telemetry is
-    /// configured (build has a real instrumentation key) and the user has
-    /// not opted out.
-    /// </summary>
-    public static bool TryGetConnectionString([NotNullWhen(true)] out string? connectionString)
-    {
-        return TryGetConnectionString(
-            Constants.TelemetryInstrumentationKey,
-            Environment.GetEnvironmentVariable(Constants.TelemetryOptOutEnvVar),
-            Environment.GetEnvironmentVariable(Constants.LegacyTelemetryOptOutEnvVar),
-            out connectionString);
-    }
-
-    /// <summary>
-    /// Evaluates the configured key and both opt-out values without reading process state.
+    /// Returns the Azure Monitor connection string when telemetry is configured (build has a real
+    /// instrumentation key) and neither opt-out value is set, without reading process state.
     /// </summary>
     internal static bool TryGetConnectionString(
         string? key, string? optOutValue, string? legacyOptOutValue, [NotNullWhen(true)] out string? connectionString)
