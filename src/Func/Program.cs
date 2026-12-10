@@ -18,6 +18,11 @@ using Azure.Functions.Cli.Telemetry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+if (TelemetryUploader.IsUploadInvocation(args))
+{
+    return await TelemetryUploader.RunAsync();
+}
+
 // Force UTF-8 stdout so glyphs like →, ●, ✗, ◉ render correctly on Windows
 // consoles (which default to OEM/ANSI code pages that map them to '?').
 // Safe on non-Windows platforms: the runtime is already UTF-8 there, this is
@@ -54,7 +59,6 @@ bool newJson = false;
 bool newJsonResultWritten = false;
 string? newJsonError = null;
 
-var stopwatch = Stopwatch.StartNew();
 int exitCode = 0;
 
 // Best-effort fallback for the metric tag when we fail before the parse
@@ -63,9 +67,12 @@ int exitCode = 0;
 // non-null value.
 string commandName = "unknown";
 
+// The providers live outside the host so the activity and metric are recorded before they shut down.
+var telemetrySettings = TelemetryExportSettings.Resolve();
 FuncAliasNudge? aliasNudge = null;
-using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
+using (var commandTelemetry = CommandTelemetry.Create(telemetrySettings))
 {
+    Activity? activity = commandTelemetry.Activity;
     FuncRootCommand? rootCommand = null;
     ParseResult? commandParseResult = null;
     try
@@ -80,9 +87,9 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
 
         rootCommand = Parser.CreateCommand(host.Services);
         string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
-
         commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
+
         newJson = commandParseResult.CommandResult.Command is NewCommand newCommand
             && FuncCliCommand.UsesJsonFormat(commandParseResult, newCommand.FormatOption);
         if (newJson)
@@ -169,10 +176,11 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
             newJsonError ??= executedNew.FailureMessage;
         }
 
-        stopwatch.Stop();
-        CliTelemetry.Metric.RecordCommand(commandName, exitCode, stopwatch.ElapsedMilliseconds);
+        commandTelemetry.Complete(commandName, exitCode);
     }
-} // activity disposed (and stopped) here, before host shutdown flushes
+} // The activity and metric are recorded before the pipeline persists pending telemetry.
+
+TelemetryUploader.LaunchBackground(telemetrySettings, commandName);
 
 // Keep failure diagnostics on stderr and a single machine-readable outcome on stdout.
 if (newJson && exitCode != 0 && !newJsonResultWritten)
@@ -193,9 +201,6 @@ if (allowAdvisories && exitCode != 130)
     aliasNudge?.TryPrint(exitCode, commandName);
 }
 
-// Container disposal (triggered by `using var host` going out of scope)
-// disposes the OTel providers, which flushes pending telemetry. No explicit
-// flush needed here.
 return exitCode;
 
 /// <summary>

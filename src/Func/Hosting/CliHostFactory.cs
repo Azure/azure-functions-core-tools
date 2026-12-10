@@ -17,7 +17,6 @@ using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Update;
 using Azure.Functions.Cli.Workers;
-using Azure.Monitor.OpenTelemetry.Exporter;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -58,8 +57,7 @@ internal static class CliHostFactory
         ArgumentNullException.ThrowIfNull(interaction);
 
         // Empty builder: skip the default config and logging providers a CLI
-        // doesn't need. The host owns shared lifetimes (currently just the
-        // OpenTelemetry pipeline) so flush + shutdown happen via host disposal.
+        // doesn't need.
         HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(null);
         builder.Services.AddSingleton(interaction);
         builder.Services.AddSingleton<IPlatform, Platform>();
@@ -81,22 +79,9 @@ internal static class CliHostFactory
         builder.Services.AddSingleton<ICliConfigurationProvider>(configurationProvider);
 
         // Bridge the cli.workload.boot activity to the boot-duration histogram
-        // so callers only need to start the activity. Idempotent.
+        // so callers only need to start the activity. Idempotent. The OTel
+        // providers themselves are owned by Program so they outlive the host.
         WorkloadBootMetricListener.EnsureRegistered();
-
-        // Only wire OpenTelemetry when a connection string is available and the
-        // user hasn't opted out; otherwise ActivitySource / Meter calls no-op.
-        if (CliTelemetry.TryGetConnectionString(out string? connectionString))
-        {
-            builder.Services.AddOpenTelemetry()
-                .ConfigureResource(r => CliTelemetry.ConfigureResource(r))
-                .WithTracing(t => t
-                    .AddSource(CliTelemetry.SourceName)
-                    .AddAzureMonitorTraceExporter(o => o.ConnectionString = connectionString))
-                .WithMetrics(m => m
-                    .AddMeter(CliTelemetry.SourceName)
-                    .AddAzureMonitorMetricExporter(o => o.ConnectionString = connectionString));
-        }
 
         builder.Services.AddSingleton<IProcessEnvironment, ProcessEnvironment>();
         builder.Services.AddSingleton<IFileSystem, PhysicalFileSystem>();
