@@ -167,6 +167,11 @@ A project or item template declares the native `func-stack` constraint in `.temp
 The entry key (`stack` above) is arbitrary. `name` is the CLI stack ID, matched ignoring case, not its worker runtime.
 `attributes` is optional. Only required attributes are compared; additional project attributes are allowed.
 
+When a template has no `func-stack` constraint, the CLI synthesizes a stack-only constraint from its nonblank
+`stack` tag, with no version or attribute requirements. Authored `func-stack` constraints are preserved, including
+invalid declarations; templates without a stack tag receive no synthesized constraint. Synthesis uses the existing
+project-stack comparison, not a separate installed-workload query.
+
 The Template Engine loads and evaluates the declarations; the CLI adds no separate shape check. A constraint whose
 `type` names no registered constraint is `NotEvaluated`. Within a `func-stack` entry, missing or non-object `args`,
 unknown arguments such as `version`, non-object `attributes`, non-string attribute values, and invalid or
