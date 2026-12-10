@@ -462,71 +462,43 @@ public sealed class WorkloadCatalogTests
     }
 
     [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_StableChannel_ExcludesPrerelease()
-    {
-        WorkloadCatalog catalog = NewCatalog(
-            (_defaultSource, BuildClient(_defaultSource, versions: [V("1.0.0"), V("2.0.0-preview.1"), V("1.5.0")])));
-
-        ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: null, cancellationToken: TestContext.Current.CancellationToken);
-
-        resolved.Should().NotBeNull();
-        resolved!.Version.Should().Be(V("1.5.0"));
-    }
-
-    [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_PreviewChannel_PicksHighestPreview()
+    public async Task ResolveLatestVersionOnChannelAsync_PicksHighestVersionAcceptedByPredicate()
     {
         WorkloadCatalog catalog = NewCatalog(
             (_defaultSource, BuildClient(_defaultSource, versions:
                 [V("1.0.0"), V("2.0.0-preview.1"), V("2.0.0-preview.3"), V("2.0.0-experimental.1")])));
 
         ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: "preview", cancellationToken: TestContext.Current.CancellationToken);
+            "alpha", v => v.Release.StartsWith("preview", StringComparison.Ordinal), cancellationToken: TestContext.Current.CancellationToken);
 
         resolved.Should().NotBeNull();
         resolved!.Version.Should().Be(V("2.0.0-preview.3"));
     }
 
     [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_ExperimentalChannel_PicksExperimental()
-    {
-        WorkloadCatalog catalog = NewCatalog(
-            (_defaultSource, BuildClient(_defaultSource, versions:
-                [V("1.0.0"), V("2.0.0-preview.1"), V("2.5.0-experimental.2")])));
-
-        ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: "experimental", cancellationToken: TestContext.Current.CancellationToken);
-
-        resolved.Should().NotBeNull();
-        resolved!.Version.Should().Be(V("2.5.0-experimental.2"));
-    }
-
-    [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_PreviewChannel_NoPreviewPublished_ReturnsNull()
+    public async Task ResolveLatestVersionOnChannelAsync_NoVersionAccepted_ReturnsNull()
     {
         WorkloadCatalog catalog = NewCatalog(
             (_defaultSource, BuildClient(_defaultSource, versions: [V("1.0.0"), V("2.0.0")])));
 
         ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: "preview", cancellationToken: TestContext.Current.CancellationToken);
+            "alpha", v => v.IsPrerelease, cancellationToken: TestContext.Current.CancellationToken);
 
         resolved.Should().BeNull();
     }
 
     [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_PreviewChannel_RespectsRange()
+    public async Task ResolveLatestVersionOnChannelAsync_PrereleaseCandidate_RespectsRange()
     {
         WorkloadCatalog catalog = NewCatalog(
-            (_defaultSource, BuildClient(_defaultSource, versions: [V("4.10.0-preview.1"), V("4.20.0-preview.1")])));
+            (_defaultSource, BuildClient(_defaultSource, versions: [V("4.10.0-ci.1"), V("4.20.0-ci.1")])));
         var range = VersionRange.Parse("[4.0.0, 4.15.0)");
 
         ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: "preview", versionRange: range,
-            cancellationToken: TestContext.Current.CancellationToken);
+            "alpha", _ => true, versionRange: range, cancellationToken: TestContext.Current.CancellationToken);
 
         resolved.Should().NotBeNull();
-        resolved!.Version.Should().Be(V("4.10.0-preview.1"));
+        resolved!.Version.Should().Be(V("4.10.0-ci.1"));
     }
 
     [Fact]
