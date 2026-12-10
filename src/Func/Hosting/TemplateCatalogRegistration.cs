@@ -31,7 +31,7 @@ internal static class TemplateCatalogRegistration
                 AllowAutoRedirect = false,
                 AutomaticDecompression = DecompressionMethods.All,
             });
-        services.AddSingleton<ITemplateSearchCache, TemplateSearchCache>();
+        services.AddSingleton<ITemplateSearchCache, FileTemplateSearchCache>();
         services.AddSingleton<TemplateSearch>();
         services.AddSingleton<TemplatePackageVerifier>();
         services.AddTemplateComponent<IInstallerFactory, TemplateNuGetInstallerFactory>();

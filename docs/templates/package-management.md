@@ -80,8 +80,10 @@ index for up to one hour without making a network request. After that, a
 conditional request revalidates the entry; `304 Not Modified` reuses the body
 and starts another freshness window without rewriting the index file.
 Responses without validators are also cached for an hour, then downloaded
-again. Server `no-cache` and shorter `max-age` directives reduce the freshness
-window; `no-store` responses are not retained. Cached
+again. Conditional-request savings depend on the index host honoring ETag or
+Last-Modified validators; without them, searches download the index again after
+the freshness window. Server `no-cache` and shorter `max-age` directives reduce
+the freshness window; `no-store` responses are not retained. Cached
 content is hash-checked and parsed before use. If a `304` points to invalid
 cached content, the CLI discards it and retries without validators. Cache
 read/write failures do not fail a successful network search. A fresh `200`

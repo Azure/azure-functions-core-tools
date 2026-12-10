@@ -253,6 +253,27 @@ public sealed class TemplateSearchTests
     }
 
     [Fact]
+    public async Task ReadAsync_RejectsInvalidEscapedSurrogateAsInvalidData()
+    {
+        const string json = """
+            {
+              "TemplatePackages": [
+                {
+                  "Name": "Example.Templates",
+                  "Templates": [
+                    { "Identity": "Example.Timer", "Name": "Timer \uD800", "ShortNameList": ["timer"] }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        Func<Task> act = () => ReadIndexAsync(json);
+
+        await act.Should().ThrowAsync<InvalidDataException>().WithMessage("*string that cannot be decoded*");
+    }
+
+    [Fact]
     public async Task SearchAsync_DownloadsConfiguredIndexAndFiltersTemplates()
     {
         var lastModified = DateTimeOffset.Parse("2026-12-01T10:00:00Z");
@@ -355,7 +376,7 @@ public sealed class TemplateSearchTests
         clock.GetUtcNow().Returns(start);
         var paths = new CliConfigurationPathsOptions(home.Path);
         var fileSystem = new PhysicalFileSystem();
-        var cache = new TemplateSearchCache(fileSystem, paths, clock, NullLogger<TemplateSearchCache>.Instance);
+        var cache = new FileTemplateSearchCache(fileSystem, paths, clock, NullLogger<FileTemplateSearchCache>.Instance);
         int requests = 0;
         var handler = new StubHttpMessageHandler((request, _) =>
         {
@@ -365,7 +386,7 @@ public sealed class TemplateSearchTests
         await CreateSearch(IndexUrl, handler, cache: cache).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         clock.GetUtcNow().Returns(start.AddMinutes(59));
-        var reader = new TemplateSearchCache(fileSystem, paths, clock, NullLogger<TemplateSearchCache>.Instance);
+        var reader = new FileTemplateSearchCache(fileSystem, paths, clock, NullLogger<FileTemplateSearchCache>.Instance);
         var results = await CreateSearch(IndexUrl, handler, cache: reader).SearchAsync("http", TestContext.Current.CancellationToken);
         results.Should().ContainSingle().Which.Name.Should().Be("HTTP trigger");
         requests.Should().Be(1);
@@ -452,7 +473,7 @@ public sealed class TemplateSearchTests
         {
             requests[1].Headers.IfNoneMatch.Should().BeEmpty();
             requests[1].Headers.IfModifiedSince.Should().BeNull();
-            cache.Entry!.ResourceKey.Should().Be(TemplateSearchCache.GetUriKey(target));
+            cache.Entry!.ResourceKey.Should().Be(FileTemplateSearchCache.GetUriKey(target));
         }
         else
         {
@@ -588,6 +609,18 @@ public sealed class TemplateSearchTests
     }
 
     [Fact]
+    public async Task SearchAsync_UnparseableCredentialUrlIsRedacted()
+    {
+        var handler = new StubHttpMessageHandler((_, _) =>
+            throw new HttpRequestException("Could not reach http://user:pass@127.0.0.1:bad/path."));
+
+        Func<Task> act = () => CreateSearch(IndexUrl, handler).SearchAsync("timer", TestContext.Current.CancellationToken);
+
+        string details = (await act.Should().ThrowAsync<TemplateSearchException>()).Which.ToString();
+        details.Should().Contain("[unparseable URL]").And.NotContain("user").And.NotContain("pass");
+    }
+
+    [Fact]
     public async Task SearchAsync_TimeoutIsWrapped()
     {
         var handler = new StubHttpMessageHandler((_, _) =>
@@ -669,7 +702,7 @@ public sealed class TemplateSearchTests
     }
 
     private static TemplateSearchCacheEntry CacheEntry(string content = Index, Uri? resource = null, DateTimeOffset? lastModified = null) =>
-        new(TemplateSearchCache.GetUriKey(resource ?? new Uri(IndexUrl)), "\"v1\"", lastModified, Encoding.UTF8.GetBytes(content));
+        new(FileTemplateSearchCache.GetUriKey(resource ?? new Uri(IndexUrl)), "\"v1\"", lastModified, Encoding.UTF8.GetBytes(content));
 
     private static TemplateSearch CreateSearch(
         string? indexUrl, HttpMessageHandler handler, TimeSpan? timeout = null, ITemplateSearchCache? cache = null)

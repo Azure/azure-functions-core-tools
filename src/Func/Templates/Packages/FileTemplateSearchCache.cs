@@ -30,18 +30,18 @@ internal sealed record TemplateSearchCacheEntry(string ResourceKey, string? ETag
 /// <summary>
 /// Stores validated index responses under a URL-derived key and reuses them for conditional requests.
 /// </summary>
-internal sealed class TemplateSearchCache(
+internal sealed class FileTemplateSearchCache(
     IFileSystem fileSystem,
     CliConfigurationPathsOptions configurationPaths,
     TimeProvider timeProvider,
-    ILogger<TemplateSearchCache> logger) : ITemplateSearchCache
+    ILogger<FileTemplateSearchCache> logger) : ITemplateSearchCache
 {
     private const string CacheDirectoryName = "template-search";
 
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly CliConfigurationPathsOptions _configurationPaths = configurationPaths ?? throw new ArgumentNullException(nameof(configurationPaths));
     private readonly TimeProvider _timeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
-    private readonly ILogger<TemplateSearchCache> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+    private readonly ILogger<FileTemplateSearchCache> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
     public async Task<TemplateSearchCacheEntry?> ReadAsync(Uri indexUri, CancellationToken cancellationToken)
     {

@@ -180,8 +180,26 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         var result = await RunCliAsync(home, ["templates", "search", "timer", "--format=json"], environment);
 
         result.ExitCode.Should().Be(1);
-        (result.StandardOutput + result.StandardError).Should().Contain("HTTP 404")
+        result.StandardError.Should().Contain("HTTP 404")
             .And.NotContain("A newer version").And.NotContain(cachedVersion);
+        using var document = JsonDocument.Parse(result.StandardOutput);
+        document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+        document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(1);
+        document.RootElement.GetProperty("error").GetString().Should().Contain("HTTP 404");
+    }
+
+    [Fact]
+    public async Task Search_JsonMissingNameWritesParseErrorAsJson()
+    {
+        var result = await RunCliAsync(Path.Combine(_root, "search-missing-name-home"), ["templates", "search", "--format", "json"]);
+
+        result.ExitCode.Should().Be(1);
+        using var document = JsonDocument.Parse(result.StandardOutput);
+        document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+        document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(1);
+        document.RootElement.GetProperty("error").GetString().Should().Contain("missing");
+        result.StandardOutput.Should().NotContain("Usage:");
+        result.StandardError.Should().NotContain("Usage:");
     }
 
     [Fact]

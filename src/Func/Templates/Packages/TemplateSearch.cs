@@ -169,7 +169,7 @@ internal class TemplateSearch(
                 request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
             }
 
-            string resourceKey = TemplateSearchCache.GetUriKey(target);
+            string resourceKey = FileTemplateSearchCache.GetUriKey(target);
             if (cached?.ResourceKey == resourceKey)
             {
                 if (cached.ETag is { } etag)

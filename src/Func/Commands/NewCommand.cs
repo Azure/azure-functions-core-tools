@@ -77,6 +77,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
     internal string? FailureMessage { get; private set; }
 
+    internal override bool WritesJsonOutput(ParseResult parseResult) => UsesJsonFormat(parseResult, FormatOption);
+
     public NewCommand(
         IInteractionService interaction,
         IFunctionsProjectResolver projectResolver,

@@ -19,10 +19,10 @@ public sealed class TemplateSearchCacheTests
         Uri indexUri = new("https://cdn.test/index.json?sig=secret");
         var resource = new Uri("https://cdn.test/redirected.json?sig=redirect-secret");
         var expected = new TemplateSearchCacheEntry(
-            TemplateSearchCache.GetUriKey(resource), "\"v1\"", DateTimeOffset.Parse("2026-12-01T10:00:00Z"), """{"TemplatePackages":[]}"""u8.ToArray());
+            FileTemplateSearchCache.GetUriKey(resource), "\"v1\"", DateTimeOffset.Parse("2026-12-01T10:00:00Z"), """{"TemplatePackages":[]}"""u8.ToArray());
         var fileSystem = new PhysicalFileSystem();
-        var writer = new TemplateSearchCache(fileSystem, paths, TimeProvider.System, NullLogger<TemplateSearchCache>.Instance);
-        var reader = new TemplateSearchCache(fileSystem, paths, TimeProvider.System, NullLogger<TemplateSearchCache>.Instance);
+        var writer = new FileTemplateSearchCache(fileSystem, paths, TimeProvider.System, NullLogger<FileTemplateSearchCache>.Instance);
+        var reader = new FileTemplateSearchCache(fileSystem, paths, TimeProvider.System, NullLogger<FileTemplateSearchCache>.Instance);
 
         await writer.WriteAsync(indexUri, expected, TestContext.Current.CancellationToken);
 
@@ -48,7 +48,7 @@ public sealed class TemplateSearchCacheTests
         var paths = new CliConfigurationPathsOptions(home.Path);
         var fileSystem = new PhysicalFileSystem();
         Uri indexUri = new("https://cdn.test/index.json");
-        var cache = new TemplateSearchCache(fileSystem, paths, TimeProvider.System, NullLogger<TemplateSearchCache>.Instance);
+        var cache = new FileTemplateSearchCache(fileSystem, paths, TimeProvider.System, NullLogger<FileTemplateSearchCache>.Instance);
 
         await cache.WriteAsync(indexUri, Entry(indexUri), TestContext.Current.CancellationToken);
         string contentFile = fileSystem.GetFiles(home.Path).Single(path => !path.EndsWith(".metadata.json", StringComparison.Ordinal));
@@ -62,7 +62,7 @@ public sealed class TemplateSearchCacheTests
     {
         using TempDirectory home = new PhysicalFileSystem().CreateTempDirectory();
         var paths = new CliConfigurationPathsOptions(home.Path);
-        var cache = new TemplateSearchCache(new PhysicalFileSystem(), paths, TimeProvider.System, NullLogger<TemplateSearchCache>.Instance);
+        var cache = new FileTemplateSearchCache(new PhysicalFileSystem(), paths, TimeProvider.System, NullLogger<FileTemplateSearchCache>.Instance);
         Uri indexUri = new("https://cdn.test/index.json");
 
         var entry = Entry(indexUri);
@@ -83,8 +83,8 @@ public sealed class TemplateSearchCacheTests
         var clock = Substitute.For<TimeProvider>();
         var start = DateTimeOffset.Parse("2026-12-08T10:00:00Z");
         clock.GetUtcNow().Returns(start);
-        var cache = new TemplateSearchCache(
-            new PhysicalFileSystem(), new CliConfigurationPathsOptions(home.Path), clock, NullLogger<TemplateSearchCache>.Instance);
+        var cache = new FileTemplateSearchCache(
+            new PhysicalFileSystem(), new CliConfigurationPathsOptions(home.Path), clock, NullLogger<FileTemplateSearchCache>.Instance);
         var uri = new Uri("https://cdn.test/index.json");
         await cache.WriteAsync(uri, Entry(uri), TestContext.Current.CancellationToken);
 
@@ -102,8 +102,8 @@ public sealed class TemplateSearchCacheTests
         var clock = Substitute.For<TimeProvider>();
         var start = DateTimeOffset.Parse("2026-12-08T10:00:00Z");
         clock.GetUtcNow().Returns(start);
-        var cache = new TemplateSearchCache(
-            new PhysicalFileSystem(), new CliConfigurationPathsOptions(home.Path), clock, NullLogger<TemplateSearchCache>.Instance);
+        var cache = new FileTemplateSearchCache(
+            new PhysicalFileSystem(), new CliConfigurationPathsOptions(home.Path), clock, NullLogger<FileTemplateSearchCache>.Instance);
         var uri = new Uri("https://cdn.test/index.json");
         await cache.WriteAsync(uri, Entry(uri), TestContext.Current.CancellationToken);
         clock.GetUtcNow().Returns(start.AddHours(2));
@@ -116,5 +116,5 @@ public sealed class TemplateSearchCacheTests
     }
 
     private static TemplateSearchCacheEntry Entry(Uri indexUri) =>
-        new(TemplateSearchCache.GetUriKey(indexUri), "\"v1\"", null, """{"TemplatePackages":[]}"""u8.ToArray());
+        new(FileTemplateSearchCache.GetUriKey(indexUri), "\"v1\"", null, """{"TemplatePackages":[]}"""u8.ToArray());
 }

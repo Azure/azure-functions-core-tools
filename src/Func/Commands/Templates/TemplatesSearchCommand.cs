@@ -47,12 +47,16 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         Options.Add(ForceRefreshOption);
     }
 
+    internal override bool WritesJsonOutput(ParseResult parseResult)
+    {
+        ArgumentNullException.ThrowIfNull(parseResult);
+        return TemplatesCommand.IsJsonFormat(parseResult.GetResult(FormatOption));
+    }
+
     internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
-
-        return parseResult.CommandResult.Command is TemplatesSearchCommand search
-            && TemplatesCommand.IsJsonFormat(parseResult.GetResult(search.FormatOption));
+        return parseResult.CommandResult.Command is TemplatesSearchCommand command && command.WritesJsonOutput(parseResult);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)

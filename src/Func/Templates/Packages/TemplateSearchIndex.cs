@@ -206,7 +206,7 @@ internal sealed class TemplateSearchIndex
             || shortNames.Any(s => s.Contains(text, StringComparison.OrdinalIgnoreCase));
 
     private static string? GetString(JsonObject node, string propertyName)
-        => node[propertyName] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
+        => node[propertyName] is JsonValue value ? ReadString(value) : null;
 
     private static IReadOnlyList<string> GetStrings(JsonObject node, string propertyName)
         => node[propertyName] is JsonArray array ? ReadStrings(array) : [];
@@ -219,7 +219,7 @@ internal sealed class TemplateSearchIndex
         {
             foreach ((string key, JsonNode? tagValue) in tagsObject)
             {
-                if (tagValue is JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text))
+                if (tagValue is JsonValue value && ReadString(value) is { } text && !string.IsNullOrWhiteSpace(text))
                 {
                     tags[key] = text;
                 }
@@ -267,14 +267,26 @@ internal sealed class TemplateSearchIndex
     private static IReadOnlyList<string>? GetShortNames(JsonObject template)
         => template["ShortNameList"] switch
         {
-            JsonValue value when value.TryGetValue(out string? text) => string.IsNullOrWhiteSpace(text) ? [] : [text],
+            JsonValue value when ReadString(value) is { } text => string.IsNullOrWhiteSpace(text) ? [] : [text],
             JsonArray array => ReadStrings(array),
             _ => null,
         };
 
     private static IReadOnlyList<string> ReadStrings(JsonArray array)
         => [.. array.OfType<JsonValue>()
-            .Select(v => v.TryGetValue(out string? item) ? item : null)
+            .Select(ReadString)
             .Where(item => !string.IsNullOrWhiteSpace(item))
             .Select(item => item!)];
+
+    private static string? ReadString(JsonValue value)
+    {
+        try
+        {
+            return value.TryGetValue(out string? text) ? text : null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidDataException("The index contains a string that cannot be decoded.", ex);
+        }
+    }
 }
