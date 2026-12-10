@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 
 namespace Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
@@ -29,7 +28,7 @@ internal sealed class PlainStartInitializationRenderer(IInteractionService inter
                 _interaction.WriteLine(FormatProgress(progress));
                 break;
             case StartInitializationLogEvent log:
-                WriteLog(log);
+                _interaction.WriteLine($"[init] {log.StepId}  {log.Line}");
                 break;
             case StartInitializationStepCompletedEvent completed:
                 _interaction.WriteLine($"[init] {completed.StepId} complete{FormatMessage(completed.Message)}");
@@ -50,23 +49,6 @@ internal sealed class PlainStartInitializationRenderer(IInteractionService inter
         => await _interaction.ConfirmAsync(prompt, defaultValue, cancellationToken);
 
     public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-    private void WriteLog(StartInitializationLogEvent log)
-    {
-        string line = $"[init] {log.StepId}  {log.Line}";
-        switch (log.Severity)
-        {
-            case FunctionsReportSeverity.Warning:
-                _interaction.WriteWarning(line);
-                break;
-            case FunctionsReportSeverity.Error:
-                _interaction.WriteError(line);
-                break;
-            default:
-                _interaction.WriteLine(line);
-                break;
-        }
-    }
 
     private static string FormatMessage(string? message)
         => string.IsNullOrWhiteSpace(message) ? string.Empty : $": {message}";
