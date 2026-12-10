@@ -31,6 +31,7 @@ public sealed partial class InMemoryFileSystem : IFileSystem
     public InMemoryFileSystem(IDictionary<string, InMemoryFileData>? files, string? currentDirectory = null)
     {
         _inner = new(new Dictionary<string, MockFileData>(), currentDirectory ?? string.Empty);
+        _inner.Directory.CreateDirectory(_inner.Path.GetTempPath());
         foreach ((string path, InMemoryFileData data) in files ?? new Dictionary<string, InMemoryFileData>())
         {
             AddFile(path, data);
@@ -54,7 +55,7 @@ public sealed partial class InMemoryFileSystem : IFileSystem
 
     public IDirectory CurrentDirectory => GetDirectory(_inner.Directory.GetCurrentDirectory());
 
-    public IDirectory TempDirectory => GetDirectory(".temp");
+    public IDirectory TempDirectory => GetDirectory(_inner.Path.GetTempPath());
 
     /// <summary>
     /// Creates or replaces a file, creating parent directories as needed.
