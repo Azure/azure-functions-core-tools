@@ -60,6 +60,7 @@ extends:
         - name: build_args
           readonly: true
           value: >-
+            -p:IsReleaseCI=true
             -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
             -p:DefaultNugetSource="$(nightly_feed_url)"
             -p:DefaultNugetSourceName=nightly
@@ -82,9 +83,9 @@ extends:
             displayName: Push packages to nightly feed
             packageParentPath: $(Build.ArtifactStagingDirectory)
             packagesToPush: $(pack_dir)/*.nupkg;!$(pack_dir)/*.symbols.nupkg
+            useDotNetTask: true
             nuGetFeedType: internal
             publishVstsFeed: public/nightly
-            allowPackageConflicts: false
 
         steps:
         - template: /eng/ci/templates/steps/setup-dependencies.yml@self
