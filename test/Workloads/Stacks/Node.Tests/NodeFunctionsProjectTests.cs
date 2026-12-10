@@ -101,13 +101,13 @@ public class NodeFunctionsProjectTests : IDisposable
     }
 
     [Fact]
-    public async Task PrepareForHostRun_reports_stderr_as_warnings_after_successful_npm_run()
+    public async Task PrepareForHostRun_streams_output_to_reporter()
     {
         WritePackageJson("""{ "name": "x", "version": "1.0.0" }""");
         NodeFunctionsProject project = CreateProject((_, _, onOut, onErr, _) =>
         {
-            onErr("npm warn deprecated");
             onOut("added 42 packages");
+            onErr("npm warn deprecated");
             return Task.FromResult(0);
         });
         var reporter = new CapturingReporter();
@@ -116,7 +116,9 @@ public class NodeFunctionsProjectTests : IDisposable
 
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        reporter.Logs.Should().Equal(("added 42 packages", FunctionsReportSeverity.Info), ("npm warn deprecated", FunctionsReportSeverity.Warning));
+        reporter.Output.ToString().Should().Be("added 42 packages" + Environment.NewLine);
+        reporter.Error.ToString().Should().Be("npm warn deprecated" + Environment.NewLine);
+        reporter.Logs.Should().BeEmpty();
     }
 
     [Fact]
@@ -137,7 +139,7 @@ public class NodeFunctionsProjectTests : IDisposable
         ex.IsUserError.Should().BeTrue();
         ex.Message.Should().Contain("install");
         ex.Message.Should().Contain("exit 1");
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Error && e.Line == "ENOENT");
+        reporter.Error.ToString().Should().Be("ENOENT" + Environment.NewLine);
     }
 
     [Fact]
@@ -332,6 +334,10 @@ public class NodeFunctionsProjectTests : IDisposable
                 }
             }
         }
+
+        public TextWriter Output { get; } = new StringWriter();
+
+        public TextWriter Error { get; } = new StringWriter();
 
         public void ReportStatus(string message)
         {

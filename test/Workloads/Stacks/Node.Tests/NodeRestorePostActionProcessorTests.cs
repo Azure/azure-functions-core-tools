@@ -12,7 +12,15 @@ public sealed class NodeRestorePostActionProcessorTests
 {
     private readonly INpmCliRunner _npmCli = Substitute.For<INpmCliRunner>();
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
+    private readonly StringWriter _output = new();
+    private readonly StringWriter _error = new();
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func node restore tests");
+
+    public NodeRestorePostActionProcessorTests()
+    {
+        _reporter.Output.Returns(_output);
+        _reporter.Error.Returns(_error);
+    }
 
     [Theory]
     [InlineData("node", "JavaScript", true)]
@@ -56,9 +64,9 @@ public sealed class NodeRestorePostActionProcessorTests
         bool result = await CreateProcessor().ProcessAsync(Context(), cancellation.Token);
 
         result.Should().BeTrue();
-        _reporter.Received(1).WriteLog("added 42 packages", FunctionsReportSeverity.Info);
-        _reporter.Received(1).WriteLog("npm warning", FunctionsReportSeverity.Warning);
-        _reporter.DidNotReceive().WriteLog(Arg.Any<string>(), FunctionsReportSeverity.Error);
+        _output.ToString().Should().Be("added 42 packages" + Environment.NewLine);
+        _error.ToString().Should().Be("npm warning" + Environment.NewLine);
+        _reporter.DidNotReceive().WriteLog(Arg.Any<string>(), Arg.Any<FunctionsReportSeverity>());
     }
 
     [Fact]
@@ -131,7 +139,7 @@ public sealed class NodeRestorePostActionProcessorTests
     }
 
     [Fact]
-    public async Task ProcessAsync_NonzeroExit_ReportsStderrAsErrorsAndFailure()
+    public async Task ProcessAsync_NonzeroExit_ReportsFailure()
     {
         _npmCli.RunStreamingAsync(
             Arg.Any<IReadOnlyList<string>>(), Arg.Any<string>(), Arg.Any<Action<string>>(),
@@ -144,12 +152,28 @@ public sealed class NodeRestorePostActionProcessorTests
         bool result = await CreateProcessor().ProcessAsync(Context(), TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
-        Received.InOrder(() =>
-        {
-            _reporter.WriteLog("npm error code E404", FunctionsReportSeverity.Error);
-            _reporter.WriteLog("'npm install' failed (exit 1).", FunctionsReportSeverity.Error);
-        });
-        _reporter.DidNotReceive().WriteLog(Arg.Any<string>(), FunctionsReportSeverity.Warning);
+        _error.ToString().Should().Be("npm error code E404" + Environment.NewLine);
+        _reporter.Received(1).WriteLog("'npm install' failed (exit 1).", FunctionsReportSeverity.Error);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ProcessAsync_FailureAfterStderr_KeepsStderr(bool cancel)
+    {
+        Exception failure = cancel ? new OperationCanceledException() : new InvalidOperationException("Stream closed");
+        _npmCli.RunStreamingAsync(
+            Arg.Any<IReadOnlyList<string>>(), Arg.Any<string>(), Arg.Any<Action<string>>(),
+            Arg.Any<Action<string>>(), Arg.Any<CancellationToken>()).Returns(call =>
+            {
+                call.ArgAt<Action<string>>(3)("npm error network");
+                return Task.FromException<int>(failure);
+            });
+
+        Exception? exception = await Record.ExceptionAsync(() => CreateProcessor().ProcessAsync(Context(), TestContext.Current.CancellationToken));
+
+        exception.Should().BeSameAs(cancel ? failure : null);
+        _error.ToString().Should().Be("npm error network" + Environment.NewLine);
     }
 
     [Theory]

@@ -317,7 +317,7 @@ Render into command-scoped private temporary output within defined asset and exp
   pairs during construction using `RegisterReferenceHandlers`. The base class defines no reference types. Matching
   is case-insensitive, and unregistered types report an unsupported-reference error. Type-specific reporting and
   project-reference rename resolution belong to the workload handlers.
-- `PostActionContext.Reporter` uses the shared `IFunctionsReporter` contract and `FunctionsReportSeverity` enum, also used for project host-run reporting. The CLI writes workload post-action status as a hint and log lines at Info, Warning, or Error severity through the interaction service; Info lines are written as plain text.
+- `PostActionContext.Reporter` uses the shared `IFunctionsReporter` contract and `FunctionsReportSeverity` enum, also used for project host-run reporting. The CLI writes workload post-action status as a hint and log lines at Info, Warning, or Error severity through the interaction service; Info lines are written as plain text. Subprocess output written to `Reporter.Output` and `Reporter.Error` goes to the interaction service's raw `Output` and `Error` writers without a prefix.
 - Workload processors retain their registering workload's identity for diagnostics, but do not need to register or
   own an `IProjectStack`. Each implements synchronous, side-effect-free `CanProcess(PostActionSelectionContext)`.
   The CLI-owned immutable context exposes the selected template's trimmed `Stack` and `Language` tags, preserving

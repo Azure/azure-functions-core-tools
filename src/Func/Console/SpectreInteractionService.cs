@@ -93,6 +93,10 @@ internal class SpectreInteractionService : IInteractionService
         _textOutput.Profile.Out.Writer.WriteLine(text);
     }
 
+    public TextWriter Output => _textOutput.Profile.Out.Writer;
+
+    public TextWriter Error => _stderr.Profile.Out.Writer;
+
     public void WriteBlankLine() => _textOutput.WriteLine();
 
     public void WriteLine(Action<InlineLine> build)

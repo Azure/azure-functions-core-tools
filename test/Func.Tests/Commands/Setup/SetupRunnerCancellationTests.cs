@@ -435,6 +435,10 @@ internal sealed class SetupRecordingInteraction : IInteractionService
     // Keep the same observer when the renderer switches to unformatted JSON output.
     public void WriteRawLine(string text) => WriteLine(text);
 
+    public TextWriter Output => _inner.Output;
+
+    public TextWriter Error => _inner.Error;
+
     public void WriteError(string message)
     {
         _inner.WriteError(message);

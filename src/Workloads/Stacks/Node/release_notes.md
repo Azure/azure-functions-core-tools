@@ -1,3 +1,3 @@
 ### Azure.Functions.Cli.Workloads.Node <version>
 
-- Report npm's stderr as warnings when npm succeeds and as errors only when it fails, so `npm warn` lines no longer print as `Error:` during `func init` and `func run`. (#6204)
+- Write npm's stdout and stderr to the reporter's `Output` and `Error` as they arrive, with no prefix, and decide failure from npm's exit code, so `npm warn` lines no longer print as `Error:` during `func init`. (#6204)

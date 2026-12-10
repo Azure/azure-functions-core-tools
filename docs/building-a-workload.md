@@ -447,11 +447,17 @@ or classifiers.
 output directory without source matching.
 
 Use `context.Reporter.ReportStatus(message)` for status and
-`context.Reporter.WriteLog(line, FunctionsReportSeverity.Info)` for subprocess
-output. `Warning` and `Error` severities are also available. This uses the same
+`context.Reporter.WriteLog(line, severity)` for the processor's own messages at
+`Info`, `Warning`, or `Error` severity. Write a subprocess's stdout and stderr
+to `context.Reporter.Output` and `context.Reporter.Error` as they arrive. The
+CLI passes that text through without a prefix, and writing to `Error` doesn't
+report a failure, so decide failure from the exit code. This uses the same
 `IFunctionsReporter` contract and `FunctionsReportSeverity` enum as project
 host-run reporting. The CLI writes post-action status as a hint and log lines
-at Info, Warning, or Error severity; Info lines are written as plain text. When
+at Info, Warning, or Error severity; Info lines are written as plain text.
+`Output` goes to stdout, or to stderr when stdout is reserved for a JSON result,
+and `Error` goes to stderr. Before `func run`, each line written to `Output` or
+`Error` becomes an initialization log entry at Info or Error severity. When
 a processor returns `false`, the dispatcher still displays the template's
 manual instructions.
 
@@ -478,9 +484,9 @@ or blank, it selects `package.json` primary outputs; no such output is a failure
 Targets not named `package.json`, process-start failures, and non-zero exits are
 reported as restore failures so the template's manual instructions can be displayed.
 npm writes warnings such as deprecation notices to stderr even when it succeeds,
-so npm's stderr is reported after npm exits: as warnings when it exits with 0,
-and as errors otherwise. The same applies to `npm install` and `npm run build`
-before `func run`.
+so npm's stdout and stderr are written to the reporter's `Output` and `Error` as
+they arrive, and only the exit code decides failure. The same applies to
+`npm install` and `npm run build` before `func run`.
 
 The Python workload supports this action for uv-managed `pyproject.toml`
 targets in Python templates. Set `files` to the generated `pyproject.toml`

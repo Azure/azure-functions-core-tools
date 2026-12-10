@@ -56,6 +56,22 @@ public class SpectreInteractionServiceTests
     }
 
     [Fact]
+    public void OutputAndError_WriteVerbatimAndOutputFollowsStandardOutputReservation()
+    {
+        using BufferedConsole stdout = new(interactive: false, ansi: false, noColor: true);
+        using BufferedConsole stderr = new(interactive: false, ansi: false, noColor: true);
+        SpectreInteractionService service = new(new DefaultTheme(), stdout, stderr);
+
+        service.Output.WriteLine("added 3 packages");
+        service.Error.WriteLine("npm warn [deprecated]");
+        service.RedirectTextToStandardError();
+        service.Output.WriteLine("after redirect");
+
+        stdout.Output.Should().Be("added 3 packages" + Environment.NewLine);
+        stderr.Output.Should().Be("npm warn [deprecated]" + Environment.NewLine + "after redirect" + Environment.NewLine);
+    }
+
+    [Fact]
     public void WriteTable_NarrowWidth_WrapsCellsVerticallyWithoutTruncating()
     {
         using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);

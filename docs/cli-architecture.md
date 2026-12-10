@@ -221,6 +221,8 @@ only change required to add a no-color or high-contrast variant.
 | `WriteDefinitionList(items)` | stdout | Aligned `label    description` rows (Spectre `Grid` — no manual padding) |
 | `WriteTable(columns, rows)` | stdout | Bordered data table |
 | `WriteBlankLine()` | stdout | Empty line |
+| `Output` | stdout (stderr when stdout is reserved) | Raw `TextWriter`: text as written, with no markup, prefix or wrapping |
+| `Error` | stderr | Raw `TextWriter`: text as written, with no markup, prefix or wrapping |
 
 ### `InlineLine` composition
 

@@ -561,6 +561,10 @@ public class DotNetSourceProjectTests : IDisposable
             }
         }
 
+        public TextWriter Output => TextWriter.Null;
+
+        public TextWriter Error => TextWriter.Null;
+
         public void ReportStatus(string message)
         {
         }

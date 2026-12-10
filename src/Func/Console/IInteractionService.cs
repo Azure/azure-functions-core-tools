@@ -56,6 +56,17 @@ internal interface IInteractionService
     /// </summary>
     public void WriteRawLine(string text);
 
+    /// <summary>
+    /// Gets the writer for unstyled text output: stdout, or stderr when <see cref="IsStandardOutputReserved"/> is true.
+    /// Text is written as is, without markup processing, prefixes or line wrapping.
+    /// </summary>
+    public TextWriter Output { get; }
+
+    /// <summary>
+    /// Gets the writer for unstyled stderr text. Text is written as is, without markup processing, prefixes or line wrapping.
+    /// </summary>
+    public TextWriter Error { get; }
+
     /// <summary>Writes a blank line to stdout.</summary>
     public void WriteBlankLine();
 
