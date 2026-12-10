@@ -26,7 +26,7 @@ internal static class HostLogSemanticEnricher
     public static IReadOnlyDictionary<string, object?> BuildAttributes(
         string category,
         EventId eventId,
-        string message,
+        string? message,
         IReadOnlyDictionary<string, object?> state,
         IReadOnlyList<IReadOnlyDictionary<string, object?>> scopes)
     {
@@ -118,7 +118,7 @@ internal static class HostLogSemanticEnricher
         }
     }
 
-    private static void AddFunctionExecutionAttributes(IDictionary<string, object?> attributes, string message)
+    private static void AddFunctionExecutionAttributes(IDictionary<string, object?> attributes, string? message)
     {
         if (!TryParseFunctionExecutionMessage(message, out ParsedFunctionExecution? execution))
         {
@@ -178,9 +178,14 @@ internal static class HostLogSemanticEnricher
         return !string.IsNullOrWhiteSpace(functionName);
     }
 
-    private static bool TryParseFunctionExecutionMessage(string message, out ParsedFunctionExecution? execution)
+    private static bool TryParseFunctionExecutionMessage(string? message, out ParsedFunctionExecution? execution)
     {
         execution = null;
+        if (string.IsNullOrEmpty(message))
+        {
+            return false;
+        }
+
         bool completed;
         if (message.StartsWith("Executing '", StringComparison.Ordinal))
         {
