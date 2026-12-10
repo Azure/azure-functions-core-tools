@@ -60,6 +60,7 @@ extends:
         - name: build_args
           readonly: true
           value: >-
+            -p:IsReleaseCI=true
             -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
             -p:DefaultNugetSource="$(nightly_feed_url)"
             -p:DefaultNugetSourceName=nightly
