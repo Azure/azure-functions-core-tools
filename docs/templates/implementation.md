@@ -49,7 +49,10 @@ No separate constraint catalog, resolver, or evaluator is introduced.
 
 `AddTemplating` registers `FuncStackConstraintFactory` through `AddTemplateComponent`. Its constraint compares the
 case-insensitive stack ID and attribute names, with exact attribute values, using the existing engine host.
-`Templater.EvaluateConstraintsAsync` calls `TemplateConstraintManager`; the CLI does not read template JSON itself.
+`FuncTemplateInfo` appends a stack-only constraint from the template's nonblank `stack` tag when no authored
+`func-stack` constraint exists. `Templater.EvaluateConstraintsAsync` passes that wrapper to
+`TemplateConstraintManager`, so synthesized and authored constraints share the existing project-stack comparison.
+The CLI does not read template JSON itself.
 Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
 `TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
 `NewCommand` uses the same native evaluator and diagnostic formatter for the selected item before name prompting,
