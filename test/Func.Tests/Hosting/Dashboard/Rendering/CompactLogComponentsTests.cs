@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.Dashboard;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
@@ -330,7 +331,8 @@ public class CompactLogComponentsTests
         console.Profile.Width = 240;
 
         console.Write(renderable);
-        return writer.ToString();
+        // Some CI environments still emit style escapes despite AnsiSupport.No.
+        return Regex.Replace(writer.ToString(), @"\x1b\[[0-?]*[ -/]*[@-~]", string.Empty);
     }
 
     private static string RenderRows(CompactLogLine line)
