@@ -70,7 +70,7 @@ internal sealed class StartHostInitializationStep(IHostProcessRunner hostProcess
                 cliConfiguration[$"{CliFunctionsConfigurationSection}:{index}"] = context.Options.Functions[i];
             }
 
-            var startContext = new HostProcessStartContext(hostWorkload, hostRunContext, context.Options, cliConfiguration, outputInterceptor);
+            HostProcessStartContext startContext = new(hostWorkload, hostRunContext, context.Options, cliConfiguration, outputInterceptor);
             context.State.EventStream = await _hostProcessRunner.StartAsync(startContext, cancellationToken);
         }
 
