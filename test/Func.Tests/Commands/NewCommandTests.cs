@@ -538,6 +538,81 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("bad-name!")]
+    [InlineData("../escape")]
+    [InlineData("..")]
+    [InlineData("src/escape")]
+    [InlineData(@"src\escape")]
+    [InlineData("1Orders")]
+    [InlineData("_Orders")]
+    [InlineData("Order s")]
+    [InlineData("host")]
+    [InlineData("HOST")]
+    public async Task InvalidName_FailsWithoutWritingFiles(string name)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", name);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: '{name}' is not a valid function name. Use 1-128 letters, digits, '_' or '-', starting with a letter. "
+                + "'host' is reserved.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task NameLongerThan128Characters_Fails()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", new string('a', 129));
+
+        exitCode.Should().Be(1);
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("a")]
+    [InlineData("Order-Items_2")]
+    [InlineData("hosts")]
+    public async Task ValidName_CreatesFunction(string name)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", name);
+
+        exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
+        File.Exists(Path.Combine(_project, $"{name}.cs")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task InvalidPromptedName_PromptsAgain()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new(inputs: ["../escape", "Orders"]);
+
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction), "http");
+
+        exitCode.Should().Be(0, interaction.AllOutput);
+        interaction.Lines.Should().Equal(
+            "INPUT: Function name (default: HttpFunction)",
+            "WARNING: '../escape' is not a valid function name. Use 1-128 letters, digits, '_' or '-', starting with a letter. "
+                + "'host' is reserved.",
+            "INPUT: Function name (default: HttpFunction)",
+            $"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.",
+            "  ./Orders.cs");
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("  ")]

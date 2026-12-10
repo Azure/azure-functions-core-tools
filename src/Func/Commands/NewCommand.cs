@@ -5,6 +5,7 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
@@ -30,6 +31,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     private const string ListUnavailableMessage =
         "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new "
             + "templating engine.";
+
+    private const string ReservedFunctionName = "host";
+
+    private static readonly Regex _functionNamePattern = new(@"^[A-Za-z][A-Za-z0-9_-]{0,127}\z", RegexOptions.CultureInvariant);
 
     // As with func init's template name, a '-'-prefixed token, which may be a template option, is never the template.
     // The argument accepts the whole run of argument tokens and passes the rest on in their original order.
@@ -459,6 +464,12 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         name = name?.Trim();
         if (!string.IsNullOrEmpty(name))
         {
+            if (!IsValidFunctionName(name))
+            {
+                WriteError(DescribeInvalidName(name));
+                return null;
+            }
+
             return name;
         }
 
@@ -472,14 +483,28 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         while (true)
         {
             name = (await _interaction.PromptForInputAsync("Function name", defaultName, cancellationToken)).Trim();
-            if (name.Length > 0)
+            if (name.Length == 0)
+            {
+                _interaction.WriteWarning("The function name cannot be blank.");
+            }
+            else if (!IsValidFunctionName(name))
+            {
+                _interaction.WriteWarning(DescribeInvalidName(name));
+            }
+            else
             {
                 return name;
             }
-
-            _interaction.WriteWarning("The function name cannot be blank.");
         }
     }
+
+    // Mirrors the Functions host's function name rule, so the name can't be a path and the host will load it.
+    private static bool IsValidFunctionName(string name)
+        => _functionNamePattern.IsMatch(name) && !string.Equals(name, ReservedFunctionName, StringComparison.OrdinalIgnoreCase);
+
+    private static string DescribeInvalidName(string name)
+        => $"'{name}' is not a valid function name. Use 1-128 letters, digits, '_' or '-', starting with a letter. "
+            + $"'{ReservedFunctionName}' is reserved.";
 
     private int RejectUnrecognizedTokens(IReadOnlyList<string> tokens, FuncTemplateInfo? template = null)
     {

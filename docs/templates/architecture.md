@@ -408,7 +408,9 @@ Creation proceeds as follows:
    does not bypass this check. Language-based listing and selection are unchanged; a listed template can be refused.
 4. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
    the selected template's options), and require a nonblank
-   function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the
+   function name that the Functions host accepts: 1-128 letters, digits, `_` or `-`, starting with a letter, and not
+   `host`. An invalid `--name` exits 1 before preflight or writes, so a name can't be a path. Blank or invalid
+   interactive input is prompted again. An explicitly empty choice value passes to the
    Template Engine unchanged, clearing the choice; when preflight rejects a choice value, the error lists the template's
    valid values.
 5. Run native template dry-run preflight before creation. Without `--force`, any existing item-template output blocks
