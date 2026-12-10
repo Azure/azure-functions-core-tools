@@ -91,6 +91,17 @@ public class FuncTemplateEngineHostTests
     }
 
     [Fact]
+    public void TryGetHostParamDefault_ListingModeIsCommandScoped()
+    {
+        using FuncTemplateEngineHost listing = CreateHost(new(_commandDirectory, evaluateInstalledStacks: true), []);
+        using FuncTemplateEngineHost project = CreateHost(new(_commandDirectory), []);
+
+        listing.TryGetHostParamDefault(FuncTemplateEngineHostParameters.StackEvaluationMode, out string? mode).Should().BeTrue();
+        mode.Should().Be(FuncTemplateEngineHostParameters.InstalledStacksMode);
+        project.TryGetHostParamDefault(FuncTemplateEngineHostParameters.StackEvaluationMode, out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void TryGetHostParamDefault_ProjectWithoutLanguage_ReportsLanguageUnavailable()
     {
         TemplateEngineContext context = new(_commandDirectory, new TemplateEngineProjectContext(_projectRoot, "python"));

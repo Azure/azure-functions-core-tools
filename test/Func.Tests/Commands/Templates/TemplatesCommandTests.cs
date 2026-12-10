@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Tests.Templates;
@@ -33,6 +34,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     private readonly ServiceProvider _services;
     private readonly ITemplaterFactory _factory;
     private readonly IWorkloadTemplateSource _workloads = Substitute.For<IWorkloadTemplateSource>();
+    private readonly InstalledProjectStackCatalog _stacks = new(
+        [new TestProjectStack("python", "Python", "python", new LanguageDescriptor("python", "Python"))]);
 
     public TemplatesCommandTests()
     {
@@ -50,6 +53,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddTemplateCatalog()
             .AddSingleton(_catalog)
+            .AddSingleton(_stacks)
             .AddTemplating()
             .BuildServiceProvider();
         _factory = _services.GetRequiredService<ITemplaterFactory>();
@@ -215,6 +219,88 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
                 "  ROW: [Test, test, , item]",
                 "  ROW: [Timer trigger, timer, clock, Python, item]");
         }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task List_ConstrainedMatchesShowHintAndIgnoreRestoresResults(bool ignoreConstraints, bool json)
+    {
+        string package = Path.Combine(_root, "constraints");
+        TemplateFixtures.WriteFunctionTemplate(package, "Test.Missing", "Python", name: "Unavailable",
+            constraints: """{"stack":{"type":"func-stack","args":{"name":"missing"}}}""");
+        TemplateFixtures.WriteFunctionTemplate(package, "Test.Installed", "Python", name: "Installed",
+            constraints: """{"stack":{"type":"func-stack","args":{"name":"PYTHON","attributes":{"model":"v9"}}}}""");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
+        var command = new TemplatesListCommand(_factory, _interaction);
+
+        List<string> args = ["Unavailable"];
+        if (ignoreConstraints)
+        {
+            args.Add("--ignore-constraints");
+        }
+
+        if (json)
+        {
+            args.AddRange(["--format", "json"]);
+        }
+
+        (await InvokeAsync(command, [.. args])).Should().Be(0);
+
+        if (json)
+        {
+            using var document = JsonDocument.Parse(_interaction.Lines.Should().ContainSingle().Subject["JSON: ".Length..]);
+            document.RootElement.GetArrayLength().Should().Be(ignoreConstraints ? 1 : 0);
+            if (ignoreConstraints)
+            {
+                document.RootElement[0].GetProperty("identity").GetString().Should().Be("Test.Missing");
+            }
+        }
+        else if (ignoreConstraints)
+        {
+            _interaction.Lines.Should().Contain(line => line.Contains("Unavailable")).And.NotContain(line => line.Contains("hidden"));
+        }
+        else
+        {
+            _interaction.Lines.Should().ContainSingle().Which.Should().Contain("1 template(s)").And.Contain("--ignore-constraints");
+        }
+    }
+
+    [Fact]
+    public async Task List_FiltersVariantsBeforeGroupingAndIgnoresInstalledStackAttributeRequirements()
+    {
+        string package = Path.Combine(_root, "constraints");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Missing", "Unavailable", ["missing"],
+            groupIdentity: "Test.Group", language: "Go", precedence: 10, stack: "go");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Installed", "Available", ["available"],
+            groupIdentity: "Test.Group", language: "Python", stack: "python",
+            constraints: """{"stack":{"type":"func-stack","args":{"name":"PYTHON","attributes":{"model":"v9"}}}}""");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
+
+        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction));
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Equal(
+            "TABLE: [Template, Short names, Language, Type]",
+            "  ROW: [Available, available, Python, item]");
+    }
+
+    [Fact]
+    public async Task List_PassesOnlyListingModeToTemplater()
+    {
+        var factory = Substitute.For<ITemplaterFactory>();
+        factory.Create(Arg.Any<TemplateEngineContext>())
+            .Returns(call => _factory.Create(call.Arg<TemplateEngineContext>()));
+        var command = new TemplatesListCommand(factory, _interaction);
+
+        (await InvokeAsync(command)).Should().Be(0);
+
+        factory.Received(1).Create(Arg.Is<TemplateEngineContext>(context =>
+            context.EvaluateInstalledStacks && context.Project == null && context.Bundle == null));
     }
 
     [Fact]

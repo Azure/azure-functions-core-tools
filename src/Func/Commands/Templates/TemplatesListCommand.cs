@@ -18,6 +18,11 @@ internal sealed class TemplatesListCommand : FuncCliCommand
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
 
+    private Option<bool> IgnoreConstraintsOption { get; } = new("--ignore-constraints")
+    {
+        Description = "Show templates without evaluating their constraints.",
+    };
+
     private Argument<string?> FilterArgument { get; } = new("filter")
     {
         Arity = ArgumentArity.ZeroOrOne,
@@ -36,6 +41,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         Arguments.Add(FilterArgument);
         Options.Add(FormatOption);
+        Options.Add(IgnoreConstraintsOption);
     }
 
     internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
@@ -57,11 +63,13 @@ internal sealed class TemplatesListCommand : FuncCliCommand
     {
         string? filter = parseResult.GetValue(FilterArgument)?.Trim();
         bool json = parseResult.GetValue(FormatOption) == ListFormat.Json;
-        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(WorkingDirectory.FromCwd()));
-        IReadOnlyList<FuncTemplateInfo> templates;
+        bool ignoreConstraints = parseResult.GetValue(IgnoreConstraintsOption);
+
+        using Templater templater = _templaterFactory.Create(TemplateEngineContext.ForListCommand());
+        TemplateListingResult listing;
         try
         {
-            templates = await templater.ListVisibleTemplatesAsync(filter, cancellationToken);
+            listing = await templater.ListVisibleTemplatesAsync(filter, ignoreConstraints, cancellationToken);
         }
         catch (JsonException ex)
         {
@@ -78,6 +86,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
             throw new GracefulException($"Access to local template data was denied. Check permissions and retry. {ex.Message}", ex, isUserError: true);
         }
 
+        IReadOnlyList<FuncTemplateInfo> templates = listing.Templates;
         var items = templates.Select(template => new
         {
             template.Name,
@@ -91,6 +100,11 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         if (json)
         {
             _interaction.WriteJson(items);
+        }
+        else if (items.Length == 0 && listing.ConstrainedCount > 0)
+        {
+            _interaction.WriteHint($"{listing.ConstrainedCount} template(s) are hidden because their constraints are not satisfied. " +
+                "To show them, use the '--ignore-constraints' option.");
         }
         else if (items.Length == 0)
         {

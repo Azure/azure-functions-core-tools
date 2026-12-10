@@ -1280,7 +1280,7 @@ public sealed class NewCommandTests : IDisposable
 
     private NewCommand CreateConstraintCommand(IInteractionService? interaction = null)
         => CreateCommand(interaction, TemplateFixtures.CreateTemplaterFactory(_home,
-            [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory())]));
+            [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))))]));
 
     private NewCommand CreateCommand(IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
         => new(
