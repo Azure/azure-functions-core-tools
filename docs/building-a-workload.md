@@ -477,6 +477,10 @@ directory containing each matched `package.json`. When `files` is absent
 or blank, it selects `package.json` primary outputs; no such output is a failure.
 Targets not named `package.json`, process-start failures, and non-zero exits are
 reported as restore failures so the template's manual instructions can be displayed.
+npm writes warnings such as deprecation notices to stderr even when it succeeds,
+so npm's stderr is reported after npm exits: as warnings when it exits with 0,
+and as errors otherwise. The same applies to `npm install` and `npm run build`
+before `func run`.
 
 The Python workload supports this action for uv-managed `pyproject.toml`
 targets in Python templates. Set `files` to the generated `pyproject.toml`

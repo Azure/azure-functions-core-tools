@@ -57,7 +57,8 @@ public sealed class NodeRestorePostActionProcessorTests
 
         result.Should().BeTrue();
         _reporter.Received(1).WriteLog("added 42 packages", FunctionsReportSeverity.Info);
-        _reporter.Received(1).WriteLog("npm warning", FunctionsReportSeverity.Error);
+        _reporter.Received(1).WriteLog("npm warning", FunctionsReportSeverity.Warning);
+        _reporter.DidNotReceive().WriteLog(Arg.Any<string>(), FunctionsReportSeverity.Error);
     }
 
     [Fact]
@@ -130,16 +131,25 @@ public sealed class NodeRestorePostActionProcessorTests
     }
 
     [Fact]
-    public async Task ProcessAsync_NonzeroExit_ReportsFailure()
+    public async Task ProcessAsync_NonzeroExit_ReportsStderrAsErrorsAndFailure()
     {
         _npmCli.RunStreamingAsync(
             Arg.Any<IReadOnlyList<string>>(), Arg.Any<string>(), Arg.Any<Action<string>>(),
-            Arg.Any<Action<string>>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult(1));
+            Arg.Any<Action<string>>(), Arg.Any<CancellationToken>()).Returns(call =>
+            {
+                call.ArgAt<Action<string>>(3)("npm error code E404");
+                return Task.FromResult(1);
+            });
 
         bool result = await CreateProcessor().ProcessAsync(Context(), TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
-        _reporter.Received(1).WriteLog("'npm install' failed (exit 1).", FunctionsReportSeverity.Error);
+        Received.InOrder(() =>
+        {
+            _reporter.WriteLog("npm error code E404", FunctionsReportSeverity.Error);
+            _reporter.WriteLog("'npm install' failed (exit 1).", FunctionsReportSeverity.Error);
+        });
+        _reporter.DidNotReceive().WriteLog(Arg.Any<string>(), FunctionsReportSeverity.Warning);
     }
 
     [Theory]

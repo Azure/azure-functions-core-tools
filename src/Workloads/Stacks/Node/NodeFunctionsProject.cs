@@ -111,12 +111,7 @@ internal sealed class NodeFunctionsProject(
         int exitCode;
         try
         {
-            exitCode = await _npmCli.RunStreamingAsync(
-                args,
-                root,
-                line => reporter.WriteLog(line, FunctionsReportSeverity.Info),
-                line => reporter.WriteLog(line, FunctionsReportSeverity.Error),
-                cancellationToken);
+            exitCode = await _npmCli.RunAndReportAsync(args, root, reporter, cancellationToken);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
@@ -125,8 +120,8 @@ internal sealed class NodeFunctionsProject(
 
         if (exitCode != 0)
         {
-            // Output has already been streamed live through the callbacks above, so the message points the
-            // user there instead of repeating it.
+            // npm's output, including stderr as errors, has already been reported above, so the message points
+            // the user there instead of repeating it.
             throw new GracefulException(
                 $"'{display}' failed (exit {exitCode}).",
                 isUserError: true);

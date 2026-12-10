@@ -101,13 +101,13 @@ public class NodeFunctionsProjectTests : IDisposable
     }
 
     [Fact]
-    public async Task PrepareForHostRun_streams_output_to_reporter()
+    public async Task PrepareForHostRun_reports_stderr_as_warnings_after_successful_npm_run()
     {
         WritePackageJson("""{ "name": "x", "version": "1.0.0" }""");
         NodeFunctionsProject project = CreateProject((_, _, onOut, onErr, _) =>
         {
-            onOut("added 42 packages");
             onErr("npm warn deprecated");
+            onOut("added 42 packages");
             return Task.FromResult(0);
         });
         var reporter = new CapturingReporter();
@@ -116,8 +116,7 @@ public class NodeFunctionsProjectTests : IDisposable
 
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Info && e.Line == "added 42 packages");
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Error && e.Line == "npm warn deprecated");
+        reporter.Logs.Should().Equal(("added 42 packages", FunctionsReportSeverity.Info), ("npm warn deprecated", FunctionsReportSeverity.Warning));
     }
 
     [Fact]

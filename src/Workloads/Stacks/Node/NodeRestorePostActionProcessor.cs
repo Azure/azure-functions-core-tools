@@ -50,12 +50,7 @@ internal sealed class NodeRestorePostActionProcessor(INpmCliRunner npmCli, NodeP
         int exitCode;
         try
         {
-            exitCode = await _npmCli.RunStreamingAsync(
-                ["install"],
-                Path.GetDirectoryName(targetPath)!,
-                line => context.Reporter.WriteLog(line),
-                line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error),
-                cancellationToken);
+            exitCode = await _npmCli.RunAndReportAsync(["install"], Path.GetDirectoryName(targetPath)!, context.Reporter, cancellationToken);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {
