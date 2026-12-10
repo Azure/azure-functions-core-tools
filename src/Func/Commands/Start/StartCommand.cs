@@ -214,6 +214,9 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         }
     }
 
+    internal static bool IsPauseOnErrorRequested(string[] args)
+        => args.Any(arg => string.Equals(arg, "--pause-on-error", StringComparison.OrdinalIgnoreCase));
+
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         WorkingDirectory workingDirectory = parseResult.GetValue(PathArgument!)!;

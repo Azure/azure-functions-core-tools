@@ -87,6 +87,9 @@ internal interface IInteractionService
     /// <summary>Writes a red "Error:" prefix followed by the message, to stderr.</summary>
     public void WriteError(string message);
 
+    /// <summary>Waits for a key after a command error when interactive console input is available.</summary>
+    public void WaitForKey();
+
     /// <summary>Writes a yellow "Warning:" prefix followed by the message, to stderr.</summary>
     public void WriteWarning(string message);
 

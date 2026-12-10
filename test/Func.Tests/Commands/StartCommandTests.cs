@@ -298,6 +298,19 @@ public class StartCommandTests : IDisposable
         result.Errors.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("--pause-on-error", true)]
+    [InlineData("--PAUSE-ON-ERROR", true)]
+    [InlineData("--pause-on-error=true", false)]
+    [InlineData("--pause-on-error-extra", false)]
+    [InlineData("--port", false)]
+    public void StartCommand_PauseOnErrorArgumentDetectionMatchesLegacyExactFlag(string argument, bool expected)
+    {
+        string[] args = ["host", "start", argument];
+
+        StartCommand.IsPauseOnErrorRequested(args).Should().Be(expected);
+    }
+
     [Fact]
     public void StartCommand_RegisteredInParser()
     {
