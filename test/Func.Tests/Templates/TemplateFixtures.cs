@@ -42,7 +42,8 @@ internal static class TemplateFixtures
         dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction));
+            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction),
+            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
     }
 
     /// <summary>
@@ -136,6 +137,30 @@ internal static class TemplateFixtures
             ("Function.txt", "Function content"));
 
         return packageDirectory;
+    }
+
+    /// <summary>
+    /// Writes a minimal template with optional group identity and language into its own folder.
+    /// </summary>
+    public static void WriteListedTemplate(
+        string packageDirectory, string identity, string name, string[] shortNames, string? groupIdentity = null,
+        string? language = null, string type = "item", int precedence = 0)
+    {
+        string group = groupIdentity is null ? string.Empty : $"\"groupIdentity\": {JsonSerializer.Serialize(groupIdentity)},";
+        group += $"\"precedence\": {precedence},";
+        string languageTag = language is null ? string.Empty : $", \"language\": {JsonSerializer.Serialize(language)}";
+        WriteTemplate(
+            Path.Combine(packageDirectory, identity),
+            $$"""
+            {
+              "identity": "{{identity}}",
+              {{group}}
+              "name": "{{name}}",
+              "shortName": {{JsonSerializer.Serialize(shortNames)}},
+              "tags": { "type": "{{type}}"{{languageTag}} }
+            }
+            """,
+            ("Content.txt", "content"));
     }
 
     public static string WriteInitProjectPackage(
@@ -270,7 +295,8 @@ internal static class TemplateFixtures
         string? hostJson = null,
         Guid? postActionId = null,
         IReadOnlyList<string>? authLevelChoices = null,
-        string authLevelDataType = "text")
+        string authLevelDataType = "text",
+        string? constraints = null)
     {
         string authLevelType = authLevelChoices is null
             ? $"\"datatype\": \"{authLevelDataType}\""
@@ -289,6 +315,7 @@ internal static class TemplateFixtures
                 }
               ]
               """;
+        string constraintsJson = constraints is null ? string.Empty : $"\n  \"constraints\": {constraints},";
         WriteTemplate(
             Path.Combine(packageDirectory, identity),
             $$"""
@@ -298,7 +325,7 @@ internal static class TemplateFixtures
               "shortName": "{{shortName}}",
               "defaultName": "HttpFunction",
               "sourceName": "Function1",
-              "tags": { "type": "item", "language": "{{language}}" },
+              "tags": { "type": "item", "language": "{{language}}" },{{constraintsJson}}
               "symbols": {
                 "AuthLevel": {
                   "type": "parameter",
@@ -321,7 +348,9 @@ internal static class TemplateFixtures
     {
         TemplateEngineContext context = new(WorkingDirectory.FromExplicit(packageDirectory));
         using EngineEnvironmentSettings settings = new(
-            new FuncTemplateEngineHost(context, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get()),
+            new FuncTemplateEngineHost(context,
+                new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get(),
+                new Microsoft.TemplateEngine.Utils.PhysicalFileSystem()),
             settingsLocation: settingsLocation);
         using TemplatePackageManager packageManager = new(settings);
 

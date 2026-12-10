@@ -6,7 +6,7 @@ import azure.functions as func
 bp = func.Blueprint()
 
 
-@bp.function_name(name="function_FunctionName")
+@bp.function_name(name="FunctionName")
 @bp.cosmos_db_trigger(
     arg_name="documents",
     connection="ConnectionValue",

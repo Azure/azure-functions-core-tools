@@ -22,7 +22,7 @@ internal static partial class Log
     public static partial void NoInstalledWorkloadsMatched(ILogger logger, string workerId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message =
-        "[worker-resolve] Skipping workload '{PackageId}': version '{PackageVersion}' is not a valid NuGet version.")]
+        "[worker-resolve] Skipping workload '{PackageId}': version '{PackageVersion}' is not a valid version.")]
     public static partial void SkippingInvalidVersion(ILogger logger, string packageId, string packageVersion);
 
     [LoggerMessage(Level = LogLevel.Debug, Message =

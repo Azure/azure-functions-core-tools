@@ -3,9 +3,10 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Cloud" ],
   "identity": "Azure.Functions.Cli.PowerShell.Project",
-  "name": "Azure Functions PowerShell project",
+  "groupIdentity": "Azure.Functions.Cli.Project",
+  "name": "Azure Functions project",
   "description": "A PowerShell Functions project with an optional HTTP function.",
-  "shortName": "func-powershell",
+  "shortName": [ "func-proj", "powershell" ],
   "tags": {
     "language": "PowerShell",
     "stack": "powershell",

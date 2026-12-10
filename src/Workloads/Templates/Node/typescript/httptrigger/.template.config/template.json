@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "HTTP" ],
   "identity": "Azure.Functions.Cli.Node.HttpTrigger.TypeScript",
-  "groupIdentity": "Azure.Functions.Cli.Node.HttpTrigger",
-  "name": "Azure Functions HTTP trigger (TypeScript)",
+  "groupIdentity": "Azure.Functions.Cli.HttpTrigger",
+  "name": "Azure Functions HTTP trigger",
   "description": "An HTTP trigger using the Node.js v4 programming model.",
   "shortName": "httptrigger",
   "tags": {

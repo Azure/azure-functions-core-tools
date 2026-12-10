@@ -6,7 +6,7 @@ import azure.functions as func
 bp = func.Blueprint()
 
 
-@bp.function_name(name="function_FunctionName")
+@bp.function_name(name="FunctionName")
 @bp.service_bus_topic_trigger(
     arg_name="message",
     topic_name="TopicNameValue",

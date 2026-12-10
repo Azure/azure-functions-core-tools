@@ -2,17 +2,21 @@
 
 ## Bundled templates
 
-The workload package includes C# and F# project, HTTP trigger, and timer
-trigger templates from `Workloads.Templates.DotNet` under
-`content/templates/csharp` and `content/templates/fsharp`, respectively.
+The workload package includes C# and F# project and trigger templates from
+`Workloads.Templates.DotNet` under `content/templates/csharp` and
+`content/templates/fsharp`, respectively. F# includes HTTP, Timer, Queue Storage,
+Event Grid, Event Grid Blob, Service Bus queue and topic, Event Hubs, and Cosmos
+DB triggers.
 Its generated `workload.json` declares that directory as `templateRoot` so the CLI
 template engine can discover the templates after workload installation.
 
 Both project templates accept `--no-http` and `--no-telemetry`. The HTTP extension
 supplies the ASP.NET Core framework reference transitively. The F# project uses
 `Microsoft.Azure.Functions.Worker.Sdk` to generate function metadata from the
-compiled assembly; F# does not run the C# source generator. Its source files are
-explicitly ordered with `Program.fs` last.
+compiled assembly; F# does not run the C# source generator. The project template
+lists its `.fs` files explicitly in compile order, with `Program.fs` last. Item
+templates print instructions to add each generated source file before
+`Program.fs`.
 
 The project templates declare the standard NuGet restore post action
 (`210D431B-A78B-4D2F-B762-4ED3E3EA9025`). The workload registers a processor
@@ -42,9 +46,15 @@ Template-based `func init` and `func new` both run these post actions after the
 template's files are created.
 
 F# item templates emit `.fs` files and declare `.fsproj` package
-references. Include each generated file in a `Compile` item before `Program.fs`;
-the current post-action processors do not update F# source-file ordering.
+references. Add each generated file to a `Compile` item before `Program.fs`;
+the item template prints this instruction after creation.
 HTTP items also require `ConfigureFunctionsWebApplication()` in `Program.fs`.
+Event Grid Blob items also require
+`Microsoft.Azure.Functions.Worker.BlobStorageExtensionStartup().Configure(builder)`
+in `Program.fs` immediately below `let builder = FunctionsApplication.CreateBuilder(args)`,
+with the same indentation. F# does not run the source generator that registers
+extension startup code; the item template prints both manual steps before
+attempting package installation, so they remain visible if installation fails.
 
 ## Target frameworks
 

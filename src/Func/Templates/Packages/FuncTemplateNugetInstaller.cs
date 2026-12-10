@@ -44,7 +44,7 @@ internal sealed class FuncTemplateNugetInstaller(
         ArgumentNullException.ThrowIfNull(provider);
         if (!await CanInstallAsync(installRequest, cancellationToken))
         {
-            return InstallResult.CreateFailure(installRequest, InstallerErrorCode.UnsupportedRequest, "Supply a remote NuGet package ID and, optionally, an exact NuGet version.", []);
+            return InstallResult.CreateFailure(installRequest, InstallerErrorCode.UnsupportedRequest, "Supply a remote package ID and, optionally, an exact version.", []);
         }
 
         installRequest.Details.TryGetValue(TemplateNuGetPackage.SourceKey, out string? requestedSource);

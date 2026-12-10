@@ -58,6 +58,25 @@ public class SpectreInteractionServiceTests
     }
 
     [Fact]
+    public void WriteTable_NarrowWidth_WrapsCellsVerticallyWithoutTruncating()
+    {
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        stdout.Profile.Width = 50;
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+        string[] aliases = ["func-proj", "csharp", "fsharp", "go", "java", "javascript", "powershell", "python", "typescript"];
+
+        service.WriteTable(["Template", "Short names", "Type"], [["Azure Functions project", string.Join(", ", aliases), "project"]]);
+
+        string[] lines = stdout.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        lines.Should().AllSatisfy(line => line.Length.Should().BeLessThanOrEqualTo(50));
+        lines.Length.Should().BeGreaterThan(5);
+        stdout.Output.Should().NotContain("…");
+        string text = string.Concat(lines);
+        aliases.Should().AllSatisfy(alias => text.Should().Contain(alias));
+    }
+
+    [Fact]
     public void WriteRawLine_NullText_ThrowsBeforeWriting()
     {
         using var stdout = new BufferedConsole(interactive: false, ansi: false);

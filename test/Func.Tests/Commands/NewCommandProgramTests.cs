@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.DotNet;
+using Azure.Functions.Cli.Workloads.Node;
 using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Tests.Commands;
@@ -105,8 +106,13 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [InlineData("http", true, 1)]
     [InlineData("http", false, 0, "")]
     [InlineData("http", false, 1, "Bogus")]
+    [InlineData("http", false, 1, null, "os")]
+    [InlineData("http", false, 1, null, "unknown")]
+    [InlineData("http", false, 1, null, "model")]
+    [InlineData("http", false, 1, null, "detection")]
+    [InlineData("http", false, 1, null, "multiple")]
     public async Task Program_New_JsonContainsOnlyResultDespiteCachedUpdate(
-        string template, bool missingNameValue, int expectedExit, string? authLevel = null)
+        string template, bool missingNameValue, int expectedExit, string? authLevel = null, string? constraint = null)
     {
         DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-advisory-");
         CancellationToken token = TestContext.Current.CancellationToken;
@@ -116,29 +122,51 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
             DirectoryInfo project = root.CreateSubdirectory("project");
             project.CreateSubdirectory(".func");
-            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), DotNetConfig, token);
-            await File.WriteAllTextAsync(Path.Combine(project.FullName, "App.csproj"), "<Project />", token);
+            bool detectionFailure = constraint == "detection";
+            string config = detectionFailure ? """{"stack":{"runtime":"node","language":"javascript"}}""" : DotNetConfig;
+            string projectFile = detectionFailure ? "package.json" : "App.csproj";
+            string projectContent = detectionFailure ? "{ invalid json" : "<Project />";
+            await File.WriteAllTextAsync(CliConfigurationPathsOptions.GetProjectConfigPath(project), config, token);
+            await File.WriteAllTextAsync(Path.Combine(project.FullName, projectFile), projectContent, token);
             Directory.CreateDirectory(paths.Home);
             await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
 
-            Type stack = typeof(DotNetWorkload);
+            Type stack = detectionFailure ? typeof(NodeWorkload) : typeof(DotNetWorkload);
             string assembly = Path.GetFileName(stack.Assembly.Location);
             WorkloadEntry entry = new()
             {
                 PackageId = "Test.DotNet",
                 PackageVersion = "1.0.0",
                 EntryPoint = new EntryPointSpec { AssemblyPath = assembly, Type = stack.FullName! },
-                Stack = new StackDescriptor("dotnet", "dotnet-isolated", ".NET"),
+                Stack = detectionFailure
+                    ? new StackDescriptor("node", "node", "Node")
+                    : new StackDescriptor("dotnet", "dotnet-isolated", ".NET"),
                 TemplateRoot = "templates",
             };
             string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
             Directory.CreateDirectory(payload);
             File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
+            string os = OperatingSystem.IsWindows() ? "Linux" : "Windows";
+            string? constraints = constraint switch
+            {
+                "os" => $$"""{ "platform": { "type": "os", "args": "{{os}}" } }""",
+                "unknown" => """{"rule":{"type":"not-registered"}}""",
+                "model" or "detection" =>
+                    """{"rule":{"type":"func-stack","args":{"name":"dotnet","attributes":{"programmingModel":"v4"}}}}""",
+                "multiple" => $$"""
+                    {
+                      "platform": { "type": "os", "args": "{{os}}" },
+                      "model": { "type": "func-stack", "args": { "name": "dotnet", "attributes": { "programmingModel": "v4" } } }
+                    }
+                    """,
+                _ => null,
+            };
             TemplateFixtures.WriteFunctionTemplate(
                 Path.Combine(payload, entry.TemplateRoot),
                 "Test.Http",
-                "C#",
-                authLevelChoices: ["Anonymous", "Function", "Admin"]);
+                detectionFailure ? "JavaScript" : "C#",
+                authLevelChoices: ["Anonymous", "Function", "Admin"],
+                constraints: constraints);
             await new WorkloadStore(workloads).SaveWorkloadAsync(entry, token);
             List<string> args = ["new", template, "--format=JSON"];
             if (authLevel is not null)
@@ -169,14 +197,36 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             {
                 document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
                 document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(expectedExit);
-                string expectedError = authLevel is not null ? "Invalid value"
+                string expectedError = constraint == "os" ? "os (Restricted)"
+                    : detectionFailure ? "Could not detect project attributes"
+                    : constraint is not null ? "(NotEvaluated)"
+                    : authLevel is not null ? "Invalid value"
                     : missingNameValue ? "--name"
                     : "No function item template";
                 result.StandardError.Should().Contain(expectedError);
                 document.RootElement.GetProperty("error").GetString().Should().Contain(expectedError);
+                if (constraint == "model")
+                {
+                    document.RootElement.GetProperty("error").GetString().Should()
+                        .Contain("programmingModel").And.Contain("could not detect").And.NotContain("Run 'func init'");
+                }
+                else if (constraint == "unknown")
+                {
+                    document.RootElement.GetProperty("error").GetString().Should().Contain("Report this to the template author.");
+                }
+                else if (constraint == "multiple")
+                {
+                    string error = document.RootElement.GetProperty("error").GetString()!;
+                    error.Should().Contain("os (Restricted)").And.Contain("func-stack (NotEvaluated)");
+                    error.Split(Environment.NewLine).Should().HaveCount(2);
+                    result.StandardError.Split(Environment.NewLine)
+                        .Count(line => line.StartsWith("Error:", StringComparison.Ordinal)).Should().Be(2);
+                }
+
                 File.Exists(Path.Combine(project.FullName, "Orders.cs")).Should().BeFalse();
                 Directory.EnumerateFiles(project.FullName, "*", SearchOption.AllDirectories).Should().HaveCount(2);
-                File.ReadAllText(CliConfigurationPathsOptions.GetProjectConfigPath(project)).Should().Be(DotNetConfig);
+                File.ReadAllText(CliConfigurationPathsOptions.GetProjectConfigPath(project)).Should().Be(config);
+                File.ReadAllText(Path.Combine(project.FullName, projectFile)).Should().Be(projectContent);
             }
         }
         finally

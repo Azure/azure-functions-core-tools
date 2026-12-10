@@ -33,7 +33,8 @@ public sealed class PostActionDispatcherRunScriptTests : IDisposable
         _templater = new(
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             Path.Combine(_root, "hive"),
-            [CreateComponent(_runScriptProcessor), CreateComponent(_otherProcessor)]);
+            [CreateComponent(_runScriptProcessor), CreateComponent(_otherProcessor)],
+            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
         _dispatcher = new(_interaction);
     }
 

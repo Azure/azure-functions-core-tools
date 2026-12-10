@@ -14,6 +14,7 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
 namespace Azure.Functions.Cli.Commands;
@@ -189,13 +190,39 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             ? $"{stack.Descriptor.DisplayName} ({languageDescriptor.DisplayName})"
             : stack.Descriptor.DisplayName;
         string language = TemplateLanguage.ToTemplateTag(languageDescriptor);
+        IReadOnlyDictionary<string, string> attributes;
+        try
+        {
+            attributes = await ReadValidatedProjectAttributesAsync(stack, project.WorkingDirectory.Info, cancellationToken);
+        }
+        catch (ProjectAttributeResolutionException ex)
+        {
+            WriteError(ex.Message);
+            return 1;
+        }
+
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
-            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language)));
+            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language, attributes)));
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
         if (template is null)
         {
+            return 1;
+        }
+
+        IReadOnlyList<TemplateConstraintResult> results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
+        string[] failures = [.. results
+            .Where(result => result.EvaluationStatus != TemplateConstraintResult.Status.Allowed)
+            .Select(result => DescribeConstraintFailure(template, result))];
+        if (failures.Length > 0)
+        {
+            FailureMessage = string.Join(Environment.NewLine, failures);
+            foreach (string failure in failures)
+            {
+                _interaction.WriteError(failure);
+            }
+
             return 1;
         }
 
@@ -248,40 +275,39 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         string[] files = [.. result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? []];
         PostActionExecutionStatus status = PostActionExecutionStatus.Success;
-        if (result.CreationResult?.PostActions.Count > 0)
+        try
         {
-            // TODO: include per-action results, and name the action that failed, once PostActionDispatcher
-            // returns them; it returns only one PostActionExecutionStatus today.
-            // A prompt policy declines instead of asking when this run may not prompt.
-            AllowRunScripts allowRunScripts = parseResult.GetValue(AllowScriptsOption) ?? AllowRunScripts.Prompt;
-            if (allowRunScripts == AllowRunScripts.Prompt && !canPrompt)
+            if (result.CreationResult?.PostActions.Count > 0)
             {
-                allowRunScripts = AllowRunScripts.No;
-            }
+                // TODO: include per-action results once PostActionDispatcher returns them.
+                AllowRunScripts allowRunScripts = parseResult.GetValue(AllowScriptsOption) ?? AllowRunScripts.Prompt;
+                if (allowRunScripts == AllowRunScripts.Prompt && !canPrompt)
+                {
+                    allowRunScripts = AllowRunScripts.No;
+                }
 
-            try
-            {
                 status = await templater.ProcessPostActionsAsync(template, result, isDryRun: false, allowRunScripts, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-            catch (OperationCanceledException) when (json && cancellationToken.IsCancellationRequested)
-            {
-                // The files already exist, so the JSON result still lists them before cancellation ends the command
-                // with exit code 130.
-                status |= PostActionExecutionStatus.Cancelled;
-                FailureMessage = $"Function '{name}' was created, but the operation was cancelled.";
-                WriteJsonResult(130, template, name, languageDescriptor.LanguageIdentifier, outputPath, files, status);
-                throw;
             }
 
-            // As in func init, a declined script leaves its manual instructions without failing the command.
-            if ((status & PostActionExecutionStatus.Failure) != 0)
-            {
-                WriteError($"Function '{name}' was created, but its post-creation actions did not complete.");
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (json && cancellationToken.IsCancellationRequested)
+        {
+            // The files already exist, so report them before cancellation ends the command.
+            status |= PostActionExecutionStatus.Cancelled;
+            FailureMessage = $"Function '{name}' was created, but the operation was cancelled.";
+            WriteJsonResult(130, template, name, languageDescriptor.LanguageIdentifier, outputPath, files, status);
+            throw;
         }
 
-        int exitCode = (status & PostActionExecutionStatus.Failure) != 0 ? 1 : 0;
+        // As in func init, a declined script leaves its manual instructions without failing the command.
+        bool postActionsFailed = (status & PostActionExecutionStatus.Failure) != 0;
+        if (postActionsFailed)
+        {
+            WriteError($"Function '{name}' was created, but its post-creation actions did not complete.");
+        }
+
+        int exitCode = postActionsFailed ? 1 : 0;
         if (json)
         {
             WriteJsonResult(exitCode, template, name, languageDescriptor.LanguageIdentifier, outputPath, files, status);
@@ -315,14 +341,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         _interaction.WriteError(message);
     }
 
-    private void WriteJsonResult(
-        int exitCode,
-        FuncTemplateInfo template,
-        string name,
-        string language,
-        string outputPath,
-        string[] files,
-        PostActionExecutionStatus status)
+    private void WriteJsonResult(int exitCode, FuncTemplateInfo template, string name, string language, string outputPath, string[] files, PostActionExecutionStatus status)
     {
         _interaction.WriteJson(new NewResult(
             Success: exitCode == 0,
@@ -428,8 +447,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
 
         // The display converter keeps template-controlled labels as plain text instead of console markup.
-        (string Label, FuncTemplateInfo Template) selected = await _interaction.PromptForSelectionAsync(
-            "Select a template", choices, choice => choice.Label, cancellationToken);
+        (string Label, FuncTemplateInfo Template) selected = await _interaction.PromptForSelectionAsync("Select a template", choices, choice => choice.Label, cancellationToken);
         return selected.Template;
     }
 

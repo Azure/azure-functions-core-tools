@@ -1,0 +1,184 @@
+# Nightly build of vnext: packs the func .NET tool, Abstractions, and every workload, then
+# publishes them to the public nightly feed.
+
+schedules:
+- cron: "0 8 * * *"   # 12am PST
+  displayName: Nightly Release
+  branches:
+    include:
+    - vnext
+  always: false   # skip when vnext has no new commits since the last successful scheduled run
+
+trigger: none
+pr: none
+
+resources:
+  repositories:
+  - repository: 1es
+    type: git
+    name: 1ESPipelineTemplates/1ESPipelineTemplates
+    ref: refs/tags/release
+  - repository: eng
+    type: git
+    name: engineering
+    ref: refs/tags/release
+
+variables:
+- template: /ci/variables/cfs.yml@eng
+
+extends:
+  template: v1/1ES.Official.PipelineTemplate.yml@1es
+  parameters:
+    pool:
+      name: 1es-pool-azfunc
+      image: 1es-ubuntu-24.04-min
+      os: linux
+
+    sdl:
+      sourceAnalysisPool:
+        name: 1es-pool-azfunc
+        image: 1es-windows-2022
+        os: windows
+      codeql:
+         runSourceLanguagesInSourceAnalysis: true
+
+    stages:
+    - stage: Build
+      jobs:
+      - job: build
+
+        variables:
+        - template: /eng/ci/templates/variables/build.yml@self
+        - template: /eng/ci/templates/variables/test-reporting.yml@self
+        - name: build_solution
+          readonly: true
+          value: Azure.Functions.Cli.slnx
+        # Nightly func builds resolve workloads and templates from this feed by default.
+        - name: nightly_feed_url
+          readonly: true
+          value: https://pkgs.dev.azure.com/azfunc/public/_packaging/nightly/nuget/v3/index.json
+        - name: build_args
+          readonly: true
+          value: >-
+            -p:IsReleaseCI=true
+            -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
+            -p:DefaultNugetSource="$(nightly_feed_url)"
+            -p:DefaultNugetSourceName=nightly
+            -p:FuncHomeBesideBinary=true
+        - name: pack_dir
+          readonly: true
+          value: $(Build.ArtifactStagingDirectory)/pkg
+        - name: func_publish_dir
+          readonly: true
+          value: $(Build.SourcesDirectory)/out/pub/Func
+
+        templateContext:
+          outputParentDirectory: $(Build.ArtifactStagingDirectory)
+          outputs:
+          - output: pipelineArtifact
+            displayName: Publish packages artifact
+            path: $(pack_dir)
+            artifact: drop_packages
+          - output: nuget
+            displayName: Push packages to nightly feed
+            packageParentPath: $(Build.ArtifactStagingDirectory)
+            packagesToPush: $(pack_dir)/*.nupkg;!$(pack_dir)/*.symbols.nupkg
+            useDotNetTask: true
+            nuGetFeedType: internal
+            publishVstsFeed: public/nightly
+
+        steps:
+        - template: /eng/ci/templates/steps/setup-dependencies.yml@self
+          parameters:
+            sign: true
+
+        - script: dotnet restore "$(build_solution)" -v m $(build_args)
+          displayName: Restore
+
+        - script: dotnet build "$(build_solution)" -c release -v m --no-restore $(build_args)
+          displayName: Build
+
+        - script: >-
+            dotnet test "$(build_solution)" -c release -v m --no-build
+            --report-azdo $(test_reporting_args) $(build_args)
+          displayName: Unit tests
+          env:
+            SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+
+        - template: /eng/ci/templates/steps/publish-fork-test-results.yml@self
+
+        - template: ci/sign-files.yml@eng
+          parameters:
+            displayName: Sign assemblies
+            minimatch: true
+            signType: dll
+            folderPath: out/bin
+            pattern: |
+              **/Azure.Functions.Cli*.dll
+              !**/Azure.Functions.Cli*Test.dll
+              !**/Azure.Functions.Cli*Tests.dll
+
+        - script: >-
+            dotnet pack "$(build_solution)" -c release -v m --no-build
+            -o "$(pack_dir)" $(build_args)
+          displayName: Pack workloads
+
+        - script: >-
+            dotnet build src/Func/Func.csproj -c release -v:m --no-restore
+            -t:PublishAllRids -p:PackFuncAsTool=true $(build_args)
+          displayName: Publish func for all runtimes
+
+        # Sign the single-file executables in place. The bundle step is incremental, so the
+        # tool pack below re-uses these signed files rather than re-bundling them.
+        - template: /eng/ci/templates/steps/sign-app.yml@self
+          parameters:
+            platform: windows
+            folderPath: $(func_publish_dir)
+            signPatterns: '**/release_win-*/func.exe'
+
+        # ESRP's MacAppDeveloperSign requires a .zip or .dmg payload.
+        - pwsh: |
+            $ErrorActionPreference = 'Stop'
+            $stage = Join-Path '$(func_publish_dir)' '_macsign'
+            New-Item -ItemType Directory -Force -Path $stage | Out-Null
+            Get-ChildItem -Path '$(func_publish_dir)' -Directory -Filter 'release_osx-*' | ForEach-Object {
+              $zip = Join-Path $stage "$($_.Name).zip"
+              Compress-Archive -Path (Join-Path $_.FullName 'func') -DestinationPath $zip -Force
+              Write-Host "Zipped $($_.Name) -> $zip"
+            }
+          displayName: Package macOS func for signing
+
+        - template: /eng/ci/templates/steps/sign-app.yml@self
+          parameters:
+            platform: macos
+            folderPath: $(func_publish_dir)/_macsign
+            signPatterns: 'release_osx-*.zip'
+
+        # Touch the signed executables so they stay newer than the bundle inputs; otherwise the
+        # tool pack's publish would regenerate (and unsign) them.
+        - pwsh: |
+            $ErrorActionPreference = 'Stop'
+            $stage = Join-Path '$(func_publish_dir)' '_macsign'
+            Get-ChildItem -Path $stage -Filter 'release_osx-*.zip' | ForEach-Object {
+              $dest = Join-Path '$(func_publish_dir)' $_.BaseName
+              Expand-Archive -Path $_.FullName -DestinationPath $dest -Force
+              Write-Host "Restored signed $($_.BaseName)"
+            }
+            Remove-Item -Recurse -Force -Path $stage
+            $now = Get-Date
+            Get-ChildItem -Path '$(func_publish_dir)' -Recurse -File -Include 'func','func.exe' |
+              ForEach-Object { $_.LastWriteTime = $now }
+          displayName: Restore signed macOS func
+
+        - script: >-
+            dotnet pack src/Func/Func.csproj -c release -v m --no-build
+            -p:PackFuncAsTool=true -o "$(pack_dir)" $(build_args)
+          displayName: Pack func .NET tool
+
+        # Workload install requires a trusted NuGet author signature.
+        - template: ci/sign-files.yml@eng
+          parameters:
+            displayName: Sign nuget packages
+            signType: nuget
+            folderPath: $(pack_dir)
+            pattern: '*.nupkg'
