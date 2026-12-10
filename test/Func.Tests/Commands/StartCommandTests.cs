@@ -279,6 +279,19 @@ public class StartCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("--functions", "")]
+    [InlineData("--functions", " ")]
+    [InlineData("--functions", "HttpFn", "")]
+    public void StartCommand_FunctionFilter_RejectsBlankNames(params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = root.Parse(["run", _tempDir, .. args]);
+
+        result.Errors.Should().ContainSingle(error => error.Message == "Pass non-empty function names to --functions.");
+    }
+
+    [Theory]
     [InlineData("--output", "plain")]
     [InlineData("--output=plain")]
     public void StartCommand_RemovedOutputOption_ReportsUnrecognizedOption(params string[] args)
