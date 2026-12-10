@@ -71,18 +71,23 @@ In GitHub Actions, the installer also appends the install dir to `$GITHUB_PATH`,
 ## Usage
 
 ```bash
-func <command> [path] [options]
+func <command> [arguments] [options]
 ```
 
 | Command | Description |
 |---------|-------------|
-| `func init [path]` | Initialize a new Azure Functions project |
-| `func new [path]` | Function scaffolding is temporarily unavailable |
+| `func init [template-name] [--output <path>]` | Initialize a new Azure Functions project |
+| `func new [template] [--output <path>]` | Add a function to an existing Functions project |
 | `func run [path]` | Start the Functions host locally (alias: `func start`) |
 | `func workload install <id>` | Install a language workload |
 | `func workload list` | List installed workloads |
 | `func version` | Display version information |
 | `func help [command]` | Display help for a command |
+
+`func init` uses the current directory unless `--output` (or `-o`) specifies a
+destination. A positional argument selects an installed template by short name,
+so replace the former `func init my-app` directory syntax with
+`func init --output my-app`.
 
 `func run` uses a full-screen log dashboard in supported interactive terminals.
 Scroll with the mouse or keyboard, drag to select logs, and press Ctrl+C to copy
@@ -93,15 +98,22 @@ clipboard behavior, and terminal compatibility.
 
 ## Architecture
 
-The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`. Command integration for `func new` is still in progress.
+The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`.
+`func new` filters installed item templates by the project's effective language and checks the selected template's
+native constraints against attributes read from the current project files. Only `Allowed` proceeds to option binding
+and native preflight; a refused template writes no project files, including with `--force`.
+`func new` reads these attributes once, before it selects a template. If the stack can't read them (for example, from a
+malformed `package.json`) or returns an invalid attribute, `func new` exits 1 before selecting any template, including
+templates without constraints, and writes nothing, as `func init` stops before it runs a template.
 
-Currently, `func new` reports scaffolding and `--list` temporarily unavailable and returns exit code 1 without modifying the target directory. The command skips first-run setup, so this error is returned without running setup.
+`func new --list` remains unavailable. `func new` skips first-run setup and fails without modifying a directory that is
+not a recognized Functions project.
 
 `func init`, setup, and Functions runtime execution remain available.
 
 The v5 CLI is a ground-up rebuild using:
 
-- **System.CommandLine 2.0.6** — command parsing (following the dotnet CLI model)
+- **System.CommandLine 3.0.0** — command parsing (following the dotnet CLI model)
 - **Spectre.Console** — rich terminal output (tables, prompts, spinners)
 - **Dependency Injection** — Microsoft.Extensions.DependencyInjection
 - **.NET 11** — target framework
@@ -165,6 +177,22 @@ dotnet run --project src/Func -- <command> [args]
 export PATH="$PATH:$(pwd)/out/bin/Func/debug"
 func <command>
 ```
+
+### Package as a .NET tool
+
+From the repository root, build and install the tool from the local package output:
+
+```bash
+dotnet pack src/Func/Func.csproj -c Release -p:PackFuncAsTool=true
+dotnet tool install --global Azure.Functions.Cli --source ./out/pkg/release --prerelease
+func --version
+```
+
+Packing produces an `Azure.Functions.Cli` pointer package and one self-contained
+package per supported runtime. The .NET SDK selects the matching package when
+installing the tool. When publishing to a feed, publish the runtime packages
+before the pointer. Update a global tool installation with
+`dotnet tool update --global Azure.Functions.Cli` using the same feed.
 
 ### Set Up Language Workloads
 

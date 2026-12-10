@@ -51,11 +51,11 @@ workloads use `/src/Workloads/` and `/test/Workloads/`.
 
 Start with [Templates Architecture](templates/README.md) for the proposed `func init` and `func new` design, historical document status and approval gates.
 
-The existing Microsoft.TemplateEngine-based `Templater` and its factory live in `src/Func/Templates/Engine/`; `test/Func.Tests/Templates/Engine/` contains their tests. `src/Func/Commands/NewCommand.cs` is not connected to generation or listing. `src/Func/Commands/Init/LegacyInitCommand.cs` still calls the initializers in `src/Workloads/Stacks/`.
+The Microsoft.TemplateEngine-based `Templater` and its factory live in `src/Func/Templates/Engine/`; `test/Func.Tests/Templates/Engine/` contains their tests. `src/Func/Commands/NewCommand.cs` is not connected to generation or listing. `src/Func/Commands/Init/` uses exact identities selected by stacks in `src/Workloads/Stacks/`, with no handwritten initialization fallback.
 
 Workload roots feed the engine through a read-only provider. Engine settings and the persistent template cache still use the CLI-home `templates` hive. Standalone `func templates` management uses that same hive, not a second catalog.
 
-Additive Stack metadata lives in `src/Abstractions/Projects/IProjectStack.cs` and `src/Func/Projects/InstalledProjectStackCatalog.cs`. These source locations do not establish approval or Functions Host Runtime qualification of the proposed command integration.
+Stack metadata and template selection live in `src/Abstractions/Projects/IProjectStack.cs`; installed metadata is validated by `src/Func/Projects/InstalledProjectStackCatalog.cs`. These source locations do not establish Functions Host Runtime qualification.
 
 ### `src/Func` — The CLI Executable
 
@@ -92,8 +92,8 @@ At GA and each subsequent release, manually apply `*REMOVED*` entries to Shipped
 | `Workloads/FunctionsCliBuilder` | DI seam (abstract base) — `Services` for plain DI plus `RegisterCommand(...)` overloads for top-level commands |
 | `Workloads/FuncCommand` | Parser-independent base for workload-contributed top-level commands (Name, Description, Options, Arguments, Subcommands, ExecuteAsync) |
 | `Workloads/FuncCommandOption`, `FuncCommandArgument`, `FuncCommandInvocationContext` | Typed descriptors and the invocation context used by `FuncCommand` |
-| `Workloads/IProjectInitializer` | `func init` extension point for a stack |
-| `Workloads/WorkloadContext`, `InitContext` | Records carrying inputs to providers |
+| `Projects/IProjectStack` | Stack metadata and exact init template selection |
+| `Projects/ProjectInitContext`, `ProjectInitOperation` | Resolved facts for Create or Adopt template selection |
 
 ## Build System
 

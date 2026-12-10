@@ -31,7 +31,7 @@ internal static class StackAttributeRules
         return new ReadOnlyDictionary<string, string>(values);
     }
 
-    public static IReadOnlyDictionary<string, string> Validate(IReadOnlyDictionary<string, string> attributes, string source)
+    public static IReadOnlyDictionary<string, string> Validate(IEnumerable<KeyValuePair<string, string>> attributes, string source)
     {
         ArgumentNullException.ThrowIfNull(attributes);
         Dictionary<string, string> values = [with(StringComparer.OrdinalIgnoreCase)];

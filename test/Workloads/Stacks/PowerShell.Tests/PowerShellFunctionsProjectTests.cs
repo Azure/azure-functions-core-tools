@@ -78,7 +78,7 @@ public class PowerShellFunctionsProjectTests : IDisposable
         PowerShellFunctionsProject project = CreateProject();
         FunctionsProjectHostRunContext context = new(
             _projectDir,
-            "powershell",
+            CreateWorker("powershell", "powershell"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
         // Should complete without side-effects.

@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Hosting.Events;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -236,7 +237,9 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         IDictionary<string, string>? environmentVariables = null)
     {
         environmentVariables ??= new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var hostRunContext = new FunctionsProjectHostRunContext(_startupDirectory, "dotnet-isolated", environmentVariables);
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("dotnet-isolated");
+        var hostRunContext = new FunctionsProjectHostRunContext(_startupDirectory, worker, environmentVariables);
 
         return new HostProcessStartContext(
             CreateHostWorkload(),

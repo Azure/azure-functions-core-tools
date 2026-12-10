@@ -1,8 +1,10 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text.Json;
 using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Settings;
 using NSubstitute;
 
@@ -78,5 +80,59 @@ public sealed class FuncTemplateInfoTests
         info.Template.Should().BeSameAs(template);
         info.Identity.Should().Be(template.Identity);
         info.HostConfigPlace.Should().Be(template.HostConfigPlace);
+    }
+
+    [Theory]
+    [InlineData("node", "node")]
+    [InlineData(" NODE ", "NODE")]
+    [InlineData("custom\"stack\\id", "custom\"stack\\id")]
+    public void Constraints_StackTagWithoutStackConstraint_AppendsStackOnlyConstraint(string stack, string expected)
+    {
+        var template = Substitute.For<ITemplateInfo>();
+        TemplateConstraintInfo existing = new("os", """["linux"]""");
+        template.Constraints.Returns([existing]);
+        template.TagsCollection.Returns(new Dictionary<string, string> { ["stack"] = stack });
+        FuncTemplateInfo info = new(template, FuncTemplateHostData.Empty);
+
+        var constraints = info.Constraints;
+
+        constraints.Should().HaveCount(2);
+        constraints[0].Should().BeSameAs(existing);
+        constraints[1].Type.Should().Be("func-stack");
+        using var args = JsonDocument.Parse(constraints[1].Args!);
+        args.RootElement.EnumerateObject().Should().ContainSingle();
+        args.RootElement.GetProperty("name").GetString().Should().Be(expected);
+        template.Constraints.Should().ContainSingle().Which.Should().BeSameAs(existing);
+    }
+
+    [Theory]
+    [InlineData("""{"name":"python","attributes":{"programmingModel":"v2"}}""")]
+    [InlineData(null)]
+    public void Constraints_AuthoredStackConstraint_PreservesDeclaration(string? args)
+    {
+        var template = Substitute.For<ITemplateInfo>();
+        IReadOnlyList<TemplateConstraintInfo> authored = [new("func-stack", args)];
+        template.Constraints.Returns(authored);
+        template.TagsCollection.Returns(new Dictionary<string, string> { ["stack"] = "node" });
+        FuncTemplateInfo info = new(template, FuncTemplateHostData.Empty);
+
+        info.Constraints.Should().BeSameAs(authored);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void Constraints_WithoutStackTag_DoesNotSynthesize(string? stack)
+    {
+        var template = Substitute.For<ITemplateInfo>();
+        IReadOnlyList<TemplateConstraintInfo> authored = [new("os", """["linux"]""")];
+        template.Constraints.Returns(authored);
+        template.TagsCollection.Returns(stack is null
+            ? []
+            : new Dictionary<string, string> { ["stack"] = stack });
+        FuncTemplateInfo info = new(template, FuncTemplateHostData.Empty);
+
+        info.Constraints.Should().BeSameAs(authored);
     }
 }

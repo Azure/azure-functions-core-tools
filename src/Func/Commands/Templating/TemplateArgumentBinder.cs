@@ -121,14 +121,47 @@ internal static class TemplateArgumentBinder
         return values;
     }
 
-    private static void AddValue(Dictionary<string, string> values,
-        ITemplateParameter parameter, OptionResult? optionResult)
+    /// <summary>
+    /// Describes the bound values the Template Engine rejected, listing the valid values of choice parameters.
+    /// </summary>
+    /// <param name="template">The selected template.</param>
+    /// <param name="values">The values returned by <see cref="Bind"/>.</param>
+    /// <param name="invalidParameterNames">
+    /// The engine's <c>InvalidParamValues</c> error message: the comma-separated names of the rejected parameters.
+    /// </param>
+    /// <returns>The description, or <see langword="null"/> when a rejected parameter was not bound.</returns>
+    public static string? DescribeInvalidValues(
+        FuncTemplateInfo template, IReadOnlyDictionary<string, string> values, string? invalidParameterNames)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentNullException.ThrowIfNull(values);
+
+        string[] names = invalidParameterNames?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) ?? [];
+        List<string> descriptions = [];
+        foreach (string name in names)
+        {
+            if (!values.TryGetValue(name, out string? value)
+                || !template.ParameterDefinitions.TryGetValue(name, out ITemplateParameter? parameter)
+                || !template.HostData.SymbolInfo.TryGetValue(name, out FuncTemplateSymbol? symbol)
+                || string.IsNullOrEmpty(symbol.LongName))
+            {
+                return null;
+            }
+
+            descriptions.Add(DescribeInvalidValue($"--{symbol.LongName}", value, parameter));
+        }
+
+        return descriptions.Count == 0 ? null : string.Join(" ", descriptions);
+    }
+
+    private static void AddValue(Dictionary<string, string> values, ITemplateParameter parameter, OptionResult? optionResult)
     {
         if (optionResult is null || optionResult.Implicit)
         {
             return;
         }
 
+        string alias = optionResult.IdentifierToken?.Value ?? optionResult.Option.Name;
         if (optionResult.Tokens.Count > 0)
         {
             values[parameter.Name] = optionResult.Tokens[0].Value;
@@ -143,10 +176,14 @@ internal static class TemplateArgumentBinder
         }
         else
         {
-            string alias = optionResult.IdentifierToken?.Value ?? optionResult.Option.Name;
             throw new InvalidOperationException($"Option '{alias}' requires a value.");
         }
     }
+
+    private static string DescribeInvalidValue(string alias, string value, ITemplateParameter parameter)
+        => IsChoice(parameter) && parameter.Choices is { Count: > 0 } choices
+            ? $"Invalid value '{value}' for option '{alias}'. Valid values: {string.Join(", ", choices.Keys)}."
+            : $"Invalid value '{value}' for option '{alias}'.";
 
     private static string? ReadOptionName(FuncTemplateInfo template,
         string parameterName, string propertyName, string? name)
@@ -170,6 +207,9 @@ internal static class TemplateArgumentBinder
     private static bool IsBoolean(ITemplateParameter parameter)
         => string.Equals(parameter.DataType, "bool", StringComparison.OrdinalIgnoreCase)
             || string.Equals(parameter.DataType, "boolean", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsChoice(ITemplateParameter parameter)
+        => string.Equals(parameter.DataType, "choice", StringComparison.OrdinalIgnoreCase);
 
     private static bool HasAlias(Option option, string alias)
         => string.Equals(option.Name, alias, StringComparison.OrdinalIgnoreCase)

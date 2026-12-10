@@ -10,4 +10,21 @@ internal sealed class GoProjectStack(StackDescriptor descriptor) : IProjectStack
     public StackDescriptor Descriptor { get; } = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
 
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("go", "Go", "golang")];
+
+    public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!SupportedLanguages.Contains(context.Language))
+        {
+            throw new ArgumentException("The selected language is not supported by this stack.", nameof(context));
+        }
+
+        return context.Operation switch
+        {
+            ProjectInitOperation.Create => new("Azure.Functions.Cli.Go.Project"),
+            ProjectInitOperation.Adopt => new((string?)null),
+            _ => throw new ArgumentException("The init operation is not supported.", nameof(context)),
+        };
+    }
 }

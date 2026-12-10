@@ -72,6 +72,57 @@ public class ParserTests
         result.Errors.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("--force=invalid", "--force")]
+    [InlineData("--force:invalid", "--force")]
+    [InlineData("--force=", "--force")]
+    [InlineData("--verbose=invalid", "--verbose")]
+    public void Parse_InitRejectsInvalidInlineBooleanValue(string argument, string option)
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        Action parse = () => Parser.Parse(root, ["init", argument, "--output", "target"]);
+
+        parse.Should().ThrowExactly<CommandParsingException>()
+            .WithMessage($"Invalid value '*' for option '{option}'. Expected 'true' or 'false'.");
+    }
+
+    [Theory]
+    [InlineData("--force", true)]
+    [InlineData("--force=true", true)]
+    [InlineData("--force=false", false)]
+    public void Parse_InitAllowsForceBeforeTemplateName(string argument, bool force)
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+        InitCommand init = root.Subcommands.OfType<InitCommand>().Single();
+
+        ParseResult result = Parser.Parse(root, ["init", argument, "custom"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(init.TemplateArgument).Should().Be("custom");
+        result.GetValue(init.ForceOption).Should().Be(force);
+    }
+
+    [Fact]
+    public void Parse_InitHelpStillShortCircuitsInvalidInlineBooleanValue()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, ["init", "--force=invalid", "--help"]);
+
+        result.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Parse_InitDoesNotValidateTemplateTokensAfterOptionTerminator()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, ["init", "--force", "custom", "--", "--force=invalid"]);
+
+        result.Errors.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Parse_RootVerbose_SeparatesVersionAndBuild()
     {

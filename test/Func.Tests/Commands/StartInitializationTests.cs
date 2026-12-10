@@ -4,6 +4,7 @@
 using System.Text;
 using System.Text.Json;
 using Azure.Functions.Cli.Bundles;
+using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
@@ -46,44 +47,6 @@ public class StartInitializationTests : IDisposable
         {
             Directory.Delete(_tempDir, recursive: true);
         }
-    }
-
-    [Theory]
-    [InlineData("attributes")]
-    [InlineData("Attributes")]
-    public async Task ResolveProject_DuplicateAttributeSections_ReportsAndContinues(string duplicate)
-    {
-        string path = CliConfigurationPathsOptions.GetProjectConfigPath(new DirectoryInfo(_tempDir));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        string original = $$$$"""{"stack":{"runtime":"python","attributes":{},"{{{{duplicate}}}}":{}}}""";
-        File.WriteAllText(path, original);
-        var directory = WorkingDirectory.FromExplicit(_tempDir);
-        FunctionsProject project = Substitute.For<FunctionsProject>();
-        project.Stack.Returns(new TestProjectStack("python", "Python", languages: [new LanguageDescriptor("python", "Python")]));
-        project.WorkingDirectory.Returns(directory);
-        IFunctionsProjectFactory factory = Substitute.For<IFunctionsProjectFactory>();
-        factory.TryCreateProjectAsync(Arg.Any<ProjectCreationContext>(), Arg.Any<CancellationToken>())
-            .Returns(ProjectCreationResults.Created(project, "matched"));
-        ProjectStackConfiguration configuration = new(new PhysicalFileSystem(), new LocalSettingsProvider());
-        FunctionsProjectResolver resolver = new(
-            [new(TestWorkloads.CreateInfo("Contoso.Python") with { Stack = project.Stack.Descriptor }, factory)],
-            new InstalledProjectStackCatalog([project.Stack]), configuration);
-        using ServiceProvider services = new ServiceCollection()
-            .AddSingleton<IFunctionsProjectResolver>(resolver)
-            .AddSingleton<IProjectStackConfiguration>(configuration)
-            .BuildServiceProvider();
-        ResolveFunctionsProjectInitializationStep step = ActivatorUtilities.CreateInstance<ResolveFunctionsProjectInitializationStep>(services);
-        RecordingStartInitializationRenderer renderer = new();
-        StartInitializationState state = new();
-        StartInitializationStepContext context = new(
-            CreateContext(directory, "5.0.0-test", 0, 1, false), state, step, renderer, TimeProvider.System);
-
-        await step.ExecuteAsync(context, TestContext.Current.CancellationToken);
-
-        state.Project.Should().BeSameAs(project);
-        renderer.Events.OfType<StartInitializationLogEvent>().Should().ContainSingle()
-            .Which.Line.Should().Contain(path).And.Contain("attributes").And.Contain("declared more than once");
-        File.ReadAllText(path).Should().Be(original);
     }
 
     [Fact]
@@ -185,7 +148,8 @@ public class StartInitializationTests : IDisposable
         result.Project.Should().BeSameAs(project);
         project.PreparedContexts.Single().Should().BeSameAs(result.HostRunContext);
         result.HostRunContext.StartupDirectory.FullName.Should().Be(startupDirectory.FullName);
-        result.HostRunContext.WorkerRuntime.Should().Be("dotnet-isolated");
+        result.HostRunContext.Worker.Should().BeSameAs(result.Worker);
+        result.HostRunContext.EnvironmentVariables[FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable].Should().Be("dotnet-isolated");
     }
 
     [Fact]
@@ -280,6 +244,46 @@ public class StartInitializationTests : IDisposable
                 && startContext.HostRunContext.EnvironmentVariables["CUSTOM_ENV"] == "custom"
                 && !startContext.Options.DemoMode),
             Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("AzureWebJobsStorage__accountName", false, true)]
+    [InlineData("AzureWebJobsStorage__accountName", true, true)]
+    [InlineData("AzureWebJobsStorage__customOption", false, true)]
+    [InlineData("AzureWebJobsStorage__customOption", true, true)]
+    [InlineData("azurewebjobsstorage__blobServiceUri", false, true)]
+    [InlineData("AzureWebJobsStorageExtra__accountName", false, false)]
+    [InlineData("AzureWebJobsStorageExtra__accountName", true, false)]
+    [InlineData("AzureWebJobsStorage", true, false)]
+    public async Task EnsureAzurite_DetectsStorageIdentitySettingPrefix(string settingName, bool fromProcess, bool expected)
+    {
+        var workingDirectory = WorkingDirectory.FromExplicit(_tempDir);
+        FunctionsProjectHostRunContext hostRunContext = CreateHostRunContext(workingDirectory);
+        IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
+        environment.GetNames().Returns(fromProcess ? [settingName] : []);
+        if (!fromProcess)
+        {
+            hostRunContext.EnvironmentVariables[settingName] = string.Empty;
+        }
+
+        IManagedAzuriteOrchestrator orchestrator = Substitute.For<IManagedAzuriteOrchestrator>();
+        orchestrator.EnsureReadyAsync(Arg.Any<ManagedAzuriteRequest>(), Arg.Any<IProgress<string>?>(), Arg.Any<CancellationToken>())
+            .Returns(new ManagedAzuriteResult.Disabled("Skipped."));
+        var step = new EnsureAzuriteInitializationStep(orchestrator, environment);
+        var state = new StartInitializationState
+        {
+            Project = CreateProject(workingDirectory),
+            HostRunContext = hostRunContext,
+        };
+        var context = new StartInitializationStepContext(
+            CreateContext(workingDirectory, "5.0.0-test", 1, 0.001, true),
+            state, step, new RecordingStartInitializationRenderer(), TimeProvider.System);
+
+        await step.ExecuteAsync(context, TestContext.Current.CancellationToken);
+
+        await orchestrator.Received(1).EnsureReadyAsync(
+            Arg.Is<ManagedAzuriteRequest>(request => request.HasIdentityBasedStorageSettings == expected),
+            Arg.Any<IProgress<string>?>(), TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -540,6 +544,7 @@ public class StartInitializationTests : IDisposable
         result.Worker.Id.Should().Be(installedWorker.Id);
         result.Worker.WorkerConfigPath.Should().Be(installedWorker.WorkerConfigPath);
         result.Worker.Version.Should().Be(installedWorker.Version);
+        result.HostRunContext.Worker.Should().BeSameAs(result.Worker);
         await workerInstaller.Received(1)
             .InstallAsync(workerId, Arg.Any<IReadOnlyDictionary<string, VersionRange>>(), Arg.Any<CancellationToken>());
     }
@@ -1205,7 +1210,7 @@ public class StartInitializationTests : IDisposable
     private static FunctionsProjectHostRunContext CreateHostRunContext(WorkingDirectory workingDirectory)
         => new(
             workingDirectory.Info,
-            "dotnet-isolated",
+            CreateWorker("dotnet-isolated", "dotnet-isolated"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["FUNCTIONS_WORKER_RUNTIME"] = "dotnet-isolated",
@@ -1318,8 +1323,7 @@ public class StartInitializationTests : IDisposable
             hostProcessRunner,
             new ProcessEnvironment(),
             CreateDisabledAzuriteOrchestrator(),
-            NullLoggerFactory.Instance,
-            new ProjectStackConfiguration(new PhysicalFileSystem(), new LocalSettingsProvider()));
+            NullLoggerFactory.Instance);
     }
 
     private static IManagedAzuriteOrchestrator CreateDisabledAzuriteOrchestrator()

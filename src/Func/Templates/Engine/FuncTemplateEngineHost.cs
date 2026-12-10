@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using Microsoft.TemplateEngine.Edge;
 
 namespace Azure.Functions.Cli.Templates.Engine;
@@ -13,8 +14,9 @@ namespace Azure.Functions.Cli.Templates.Engine;
 /// </summary>
 /// <param name="context">The template engine context for the current command.</param>
 /// <param name="components">The template components to expose to the engine.</param>
+/// <param name="fileSystem">The template engine physical file system.</param>
 internal class FuncTemplateEngineHost(
-    TemplateEngineContext context, IReadOnlyList<ICoreTemplateComponent> components)
+    TemplateEngineContext context, IReadOnlyList<ICoreTemplateComponent> components, IPhysicalFileSystem fileSystem)
     : DefaultTemplateEngineHost(Identifier, CliVersion, CreateDefaults(context), Pairs(components)), ITemplateEngineHost
 {
     /// <summary>
@@ -28,11 +30,14 @@ internal class FuncTemplateEngineHost(
     private const string WorkingDirectoryParameter = "WorkingDirectory";
 
     private readonly TemplateEngineContext _context = context ?? throw new ArgumentNullException(nameof(context));
+    private readonly IPhysicalFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+
+    IPhysicalFileSystem ITemplateEngineHost.FileSystem => _fileSystem;
 
     /// <summary>
     /// The CLI version, reported to <c>Microsoft.TemplateEngine</c> as the host version.
     /// </summary>
-    private static string CliVersion => AssemblyCliVersionProvider.Instance.Version;
+    internal static string CliVersion => AssemblyCliVersionProvider.Instance.Version;
 
     /// <inheritdoc />
     public override bool TryGetHostParamDefault(string paramName, out string? value)
@@ -62,8 +67,15 @@ internal class FuncTemplateEngineHost(
 
     private static Dictionary<string, string> CreateDefaults(TemplateEngineContext context)
     {
+        ArgumentNullException.ThrowIfNull(context);
+
         // Attribute names are case-insensitive, so these defaults match parameter names ignoring case.
         Dictionary<string, string> defaults = [with(StringComparer.OrdinalIgnoreCase)];
+
+        if (context.EvaluateInstalledStacks)
+        {
+            defaults[FuncTemplateEngineHostParameters.StackEvaluationMode] = FuncTemplateEngineHostParameters.InstalledStacksMode;
+        }
 
         if (context.Project is { } project)
         {

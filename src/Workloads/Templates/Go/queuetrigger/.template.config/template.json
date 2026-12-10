@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Queue" ],
+  "identity": "Azure.Functions.Cli.Go.QueueTrigger",
+  "groupIdentity": "Azure.Functions.Cli.QueueTrigger",
+  "name": "Azure Functions Queue trigger",
+  "description": "A Queue Storage trigger that runs when a message is added to a queue.",
+  "shortName": "queuetrigger",
+  "defaultName": "QueueFunction",
+  "tags": {
+    "language": "Go",
+    "stack": "go",
+    "type": "item"
+  },
+  "sourceName": "SourceFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "AzureWebJobsStorage",
+      "description": "The app setting that contains the storage connection.",
+      "replaces": "ConnectionValue"
+    },
+    "QueueName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "myqueue-items",
+      "description": "The queue to monitor.",
+      "replaces": "QueueNameValue"
+    },
+    "FunctionName": {
+      "type": "generated",
+      "generator": "regex",
+      "replaces": "TemplateFunctionName",
+      "fileRename": "TemplateFunctionFile",
+      "parameters": {
+        "source": "name",
+        "steps": [
+          { "regex": "[^a-zA-Z0-9_]", "replacement": "_" },
+          { "regex": "^[^a-zA-Z]", "replacement": "Function$&" }
+        ]
+      }
+    }
+  },
+  "primaryOutputs": [
+    { "path": "TemplateFunctionFile_function.go" }
+  ]
+}

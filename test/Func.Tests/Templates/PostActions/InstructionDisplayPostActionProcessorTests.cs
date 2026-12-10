@@ -135,13 +135,14 @@ public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
         using Templater templater = new(
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             Path.Combine(_root, "hive"),
-            provider.GetRequiredService<IFuncTemplateComponentProvider>().Get());
+            provider.GetRequiredService<IFuncTemplateComponentProvider>().Get(),
+            provider.GetRequiredService<Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem>());
         IPostAction action = CreateAction(
             "Restore", "Run restore", new Dictionary<string, string> { ["executable"] = "dotnet", ["args"] = "restore" });
         action.ActionId.Returns(InstructionDisplayPostActionProcessor.ActionId);
 
         PostActionExecutionStatus status = await templater.ProcessPostActionsAsync(
-            Substitute.For<ITemplateInfo>(), CreateResult(action), isDryRun: false, TestContext.Current.CancellationToken);
+            Substitute.For<ITemplateInfo>(), CreateResult(action), isDryRun: false, allowRunScripts: null, TestContext.Current.CancellationToken);
 
         status.Should().Be(PostActionExecutionStatus.Success);
         _interaction.Lines.Should().ContainSingle(line => line == "Manual instructions: Run restore");

@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Event Hubs" ],
+  "identity": "Azure.Functions.Cli.Go.EventHubTrigger",
+  "groupIdentity": "Azure.Functions.Cli.EventHubTrigger",
+  "name": "Azure Functions Event Hubs trigger",
+  "description": "An Event Hubs trigger that runs when an event is received.",
+  "shortName": "eventhubtrigger",
+  "defaultName": "EventHubFunction",
+  "tags": {
+    "language": "Go",
+    "stack": "go",
+    "type": "item"
+  },
+  "sourceName": "SourceFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "EventHubConnection",
+      "description": "The app setting that contains the Event Hubs connection.",
+      "replaces": "ConnectionValue"
+    },
+    "EventHubName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "samples-workitems",
+      "description": "The event hub to monitor.",
+      "replaces": "EventHubNameValue"
+    },
+    "ConsumerGroup": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "$Default",
+      "description": "The consumer group to use.",
+      "replaces": "ConsumerGroupValue"
+    },
+    "FunctionName": {
+      "type": "generated",
+      "generator": "regex",
+      "replaces": "TemplateFunctionName",
+      "fileRename": "TemplateFunctionFile",
+      "parameters": {
+        "source": "name",
+        "steps": [
+          { "regex": "[^a-zA-Z0-9_]", "replacement": "_" },
+          { "regex": "^[^a-zA-Z]", "replacement": "Function$&" }
+        ]
+      }
+    }
+  },
+  "primaryOutputs": [
+    { "path": "TemplateFunctionFile_function.go" }
+  ]
+}

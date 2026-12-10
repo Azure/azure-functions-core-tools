@@ -28,10 +28,16 @@ internal static class Program
         using IHost shellHost = builder.Build();
         await shellHost.StartAsync();
         using CancellationTokenSource shutdownTokenSource = new();
+        TextReader? parentStandardInput = Console.IsInputRedirected ? Console.In : null;
+        using ChildProcessStandardInput? childStandardInput = OperatingSystem.IsWindows() && parentStandardInput is not null
+            ? new(new Win32NativeHandleApi())
+            : null;
+        // Keep the shutdown pipe out of workers: CPython queries stdin during initialization.
+        childStandardInput?.RedirectToNull();
         // Console.In can block synchronously on redirected pipes; keep stdin
         // monitoring off the host startup path.
-        Task standardInputClosedTask = Console.IsInputRedirected
-            ? StartStandardInputClosedMonitorAsync(Console.In, shutdownTokenSource)
+        Task standardInputClosedTask = parentStandardInput is not null
+            ? StartStandardInputClosedMonitorAsync(parentStandardInput, shutdownTokenSource)
             : Task.CompletedTask;
         ConsoleCancelEventHandler cancelHandler = (_, eventArgs) =>
         {

@@ -13,6 +13,29 @@ namespace Azure.Functions.Cli.Tests.Console;
 public class SpectreInteractionServiceTests
 {
     [Fact]
+    public void RedirectTextToStandardError_RoutesDispatcherTextWithoutChangingPromptCapability()
+    {
+        using BufferedConsole stdout = new(interactive: false, ansi: false, noColor: true);
+        using BufferedConsole stderr = new(interactive: true, ansi: true, noColor: true);
+        SpectreInteractionService service = new(new DefaultTheme(), stdout, stderr);
+        service.WriteRawLine("before");
+
+        service.RedirectTextToStandardError();
+        service.WriteBlankLine();
+        service.WriteLine("Processing post-creation actions...");
+        service.WriteLine(line => line.Plain("Manual instructions: ").Command("complete manually"));
+        service.WriteError("Post action failed.");
+        service.WriteRawLine("after");
+
+        stdout.Output.Should().Be("before" + Environment.NewLine);
+        stderr.Output.Should().Contain("Processing post-creation actions...")
+            .And.Contain("Manual instructions: complete manually")
+            .And.Contain("Post action failed.")
+            .And.EndWith("after" + Environment.NewLine);
+        service.IsInteractive.Should().BeFalse();
+    }
+
+    [Fact]
     public void WriteRawLine_LongText_WritesVerbatimToInjectedStdout()
     {
         using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
@@ -30,6 +53,25 @@ public class SpectreInteractionServiceTests
         wrapped.WriteLine(text);
         wrapped.Output.Should().NotBe(stdout.Output);
         wrapped.Output.Replace(Environment.NewLine, string.Empty).Should().Be(text);
+    }
+
+    [Fact]
+    public void WriteTable_NarrowWidth_WrapsCellsVerticallyWithoutTruncating()
+    {
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        stdout.Profile.Width = 50;
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+        string[] aliases = ["func-proj", "csharp", "fsharp", "go", "java", "javascript", "powershell", "python", "typescript"];
+
+        service.WriteTable(["Template", "Short names", "Type"], [["Azure Functions project", string.Join(", ", aliases), "project"]]);
+
+        string[] lines = stdout.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        lines.Should().AllSatisfy(line => line.Length.Should().BeLessThanOrEqualTo(50));
+        lines.Length.Should().BeGreaterThan(5);
+        stdout.Output.Should().NotContain("…");
+        string text = string.Concat(lines);
+        aliases.Should().AllSatisfy(alias => text.Should().Contain(alias));
     }
 
     [Fact]

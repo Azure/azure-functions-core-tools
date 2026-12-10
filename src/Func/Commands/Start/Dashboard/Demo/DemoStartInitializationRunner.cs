@@ -34,7 +34,6 @@ internal sealed class DemoStartInitializationRunner(
     IProcessEnvironment processEnvironment,
     IManagedAzuriteOrchestrator managedAzuriteOrchestrator,
     ILoggerFactory loggerFactory,
-    IProjectStackConfiguration projectConfiguration,
     TimeProvider? timeProvider = null)
     : IStartInitializationRunner
 {
@@ -75,9 +74,6 @@ internal sealed class DemoStartInitializationRunner(
 
     private readonly ILoggerFactory _loggerFactory = loggerFactory
         ?? throw new ArgumentNullException(nameof(loggerFactory));
-
-    private readonly IProjectStackConfiguration _projectConfiguration = projectConfiguration
-        ?? throw new ArgumentNullException(nameof(projectConfiguration));
 
     private readonly TimeProvider _time = timeProvider ?? TimeProvider.System;
 
@@ -123,7 +119,7 @@ internal sealed class DemoStartInitializationRunner(
             new ResolveProfileInitializationStep(_profileResolver),
             new ResolveConstraintsInitializationStep(),
             new ValidateHostWorkloadInitializationStep(_hostWorkloadResolver, _workloadInstaller, _processEnvironment),
-            new ResolveFunctionsProjectInitializationStep(_projectResolver, _projectConfiguration),
+            new ResolveFunctionsProjectInitializationStep(_projectResolver),
             new ResolveFunctionsWorkerInitializationStep(
                 _workerResolverFactory,
                 _workerInstaller,

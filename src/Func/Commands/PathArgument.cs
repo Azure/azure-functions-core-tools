@@ -8,8 +8,8 @@ using Azure.Functions.Cli.Common;
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// The shared <c>[path]</c> argument used by every command that operates on
-/// a project directory (<c>func init</c>, <c>func new</c>, <c>func start</c>).
+/// The shared <c>[path]</c> argument used by commands that operate on
+/// a project directory (such as <c>func start</c>).
 /// Binds directly to <see cref="WorkingDirectory"/> so the parser hands callers
 /// the same domain type that flows through to workloads.
 ///
@@ -18,8 +18,7 @@ namespace Azure.Functions.Cli.Commands;
 ///
 /// A token that starts with <c>-</c> is never consumed as the path. It is left
 /// unmatched so the owning command decides how to handle it: commands that treat
-/// unmatched tokens as errors (the default) report it as unrecognized, and
-/// template commands bind it against the selected template.
+/// unmatched tokens as errors (the default) report it as unrecognized.
 /// </summary>
 internal sealed class PathArgument : Argument<WorkingDirectory>
 {

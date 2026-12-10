@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Blob", "Event Grid" ],
   "identity": "Azure.Functions.Cli.Node.EventGridBlobTrigger.JavaScript",
-  "groupIdentity": "Azure.Functions.Cli.Node.EventGridBlobTrigger",
-  "name": "Azure Functions Event Grid blob trigger (JavaScript)",
+  "groupIdentity": "Azure.Functions.Cli.EventGridBlobTrigger",
+  "name": "Azure Functions Blob trigger using Event Grid",
   "description": "A Blob Storage trigger that uses Event Grid to receive blob events.",
   "shortName": "eventgridblobtrigger",
   "tags": {

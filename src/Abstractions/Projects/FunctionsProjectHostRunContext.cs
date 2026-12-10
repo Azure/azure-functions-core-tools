@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Workers;
 
 namespace Azure.Functions.Cli.Projects;
 
@@ -15,22 +16,24 @@ public sealed class FunctionsProjectHostRunContext
     private DirectoryInfo _startupDirectory;
     private IFunctionsReporter _reporter = NullFunctionsReporter.Instance;
 
-    public FunctionsProjectHostRunContext(
-        DirectoryInfo startupDirectory,
-        string workerRuntime,
-        IDictionary<string, string> environmentVariables,
-        bool skipBuild = false,
-        bool offline = false)
+    public FunctionsProjectHostRunContext(DirectoryInfo startupDirectory, IFunctionsWorker worker, IDictionary<string, string> environmentVariables, bool skipBuild = false, bool offline = false)
     {
         ArgumentNullException.ThrowIfNull(startupDirectory);
+        ArgumentNullException.ThrowIfNull(worker);
         ArgumentNullException.ThrowIfNull(environmentVariables);
 
         _startupDirectory = startupDirectory;
+        Worker = worker;
         EnvironmentVariables = environmentVariables;
-        WorkerRuntime = workerRuntime;
+        EnvironmentVariables[WorkerRuntimeEnvironmentVariable] = worker.WorkerRuntime;
         SkipBuild = skipBuild;
         Offline = offline;
     }
+
+    /// <summary>
+    /// Gets the worker selected for this host run.
+    /// </summary>
+    public IFunctionsWorker Worker { get; }
 
     public DirectoryInfo StartupDirectory
     {
@@ -65,24 +68,4 @@ public sealed class FunctionsProjectHostRunContext
     /// These values are independent of <see cref="SkipBuild"/>.
     /// </summary>
     public FunctionsProjectItems Items { get; init; } = [];
-
-    public string WorkerRuntime
-    {
-        get
-        {
-            if (!EnvironmentVariables.TryGetValue(WorkerRuntimeEnvironmentVariable, out string? workerRuntime)
-                || string.IsNullOrWhiteSpace(workerRuntime))
-            {
-                throw new InvalidOperationException($"{WorkerRuntimeEnvironmentVariable} is required.");
-            }
-
-            return workerRuntime;
-        }
-
-        set
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(value);
-            EnvironmentVariables[WorkerRuntimeEnvironmentVariable] = value;
-        }
-    }
 }

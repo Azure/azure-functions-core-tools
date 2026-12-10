@@ -38,7 +38,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
 
     public Option<string?> SourceOption { get; } = new("--source")
     {
-        Description = "NuGet feed URI to search.",
+        Description = "Package source URL to search.",
     };
 
     public Option<bool?> IncludePrereleaseOption { get; } = new("--prerelease")
@@ -48,7 +48,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
 
     public Option<WorkloadSearchFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Output mode: default or json. Default: default (cards).",
+        Description = "Output format: default (cards) or json.",
     };
 
     public Option<bool> StackOption { get; } = new("--stack")

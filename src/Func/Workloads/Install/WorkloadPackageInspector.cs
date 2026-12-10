@@ -173,7 +173,7 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
         catch (Exception ex) when (ex is InvalidDataException or PackagingException)
         {
             stream.Dispose();
-            throw new InvalidWorkloadException($"Failed to read .nupkg at '{path}': {ex.Message}", ex);
+            throw new InvalidWorkloadException($"Failed to read package at '{path}': {ex.Message}", ex);
         }
         catch
         {

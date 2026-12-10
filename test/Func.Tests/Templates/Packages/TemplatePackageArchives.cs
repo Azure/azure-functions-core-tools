@@ -16,7 +16,7 @@ internal static class TemplatePackageArchives
 {
     internal static byte[] MakeArchive(
         string version = "1.0.0", string types = "FuncTemplate", string id = "test.templates",
-        bool includeTemplate = true, bool invalidHost = false)
+        bool includeTemplate = true, bool invalidHost = false, bool includeSecondTemplate = false)
     {
         using var output = new MemoryStream();
         using (var archive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
@@ -33,20 +33,32 @@ internal static class TemplatePackageArchives
 
             if (includeTemplate)
             {
-                using (var writer = new StreamWriter(archive.CreateEntry("content/.template.config/template.json").Open()))
+                string templateRoot = includeSecondTemplate ? "content/first" : "content";
+                using (var writer = new StreamWriter(archive.CreateEntry($"{templateRoot}/.template.config/template.json").Open()))
                 {
                     writer.Write($$$"""{"identity":"Test.{{{version}}}","name":"Test","shortName":"test","tags":{"type":"item"}}""");
                 }
 
-                using (var writer = new StreamWriter(archive.CreateEntry("content/Test.txt").Open()))
+                using (var writer = new StreamWriter(archive.CreateEntry($"{templateRoot}/Test.txt").Open()))
                 {
                     writer.Write(version);
                 }
 
                 if (invalidHost)
                 {
-                    using var writer = new StreamWriter(archive.CreateEntry("content/.template.config/func.host.json").Open());
+                    using var writer = new StreamWriter(archive.CreateEntry($"{templateRoot}/.template.config/func.host.json").Open());
                     writer.Write("{not json");
+                }
+
+                if (includeSecondTemplate)
+                {
+                    using (var writer = new StreamWriter(archive.CreateEntry("content/second/.template.config/template.json").Open()))
+                    {
+                        writer.Write("""{"identity":"Test.Timer","name":"Timer trigger","shortName":["timer","clock"],"tags":{"type":"item","language":"Python","stack":"python"}}""");
+                    }
+
+                    using var contentWriter = new StreamWriter(archive.CreateEntry("content/second/Timer.txt").Open());
+                    contentWriter.Write("Timer");
                 }
             }
         }

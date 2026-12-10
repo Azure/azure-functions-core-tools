@@ -4,6 +4,7 @@
 using System.ComponentModel;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
@@ -311,9 +312,11 @@ public class NodeFunctionsProjectTests : IDisposable
         => File.WriteAllText(Path.Combine(_projectDir.FullName, "package.json"), contents);
 
     private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false, bool offline = false)
-        => new(_projectDir, "node", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-        }, skipBuild, offline);
+    {
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("node");
+        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    }
 
     private sealed class CapturingReporter : IFunctionsReporter
     {
