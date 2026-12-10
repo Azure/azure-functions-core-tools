@@ -146,6 +146,51 @@ public static partial class FileSystemExtensions
         }
 
         /// <summary>
+        /// Atomically writes <paramref name="contents"/> to the file, replacing any existing content.
+        /// </summary>
+        /// <param name="contents">The text to write.</param>
+        /// <returns>A task that completes when the file is written.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="file"/> is <see langword="null"/>.</exception>
+        /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
+        /// <seealso cref="IFile.WriteAllTextAsync(string, bool, CancellationToken)"/>
+        public Task WriteAllTextAsync(string contents) =>
+            file.WriteAllTextAsync(contents, CancellationToken.None);
+
+        /// <summary>
+        /// Atomically writes <paramref name="contents"/> to the file, replacing any existing content.
+        /// </summary>
+        /// <param name="contents">The text to write.</param>
+        /// <param name="cancellationToken">A token to observe while writing.</param>
+        /// <returns>A task that completes when the file is written.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="file"/> is <see langword="null"/>.</exception>
+        /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
+        /// <seealso cref="IFile.WriteAllTextAsync(string, bool, CancellationToken)"/>
+        public Task WriteAllTextAsync(string contents, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(file);
+            return file.WriteAllTextAsync(contents, overwrite: true, cancellationToken);
+        }
+
+        /// <summary>
+        /// Atomically writes <paramref name="contents"/> to the file, replacing an existing file only when
+        /// <paramref name="overwrite"/> is <see langword="true"/>.
+        /// </summary>
+        /// <param name="contents">The text to write.</param>
+        /// <param name="overwrite">Whether to replace an existing file.</param>
+        /// <returns>A task that completes when the file is written.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="file"/> is <see langword="null"/>.</exception>
+        /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
+        /// <exception cref="IOException">
+        /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
+        /// </exception>
+        /// <seealso cref="IFile.WriteAllTextAsync(string, bool, CancellationToken)"/>
+        public Task WriteAllTextAsync(string contents, bool overwrite)
+        {
+            ArgumentNullException.ThrowIfNull(file);
+            return file.WriteAllTextAsync(contents, overwrite, CancellationToken.None);
+        }
+
+        /// <summary>
         /// Writes <paramref name="content"/> to the file, creating it or replacing any existing content.
         /// </summary>
         /// <remarks>

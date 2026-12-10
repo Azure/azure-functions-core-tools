@@ -59,17 +59,7 @@ public sealed partial class InMemoryFileSystem
         public Task<string> ReadAllTextAsync(CancellationToken cancellationToken = default) =>
             _fileSystem._inner.File.ReadAllTextAsync(FullName, cancellationToken);
 
-        public Task WriteAllTextAsync(string contents) =>
-            WriteAllTextAsync(contents, overwrite: true, CancellationToken.None);
-
-        public Task WriteAllTextAsync(string contents, CancellationToken cancellationToken) =>
-            WriteAllTextAsync(contents, overwrite: true, cancellationToken);
-
-        public Task WriteAllTextAsync(string contents, bool overwrite) =>
-            WriteAllTextAsync(contents, overwrite, CancellationToken.None);
-
-        public async Task WriteAllTextAsync(
-            string contents, bool overwrite, CancellationToken cancellationToken = default)
+        public async Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(contents);
             string tempPath = Path.Combine(Directory!.FullName, $".{Name}.{Path.GetRandomFileName()}.tmp");

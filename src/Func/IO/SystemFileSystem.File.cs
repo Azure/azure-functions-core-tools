@@ -71,20 +71,7 @@ internal sealed partial class SystemFileSystem
             File.ReadAllTextAsync(FullName, cancellationToken);
 
         /// <inheritdoc />
-        public Task WriteAllTextAsync(string contents) =>
-            WriteAllTextAsync(contents, overwrite: true, CancellationToken.None);
-
-        /// <inheritdoc />
-        public Task WriteAllTextAsync(string contents, CancellationToken cancellationToken) =>
-            WriteAllTextAsync(contents, overwrite: true, cancellationToken);
-
-        /// <inheritdoc />
-        public Task WriteAllTextAsync(string contents, bool overwrite) =>
-            WriteAllTextAsync(contents, overwrite, CancellationToken.None);
-
-        /// <inheritdoc />
-        public async Task WriteAllTextAsync(
-            string contents, bool overwrite, CancellationToken cancellationToken = default)
+        public async Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(contents);
 

@@ -113,6 +113,31 @@ public sealed class FileSystemExtensionsTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteAllTextAsync_ConvenienceOverloads_ForwardDefaultsAndSpecifiedArguments()
+    {
+        var file = Substitute.For<IFile>();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        Func<string, Task> writeWithDefaults = file.WriteAllTextAsync;
+
+        await writeWithDefaults("defaults");
+        await file.WriteAllTextAsync("no overwrite", overwrite: false);
+        await file.WriteAllTextAsync("with cancellation", cancellationToken);
+
+        await file.Received(1).WriteAllTextAsync("defaults", overwrite: true, CancellationToken.None);
+        await file.Received(1).WriteAllTextAsync("no overwrite", overwrite: false, CancellationToken.None);
+        await file.Received(1).WriteAllTextAsync("with cancellation", overwrite: true, cancellationToken);
+    }
+
+    [Fact]
+    public void WriteAllTextAsync_ConvenienceOverloads_RejectNullFile()
+    {
+        IFile file = null!;
+
+        Assert.Throws<ArgumentNullException>("file", () => { _ = file.WriteAllTextAsync("contents", overwrite: false); });
+        Assert.Throws<ArgumentNullException>("file", () => { _ = file.WriteAllTextAsync("contents", TestContext.Current.CancellationToken); });
+    }
+
+    [Fact]
     public async Task WriteAsync_CopiesStreamAndRespectsOverwrite()
     {
         IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "a.txt"));
