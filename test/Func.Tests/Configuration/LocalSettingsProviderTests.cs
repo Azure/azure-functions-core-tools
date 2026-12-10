@@ -191,14 +191,14 @@ public sealed class LocalSettingsProviderTests : IDisposable
     }
 
     [Fact]
-    public void Get_DuplicateValueNames_RecordsOnlyUnloadedNamesOnce()
+    public void Get_DuplicateValueNames_ReportsUnsupportedEntriesOnceEvenWhenAnotherCaseLoads()
     {
-        WriteSettings("""{ "Values": { "Mixed": {}, "Mixed": "loaded", "Repeated": [], "repeated": null } }""");
+        WriteSettings("""{ "Values": { "Mixed": {}, "mixed": "loaded", "Repeated": [], "repeated": null } }""");
 
         LocalSettingsSnapshot snapshot = _provider.Get(_dir);
 
         snapshot.Values["Mixed"].Should().Be("loaded");
-        snapshot.SkippedValueNames.Should().Equal("Repeated");
+        snapshot.SkippedValueNames.Should().Equal("Mixed", "Repeated");
     }
 
     [Fact]

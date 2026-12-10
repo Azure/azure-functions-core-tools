@@ -50,7 +50,7 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
                 IsEncrypted = isEncrypted,
                 Values = values,
                 WorkerRuntimeReadError = runtimeError,
-                SkippedValueNames = isEncrypted ? [] : ReadSkippedValueNames(document.RootElement, values),
+                SkippedValueNames = isEncrypted ? [] : ReadSkippedValueNames(document.RootElement),
                 HasNonObjectValues = !isEncrypted && ReadHasNonObjectValues(document.RootElement),
                 Host = ReadHost(document.RootElement),
             };
@@ -121,7 +121,7 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
         return result;
     }
 
-    private static IReadOnlyList<string> ReadSkippedValueNames(JsonElement root, IReadOnlyDictionary<string, string> loadedValues)
+    private static IReadOnlyList<string> ReadSkippedValueNames(JsonElement root)
     {
         if (!root.TryGetProperty(CliConfigurationNames.LocalSettingsValuesSectionName, out JsonElement values)
             || values.ValueKind != JsonValueKind.Object)
@@ -129,10 +129,11 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
             return [];
         }
 
+        // Judged per property: a later entry that differs only by case must not mask an unsupported one.
         return
         [
             .. values.EnumerateObject()
-                .Where(p => !loadedValues.ContainsKey(p.Name))
+                .Where(p => p.Value.ValueKind is not (JsonValueKind.String or JsonValueKind.Number or JsonValueKind.True or JsonValueKind.False))
                 .Where(p => !string.Equals(p.Name, CliConfigurationNames.WorkerRuntimeSettingName, StringComparison.OrdinalIgnoreCase))
                 .Select(p => p.Name)
                 .Distinct(StringComparer.OrdinalIgnoreCase),
