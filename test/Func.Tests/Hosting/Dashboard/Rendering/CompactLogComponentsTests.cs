@@ -110,6 +110,96 @@ public class CompactLogComponentsTests
     }
 
     [Fact]
+    public void Format_WithInvocationStarted_RendersShortInvocationId()
+    {
+        var formatter = new CompactLogLineFormatter(new DefaultTheme(), new FunctionPalette());
+        var entry = new HostLogEntry(
+            DateTimeOffset.UnixEpoch,
+            "Function.HttpTrigger1",
+            LogLevel.Information,
+            default,
+            "Executing",
+            Exception: null,
+            HostLogEntry.EmptyAttributes);
+        DashboardEvent[] events =
+        [
+            new InvocationStartedEvent(
+                DateTimeOffset.UnixEpoch,
+                "HttpTrigger1",
+                "11111111-2222-3333-4444-555555555555",
+                TraceId: null,
+                HostLogEntry.EmptyAttributes),
+        ];
+
+        CompactLogLine line = formatter.Format(entry, events, listenUri: null)!;
+
+        string output = Render(line.Renderable);
+        output.Should().Contain("id=11111111");
+        output.Should().MatchRegex(@"→ {2}id=11111111");
+        output.Should().NotContain("2222");
+    }
+
+    [Fact]
+    public void Format_WithInvocationStartedAndHttpDetail_RendersIdAfterDetail()
+    {
+        var formatter = new CompactLogLineFormatter(new DefaultTheme(), new FunctionPalette());
+        var entry = new HostLogEntry(
+            DateTimeOffset.UnixEpoch,
+            "Function.HttpTrigger1",
+            LogLevel.Information,
+            default,
+            "Executing",
+            Exception: null,
+            HostLogEntry.EmptyAttributes);
+        DashboardEvent[] events =
+        [
+            new InvocationStartedEvent(
+                DateTimeOffset.UnixEpoch,
+                "HttpTrigger1",
+                "11111111-2222-3333-4444-555555555555",
+                TraceId: null,
+                new Dictionary<string, object?>
+                {
+                    [HostLogAttributeKeys.HttpMethod] = "GET",
+                    [HostLogAttributeKeys.HttpTarget] = "/api/hello",
+                }),
+        ];
+
+        CompactLogLine line = formatter.Format(entry, events, listenUri: null)!;
+
+        Render(line.Renderable).Should().MatchRegex(@"GET /api/hello {2}id=11111111");
+    }
+
+    [Fact]
+    public void Format_WithInvocationCompleted_RendersShortInvocationIdAfterDuration()
+    {
+        var formatter = new CompactLogLineFormatter(new DefaultTheme(), new FunctionPalette());
+        var entry = new HostLogEntry(
+            DateTimeOffset.UnixEpoch,
+            "Function.HttpTrigger1",
+            LogLevel.Information,
+            default,
+            "Executed",
+            Exception: null,
+            HostLogEntry.EmptyAttributes);
+        DashboardEvent[] events =
+        [
+            new InvocationCompletedEvent(
+                DateTimeOffset.UnixEpoch,
+                "HttpTrigger1",
+                "11111111-2222-3333-4444-555555555555",
+                TraceId: null,
+                Result: "succeeded",
+                DurationMs: 368,
+                Error: null),
+        ];
+
+        CompactLogLine line = formatter.Format(entry, events, listenUri: null)!;
+
+        Render(line.Renderable).Should().MatchRegex(@"368ms\s+id=11111111");
+    }
+
+    [Fact]
     public void Format_WithExceptionDetails_RendersSummaryWithoutCategory()
     {
         var formatter = new CompactLogLineFormatter(new DefaultTheme(), new FunctionPalette());
