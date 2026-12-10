@@ -86,6 +86,7 @@ adds a top-level group separate from function generation:
 
 ```text
 func templates
+├── details <template> [--format <table|default|json>]  Show a template's details and providing package
 ├── install <package-id>  Install a template NuGet package
 ├── list [filter] [--format <table|default|json>]  List installed templates
 ├── uninstall <package-id>  Uninstall a managed template package
@@ -111,11 +112,14 @@ name, without contacting template package feeds. `--format json` emits an array
 (empty when no templates match), while `table` and its `default` alias select table
 output. The normal CLI version advisory is separate and may contact GitHub for table output when its
 cache is absent or expired; JSON output suppresses it to keep standard output
-machine-readable. Update checks each managed NuGet package against
+machine-readable. Details resolves a template by identity (including hidden
+templates) or by visible name or short name and shows its metadata, options, and the
+template package or workload that provides it.
+Update checks each managed NuGet package against
 its recorded feed and uses the managed provider's update path, reporting
 per-package results and continuing after failures. Stable packages select
 stable updates; installed prerelease packages include prereleases. Workload
-template roots are not updated. Install, uninstall, list, and update do not require an initialized Functions
+template roots are not updated. Install, uninstall, list, details, and update do not require an initialized Functions
 project and skip first-run workload setup. The NuGet acquisition, package
 lifecycle, and CLI integration layers are shipped. The future
 `func templates search [query]` command remains disabled until the CDN search
@@ -371,6 +375,7 @@ The CLI persists configuration, profiles, caches, the version-check stamp, workl
 - **Override**: set `FUNC_CLI_HOME` to an absolute path to relocate the entire home (handy for sandboxed CI, devcontainers, or per-user installs that can't write the user profile).
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
 - `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
+- **Build-time**: `-p:FuncHomeBesideBinary=true` changes the default to the `func` executable's own directory (the .NET tool already installs each version into an isolated folder). Nightly builds use this so each installed version keeps isolated workloads and state, and `dotnet tool update` / `uninstall` removes them with the old version.
 
 ## Version Upgrade Check
 

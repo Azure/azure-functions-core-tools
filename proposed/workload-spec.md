@@ -118,6 +118,15 @@ the new version side-by-side anyway. In non-interactive contexts (no
 TTY, `--format json` upstream), the prompt is treated as decline and the CLI
 exits non-zero with the same hint.
 
+If `--version` requests a version older than the installed one, the CLI
+does not offer `update`. Without `--force`, it exits non-zero and tells the
+user to uninstall the newer versions before installing the requested version.
+Use `--force` on the retry if other versions remain installed.
+With `--force`, it installs side-by-side and prints the version-specific
+uninstall commands. The CLI won't load the older runtime workload while a
+newer compatible version is installed. If no newer version is installed but
+the catalog has one, the CLI prints a hint naming the available version.
+
 ##### Arguments
 
 - `<package>`
@@ -627,7 +636,8 @@ install` / `uninstall`.
    `--version`.
 1. **Existence check.** If any other version of `packageId` is already
    installed (registry contains at least one row for that `packageId`)
-   and `--force|-f` was not passed, prompt:
+   and `--force|-f` was not passed, reject requests for older versions
+   with version-specific uninstall guidance. For other requests, prompt:
    `'<packageId>' is already installed at <listed versions>. Install
    <new version> side-by-side? [y/N]:` Default: no.
    - **No** (or non-interactive context, e.g. no TTY) → exit non-zero

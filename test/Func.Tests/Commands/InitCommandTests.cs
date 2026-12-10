@@ -1273,7 +1273,7 @@ public class InitCommandTests : IAsyncLifetime
             });
 
             List<string> args = named
-                ? ["init", "func-dotnet", "--output", output, "--language", language]
+                ? ["init", "func-proj", "--output", output, "--language", language]
                 : ["init", "--output", output, "--stack", "dotnet", "--language", language];
             if (frameworkOption is not null)
             {
@@ -1317,7 +1317,7 @@ public class InitCommandTests : IAsyncLifetime
             {
                 IReadOnlyList<FuncTemplateInfo> candidates =
                     (await templater.ListProjectTemplatesAsync(templateLanguage, TestContext.Current.CancellationToken)).Templates;
-                candidates.Should().ContainSingle(template => template.ShortNameList.Contains("func-dotnet"))
+                candidates.Should().ContainSingle(template => template.ShortNameList.Contains("func-proj"))
                     .Which.Identity.Should().Be($"Azure.Functions.Cli.DotNet.Project.{(extension == "cs" ? "CSharp" : "FSharp")}");
             }
 
@@ -1357,7 +1357,7 @@ public class InitCommandTests : IAsyncLifetime
         RuntimeWorkloadInfo powershell = TestWorkloads.CreateInfo("Azure.Functions.Cli.Workloads.PowerShell") with
         {
             Instance = new PowerShellWorkload(new StackDescriptor("powershell", "powershell", "PowerShell")),
-            TemplateRoot = Path.Combine(AppContext.BaseDirectory, "content", "templates"),
+            TemplateRoot = Path.Combine(AppContext.BaseDirectory, "test-templates", "powershell"),
         };
         IWorkloadProvider workloads = Substitute.For<IWorkloadProvider>();
         workloads.GetRuntimeWorkloads().Returns([powershell]);

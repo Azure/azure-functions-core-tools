@@ -3,9 +3,11 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Service Bus" ],
   "identity": "Azure.Functions.Cli.Python.ServiceBusQueueTrigger.Python",
-  "name": "Azure Functions Service Bus queue trigger (Python)",
+  "groupIdentity": "Azure.Functions.Cli.ServiceBusQueueTrigger",
+  "name": "Azure Functions Service Bus queue trigger",
   "description": "A Service Bus trigger that runs when a message is added to a queue.",
   "shortName": "servicebusqueuetrigger",
+  "defaultName": "servicebus_trigger",
   "tags": {
     "language": "Python",
     "stack": "python",
@@ -15,9 +17,18 @@
     "FunctionName": {
       "type": "derived",
       "valueSource": "name",
-      "valueTransform": "pythonName",
+      "valueTransform": "functionName",
       "replaces": "FunctionName",
       "fileRename": "FunctionName"
+    },
+    "FunctionNameIsValid": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "name",
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$"
+      }
     },
     "Connection": {
       "type": "parameter",
@@ -35,13 +46,24 @@
     }
   },
   "forms": {
-    "pythonName": {
+    "functionName": {
       "identifier": "replace",
-      "pattern": "[^a-zA-Z0-9_]",
-      "replacement": "_"
+      "pattern": "(?s)^(?![a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$).*",
+      "replacement": "servicebus_trigger"
     }
   },
   "primaryOutputs": [
     { "path": "functions/function_FunctionName.py" }
+  ],
+  "postActions": [
+    {
+      "condition": "(!FunctionNameIsValid)",
+      "description": "Function Name is not valid.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true,
+      "manualInstructions": [
+        { "text": "Using the default name 'servicebus_trigger'. Names start with a letter, end with a letter or digit, and use 2-128 letters, digits, or underscores." }
+      ]
+    }
   ]
 }

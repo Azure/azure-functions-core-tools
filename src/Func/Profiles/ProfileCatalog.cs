@@ -222,7 +222,7 @@ internal sealed class ProfileCatalog(IEnumerable<IProfileSource> sources, ILogge
         if (string.IsNullOrWhiteSpace(value) || !VersionRange.TryParse(value, out VersionRange? range))
         {
             throw new ProfileConfigurationException(
-                $"Profile '{profileName}' has invalid NuGet version range for '{propertyName}'.");
+                $"Profile '{profileName}' has invalid version range for '{propertyName}'.");
         }
 
         return range;

@@ -194,7 +194,7 @@ internal sealed class ProfileDocumentParser
         if (!VersionRange.TryParse(range, out _))
         {
             throw new ProfileConfigurationException(
-                $"Profile '{profileName}' in '{displayName}' has invalid NuGet version range '{range}' for '{propertyName}'.");
+                $"Profile '{profileName}' in '{displayName}' has invalid version range '{range}' for '{propertyName}'.");
         }
     }
 

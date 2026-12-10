@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "HTTP" ],
   "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.FSharp",
-  "groupIdentity": "Azure.Functions.Cli.DotNet.HttpTrigger",
-  "name": "Azure Functions HTTP trigger (F#)",
+  "groupIdentity": "Azure.Functions.Cli.HttpTrigger",
+  "name": "Azure Functions HTTP trigger",
   "description": "An HTTP trigger using ASP.NET Core integration.",
   "shortName": "httptrigger",
   "tags": {
@@ -63,6 +63,14 @@
   ],
   "postActions": [
     {
+      "description": "Add the generated F# file to the project compile order.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "applyFileRenamesToManualInstructions": true,
+      "manualInstructions": [
+        { "text": "Add <Compile Include=\"HttpFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs)." }
+      ]
+    },
+    {
       "description": "Add the ASP.NET Core HTTP extension package.",
       "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
       "continueOnError": false,
@@ -73,7 +81,7 @@
         "projectFileExtensions": ".fsproj"
       },
       "manualInstructions": [
-        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore version 2.1.1 to your .fsproj. Include the generated .fs file in a Compile item before Program.fs and ensure Program.fs calls ConfigureFunctionsWebApplication()." }
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Http.AspNetCore version 2.1.1 to your .fsproj. Ensure Program.fs calls ConfigureFunctionsWebApplication()." }
       ]
     }
   ]

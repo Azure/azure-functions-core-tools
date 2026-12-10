@@ -16,7 +16,7 @@ func workload install powershell
 ## Templates
 
 The workload includes TemplateEngine templates for a PowerShell project
-(`func-powershell`), HTTP trigger (`httptrigger`), and timer trigger
+(`func-proj` or `powershell`), HTTP trigger (`httptrigger`), and timer trigger
 (`timertrigger`). `func init` creates the project, and `func new` adds a
 function; its first argument is the item template's short name:
 

@@ -15,6 +15,12 @@ The current code provides a command-scoped `Templater` using the persistent CLI 
 
 Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter aliases and presentation flags, with `usageExamples` and template-level `isHidden` alongside it. `HostData.SymbolInfo` exposes a read-only dictionary of `FuncTemplateSymbol` values keyed by symbol name. Loading prefers the engine's cached `ITemplateInfoHostJsonCache.HostData` content and falls back to the selected `HostConfigPlace` through the engine mount when cached content is unavailable. An absent configuration yields empty metadata; malformed metadata or an unreadable declared file fails explicitly.
 
+Bundled templates share a display name and `groupIdentity` per family across all stacks and languages: `Azure.Functions.Cli.Project`
+for projects, `Azure.Functions.Cli.HttpTrigger` for HTTP triggers, and equivalent groups for other trigger families.
+Project short names are `func-proj` plus the canonical language name: `csharp`, `fsharp`, `go`, `java`, `javascript`,
+`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. The `func templates list` table
+collapses each explicit group into one row; its JSON output keeps one entry per template.
+
 `func init` resolves an explicit template short name or asks `IProjectStack.GetInitTemplateAsync` for the default identity, then resolves the exact identity for the selected language, evaluates native constraints, binds host aliases, dry-runs validation, and instantiates the result. Creation requires a template with no handwritten fallback. Unnamed adoption may select no template or an operation-specific template that only adds files. `func new` uses the item-template discovery API. A workload's optional `templateRoot` is persisted in the workload store and exposed to the engine as a read-only source without managed installation. Selected-content integrity and private rendering remain proposed work.
 
 <a id="end-to-end-proof"></a>
@@ -220,6 +226,15 @@ in `package.json` `dependencies`, `devDependencies`, or `optionalDependencies`. 
 unsupported versions, or conflicting declarations omit the attribute, including when an optional dependency overrides
 a conflicting dependency. An unreadable or malformed `package.json` fails detection. Detection is not cached, so a
 manual dependency change is reflected on the next template run.
+
+The Python stack detects `packageManager` as `pip` or `uv` from project manifests and lock files.
+It also reports `uvWorkspace` as `member` for a non-root uv workspace app and `programmingModel`
+as `v2` when an unambiguous v2 entry point is present.
+Empty or nonexistent directories return no attributes. Python host preparation and template restore
+use this same detection method. The Python project template gives an explicit `--package-manager`
+choice precedence, preserves the detected choice for an existing uv- or pip-managed project,
+and defaults a fresh project to uv when no choice is established. Host preparation defaults to pip
+when no package manager is detected.
 
 Templates bind facts using native `host:` binding, for example:
 
@@ -457,8 +472,8 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 
 [`func templates install/uninstall/update`](package-management.md) manages independently
 packaged templates rather than using the historical `func new` package-management
-commands. `func templates list` shows discovered individual templates from those
-packages and active workloads.
+commands. `func templates list` shows discovered templates from those
+packages and active workloads, grouping table rows by explicit `groupIdentity`.
 
 `TemplateCatalog.ResolvePackageAsync` validates the package ID and feed and
 resolves an exact version. `Templater.InstallPackageAsync` takes that resolved

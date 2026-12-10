@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <VersionPrefix>4.1055.100</VersionPrefix>
-    <VersionSuffix>preview.2</VersionSuffix>
+    <VersionSuffix>rc.1</VersionSuffix>
   </PropertyGroup>
 </Project>
