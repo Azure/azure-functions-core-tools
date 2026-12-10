@@ -54,7 +54,7 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
     }
 
     [Fact]
-    public async Task InstallFromPackage_AlreadyInstalled_DirOnly_NoRegistryEntry_SelfHealsAndInstalls()
+    public async Task InstallFromPackage_UnregisteredVersionDirectory_InstallsBesideItAndKeepsIt()
     {
         string installDir = _paths.GetInstallDirectory("test.workload", "1.0.0");
         Directory.CreateDirectory(installDir);
@@ -67,7 +67,8 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
             nupkg, cancellationToken: TestContext.Current.CancellationToken);
 
         result.AlreadyInstalled.Should().BeFalse();
-        File.Exists(stalePath).Should().BeFalse();
+        result.Entry.PackageRoot.Should().NotBe(installDir, "the CLI can't prove it created the existing directory");
+        File.Exists(stalePath).Should().BeTrue();
         await _store.Received(1).SaveWorkloadAsync(
             Arg.Is<WorkloadEntry>(entry =>
                 entry.PackageId == "Test.Workload"
@@ -76,7 +77,7 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
     }
 
     [Fact]
-    public async Task InstallFromPackage_AlreadyInstalled_Force_ReplacesInstall()
+    public async Task InstallFromPackage_Force_UnregisteredVersionDirectory_InstallsBesideIt()
     {
         string installDir = _paths.GetInstallDirectory("test.workload", "1.0.0");
         Directory.CreateDirectory(installDir);
@@ -96,8 +97,8 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
 
         result.AlreadyInstalled.Should().BeFalse();
         result.Entry.PackageId.Should().Be("Test.Workload");
-        File.Exists(stalePath).Should().BeFalse("stale files from the prior install must be removed");
-        File.Exists(Path.Combine(installDir, "tools", "any", "Test.dll")).Should().BeTrue();
+        File.Exists(stalePath).Should().BeTrue("the CLI can't prove it created the existing directory");
+        File.Exists(Path.Combine(result.Entry.PackageRoot, "tools", "any", "Test.dll")).Should().BeTrue();
         await _store.Received(1).SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
     }
 

@@ -612,8 +612,10 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
             cancellationToken: TestContext.Current.CancellationToken);
         string packageDirectory = Path.GetDirectoryName(installed.Entry.PackageRoot)!;
-        string staleStaging = CreateDirectoryWithFile(packageDirectory, ".staging-stale");
+        string staleStaging = CreateDirectoryWithFile(packageDirectory, WorkloadInstallDirectory.CreateStagingName());
         Directory.SetLastWriteTimeUtc(staleStaging, DateTime.UtcNow.AddDays(-2));
+        string userStaging = CreateDirectoryWithFile(packageDirectory, ".staging-user-data");
+        Directory.SetLastWriteTimeUtc(userStaging, DateTime.UtcNow.AddDays(-2));
         string leftoverUnique = CreateDirectoryWithFile(packageDirectory, WorkloadInstallDirectory.CreateUniqueName("1.0.0"));
         File.WriteAllText(FileWorkloadUsageLeases.GetLeasePath(leftoverUnique), string.Empty);
         CreateDirectoryWithFile(packageDirectory, WorkloadInstallDirectory.CreateTrashName());
@@ -624,6 +626,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             CreateDirectoryWithFile(packageDirectory, "1.0.0_backup"),
 
             // Generated name shapes without the CLI's ownership proof may be user content.
+            userStaging,
             CreateDirectoryWithFile(packageDirectory, ".trash-user-data"),
             CreateDirectoryWithFile(packageDirectory, "2.0.0_1234abcd"),
 
@@ -946,6 +949,71 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         await act.Should().ThrowExactlyAsync<IOException>();
         Directory.Exists(versionDirectory).Should().BeFalse();
         File.Exists(Path.Combine(Path.GetDirectoryName(versionDirectory)!, WorkloadInstallDirectory.RetireMarkerPrefix + "1.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallAsync_MarkedVersionDirectory_ReusesIt()
+    {
+        WorkloadDeploymentService deployment = new(_paths, new WorkloadStore(_paths), new WorkloadMetadataReader(), new FileWorkloadRegistryLock(_paths), new FileWorkloadUsageLeases());
+        string versionDirectory = _paths.GetInstallDirectory("example.workload", "1.0.0");
+        string packageDirectory = Path.GetDirectoryName(versionDirectory)!;
+        CreateDirectoryWithFile(packageDirectory, "1.0.0");
+        File.WriteAllText(Path.Combine(packageDirectory, WorkloadInstallDirectory.RetireMarkerPrefix + "1.0.0"), string.Empty);
+
+        WorkloadInstallResult result = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.PackageRoot.Should().Be(versionDirectory);
+        File.Exists(Path.Combine(versionDirectory, "file.txt")).Should().BeFalse("the marked leftover was replaced");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_VersionDirectory_MarkedForRetirementBeforeCommit()
+    {
+        bool observe = false;
+        bool markerDuringCommit = false;
+        string markerPath = string.Empty;
+        ObservingStore store = new(_paths, () => markerDuringCommit |= observe && File.Exists(markerPath));
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), new FileWorkloadRegistryLock(_paths), new FileWorkloadUsageLeases());
+        WorkloadInstallResult current = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        markerPath = Path.Combine(Path.GetDirectoryName(current.Entry.PackageRoot)!, WorkloadInstallDirectory.RetireMarkerPrefix + "1.0.0");
+        observe = true;
+
+        await deployment.UpdateAsync(current.Entry, Package("1.1.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit,
+            logicalPackage: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        markerDuringCommit.Should().BeTrue("a crash after the registry write must leave ownership proof for the replaced directory");
+        Directory.Exists(current.Entry.PackageRoot).Should().BeFalse();
+        File.Exists(markerPath).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UpdateAsync_CommitFails_LeavesRegisteredDirectoryUnmarked()
+    {
+        bool fail = false;
+        ObservingStore store = new(_paths, () =>
+        {
+            if (fail)
+            {
+                throw new IOException("disk full");
+            }
+        });
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), new FileWorkloadRegistryLock(_paths), new FileWorkloadUsageLeases());
+        WorkloadInstallResult current = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        fail = true;
+
+        Func<Task> act = () => deployment.UpdateAsync(current.Entry, Package("1.1.0", TemplateMetadata(null)), _root,
+            WorkloadOwnershipKind.Explicit, logicalPackage: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<IOException>();
+        Directory.Exists(current.Entry.PackageRoot).Should().BeTrue("the registry still references it");
+        Directory.EnumerateFiles(Path.GetDirectoryName(current.Entry.PackageRoot)!, WorkloadInstallDirectory.RetireMarkerPrefix + "*")
+            .Should().BeEmpty("a marker on a still-registered directory would let cleanup reclaim it");
     }
 
     private sealed class ObservingStore(IWorkloadPaths paths, Action onSerialize) : WorkloadStore(paths)

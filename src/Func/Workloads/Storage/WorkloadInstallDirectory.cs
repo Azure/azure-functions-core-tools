@@ -34,6 +34,12 @@ internal static class WorkloadInstallDirectory
     public static string CreateTrashName() => TrashPrefix + Guid.NewGuid().ToString("N");
 
     /// <summary>
+    /// Returns whether <paramref name="name"/> has the exact shape of a generated staging name.
+    /// </summary>
+    public static bool IsStagingName(string name)
+        => name.StartsWith(StagingPrefix, StringComparison.Ordinal) && IsHexId(name.AsSpan(StagingPrefix.Length), UniqueIdLength);
+
+    /// <summary>
     /// Returns whether <paramref name="name"/> has the exact shape of a generated trash name.
     /// </summary>
     public static bool IsTrashName(string name)

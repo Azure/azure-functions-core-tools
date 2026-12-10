@@ -92,7 +92,7 @@ public sealed class FileWorkloadUsageLeasesTests : IDisposable
         // The child opens the lease file with the same shared read access the CLI uses, then waits for stdin to close.
         ProcessStartInfo startInfo = OperatingSystem.IsWindows()
             ? new("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
-                $"$s = [IO.File]::Open('{leasePath}', 'Open', 'Read', 'ReadWrite'); [Console]::Out.WriteLine('held'); [Console]::Out.Flush(); [void][Console]::In.ReadLine()"])
+                $"$s = [IO.File]::Open('{leasePath.Replace("'", "''", StringComparison.Ordinal)}', 'Open', 'Read', 'ReadWrite'); [Console]::Out.WriteLine('held'); [Console]::Out.Flush(); [void][Console]::In.ReadLine()"])
             : new(flock!, ["-s", leasePath, "-c", "echo held; read line"]);
         startInfo.RedirectStandardInput = true;
         startInfo.RedirectStandardOutput = true;

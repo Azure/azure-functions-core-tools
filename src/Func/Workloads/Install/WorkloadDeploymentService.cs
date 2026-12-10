@@ -135,9 +135,11 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                     : MergeForReinstall(existing, incoming, ownership);
 
                 WorkloadInstallResult committed;
+                bool ownerMoves = LogicalOwnerMoves(currentLogicalOwner, packageId, version);
+                MarkBeforeCommit(cleanup, existing, ownerMoves ? currentLogicalOwner : null);
                 try
                 {
-                    if (LogicalOwnerMoves(currentLogicalOwner, packageId, version))
+                    if (ownerMoves)
                     {
                         WorkloadOwnershipMoveResult moved =
                             await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, entry, cancellationToken);
@@ -154,6 +156,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 {
                     // The registry still references the previous install, so the new directory is unreferenced.
                     DeleteUncommittedInstall(installPath);
+                    DiscardPreparedMarkers(cleanup);
                     _usageLeases.DeleteStaleLeases(packageDirectory);
                     throw;
                 }
@@ -197,6 +200,9 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
                 string installPath = PlaceStagedInstall(stagingPath, packageDirectory, package.Identity.Version, installed);
                 WorkloadEntry incoming = CreateEntry(package, source, ownership, logicalPackage, installPath);
+                WorkloadEntry? latestSource = FindEntry(installed, currentEntry.PackageId, currentEntry.PackageVersion);
+                WorkloadEntry? previousTarget = FindEntry(installed, package.Identity.PackageId, package.Identity.Version);
+                MarkBeforeCommit(cleanup, currentEntry, latestSource, previousTarget);
 
                 WorkloadOwnershipMoveResult moved;
                 try
@@ -209,6 +215,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 catch
                 {
                     DeleteUncommittedInstall(installPath);
+                    DiscardPreparedMarkers(cleanup);
                     _usageLeases.DeleteStaleLeases(packageDirectory);
                     throw;
                 }
@@ -218,15 +225,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 cleanup.Retire(GetPackageRoot(currentEntry));
 
                 // The caller read currentEntry before taking the lock; another process may have reinstalled it since.
-                if (FindEntry(installed, currentEntry.PackageId, currentEntry.PackageVersion) is { } latestSource
-                    && !string.IsNullOrEmpty(latestSource.PackageRoot))
+                if (latestSource is not null && !string.IsNullOrEmpty(latestSource.PackageRoot))
                 {
                     cleanup.Retire(latestSource.PackageRoot);
                 }
 
                 // Updating to a version that is already installed replaces that version's payload too.
-                if (FindEntry(installed, package.Identity.PackageId, package.Identity.Version) is { } previousTarget
-                    && !string.IsNullOrEmpty(previousTarget.PackageRoot))
+                if (previousTarget is not null && !string.IsNullOrEmpty(previousTarget.PackageRoot))
                 {
                     cleanup.Retire(previousTarget.PackageRoot);
                 }
@@ -248,11 +253,11 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
         return MutateAsync(async cleanup =>
         {
+            IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
             string physicalPackageId = packageId;
             string physicalVersion = version;
             if (ownership == WorkloadOwnershipKind.Logical)
             {
-                IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
                 WorkloadEntry[] logicalMatches = [.. installed.Where(entry =>
                     entry.LogicalPackage is not null
                     && string.Equals(entry.LogicalPackage.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
@@ -272,8 +277,18 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 physicalVersion = logicalMatches[0].PackageVersion;
             }
 
-            WorkloadOwnershipRemovalResult result =
-                await _store.RemoveOwnershipAsync(physicalPackageId, physicalVersion, ownership, cancellationToken);
+            WorkloadOwnershipRemovalResult result;
+            MarkBeforeCommit(cleanup, FindEntry(installed, physicalPackageId, physicalVersion));
+            try
+            {
+                result = await _store.RemoveOwnershipAsync(physicalPackageId, physicalVersion, ownership, cancellationToken);
+            }
+            catch
+            {
+                DiscardPreparedMarkers(cleanup);
+                throw;
+            }
+
             if (!result.OwnershipRemoved)
             {
                 return false;
@@ -335,8 +350,18 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         if (LogicalOwnerMoves(currentLogicalOwner, existing.PackageId, existing.PackageVersion))
         {
             WorkloadEntry incoming = CopyForOwnership(existing, WorkloadOwnershipKind.Logical, logicalPackage);
-            WorkloadOwnershipMoveResult moved =
-                await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, incoming, cancellationToken);
+            MarkBeforeCommit(cleanup, currentLogicalOwner);
+            WorkloadOwnershipMoveResult moved;
+            try
+            {
+                moved = await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, incoming, cancellationToken);
+            }
+            catch
+            {
+                DiscardPreparedMarkers(cleanup);
+                throw;
+            }
+
             cleanup.Keep(GetPackageRoot(existing));
             cleanup.Retire(GetPackageRoot(currentLogicalOwner));
             return new WorkloadInstallResult(moved.Entry, false);
@@ -421,7 +446,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         {
             string packageDirectory = Path.GetDirectoryName(directory)!;
             string name = Path.GetFileName(directory);
-            if (name.StartsWith(WorkloadInstallDirectory.StagingPrefix, StringComparison.Ordinal))
+            if (WorkloadInstallDirectory.IsStagingName(name))
             {
                 TryMoveToTrash(packageDirectory, directory);
             }
@@ -451,13 +476,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
     }
 
-    // Staging has names only this CLI generates. A unique install directory is owned when it has the lease file created
+    // Staging must have the exact generated name. A unique install directory is owned when it has the lease file created
     // before it was placed, so a user directory with the same name shape is kept. A plain version directory could belong
-    // to an older CLI's install in progress, so it is retired only when the registry recorded it.
+    // to an older CLI's install in progress, so it is retired only when the registry recorded it or it has a marker.
     private static bool IsOwnedLeftover(string directory)
     {
         string name = Path.GetFileName(directory);
-        if (name.StartsWith(WorkloadInstallDirectory.StagingPrefix, StringComparison.Ordinal))
+        if (WorkloadInstallDirectory.IsStagingName(name))
         {
             try
             {
@@ -498,7 +523,46 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Without the marker only a later install of the same version reclaims the directory.
+            // Without the marker the directory is left in place rather than risk deleting one the CLI can't prove it owns.
+        }
+    }
+
+    // Records ownership of the version directories a change will stop referencing before the registry commit, so a crash
+    // after the commit still leaves them reclaimable. Unique directories are proven by their lease files.
+    private static void MarkBeforeCommit(PackageCleanup cleanup, params ReadOnlySpan<WorkloadEntry?> entries)
+    {
+        foreach (WorkloadEntry? entry in entries)
+        {
+            if (entry is null || string.IsNullOrEmpty(entry.PackageRoot))
+            {
+                continue;
+            }
+
+            string path = Path.GetFullPath(entry.PackageRoot);
+            if (WorkloadInstallDirectory.IsUniqueInstallDirectoryName(Path.GetFileName(path)) || !Directory.Exists(path))
+            {
+                continue;
+            }
+
+            // Cleanup removes the marker if the directory is still referenced after the commit.
+            cleanup.Collect(Path.GetDirectoryName(path)!);
+            try
+            {
+                using FileStream marker = new(GetRetireMarkerPath(path), FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite);
+                cleanup.AddPreparedMarker(GetRetireMarkerPath(path));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Already marked, or the workload home is read-only; only a marker this change created is undone.
+            }
+        }
+    }
+
+    private static void DiscardPreparedMarkers(PackageCleanup cleanup)
+    {
+        foreach (string marker in cleanup.PreparedMarkers)
+        {
+            TryDeleteFile(marker);
         }
     }
 
@@ -541,16 +605,19 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
     /// Moves a validated staging directory to a new install directory. Call only while holding the registry lock.
     /// </summary>
     /// <remarks>
-    /// Uses the version directory when no registry entry references it and no process leases it, retiring any
-    /// leftover there; otherwise, such as for a forced reinstall of a loaded version, uses a unique directory name.
+    /// Uses the version directory when it is missing, or when no registry entry references it, it carries the CLI's
+    /// retirement marker, and no process leases it. Otherwise, such as for a forced reinstall of a loaded version or a
+    /// directory the CLI can't prove it created, uses a unique directory name and leaves the existing directory alone.
     /// </remarks>
     private string PlaceStagedInstall(string stagingPath, string packageDirectory, string version, IReadOnlyList<WorkloadEntry> installed)
     {
         string versionPath = Path.Combine(packageDirectory, version);
         bool versionReferenced = installed.Any(entry => !string.IsNullOrEmpty(entry.PackageRoot)
             && string.Equals(Path.GetFullPath(entry.PackageRoot), Path.GetFullPath(versionPath), StringComparison.OrdinalIgnoreCase));
-        string installPath = versionReferenced
-            || !_usageLeases.TryRetire(versionPath, Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateTrashName()))
+        bool versionReusable = !Directory.Exists(versionPath)
+            || (File.Exists(GetRetireMarkerPath(versionPath))
+                && _usageLeases.TryRetire(versionPath, Path.Combine(packageDirectory, WorkloadInstallDirectory.CreateTrashName())));
+        string installPath = versionReferenced || !versionReusable
             ? CreateUnusedPath(packageDirectory, () => WorkloadInstallDirectory.CreateUniqueName(version))
             : versionPath;
 
@@ -1049,8 +1116,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         private readonly HashSet<string> _packageDirectories = [with(StringComparer.OrdinalIgnoreCase)];
         private readonly HashSet<string> _retiredPaths = [with(StringComparer.OrdinalIgnoreCase)];
         private readonly HashSet<string> _keptPaths = [with(StringComparer.OrdinalIgnoreCase)];
+        private readonly List<string> _preparedMarkers = [];
 
         public IReadOnlyCollection<string> PackageDirectories => _packageDirectories;
+
+        public IReadOnlyList<string> PreparedMarkers => _preparedMarkers;
+
+        public void AddPreparedMarker(string markerPath) => _preparedMarkers.Add(markerPath);
 
         public IReadOnlyCollection<string> RetiredPaths => _retiredPaths;
 
