@@ -292,7 +292,7 @@ public sealed class SetupRunnerProfileLifecycleTests
                     string id = call.ArgAt<string>(0);
                     return Task.FromResult<ResolvedPackage?>(id == StackId ? Resolved(id, NuGetVersion.Parse("1.0.0")) : null);
                 });
-            Catalog.ResolveLatestVersionOnChannelAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<VersionRange?>(),
+            Catalog.ResolveLatestVersionOnChannelAsync(Arg.Any<string>(), Arg.Any<Func<NuGetVersion, bool>>(), Arg.Any<VersionRange?>(),
                 Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(call =>
                 {
                     string id = call.ArgAt<string>(0);

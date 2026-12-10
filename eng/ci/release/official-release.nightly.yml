@@ -1,5 +1,5 @@
-# Nightly build of vnext: packs the func .NET tool, Abstractions, and every workload, then
-# publishes them to the public nightly feed.
+# Nightly build of vnext: packs the func .NET tool, Abstractions, every workload, and each
+# extension bundle channel, then publishes them to the public nightly feed.
 
 schedules:
 - cron: "0 8 * * *"   # 12am PST
@@ -122,6 +122,16 @@ extends:
             dotnet pack "$(build_solution)" -c release -v m --no-build
             -o "$(pack_dir)" $(build_args)
           displayName: Pack workloads
+
+        # The solution pack only produces the stable bundle channel.
+        - pwsh: |
+            $ErrorActionPreference = 'Stop'
+            foreach ($channel in 'preview', 'experimental') {
+              dotnet pack src/Workloads/ExtensionBundles/Workloads.ExtensionBundles.csproj -c release -v m --no-build `
+                -o '$(pack_dir)' -p:BundleChannel=$channel $(build_args)
+              if ($LASTEXITCODE -ne 0) { throw "Packing the $channel extension bundle failed." }
+            }
+          displayName: Pack preview and experimental extension bundles
 
         - script: >-
             dotnet build src/Func/Func.csproj -c release -v:m --no-restore

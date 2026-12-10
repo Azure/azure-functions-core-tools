@@ -712,6 +712,45 @@ public sealed class SetupRunnerTests : IDisposable
             cancellationToken: Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData(true, "4.39.1-ci.26610.1")]
+    [InlineData(false, null)]
+    public async Task RunAsync_StableProject_NightlyBundleBuild_RequiresIncludePrerelease(bool includePrerelease, string? expectedVersion)
+    {
+        FakeCatalog catalog = Catalog()
+            .WithLatest(_hostPackageId, "4.1.0")
+            .WithVersions(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.39.1-ci.26610.0", "4.39.1-ci.26610.1", "4.50.0-preview.1.ci.26610.1");
+        SetupRunner runner = CreateRunner(catalog);
+
+        SetupRunResult result = await runner.RunAsync(Options(includePrerelease: includePrerelease), CancellationToken.None);
+
+        if (expectedVersion is null)
+        {
+            result.ExitCode.Should().NotBe(0);
+            await _installer.DidNotReceive().InstallFromCatalogAsync(
+                Arg.Is<string>(id => string.Equals(id, IInstalledBundleWorkloads.BundleWorkloadPackageId, StringComparison.OrdinalIgnoreCase)),
+                Arg.Any<NuGetVersion?>(),
+                Arg.Any<string?>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+                cancellationToken: Arg.Any<CancellationToken>());
+            return;
+        }
+
+        result.ExitCode.Should().Be(0);
+        await _installer.Received(1).InstallFromCatalogAsync(
+            Arg.Is<string>(id => string.Equals(id, IInstalledBundleWorkloads.BundleWorkloadPackageId, StringComparison.OrdinalIgnoreCase)),
+            Arg.Is<NuGetVersion>(version => version.ToNormalizedString() == expectedVersion),
+            Arg.Any<string?>(),
+            Arg.Any<bool>(),
+            Arg.Any<bool>(),
+            Arg.Any<bool>(),
+            Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            cancellationToken: Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task RunAsync_HostJsonPreviewBundle_InstallsPreviewBundle()
     {
@@ -1567,7 +1606,7 @@ public sealed class SetupRunnerTests : IDisposable
 
         public Task<ResolvedPackage?> ResolveLatestVersionOnChannelAsync(
             string packageId,
-            string? prereleaseLabel,
+            Func<NuGetVersion, bool> matchesChannel,
             VersionRange? versionRange = null,
             string? source = null,
             CancellationToken cancellationToken = default)
@@ -1580,8 +1619,8 @@ public sealed class SetupRunnerTests : IDisposable
             if (_versions.TryGetValue(packageId, out List<NuGetVersion>? candidates))
             {
                 selected = candidates
-                    .Where(v => MatchesLabel(v, prereleaseLabel))
-                    .Where(v => versionRange is null || WorkloadVersionRanges.SatisfiesRange(versionRange, v, prereleaseLabel is not null))
+                    .Where(matchesChannel)
+                    .Where(v => versionRange is null || WorkloadVersionRanges.SatisfiesRange(versionRange, v, includePrerelease: true))
                     .OrderByDescending(v => v)
                     .FirstOrDefault();
             }
@@ -1608,11 +1647,6 @@ public sealed class SetupRunnerTests : IDisposable
             return Task.FromResult<IReadOnlyList<NuGetVersion>>(
                 _latest.TryGetValue(packageId, out NuGetVersion? version) ? [version] : []);
         }
-
-        private static bool MatchesLabel(NuGetVersion version, string? prereleaseLabel)
-            => prereleaseLabel is null
-                ? !version.IsPrerelease
-                : version.IsPrerelease && string.Equals(version.ReleaseLabels.FirstOrDefault(), prereleaseLabel, StringComparison.OrdinalIgnoreCase);
 
         private void AddVersion(string packageId, NuGetVersion version)
         {
