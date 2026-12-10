@@ -16,11 +16,7 @@ using Microsoft.Extensions.Options;
 
 namespace Azure.Functions.Cli.Workloads.Host;
 
-internal sealed class FunctionsHostStartup(
-    IConfiguration configuration,
-    bool enableAuth,
-    ScriptApplicationHostOptions hostOptions,
-    IConfiguration cliConfiguration) : IStartup
+internal sealed class FunctionsHostStartup(IConfiguration configuration, bool enableAuth, ScriptApplicationHostOptions hostOptions, IConfiguration cliConfiguration) : IStartup
 {
     private readonly IConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     private readonly IConfiguration _cliConfiguration = cliConfiguration ?? throw new ArgumentNullException(nameof(cliConfiguration));
@@ -56,9 +52,8 @@ internal sealed class FunctionsHostStartup(
             options.SecretsPath = _hostOptions.SecretsPath;
         });
 
-        services.AddOptions<CliFunctionSelectionOptions>()
-            .Bind(_cliConfiguration.GetSection(CliFunctionSelectionOptions.SectionName))
-            .Validate(options => !options.Functions.Any(string.IsNullOrWhiteSpace), "Pass non-empty function names to --functions.");
+        services.AddOptions<CliFunctionSelectionOptions>().Bind(_cliConfiguration.GetSection(CliFunctionSelectionOptions.SectionName));
+        services.AddSingleton<IValidateOptions<CliFunctionSelectionOptions>, CliFunctionSelectionOptionsValidator>();
         services.AddSingleton<IPostConfigureOptions<ScriptJobHostOptions>, CliScriptJobHostOptionsSetup>();
 
         services.AddSingleton<IDependencyValidator, ThrowingDependencyValidator>();

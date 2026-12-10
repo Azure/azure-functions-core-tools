@@ -124,12 +124,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
             cliConfiguration["AzureFunctionsCli:Functions:0"] = "HttpFn";
             cliConfiguration["AzureFunctionsCli:Functions:1"] = "TimerFn";
         }
-        var context = CreateContext(
-            port: null,
-            enableAuth: false,
-            functions: functions,
-            environmentVariables: environmentVariables,
-            cliConfiguration: cliConfiguration);
+        var context = CreateContext(port: null, enableAuth: false, functions: functions, environmentVariables: environmentVariables, cliConfiguration: cliConfiguration);
 
         HostProcessLaunchInfo launchInfo = factory.Create(context);
 
@@ -156,11 +151,7 @@ public class HostProcessStartInfoFactoryTests : IDisposable
 
         HostProcessLaunchInfo launchInfo = factory.Create(context);
 
-        launchInfo.StartInfo.ArgumentList.Should().Equal(
-            "--urls",
-            "http://127.0.0.1:7071",
-            "--AzureFunctionsCli:Functions:0=a name=\"value\"",
-            "--AzureFunctionsCli:Functions:1=--enable-auth");
+        launchInfo.StartInfo.ArgumentList.Should().Equal("--urls", "http://127.0.0.1:7071", "--AzureFunctionsCli:Functions:0=a name=\"value\"", "--AzureFunctionsCli:Functions:1=--enable-auth");
     }
 
     [Theory]

@@ -48,7 +48,7 @@ public class FunctionsHostStartupTests
 
         Action action = () => ApplyPostConfiguration(provider, options);
 
-        action.Should().ThrowExactly<OptionsValidationException>().Which.Failures.Should().Contain("Pass non-empty function names to --functions.");
+        action.Should().ThrowExactly<OptionsValidationException>().Which.Failures.Should().Contain(CliFunctionSelectionOptionsValidator.BlankNameFailure);
         options.Functions.Should().Equal("HttpFn");
     }
 
