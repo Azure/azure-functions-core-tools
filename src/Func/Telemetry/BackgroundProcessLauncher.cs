@@ -9,20 +9,25 @@ namespace Azure.Functions.Cli.Telemetry;
 
 internal class BackgroundProcessLauncher : IBackgroundProcessLauncher
 {
-    public void Start(string executablePath, string workingDirectory, string funcHomeDirectory)
+    public void Start(string executablePath, string? entryAssemblyPath, string funcHomeDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
-        ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(funcHomeDirectory);
 
         ProcessStartInfo startInfo = new()
         {
             FileName = executablePath,
-            WorkingDirectory = workingDirectory,
+            WorkingDirectory = funcHomeDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
             StartDetached = true,
         };
+        if (entryAssemblyPath is not null)
+        {
+            startInfo.ArgumentList.Add(entryAssemblyPath);
+        }
+
+        startInfo.ArgumentList.Add(TelemetryUploadCommand.CommandName);
         startInfo.Environment[Constants.FuncHomeEnvironmentVariable] = funcHomeDirectory;
 
         using SafeFileHandle nullHandle = File.OpenNullHandle();

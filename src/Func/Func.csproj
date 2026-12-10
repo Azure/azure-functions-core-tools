@@ -14,10 +14,6 @@
     <IsPackable>false</IsPackable>
     <IsPublishable>true</IsPublishable>
     <EnableDemoProject>true</EnableDemoProject>
-    <_PublishTelemetryUploaderForCurrentOS>false</_PublishTelemetryUploaderForCurrentOS>
-    <_PublishTelemetryUploaderForCurrentOS Condition="$([MSBuild]::IsOSPlatform('Windows')) AND $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-'))">true</_PublishTelemetryUploaderForCurrentOS>
-    <_PublishTelemetryUploaderForCurrentOS Condition="$([MSBuild]::IsOSPlatform('Linux')) AND $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('linux-'))">true</_PublishTelemetryUploaderForCurrentOS>
-    <_PublishTelemetryUploaderForCurrentOS Condition="$([MSBuild]::IsOSPlatform('OSX')) AND $([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('osx-'))">true</_PublishTelemetryUploaderForCurrentOS>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(PackFuncAsTool)' == 'true'">
@@ -47,24 +43,6 @@
     <ProjectReference Include="../Abstractions/Abstractions.csproj" />
   </ItemGroup>
 
-  <Target Name="PublishTelemetryUploader"
-          BeforeTargets="VerifySingleFilePublish"
-          Condition="'$(PublishTelemetryUploader)' == 'true' AND '$(_PublishTelemetryUploaderForCurrentOS)' == 'true' AND '$(IsPublishable)' == 'true' AND '$(PublishSingleFile)' == 'true' AND '$(RuntimeIdentifier)' != ''">
-    <PropertyGroup>
-      <_TelemetryUploaderPublishDir>$(IntermediateOutputPath)telemetry-uploader/$(RuntimeIdentifier)/</_TelemetryUploaderPublishDir>
-      <_TelemetryUploaderExecutable Condition="$([System.String]::Copy('$(RuntimeIdentifier)').StartsWith('win-'))">func-telemetry.exe</_TelemetryUploaderExecutable>
-      <_TelemetryUploaderExecutable Condition="'$(_TelemetryUploaderExecutable)' == ''">func-telemetry</_TelemetryUploaderExecutable>
-    </PropertyGroup>
-    <MSBuild Projects="../TelemetryUploader/TelemetryUploader.csproj"
-             Targets="Restore"
-             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);IsPublishable=true" />
-    <MSBuild Projects="../TelemetryUploader/TelemetryUploader.csproj"
-             Targets="Publish"
-             Properties="Configuration=$(Configuration);RuntimeIdentifier=$(RuntimeIdentifier);IsPublishable=true;PublishDir=$(_TelemetryUploaderPublishDir)" />
-    <Copy SourceFiles="$(_TelemetryUploaderPublishDir)$(_TelemetryUploaderExecutable)"
-          DestinationFolder="$(PublishDir)" />
-  </Target>
-
   <ItemGroup>
     <EmbeddedResource Include="Profiles/BuiltInProfiles.json" LogicalName="Azure.Functions.Cli.Profiles.BuiltInProfiles.json" />
   </ItemGroup>
@@ -78,6 +56,7 @@
     <PackageReference Include="System.CommandLine" />
     <PackageReference Include="Spectre.Console" />
     <PackageReference Include="OpenTelemetry" />
+    <PackageReference Include="Azure.Monitor.OpenTelemetry.Exporter" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" />
@@ -121,8 +100,6 @@
       <_PublishedFile Include="$(PublishDir)*" />
       <_AllowedPublishedFile Include="$(PublishDir)$(AssemblyName)" />
       <_AllowedPublishedFile Include="$(PublishDir)$(AssemblyName).exe" />
-      <_AllowedPublishedFile Include="$(PublishDir)func-telemetry" />
-      <_AllowedPublishedFile Include="$(PublishDir)func-telemetry.exe" />
       <_AllowedPublishedFile Include="$(PublishDir)*.pdb" />
       <_UnexpectedPublishedFile Include="@(_PublishedFile)" Exclude="@(_AllowedPublishedFile)" />
     </ItemGroup>

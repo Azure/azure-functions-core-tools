@@ -37,7 +37,7 @@ internal sealed class TelemetryFileLock : ITelemetryFileLock
                 FileAccess.ReadWrite,
                 FileShare.None,
                 bufferSize: 1,
-                FileOptions.DeleteOnClose);
+                FileOptions.None);
         }
         catch (IOException)
         {

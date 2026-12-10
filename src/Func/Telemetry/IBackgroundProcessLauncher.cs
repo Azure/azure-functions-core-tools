@@ -5,5 +5,5 @@ namespace Azure.Functions.Cli.Telemetry;
 
 internal interface IBackgroundProcessLauncher
 {
-    public void Start(string executablePath, string workingDirectory, string funcHomeDirectory);
+    public void Start(string executablePath, string? entryAssemblyPath, string funcHomeDirectory);
 }

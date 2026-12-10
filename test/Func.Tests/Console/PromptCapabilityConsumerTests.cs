@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
@@ -93,7 +94,12 @@ public class PromptCapabilityConsumerTests
         var store = Substitute.For<IFirstRunStateStore>();
         store.GetStateAsync(Arg.Any<CancellationToken>()).Returns(FirstRunState.NeverPrompted);
         var setup = Substitute.For<ISetupRunner>();
-        var coordinator = new FirstRunCoordinator(service, store, setup,
+        var telemetryNoticeStore = Substitute.For<ITelemetryNoticeStore>();
+        telemetryNoticeStore.IsRecorded(Arg.Any<string>()).Returns(true);
+        var telemetryNoticePolicy = Substitute.For<ITelemetryNoticePolicy>();
+        telemetryNoticePolicy.ShouldShowNotice().Returns(true);
+        var coordinator = new FirstRunCoordinator(
+            service, store, setup, telemetryNoticeStore, telemetryNoticePolicy, new CliConfigurationPathsOptions(),
             Microsoft.Extensions.Options.Options.Create(new Azure.Functions.Cli.Workloads.Catalog.WorkloadCatalogOptions()));
 
         (await coordinator.EnsureFirstRunPromptedAsync("unknown", new RootCommand().Parse([]), CancellationToken.None)).Should().BeNull();

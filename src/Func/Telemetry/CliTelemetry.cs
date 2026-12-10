@@ -2,11 +2,9 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using Azure.Functions.Cli.Common;
 using OpenTelemetry.Resources;
 
 namespace Azure.Functions.Cli.Telemetry;
@@ -16,12 +14,6 @@ namespace Azure.Functions.Cli.Telemetry;
 /// used to emit CLI telemetry, and exposes the resource attributes that all
 /// spans and metrics share.
 /// </summary>
-/// <remarks>
-/// No OpenTelemetry SDK is wired up here. <c>Program.cs</c> conditionally
-/// attaches the Azure Monitor exporter at startup; when it doesn't, no
-/// listener is subscribed and the .NET diagnostic APIs are effectively
-/// no-ops — so call sites stay free of opt-out branches.
-/// </remarks>
 internal static class CliTelemetry
 {
     /// <summary>
@@ -41,13 +33,15 @@ internal static class CliTelemetry
     /// resource (in addition to <c>service.name</c> / <c>service.version</c>,
     /// which are added via <c>AddService</c>).
     /// </summary>
-    public static IEnumerable<KeyValuePair<string, object>> GetResourceAttributes()
+    public static IEnumerable<KeyValuePair<string, object>> GetResourceAttributes(string installationId)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(installationId);
         return
         [
             new(TelemetryConventions.OsType, RuntimeInformation.OSDescription),
             new(TelemetryConventions.OsArchitecture, RuntimeInformation.OSArchitecture.ToString()),
             new(TelemetryConventions.ProcessRuntimeDescription, RuntimeInformation.FrameworkDescription),
+            new(TelemetryResourceAttributes.InstallationId, installationId),
         ];
     }
 
@@ -57,34 +51,11 @@ internal static class CliTelemetry
     /// for tests and tooling that need the resource without going through
     /// the host.
     /// </summary>
-    public static ResourceBuilder CreateResourceBuilder()
+    public static ResourceBuilder CreateResourceBuilder(string installationId)
     {
-        return ResourceBuilder.CreateDefault()
+        return ResourceBuilder.CreateEmpty()
             .AddService(serviceName: SourceName, serviceVersion: CliVersion)
-            .AddAttributes(GetResourceAttributes());
-    }
-
-    /// <summary>
-    /// Returns the Azure Monitor connection string when telemetry is
-    /// configured (build has a real instrumentation key) and the user has
-    /// not opted out.
-    /// </summary>
-    public static bool TryGetConnectionString([NotNullWhen(true)] out string? connectionString)
-    {
-        return TryGetConnectionString(
-            Constants.TelemetryConnectionString,
-            Environment.GetEnvironmentVariable(Constants.TelemetryOptOutEnvVar),
-            Environment.GetEnvironmentVariable(Constants.LegacyTelemetryOptOutEnvVar),
-            out connectionString);
-    }
-
-    /// <summary>
-    /// Evaluates the configured key and both opt-out values without reading process state.
-    /// </summary>
-    internal static bool TryGetConnectionString(
-        string? key, string? optOutValue, string? legacyOptOutValue, [NotNullWhen(true)] out string? connectionString)
-    {
-        return TelemetryConfiguration.TryGetConnectionString(key, optOutValue, legacyOptOutValue, out connectionString);
+            .AddAttributes(GetResourceAttributes(installationId));
     }
 
     private static string ResolveCliVersion()

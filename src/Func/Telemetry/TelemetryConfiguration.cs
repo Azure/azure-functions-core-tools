@@ -8,25 +8,41 @@ using System.Text;
 
 namespace Azure.Functions.Cli.Telemetry;
 
-internal sealed class TelemetryStorageOptions
+internal sealed class TelemetryOptions
 {
-    public string StorageDirectory { get; set; } = string.Empty;
+    public const long DefaultMaximumQueueBytes = 5 * 1024 * 1024;
+    public const int DefaultMaximumQueueFiles = 1000;
+    public static readonly TimeSpan DefaultMaximumItemAge = TimeSpan.FromDays(14);
 
     public string FuncHomeDirectory { get; set; } = string.Empty;
 
-    public string LockFilePath { get; set; } = string.Empty;
+    public string TelemetryRoot { get; set; } = string.Empty;
+
+    public string StorageDirectory { get; set; } = string.Empty;
+
+    public string DrainLockFilePath { get; set; } = string.Empty;
 
     public string LaunchLockFilePath { get; set; } = string.Empty;
 
-    public string SourceUploaderExecutablePath { get; set; } = string.Empty;
+    public string ExecutablePath { get; set; } = string.Empty;
 
-    public string RunnerDirectory { get; set; } = string.Empty;
+    public string? EntryAssemblyPath { get; set; }
+
+    public string ConnectionString { get; set; } = string.Empty;
+
+    public long MaximumQueueBytes { get; set; } = DefaultMaximumQueueBytes;
+
+    public int MaximumQueueFiles { get; set; } = DefaultMaximumQueueFiles;
+
+    public TimeSpan MaximumItemAge { get; set; } = DefaultMaximumItemAge;
+
+    public int MaximumBatchSize { get; set; } = 128;
+
+    public TimeSpan UploadRuntime { get; set; } = TimeSpan.FromSeconds(15);
 
     public TimeSpan RetryInterval { get; set; } = TimeSpan.FromSeconds(1);
 
-    public TimeSpan MaximumRuntime { get; set; } = TimeSpan.FromMinutes(5);
-
-    public int MaximumBatchSize { get; set; } = 512;
+    public bool SuppressUpload { get; set; }
 }
 
 internal interface IIngestionEndpointResolver
@@ -143,13 +159,11 @@ internal sealed class IngestionEndpointResolver(HttpClient httpClient, TimeProvi
 
 internal static class TelemetryConfiguration
 {
-    public const string CloudRoleNameEnvironmentVariable = "APPLICATIONINSIGHTS_CLOUD_ROLE_NAME";
-    public const string CloudRoleInstanceEnvironmentVariable = "APPLICATIONINSIGHTS_CLOUD_ROLE_INSTANCE";
-    public const string ComponentVersionEnvironmentVariable = "APPLICATIONINSIGHTS_COMPONENT_VERSION";
-    public const string OtelResourceAttributesEnvironmentVariable = "OTEL_RESOURCE_ATTRIBUTES";
-    public const string OtelServiceNameEnvironmentVariable = "OTEL_SERVICE_NAME";
     public const string OptOutEnvironmentVariable = "FUNC_CLI_TELEMETRY_OPTOUT";
     public const string LegacyOptOutEnvironmentVariable = "FUNCTIONS_CORE_TOOLS_TELEMETRY_OPTOUT";
+    public const string DotNetOptOutEnvironmentVariable = "DOTNET_CLI_TELEMETRY_OPTOUT";
+    public const string SuppressUploadEnvironmentVariable = "FUNC_CLI_TELEMETRY_SUPPRESS_UPLOAD";
+    public const string NoticeMarkerFileName = ".telemetry-notice";
     public const string EmptyConnectionString =
         "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://dc.services.visualstudio.com/";
 
@@ -160,32 +174,23 @@ internal static class TelemetryConfiguration
         string? configuredConnectionString,
         string? optOutValue,
         string? legacyOptOutValue,
+        string? dotNetOptOutValue,
         [NotNullWhen(true)] out string? connectionString)
     {
         connectionString = null;
-
         if (string.IsNullOrWhiteSpace(configuredConnectionString)
-            || string.Equals(configuredConnectionString, EmptyConnectionString, StringComparison.Ordinal))
+            || string.Equals(configuredConnectionString, EmptyConnectionString, StringComparison.OrdinalIgnoreCase)
+            || IsOptedOut(optOutValue)
+            || IsOptedOut(legacyOptOutValue)
+            || IsOptedOut(dotNetOptOutValue))
         {
             return false;
         }
 
-        if (IsOptedOut(optOutValue) || IsOptedOut(legacyOptOutValue))
-        {
-            return false;
-        }
-
-        connectionString = configuredConnectionString;
+        connectionString = configuredConnectionString.Trim();
         return true;
     }
 
-    private static bool IsOptedOut(string? value)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return false;
-        }
-
-        return !_optOutFalseSentinels.Contains(value.Trim());
-    }
+    public static bool IsOptedOut(string? value) =>
+        !string.IsNullOrEmpty(value) && !_optOutFalseSentinels.Contains(value.Trim());
 }

@@ -2,138 +2,29 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics;
-using System.Net;
 using Azure.Functions.Cli.Telemetry;
 
 namespace Azure.Functions.Cli.Tests.Telemetry;
 
+[CollectionDefinition("Telemetry", DisableParallelization = true)]
+public sealed class TelemetryTestCollection;
+
+[Collection("Telemetry")]
 public class TelemetryTests
 {
     private const string ConnectionString =
-        "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://west.example/";
+        "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/";
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData(TelemetryConfiguration.EmptyConnectionString)]
-    public void TryGetConnectionString_UnconfiguredValue_ReturnsFalse(string? configuredValue)
+    public void TryGetConnectionString_UnconfiguredKey_ReturnsFalse(string? key)
     {
-        bool result = CliTelemetry.TryGetConnectionString(configuredValue, null, null, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(key, null, null, null, out var connectionString);
 
         result.Should().BeFalse();
         connectionString.Should().BeNull();
-    }
-
-    public class WorkloadBootTelemetryTests
-    {
-        [Fact]
-        public void Record_CompletedWorkloadRegistration_StoresHandoffValues()
-        {
-            DateTimeOffset startedAt = DateTimeOffset.UtcNow;
-            WorkloadBootTelemetry telemetry = new();
-
-            telemetry.Record(startedAt, durationMilliseconds: 42, workloadCount: 3, errorType: "failure");
-
-            telemetry.HasValue.Should().BeTrue();
-            telemetry.StartTimeUtc.Should().Be(startedAt);
-            telemetry.DurationMilliseconds.Should().Be(42);
-            telemetry.WorkloadCount.Should().Be(3);
-            telemetry.ErrorType.Should().Be("failure");
-        }
-
-        public class IngestionEndpointResolverTests
-        {
-            [Fact]
-            public void Resolve_GlobalEndpoint_ReplacesItWithTrustedRegionalRedirect()
-            {
-                StubHttpMessageHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.TemporaryRedirect)
-                {
-                    Headers =
-                    {
-                        Location = new Uri("https://westus-0.in.applicationinsights.azure.com/v2.1/track"),
-                    },
-                });
-                using HttpClient client = new(handler);
-                IngestionEndpointResolver resolver = new(client, TimeProvider.System);
-                string connectionString =
-                    "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://dc.services.visualstudio.com/;ApplicationId=app";
-
-                string result = resolver.Resolve(connectionString);
-
-                result.Should().Be(
-                    "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/;ApplicationId=app");
-                handler.RequestCount.Should().Be(1);
-            }
-
-            [Fact]
-            public void Resolve_GlobalEndpointWithUntrustedRedirect_Throws()
-            {
-                StubHttpMessageHandler handler = new(_ => new HttpResponseMessage(HttpStatusCode.TemporaryRedirect)
-                {
-                    Headers =
-                    {
-                        Location = new Uri("https://example.com/v2.1/track"),
-                    },
-                });
-                using HttpClient client = new(handler);
-                IngestionEndpointResolver resolver = new(client, TimeProvider.System);
-
-                Action act = () => resolver.Resolve(
-                    "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://dc.services.visualstudio.com/");
-
-                act.Should().Throw<InvalidOperationException>().WithMessage("*untrusted redirect*");
-            }
-
-            [Theory]
-            [InlineData(HttpStatusCode.RequestTimeout)]
-            [InlineData(HttpStatusCode.TooManyRequests)]
-            [InlineData(HttpStatusCode.ServiceUnavailable)]
-            public void Resolve_GlobalEndpointWithTransientFailure_ThrowsHttpRequestException(HttpStatusCode statusCode)
-            {
-                StubHttpMessageHandler handler = new(_ => new HttpResponseMessage(statusCode));
-                using HttpClient client = new(handler);
-                IngestionEndpointResolver resolver = new(client, TimeProvider.System);
-
-                Action act = () => resolver.Resolve(
-                    "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://dc.services.visualstudio.com/");
-
-                act.Should().Throw<HttpRequestException>()
-                    .Which.StatusCode.Should().Be(statusCode);
-            }
-
-            [Fact]
-            public void Resolve_RegionalEndpoint_DoesNotSendProbe()
-            {
-                StubHttpMessageHandler handler = new(_ => throw new InvalidOperationException("A regional endpoint must not be probed."));
-                using HttpClient client = new(handler);
-                IngestionEndpointResolver resolver = new(client, TimeProvider.System);
-
-                string result = resolver.Resolve(ConnectionString);
-
-                result.Should().Be(ConnectionString);
-                handler.RequestCount.Should().Be(0);
-            }
-
-            private sealed class StubHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> responseFactory)
-                : HttpMessageHandler
-            {
-                private readonly Func<HttpRequestMessage, HttpResponseMessage> _responseFactory =
-                    responseFactory ?? throw new ArgumentNullException(nameof(responseFactory));
-
-                public int RequestCount { get; private set; }
-
-                protected override HttpResponseMessage Send(HttpRequestMessage request, CancellationToken cancellationToken)
-                {
-                    RequestCount++;
-                    return _responseFactory(request);
-                }
-
-                protected override Task<HttpResponseMessage> SendAsync(
-                    HttpRequestMessage request,
-                    CancellationToken cancellationToken) =>
-                    Task.FromResult(Send(request, cancellationToken));
-            }
-        }
     }
 
     [Theory]
@@ -143,7 +34,7 @@ public class TelemetryTests
     [InlineData("", "")]
     public void TryGetConnectionString_OptOutUnsetOrEmpty_ReturnsConnectionString(string? optOutValue, string? legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, null, out var connectionString);
 
         result.Should().BeTrue();
         connectionString.Should().Be(ConnectionString);
@@ -169,7 +60,7 @@ public class TelemetryTests
     [InlineData("false", "off")]
     public void TryGetConnectionString_OptOutFalseSentinels_ReturnsConnectionString(string? optOutValue, string? legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, null, out var connectionString);
 
         result.Should().BeTrue();
         connectionString.Should().Be(ConnectionString);
@@ -178,7 +69,7 @@ public class TelemetryTests
     [Fact]
     public void TryGetConnectionString_TabAndNewlinePaddedFalseSentinels_ReturnsConnectionString()
     {
-        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, "\tFALSE\n", "\r\nOff\t", out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, "\tFALSE\n", "\r\nOff\t", null, out var connectionString);
 
         result.Should().BeTrue();
         connectionString.Should().Be(ConnectionString);
@@ -199,7 +90,7 @@ public class TelemetryTests
     [InlineData(null, " ")]
     public void TryGetConnectionString_OptOutTruthyValues_ReturnsFalse(string? optOutValue, string? legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, null, out var connectionString);
 
         result.Should().BeFalse();
         connectionString.Should().BeNull();
@@ -211,7 +102,7 @@ public class TelemetryTests
     [InlineData("true", "true")]
     public void TryGetConnectionString_EitherVariableOptsOut_ReturnsFalse(string optOutValue, string legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, null, out var connectionString);
 
         result.Should().BeFalse();
         connectionString.Should().BeNull();
@@ -274,7 +165,7 @@ public class TelemetryTests
     }
 
     [Fact]
-    public void Fail_RecordsExceptionTypeAndSetsErrorStatus()
+    public void Fail_RecordsOnlyErrorTypeAndStatus()
     {
         using var listener = SubscribeListener();
 
@@ -285,14 +176,30 @@ public class TelemetryTests
         activity.Fail(ex);
 
         activity.Status.Should().Be(ActivityStatusCode.Error);
-        activity.StatusDescription.Should().Be("boom");
-        activity.Events.Should().ContainSingle();
+        activity.StatusDescription.Should().BeNull();
+        activity.GetTagItem(TelemetryConventions.ErrorType).Should().Be(typeof(InvalidOperationException).FullName);
+        activity.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Fail_WithStableErrorType_RecordsOnlyErrorTypeAndStatus()
+    {
+        using var listener = SubscribeListener();
+        using var activity = CliTelemetry.Trace.StartCommandActivity();
+        activity.Should().NotBeNull();
+
+        activity.Fail(TelemetryConventions.CommandFailureErrorType);
+
+        activity.Status.Should().Be(ActivityStatusCode.Error);
+        activity.StatusDescription.Should().BeNull();
+        activity.GetTagItem(TelemetryConventions.ErrorType).Should().Be(TelemetryConventions.CommandFailureErrorType);
+        activity.Events.Should().BeEmpty();
     }
 
     [Fact]
     public void CreateResourceBuilder_IncludesServiceAndOsAttributes()
     {
-        var resource = CliTelemetry.CreateResourceBuilder().Build();
+        var resource = CliTelemetry.CreateResourceBuilder("installation").Build();
         var attrs = resource.Attributes.ToDictionary(kv => kv.Key, kv => kv.Value);
 
         attrs["service.name"].Should().Be(CliTelemetry.SourceName);
@@ -300,6 +207,7 @@ public class TelemetryTests
         attrs.ContainsKey("os.type").Should().BeTrue();
         attrs.ContainsKey("os.architecture").Should().BeTrue();
         attrs.ContainsKey("process.runtime.description").Should().BeTrue();
+        attrs[TelemetryResourceAttributes.InstallationId].Should().Be("installation");
     }
 
     private static ActivityListener SubscribeListener()

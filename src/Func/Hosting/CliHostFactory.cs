@@ -13,7 +13,6 @@ using Azure.Functions.Cli.Console.Terminal;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Http;
 using Azure.Functions.Cli.Projects;
-using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Update;
 using Azure.Functions.Cli.Workers;
@@ -76,25 +75,6 @@ internal static class CliHostFactory
         builder.Services.AddSingleton(configurationPaths);
         builder.Services.AddSingleton(configurationProvider);
         builder.Services.AddSingleton<ICliConfigurationProvider>(configurationProvider);
-
-        // Bridge the cli.workload.boot activity to the boot-duration histogram
-        // so callers only need to start the activity. Idempotent.
-        WorkloadBootMetricListener.EnsureRegistered();
-        WorkloadBootTelemetry workloadBootTelemetry = new();
-        builder.Services.AddSingleton(workloadBootTelemetry);
-
-        string uploaderFileName = OperatingSystem.IsWindows() ? "func-telemetry.exe" : "func-telemetry";
-        builder.Services.AddSingleton<TelemetryDirectoryProvider>();
-        builder.Services.AddOptions<TelemetryStorageOptions>().Configure(options =>
-        {
-            options.SourceUploaderExecutablePath = Path.Combine(AppContext.BaseDirectory, uploaderFileName);
-        });
-        builder.Services.AddSingleton<CliTelemetryManager>();
-        builder.Services.AddSingleton<ITelemetryStorage, TelemetryStorage>();
-        builder.Services.AddSingleton<ITelemetryFileLock, TelemetryFileLock>();
-        builder.Services.AddSingleton<IBackgroundProcessLauncher, BackgroundProcessLauncher>();
-        builder.Services.AddSingleton<TelemetryUploaderExecutable>();
-        builder.Services.AddSingleton<TelemetryUploaderLauncher>();
 
         builder.Services.AddSingleton<IProcessEnvironment, ProcessEnvironment>();
         builder.Services.AddSingleton<IFileSystem, PhysicalFileSystem>();

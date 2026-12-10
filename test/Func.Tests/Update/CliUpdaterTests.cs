@@ -4,6 +4,7 @@
 using System.Net;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
+using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Update;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
@@ -55,7 +56,8 @@ public sealed class CliUpdaterTests
             Arg.Is<ProcessRunRequest>(request => request.FileName == _fakeProcessPath
                 && request.WorkingDirectory == _fakeInstallDir
                 && request.Arguments.SequenceEqual(new[] { "--version" })
-                && request.Timeout == TimeSpan.FromSeconds(30)),
+                && request.Timeout == TimeSpan.FromSeconds(30)
+                && request.EnvironmentVariables![TelemetryConfiguration.SuppressUploadEnvironmentVariable] == "1"),
             CancellationToken.None);
         Received.InOrder(() =>
         {

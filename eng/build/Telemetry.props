@@ -1,7 +1,8 @@
 <Project>
 
   <PropertyGroup>
-    <!-- Default value; overridden in CI via /p:TelemetryConnectionString -->
+    <TelemetryConnectionString Condition="'$(TelemetryConnectionString)' == '' AND '$(TelemetryInstrumentationKey)' != ''">InstrumentationKey=$(TelemetryInstrumentationKey);IngestionEndpoint=https://dc.services.visualstudio.com/</TelemetryConnectionString>
+    <!-- Default value; overridden in CI via /p:TelemetryConnectionString or /p:TelemetryInstrumentationKey. -->
     <TelemetryConnectionString Condition="'$(TelemetryConnectionString)' == ''">InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://dc.services.visualstudio.com/</TelemetryConnectionString>
   </PropertyGroup>
 

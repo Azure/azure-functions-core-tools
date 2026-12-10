@@ -55,41 +55,7 @@ extends:
           projects: |
             src/Func/Func.csproj
             test/Func.Tests/Func.Tests.csproj
-          build_args: -p:IsReleaseCI=true
-          telemetryConnectionString: $(TELEMETRY_CONNECTION_STRING)
-
-      - template: /eng/ci/templates/jobs/publish-telemetry-uploader.yml@self
-        parameters:
-          jobName: telemetry_linux
-          displayName: Publish telemetry uploader (Linux)
-          image: 1es-ubuntu-22.04
-          os: linux
-          artifactName: drop_telemetry_linux
-          runtimes:
-          - linux-x64
-          - linux-arm64
-
-      - template: /eng/ci/templates/jobs/publish-telemetry-uploader.yml@self
-        parameters:
-          jobName: telemetry_windows
-          displayName: Publish telemetry uploader (Windows)
-          image: 1es-windows-2022
-          os: windows
-          artifactName: drop_telemetry_windows
-          runtimes:
-          - win-x64
-          - win-arm64
-
-      - template: /eng/ci/templates/jobs/publish-telemetry-uploader.yml@self
-        parameters:
-          jobName: telemetry_macos
-          displayName: Publish telemetry uploader (macOS)
-          image: 1es-macos-14
-          os: macos
-          artifactName: drop_telemetry_macos
-          runtimes:
-          - osx-x64
-          - osx-arm64
+          build_args: -p:IsReleaseCI=true -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
 
     - stage: Release
       dependsOn: ['Build', 'SDLSources']

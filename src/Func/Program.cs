@@ -18,6 +18,19 @@ using Azure.Functions.Cli.Telemetry;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
+if (TelemetryUploadCommand.IsRequested(args))
+{
+    try
+    {
+        return await RunTelemetryUploadAsync();
+    }
+    catch (Exception)
+    {
+        // Background telemetry is best effort and must never trigger crash reporting.
+        return 0;
+    }
+}
+
 // Force UTF-8 stdout so glyphs like →, ●, ✗, ◉ render correctly on Windows
 // consoles (which default to OEM/ANSI code pages that map them to '?').
 // Safe on non-Windows platforms: the runtime is already UTF-8 there, this is
@@ -64,6 +77,16 @@ int exitCode = 0;
 string commandName = "unknown";
 
 FuncAliasNudge? aliasNudge = null;
+TelemetryRuntime? telemetryRuntime = null;
+try
+{
+    telemetryRuntime = CreateTelemetryRuntime();
+}
+catch (Exception)
+{
+    // Telemetry is best effort and must not change CLI behavior.
+}
+
 using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
 {
     FuncRootCommand? rootCommand = null;
@@ -164,6 +187,11 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     }
     finally
     {
+        if (exitCode != 0 && exitCode != 130 && activity?.Status != ActivityStatusCode.Error)
+        {
+            activity?.Fail(TelemetryConventions.CommandFailureErrorType);
+        }
+
         if (commandParseResult?.CommandResult.Command is NewCommand executedNew)
         {
             newJsonResultWritten = executedNew.JsonResultWritten;
@@ -174,6 +202,22 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         CliTelemetry.Metric.RecordCommand(commandName, exitCode, stopwatch.ElapsedMilliseconds);
     }
 } // activity disposed (and stopped) here, before host shutdown flushes
+
+try
+{
+    if (telemetryRuntime is not null)
+    {
+        await telemetryRuntime.CompleteAsync(commandName, CancellationToken.None);
+    }
+}
+catch (Exception)
+{
+    // Telemetry is best effort and must not change CLI behavior.
+}
+finally
+{
+    telemetryRuntime?.Dispose();
+}
 
 // Keep failure diagnostics on stderr and a single machine-readable outcome on stdout.
 if (newJson && exitCode != 0 && !newJsonResultWritten)
@@ -194,10 +238,76 @@ if (allowAdvisories && exitCode != 130)
     aliasNudge?.TryPrint(exitCode, commandName);
 }
 
-// Container disposal (triggered by `using var host` going out of scope)
-// disposes the OTel providers, which flushes pending telemetry. No explicit
-// flush needed here.
 return exitCode;
+
+static TelemetryRuntime? CreateTelemetryRuntime()
+{
+    TimeProvider timeProvider = TimeProvider.System;
+    ITelemetryStorage storage = new TelemetryStorage(timeProvider);
+    TelemetryRuntimeFactory factory = new(
+        new TelemetryDirectoryProvider(),
+        storage,
+        new TelemetryFileLock(),
+        new BackgroundProcessLauncher(),
+        new TelemetryNoticeStore(),
+        new ProcessEnvironment(),
+        timeProvider,
+        Constants.TelemetryConnectionString);
+    return factory.Create();
+}
+
+static async Task<int> RunTelemetryUploadAsync()
+{
+    TimeProvider timeProvider = TimeProvider.System;
+    TelemetryDirectoryProvider directories = new();
+    ITelemetryStorage storage = new TelemetryStorage(timeProvider);
+    if (!directories.TryCreateRoot(out string? telemetryRoot))
+    {
+        return 0;
+    }
+
+    string funcHome = Path.GetDirectoryName(telemetryRoot)
+        ?? throw new InvalidOperationException("The telemetry root must have a parent directory.");
+    ProcessEnvironment environment = new();
+    string? optOut = environment.Get(TelemetryConfiguration.OptOutEnvironmentVariable);
+    string? legacyOptOut = environment.Get(TelemetryConfiguration.LegacyOptOutEnvironmentVariable);
+    string? dotNetOptOut = environment.Get(TelemetryConfiguration.DotNetOptOutEnvironmentVariable);
+    bool isOptedOut = TelemetryConfiguration.IsOptedOut(optOut)
+        || TelemetryConfiguration.IsOptedOut(legacyOptOut)
+        || TelemetryConfiguration.IsOptedOut(dotNetOptOut);
+    if (!TelemetryConfiguration.TryGetConnectionString(
+            Constants.TelemetryConnectionString,
+            optOut,
+            legacyOptOut,
+            dotNetOptOut,
+            out string? connectionString))
+    {
+        if (isOptedOut)
+        {
+            storage.DeleteAll(telemetryRoot);
+        }
+
+        return 0;
+    }
+
+    TelemetryOptions options = TelemetryRuntimeFactory.CreateOptions(funcHome, telemetryRoot, connectionString);
+    using HttpClient client = new(new HttpClientHandler { AllowAutoRedirect = false })
+    {
+        Timeout = TimeSpan.FromSeconds(5),
+    };
+    AzureMonitorTelemetryExporterFactory senderFactory = new(
+        options,
+        new IngestionEndpointResolver(client, timeProvider),
+        new TelemetryInstallation());
+    TelemetryUploadCommand command = new(
+        storage,
+        new TelemetryFileLock(),
+        senderFactory,
+        environment,
+        timeProvider,
+        options);
+    return await command.RunAsync(CancellationToken.None);
+}
 
 /// <summary>
 /// Prints a version update notice if a newer version is available.

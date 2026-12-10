@@ -81,9 +81,8 @@ function download(url, destination, redirectCount = 0) {
     });
 }
 
-function extractExecutables(archivePath, destinationDirectory) {
-    const extension = os.platform() === 'win32' ? '.exe' : '';
-    const expectedEntries = new Set([`func${extension}`, `func-telemetry${extension}`]);
+function extractExecutable(archivePath, destination) {
+    const expectedEntry = os.platform() === 'win32' ? 'func.exe' : 'func';
 
     return new Promise((resolve, reject) => {
         yauzl.open(archivePath, { lazyEntries: true }, (openError, archive) => {
@@ -94,12 +93,10 @@ function extractExecutables(archivePath, destinationDirectory) {
 
             archive.on('error', reject);
             archive.on('end', () => {
-                if (expectedEntries.size > 0) {
-                    reject(new Error(`Archive does not contain '${[...expectedEntries].join("' or '")}'.`));
-                }
+                reject(new Error(`Archive does not contain '${expectedEntry}'.`));
             });
             archive.on('entry', entry => {
-                if (!expectedEntries.has(entry.fileName)) {
+                if (entry.fileName !== expectedEntry) {
                     archive.readEntry();
                     return;
                 }
@@ -111,17 +108,12 @@ function extractExecutables(archivePath, destinationDirectory) {
                         return;
                     }
 
-                    const output = fs.createWriteStream(path.join(destinationDirectory, entry.fileName), { mode: 0o755 });
+                    const output = fs.createWriteStream(destination, { mode: 0o755 });
                     input.on('error', reject);
                     output.on('error', reject);
                     output.on('close', () => {
-                        expectedEntries.delete(entry.fileName);
-                        if (expectedEntries.size === 0) {
-                            archive.close();
-                            resolve();
-                        } else {
-                            archive.readEntry();
-                        }
+                        archive.close();
+                        resolve();
                     });
                     input.pipe(output);
                 });
@@ -137,6 +129,7 @@ async function install() {
     const binDirectory = path.join(packageRoot, 'bin');
     const archiveName = `Azure.Functions.Cli.${runtimeIdentifier}.${version}.zip`;
     const archivePath = path.join(binDirectory, archiveName);
+    const executablePath = path.join(binDirectory, os.platform() === 'win32' ? 'func.exe' : 'func');
     const endpoint = `https://cdn.functions.azure.com/public/cli/v5/${version}/${archiveName}`;
 
     fs.rmSync(binDirectory, { recursive: true, force: true });
@@ -145,7 +138,7 @@ async function install() {
     try {
         console.log(`Downloading Azure Functions CLI from '${endpoint}'.`);
         await download(endpoint, archivePath);
-        await extractExecutables(archivePath, binDirectory);
+        await extractExecutable(archivePath, executablePath);
         fs.rmSync(archivePath, { force: true });
         writeInstallationMetadata(binDirectory);
     } catch (error) {
