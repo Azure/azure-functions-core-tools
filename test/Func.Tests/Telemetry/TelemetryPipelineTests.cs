@@ -37,6 +37,7 @@ public sealed class TelemetryPipelineTests
         TelemetryFile file = storage.ReadPending(directory, options).Should().ContainSingle().Subject;
         TelemetryRecord record = file.Envelope.Records.Should().ContainSingle().Subject;
         record.Name.Should().Be(Azure.Functions.Cli.Telemetry.ActivityExtensions.CommandActivityName);
+        record.DisplayName.Should().Be("start");
         record.IsError.Should().BeTrue();
         record.TraceId.Should().NotBeNullOrEmpty();
         record.SpanId.Should().NotBeNullOrEmpty();

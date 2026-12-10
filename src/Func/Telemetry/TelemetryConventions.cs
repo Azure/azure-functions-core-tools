@@ -22,9 +22,6 @@ internal static class TelemetryConventions
     public const string ProcessExitCode = "process.exit_code";
     public const string CliWorkloadCount = "cli.workload.count";
     public const string TelemetryItemId = "azure.functions.cli.telemetry_item_id";
-    public const string OriginalTraceId = "azure.functions.cli.original_trace_id";
-    public const string OriginalSpanId = "azure.functions.cli.original_span_id";
-    public const string OriginalParentSpanId = "azure.functions.cli.original_parent_span_id";
 
     /// <summary>
     /// OTel general semconv attribute used to classify failures. Absent /

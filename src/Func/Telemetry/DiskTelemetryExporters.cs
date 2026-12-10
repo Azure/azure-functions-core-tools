@@ -78,7 +78,10 @@ internal sealed class DiskActivityExporter(
                 OsArchitecture = TelemetryRecordMetadata.OsArchitecture,
                 RuntimeDescription = TelemetryRecordMetadata.RuntimeDescription,
                 Name = activity.OperationName,
-                DisplayName = activity.OperationName,
+                DisplayName = activity.OperationName == ActivityExtensions.CommandActivityName
+                    ? TelemetryAttributeValue.Normalize(
+                        activity.GetTagItem(TelemetryConventions.CliCommandName) as string ?? activity.OperationName)
+                    : activity.OperationName,
                 TraceId = activity.TraceId.ToHexString(),
                 SpanId = activity.SpanId.ToHexString(),
                 ParentSpanId = activity.ParentSpanId.ToHexString(),
