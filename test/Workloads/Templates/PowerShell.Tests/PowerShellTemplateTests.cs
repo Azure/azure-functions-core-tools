@@ -289,7 +289,7 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         binding.GetProperty("direction").GetString().Should().Be("in");
         binding.GetProperty("queueName").GetString().Should().Be(expectedQueue);
         binding.GetProperty("connection").GetString().Should().Be(expectedConnection);
-        File.ReadAllText(Path.Combine(output, name, "run.ps1")).Should().Contain("param($QueueItem, $TriggerMetadata)");
+        File.ReadAllText(Path.Combine(output, name, "run.ps1")).Should().ContainAll("param($QueueItem, $TriggerMetadata)", "$TriggerMetadata.Id");
         AssertItemOutput(result, name);
     }
 
