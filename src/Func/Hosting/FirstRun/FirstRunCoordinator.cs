@@ -95,7 +95,7 @@ internal sealed class FirstRunCoordinator(
             return null;
         }
 
-        if (IsSkipped(commandName, parseResult))
+        if (IsSkipped(commandName, parseResult) || UsesJsonFormat(parseResult))
         {
             return null;
         }
@@ -173,6 +173,24 @@ internal sealed class FirstRunCoordinator(
         if (!isBareInvocation && parseResult.Errors.Count > 0)
         {
             return true;
+        }
+
+        return false;
+    }
+
+    private static bool UsesJsonFormat(ParseResult parseResult)
+    {
+        IReadOnlyList<System.CommandLine.Parsing.Token> tokens = parseResult.Tokens;
+        for (int index = 0; index < tokens.Count; index++)
+        {
+            string value = tokens[index].Value;
+            if (string.Equals(value, "--format=json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "--format", StringComparison.OrdinalIgnoreCase)
+                    && index + 1 < tokens.Count
+                    && string.Equals(tokens[index + 1].Value, "json", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
         }
 
         return false;

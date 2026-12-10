@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Runtime.InteropServices;
 using OpenTelemetry;
 
 namespace Azure.Functions.Cli.Telemetry;
@@ -72,6 +73,10 @@ internal sealed class DiskActivityExporter(
                 ItemId = Guid.NewGuid().ToString("N"),
                 CreatedAtUtc = _timeProvider.GetUtcNow(),
                 SignalKind = TelemetrySignalKind.Activity,
+                ProducerVersion = TelemetryRecordMetadata.ProducerVersion,
+                OsType = TelemetryRecordMetadata.OsType,
+                OsArchitecture = TelemetryRecordMetadata.OsArchitecture,
+                RuntimeDescription = TelemetryRecordMetadata.RuntimeDescription,
                 Name = activity.OperationName,
                 DisplayName = activity.OperationName,
                 TraceId = activity.TraceId.ToHexString(),
@@ -105,7 +110,7 @@ internal sealed class DiskActivityExporter(
         string? value = activity.GetTagItem(key) as string;
         if (!string.IsNullOrEmpty(value))
         {
-            attributes.Add(new() { Key = key, StringValue = value });
+            attributes.Add(new() { Key = key, StringValue = TelemetryAttributeValue.Normalize(value) });
         }
     }
 
@@ -217,6 +222,10 @@ internal sealed class DiskMetricListener : IMetricRecordBuffer, IDisposable
             ItemId = Guid.NewGuid().ToString("N"),
             CreatedAtUtc = timestamp,
             SignalKind = TelemetrySignalKind.Metric,
+            ProducerVersion = TelemetryRecordMetadata.ProducerVersion,
+            OsType = TelemetryRecordMetadata.OsType,
+            OsArchitecture = TelemetryRecordMetadata.OsArchitecture,
+            RuntimeDescription = TelemetryRecordMetadata.RuntimeDescription,
             InstrumentName = instrumentName,
             StartTimeUtc = timestamp,
             LongValue = longValue,
@@ -248,7 +257,7 @@ internal sealed class DiskMetricListener : IMetricRecordBuffer, IDisposable
                 case TelemetryConventions.ErrorType:
                     if (tag.Value is string stringValue)
                     {
-                        attributes.Add(new() { Key = tag.Key, StringValue = stringValue });
+                        attributes.Add(new() { Key = tag.Key, StringValue = TelemetryAttributeValue.Normalize(stringValue) });
                     }
 
                     break;
@@ -269,4 +278,20 @@ internal sealed class DiskMetricListener : IMetricRecordBuffer, IDisposable
 
         return attributes;
     }
+}
+
+internal static class TelemetryAttributeValue
+{
+    private const int MaximumLength = 256;
+
+    public static string Normalize(string value) =>
+        value.Length <= MaximumLength ? value : value[..MaximumLength];
+}
+
+internal static class TelemetryRecordMetadata
+{
+    public static readonly string ProducerVersion = TelemetryAttributeValue.Normalize(CliTelemetry.CliVersion);
+    public static readonly string OsType = TelemetryAttributeValue.Normalize(RuntimeInformation.OSDescription);
+    public static readonly string OsArchitecture = RuntimeInformation.OSArchitecture.ToString();
+    public static readonly string RuntimeDescription = TelemetryAttributeValue.Normalize(RuntimeInformation.FrameworkDescription);
 }

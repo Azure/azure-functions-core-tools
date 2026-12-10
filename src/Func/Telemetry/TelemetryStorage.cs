@@ -24,7 +24,7 @@ internal sealed record TelemetryAttribute
 
 internal sealed record TelemetryRecord
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
 
@@ -33,6 +33,14 @@ internal sealed record TelemetryRecord
     public required DateTimeOffset CreatedAtUtc { get; init; }
 
     public required TelemetrySignalKind SignalKind { get; init; }
+
+    public string? ProducerVersion { get; init; }
+
+    public string? OsType { get; init; }
+
+    public string? OsArchitecture { get; init; }
+
+    public string? RuntimeDescription { get; init; }
 
     public string? Name { get; init; }
 
@@ -96,6 +104,14 @@ internal interface ITelemetryStorage
 
     public bool HasPendingTelemetry(string storageDirectory, TelemetryOptions options);
 
+    public void DeleteOtherPartitions(string telemetryRoot, string currentStorageDirectory);
+
+    public bool IsOptedOut(string telemetryRoot);
+
+    public bool MarkOptedOut(string telemetryRoot);
+
+    public void ClearOptOut(string telemetryRoot);
+
     public void DeleteAll(string telemetryRoot);
 }
 
@@ -123,7 +139,7 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         }
 
         string queueDirectory = GetQueueDirectory(storageDirectory);
-        CreatePrivateDirectory(queueDirectory);
+        CreatePrivateStorageDirectories(storageDirectory, queueDirectory);
 
         string batchId = Guid.NewGuid().ToString("N");
         DateTimeOffset createdAt = records.Min(record => record.CreatedAtUtc);
@@ -188,12 +204,20 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         }
 
         EnforceQueueBounds(queueDirectory, options, incomingBytes: 0, incomingFiles: 0);
+        DateTimeOffset cutoff = _timeProvider.GetUtcNow() - options.MaximumItemAge;
         List<TelemetryFile> files = [];
         foreach (string path in EnumerateTelemetryFiles(queueDirectory).Take(options.MaximumBatchSize))
         {
             if (TryRead(path, out TelemetryFile? file))
             {
-                files.Add(file);
+                if (file.Envelope.CreatedAtUtc < cutoff)
+                {
+                    Delete(file);
+                }
+                else
+                {
+                    files.Add(file);
+                }
             }
         }
 
@@ -240,6 +264,30 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         return false;
     }
 
+    public void DeleteOtherPartitions(string telemetryRoot, string currentStorageDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(telemetryRoot);
+        ArgumentException.ThrowIfNullOrWhiteSpace(currentStorageDirectory);
+
+        string storageRoot = Path.Combine(telemetryRoot, "storage");
+        if (!Directory.Exists(storageRoot) || IsReparsePoint(storageRoot))
+        {
+            return;
+        }
+
+        string current = Path.GetFullPath(currentStorageDirectory);
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        foreach (string partition in Directory.EnumerateDirectories(storageRoot, "*", SearchOption.TopDirectoryOnly))
+        {
+            if (!string.Equals(Path.GetFullPath(partition), current, comparison))
+            {
+                TryDeleteDirectory(partition);
+            }
+        }
+    }
+
     public void DeleteAll(string telemetryRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(telemetryRoot);
@@ -248,8 +296,17 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
             return;
         }
 
+        _ = MarkOptedOut(telemetryRoot);
         TryDeleteDirectory(Path.Combine(telemetryRoot, "storage"));
         TryDeleteFile(Path.Combine(telemetryRoot, "installation.id"));
+        foreach (string temporaryIdentifier in Directory.EnumerateFiles(
+                     telemetryRoot,
+                     "installation.id.*.tmp",
+                     SearchOption.TopDirectoryOnly))
+        {
+            TryDeleteFile(temporaryIdentifier);
+        }
+
         foreach (string legacyQueueFile in Directory.EnumerateFiles(
             telemetryRoot,
             TelemetryFilePattern,
@@ -258,18 +315,24 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
             TryDeleteFile(legacyQueueFile);
         }
 
-        try
-        {
-            Directory.Delete(telemetryRoot, recursive: false);
-        }
-        catch (IOException)
-        {
-            // An active uploader can still hold a lock file; queued telemetry is already removed.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Best-effort privacy cleanup must not change CLI behavior.
-        }
+    }
+
+    public bool IsOptedOut(string telemetryRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(telemetryRoot);
+        return File.Exists(Path.Combine(telemetryRoot, TelemetryConfiguration.OptOutMarkerFileName));
+    }
+
+    public bool MarkOptedOut(string telemetryRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(telemetryRoot);
+        return TryWriteOptOutMarker(telemetryRoot);
+    }
+
+    public void ClearOptOut(string telemetryRoot)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(telemetryRoot);
+        TryDeleteFile(Path.Combine(telemetryRoot, TelemetryConfiguration.OptOutMarkerFileName));
     }
 
     private void EnforceQueueBounds(string queueDirectory, TelemetryOptions options, long incomingBytes, int incomingFiles)
@@ -332,6 +395,22 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
                 // Another process already removed this quarantined item.
             }
         }
+
+        foreach (string temporaryPath in Directory.EnumerateFiles(queueDirectory, "*.tmp", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                FileInfo temporary = new(temporaryPath);
+                if (temporary.LastWriteTimeUtc < cutoff.UtcDateTime)
+                {
+                    temporary.Delete();
+                }
+            }
+            catch (FileNotFoundException)
+            {
+                // Another process already removed this abandoned write.
+            }
+        }
     }
 
     private static IEnumerable<string> EnumerateTelemetryFiles(string queueDirectory) =>
@@ -365,8 +444,9 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         if (envelope is not null
             && envelope.SchemaVersion == TelemetryQueueEnvelope.CurrentSchemaVersion
             && Guid.TryParseExact(envelope.BatchId, "N", out _)
-            && envelope.Records.Count > 0
-            && envelope.Records.All(IsValidRecord))
+            && envelope.Records is { Count: > 0 } records
+            && records.All(record => record is not null && IsValidRecord(record))
+            && envelope.CreatedAtUtc == records.Min(record => record.CreatedAtUtc))
         {
             file = new(path, envelope);
             return true;
@@ -380,8 +460,12 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
     {
         if (record.SchemaVersion != TelemetryRecord.CurrentSchemaVersion
             || !Guid.TryParseExact(record.ItemId, "N", out _)
-            || record.Attributes.Count > 4
-            || record.Attributes.Any(attribute => !IsValidAttribute(attribute)))
+            || record.ProducerVersion is not { Length: > 0 and <= 256 }
+            || record.OsType is not { Length: > 0 and <= 256 }
+            || record.OsArchitecture is not { Length: > 0 and <= 64 }
+            || record.RuntimeDescription is not { Length: > 0 and <= 256 }
+            || record.Attributes is not { Count: <= 4 } attributes
+            || attributes.Any(attribute => attribute is null || !IsValidAttribute(attribute)))
         {
             return false;
         }
@@ -392,6 +476,7 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
                 record.Name is ActivityExtensions.CommandActivityName or TelemetryConventions.WorkloadBootActivityName
                 && record.StartTimeUtc is not null
                 && record.DurationTicks is >= 0
+                && IsValidEndTime(record.StartTimeUtc.Value, record.DurationTicks.Value)
                 && IsHexIdentifier(record.TraceId, 32)
                 && IsHexIdentifier(record.SpanId, 16)
                 && (record.ParentSpanId is null || IsHexIdentifier(record.ParentSpanId, 16)),
@@ -399,6 +484,7 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
                 record.InstrumentName is TelemetryConventions.CommandCountInstrument
                     or TelemetryConventions.CommandDurationInstrument
                     or TelemetryConventions.WorkloadBootDurationInstrument
+                && record.StartTimeUtc is not null
                 && (record.Count is null or > 0 and <= MaximumHistogramReplayCount),
             _ => false,
         };
@@ -416,6 +502,9 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         && value.Length == expectedLength
         && value.All(char.IsAsciiHexDigit);
 
+    private static bool IsValidEndTime(DateTimeOffset startTime, long durationTicks) =>
+        durationTicks <= DateTimeOffset.MaxValue.Ticks - startTime.Ticks;
+
     private static void Quarantine(string path)
     {
         try
@@ -425,6 +514,10 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         catch (IOException)
         {
             // Another process can already have quarantined or removed the file.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // The queue is best effort; leave the inaccessible item for a later cleanup pass.
         }
     }
 
@@ -468,6 +561,29 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         }
     }
 
+    private static bool TryWriteOptOutMarker(string telemetryRoot)
+    {
+        string path = Path.Combine(telemetryRoot, TelemetryConfiguration.OptOutMarkerFileName);
+        try
+        {
+            File.WriteAllText(path, string.Empty);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            }
+
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static void CreatePrivateDirectory(string path)
     {
         Directory.CreateDirectory(path);
@@ -480,5 +596,17 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         {
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
+    }
+
+    private static void CreatePrivateStorageDirectories(string storageDirectory, string queueDirectory)
+    {
+        string? storageRoot = Path.GetDirectoryName(storageDirectory);
+        if (!string.IsNullOrEmpty(storageRoot))
+        {
+            CreatePrivateDirectory(storageRoot);
+        }
+
+        CreatePrivateDirectory(storageDirectory);
+        CreatePrivateDirectory(queueDirectory);
     }
 }

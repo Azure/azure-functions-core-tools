@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using Azure.Functions.Cli.Common;
 
 namespace Azure.Functions.Cli.Telemetry;
 
@@ -131,7 +132,7 @@ internal sealed class IngestionEndpointResolver(HttpClient httpClient, TimeProvi
         foreach (string segment in connectionString.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             int separator = segment.IndexOf('=');
-            if (separator > 0 && string.Equals(segment[..separator], key, StringComparison.OrdinalIgnoreCase))
+            if (separator > 0 && string.Equals(segment[..separator].Trim(), key, StringComparison.OrdinalIgnoreCase))
             {
                 return segment[(separator + 1)..].Trim();
             }
@@ -146,7 +147,8 @@ internal sealed class IngestionEndpointResolver(HttpClient httpClient, TimeProvi
         for (int index = 0; index < segments.Length; index++)
         {
             int separator = segments[index].IndexOf('=');
-            if (separator > 0 && string.Equals(segments[index][..separator], key, StringComparison.OrdinalIgnoreCase))
+            if (separator > 0
+                && string.Equals(segments[index][..separator].Trim(), key, StringComparison.OrdinalIgnoreCase))
             {
                 segments[index] = $"{segments[index][..separator]}={value}";
                 return string.Join(';', segments);
@@ -159,11 +161,12 @@ internal sealed class IngestionEndpointResolver(HttpClient httpClient, TimeProvi
 
 internal static class TelemetryConfiguration
 {
-    public const string OptOutEnvironmentVariable = "FUNC_CLI_TELEMETRY_OPTOUT";
-    public const string LegacyOptOutEnvironmentVariable = "FUNCTIONS_CORE_TOOLS_TELEMETRY_OPTOUT";
+    public const string OptOutEnvironmentVariable = Constants.TelemetryOptOutEnvVar;
+    public const string LegacyOptOutEnvironmentVariable = Constants.LegacyTelemetryOptOutEnvVar;
     public const string DotNetOptOutEnvironmentVariable = "DOTNET_CLI_TELEMETRY_OPTOUT";
     public const string SuppressUploadEnvironmentVariable = "FUNC_CLI_TELEMETRY_SUPPRESS_UPLOAD";
     public const string NoticeMarkerFileName = ".telemetry-notice";
+    public const string OptOutMarkerFileName = ".telemetry-opted-out";
     public const string EmptyConnectionString =
         "InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://dc.services.visualstudio.com/";
 

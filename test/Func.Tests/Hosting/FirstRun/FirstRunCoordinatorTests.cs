@@ -437,6 +437,22 @@ public sealed class FirstRunCoordinatorTests
         await _telemetryNoticeStore.DidNotReceive().RecordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("start --format json")]
+    [InlineData("start --format=json")]
+    public async Task JsonCommand_DoesNotShowNoticeOrPrompt(string arguments)
+    {
+        _telemetryNoticeStore.IsRecorded(_paths.Home).Returns(false);
+        FirstRunCoordinator coordinator = CreateCoordinator();
+
+        int? result = await coordinator.EnsureFirstRunPromptedAsync("start", Parse(arguments), CancellationToken.None);
+
+        result.Should().BeNull();
+        _interaction.Lines.Should().BeEmpty();
+        await _telemetryNoticeStore.DidNotReceive().RecordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _stateStore.DidNotReceive().GetStateAsync(Arg.Any<CancellationToken>());
+    }
+
     private FirstRunCoordinator CreateCoordinator() =>
         new(
             _interaction,
@@ -455,7 +471,9 @@ public sealed class FirstRunCoordinatorTests
         root.Subcommands.Add(new Command("setup"));
         root.Subcommands.Add(new Command("help"));
         root.Subcommands.Add(new Command("version"));
-        root.Subcommands.Add(new Command("start"));
+        var start = new Command("start");
+        start.Options.Add(new Option<string?>("--format"));
+        root.Subcommands.Add(start);
         root.Subcommands.Add(new Command("init"));
         root.Subcommands.Add(new Command("new"));
         root.Subcommands.Add(new Command("run"));

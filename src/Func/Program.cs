@@ -298,7 +298,8 @@ static async Task<int> RunTelemetryUploadAsync()
     AzureMonitorTelemetryExporterFactory senderFactory = new(
         options,
         new IngestionEndpointResolver(client, timeProvider),
-        new TelemetryInstallation());
+        new TelemetryInstallation(),
+        client);
     TelemetryUploadCommand command = new(
         storage,
         new TelemetryFileLock(),

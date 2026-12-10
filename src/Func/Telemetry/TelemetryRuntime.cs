@@ -47,6 +47,8 @@ internal sealed class TelemetryRuntimeFactory(
     TimeProvider timeProvider,
     string configuredConnectionString)
 {
+    private static readonly TimeSpan _purgeLockTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan _purgeLockTimeoutWithoutMarker = TimeSpan.FromSeconds(20);
     private readonly TelemetryDirectoryProvider _directories = directories ?? throw new ArgumentNullException(nameof(directories));
     private readonly ITelemetryStorage _storage = storage ?? throw new ArgumentNullException(nameof(storage));
     private readonly ITelemetryFileLock _fileLock = fileLock ?? throw new ArgumentNullException(nameof(fileLock));
@@ -60,13 +62,11 @@ internal sealed class TelemetryRuntimeFactory(
 
     public TelemetryRuntime? Create()
     {
-        if (!_directories.TryCreateRoot(out string? telemetryRoot))
+        if (!_directories.TryGetRoot(out string? funcHome, out string? telemetryRoot))
         {
             return null;
         }
 
-        string funcHome = Path.GetDirectoryName(telemetryRoot)
-            ?? throw new InvalidOperationException("The telemetry root must have a parent directory.");
         string? optOut = _environment.Get(TelemetryConfiguration.OptOutEnvironmentVariable);
         string? legacyOptOut = _environment.Get(TelemetryConfiguration.LegacyOptOutEnvironmentVariable);
         string? dotNetOptOut = _environment.Get(TelemetryConfiguration.DotNetOptOutEnvironmentVariable);
@@ -82,12 +82,33 @@ internal sealed class TelemetryRuntimeFactory(
         {
             if (isOptedOut)
             {
+                if (!Directory.Exists(telemetryRoot) || !_directories.TryCreateRoot(out telemetryRoot))
+                {
+                    return null;
+                }
+
+                TelemetryOptions purgeOptions = CreateOptions(funcHome, telemetryRoot, _configuredConnectionString);
+                bool markerWritten = _storage.MarkOptedOut(telemetryRoot);
+                using IDisposable? lease = AcquireForPurge(
+                    purgeOptions.DrainLockFilePath,
+                    markerWritten ? _purgeLockTimeout : _purgeLockTimeoutWithoutMarker);
+                if (!markerWritten && lease is null)
+                {
+                    return null;
+                }
+
                 _storage.DeleteAll(telemetryRoot);
             }
 
             return null;
         }
 
+        if (!_directories.TryCreateRoot(out telemetryRoot))
+        {
+            return null;
+        }
+
+        _storage.ClearOptOut(telemetryRoot);
         if (!_noticeStore.IsRecorded(funcHome))
         {
             return null;
@@ -96,6 +117,7 @@ internal sealed class TelemetryRuntimeFactory(
         TelemetryOptions options = CreateOptions(funcHome, telemetryRoot, connectionString);
         options.SuppressUpload = TelemetryConfiguration.IsOptedOut(
             _environment.Get(TelemetryConfiguration.SuppressUploadEnvironmentVariable));
+        _storage.DeleteOtherPartitions(telemetryRoot, options.StorageDirectory);
         WorkloadBootMetricListener.EnsureRegistered();
 
         DiskMetricListener metricListener = new(_storage, options, _timeProvider);
@@ -103,6 +125,25 @@ internal sealed class TelemetryRuntimeFactory(
         DiskActivityListener activityListener = new(activityExporter);
         TelemetryUploadLauncher launcher = new(_storage, _fileLock, _processLauncher, options);
         return new(activityListener, metricListener, launcher, _storage, options);
+    }
+
+    private IDisposable? AcquireForPurge(string path, TimeSpan timeout)
+    {
+        long startedAt = _timeProvider.GetTimestamp();
+        IDisposable? lease;
+        do
+        {
+            lease = _fileLock.TryAcquire(path);
+            if (lease is not null)
+            {
+                return lease;
+            }
+
+            Thread.Sleep(10);
+        }
+        while (_timeProvider.GetElapsedTime(startedAt) < timeout);
+
+        return null;
     }
 
     internal static TelemetryOptions CreateOptions(string funcHome, string telemetryRoot, string connectionString) => new()

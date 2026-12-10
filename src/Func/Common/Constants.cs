@@ -18,14 +18,14 @@ internal static class Constants
     /// Env var users set to opt out of CLI telemetry. Matches the
     /// <c>FUNC_CLI_*</c> convention used elsewhere in v5.
     /// </summary>
-    public const string TelemetryOptOutEnvVar = Telemetry.TelemetryConfiguration.OptOutEnvironmentVariable;
+    public const string TelemetryOptOutEnvVar = "FUNC_CLI_TELEMETRY_OPTOUT";
 
     /// <summary>
     /// Legacy opt-out env var inherited from Core Tools v4. Honored for
     /// back-compat so users who already set it on their machines are not
     /// silently re-opted in after upgrading.
     /// </summary>
-    public const string LegacyTelemetryOptOutEnvVar = Telemetry.TelemetryConfiguration.LegacyOptOutEnvironmentVariable;
+    public const string LegacyTelemetryOptOutEnvVar = "FUNCTIONS_CORE_TOOLS_TELEMETRY_OPTOUT";
 
     /// <summary>
     /// Prefix for the CLI environment variables, including those that bind into <c>IConfiguration</c>.
@@ -77,6 +77,12 @@ internal static class Constants
     public static readonly string TelemetryConnectionString =
         typeof(Constants).Assembly.GetCustomAttribute<TelemetryConnectionStringAttribute>()?.Value
         ?? Telemetry.TelemetryConfiguration.EmptyConnectionString;
+}
+
+[AttributeUsage(AttributeTargets.Assembly)]
+internal sealed class TelemetryConnectionStringAttribute(string value) : Attribute
+{
+    public string Value => value;
 }
 
 [AttributeUsage(AttributeTargets.Assembly)]

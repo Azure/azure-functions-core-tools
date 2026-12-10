@@ -8,16 +8,29 @@ namespace Azure.Functions.Cli.Telemetry;
 
 internal class TelemetryDirectoryProvider
 {
-    public bool TryCreateRoot([NotNullWhen(true)] out string? telemetryRoot)
+    public bool TryGetRoot(
+        [NotNullWhen(true)] out string? funcHome,
+        [NotNullWhen(true)] out string? telemetryRoot)
     {
+        funcHome = GetFuncHomePath();
         telemetryRoot = null;
-        string funcHome = GetFuncHomePath();
         if (string.IsNullOrWhiteSpace(funcHome) || !Path.IsPathFullyQualified(funcHome))
         {
+            funcHome = null;
             return false;
         }
 
-        string candidate = Path.Combine(funcHome, "telemetry");
+        telemetryRoot = Path.Combine(funcHome, "telemetry");
+        return true;
+    }
+
+    public bool TryCreateRoot([NotNullWhen(true)] out string? telemetryRoot)
+    {
+        telemetryRoot = null;
+        if (!TryGetRoot(out string? funcHome, out string? candidate))
+        {
+            return false;
+        }
 
         try
         {

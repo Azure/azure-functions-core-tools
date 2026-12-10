@@ -96,6 +96,6 @@ internal sealed class TelemetryNoticeStore : ITelemetryNoticeStore
         ArgumentException.ThrowIfNullOrWhiteSpace(funcHomeDirectory);
         Directory.CreateDirectory(funcHomeDirectory);
         string path = Path.Combine(funcHomeDirectory, TelemetryConfiguration.NoticeMarkerFileName);
-        await File.WriteAllTextAsync(path, DateTimeOffset.UtcNow.ToString("O"), cancellationToken);
+        await File.WriteAllTextAsync(path, string.Empty, cancellationToken);
     }
 }

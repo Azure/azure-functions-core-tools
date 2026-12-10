@@ -42,7 +42,7 @@ internal sealed class TelemetryUploadCommand(
                 ITelemetryBatchSender? sender = null;
                 try
                 {
-                    while (TryGetRemaining(startedAt, out TimeSpan remaining))
+                    while (TryGetRemaining(startedAt, out _))
                     {
                         if (IsOptedOut())
                         {
@@ -58,26 +58,64 @@ internal sealed class TelemetryUploadCommand(
 
                         try
                         {
+                            if (IsOptedOut())
+                            {
+                                _storage.DeleteAll(_options.TelemetryRoot);
+                                return 0;
+                            }
+
                             sender ??= _senderFactory.Create();
-                            TelemetryBatchSendResult result =
-                                sender.Export(pending.SelectMany(file => file.Envelope.Records).ToArray());
-                            if (AcknowledgeSucceededRecords(pending, result))
+                            HashSet<string> acknowledged = [];
+                            bool retryableFailure = false;
+                            foreach (TelemetryRecord record in pending.SelectMany(file => file.Envelope.Records))
+                            {
+                                if (IsOptedOut())
+                                {
+                                    _storage.DeleteAll(_options.TelemetryRoot);
+                                    return 0;
+                                }
+
+                                if (!TryGetRemaining(startedAt, out TimeSpan recordRemaining))
+                                {
+                                    break;
+                                }
+
+                                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                                deadline.CancelAfter(recordRemaining);
+                                TelemetrySendResult result = sender.Export(record, deadline.Token);
+                                if (result == TelemetrySendResult.RetryableFailure)
+                                {
+                                    retryableFailure = true;
+                                    break;
+                                }
+
+                                acknowledged.Add(record.ItemId);
+                            }
+
+                            if (IsOptedOut())
+                            {
+                                _storage.DeleteAll(_options.TelemetryRoot);
+                                return 0;
+                            }
+
+                            bool madeProgress = AcknowledgeRecords(pending, acknowledged);
+                            if (madeProgress && !retryableFailure)
                             {
                                 continue;
                             }
                         }
                         catch (HttpRequestException)
                         {
-                            await DelayForRetryAsync(remaining, cancellationToken);
+                            await DelayForRetryAsync(startedAt, cancellationToken);
                             continue;
                         }
                         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
                         {
-                            await DelayForRetryAsync(remaining, cancellationToken);
+                            await DelayForRetryAsync(startedAt, cancellationToken);
                             continue;
                         }
 
-                        await DelayForRetryAsync(remaining, cancellationToken);
+                        await DelayForRetryAsync(startedAt, cancellationToken);
                     }
                 }
                 finally
@@ -96,7 +134,8 @@ internal sealed class TelemetryUploadCommand(
     }
 
     private bool IsOptedOut() =>
-        TelemetryConfiguration.IsOptedOut(_environment.Get(TelemetryConfiguration.OptOutEnvironmentVariable))
+        _storage.IsOptedOut(_options.TelemetryRoot)
+        || TelemetryConfiguration.IsOptedOut(_environment.Get(TelemetryConfiguration.OptOutEnvironmentVariable))
         || TelemetryConfiguration.IsOptedOut(_environment.Get(TelemetryConfiguration.LegacyOptOutEnvironmentVariable))
         || TelemetryConfiguration.IsOptedOut(_environment.Get(TelemetryConfiguration.DotNetOptOutEnvironmentVariable));
 
@@ -106,22 +145,33 @@ internal sealed class TelemetryUploadCommand(
         return remaining > TimeSpan.Zero;
     }
 
-    private Task DelayForRetryAsync(TimeSpan remaining, CancellationToken cancellationToken) =>
-        Task.Delay(
+    private Task DelayForRetryAsync(long startedAt, CancellationToken cancellationToken)
+    {
+        if (!TryGetRemaining(startedAt, out TimeSpan remaining))
+        {
+            return Task.CompletedTask;
+        }
+
+        return Task.Delay(
             remaining < _options.RetryInterval ? remaining : _options.RetryInterval,
             _timeProvider,
             cancellationToken);
+    }
 
-    private bool AcknowledgeSucceededRecords(
-        IReadOnlyList<TelemetryFile> pending,
-        TelemetryBatchSendResult result)
+    private bool AcknowledgeRecords(IReadOnlyList<TelemetryFile> pending, IReadOnlySet<string> acknowledged)
     {
         bool madeProgress = false;
         foreach (TelemetryFile file in pending)
         {
+            if (IsOptedOut())
+            {
+                _storage.DeleteAll(_options.TelemetryRoot);
+                return false;
+            }
+
             TelemetryRecord[] remaining =
             [
-                .. file.Envelope.Records.Where(record => !result.Succeeded(record.SignalKind)),
+                .. file.Envelope.Records.Where(record => !acknowledged.Contains(record.ItemId)),
             ];
             if (remaining.Length == file.Envelope.Records.Count)
             {

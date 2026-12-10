@@ -19,8 +19,10 @@
            Text="A telemetry connection string is required for release builds." />
     <Error Condition="$([System.String]::Copy('$(TelemetryConnectionString)').Contains('00000000-0000-0000-0000-000000000000'))"
            Text="The telemetry connection string cannot use the development sentinel for release builds." />
-    <Error Condition="!$([System.String]::Copy('$(TelemetryConnectionString)').Contains('InstrumentationKey=')) OR !$([System.String]::Copy('$(TelemetryConnectionString)').Contains('IngestionEndpoint=https://'))"
-           Text="The telemetry connection string must include InstrumentationKey and an HTTPS IngestionEndpoint." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(TelemetryConnectionString)', '(?i)(^|;)\s*InstrumentationKey\s*=\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*(;|$)'))"
+           Text="The telemetry connection string must include a valid InstrumentationKey GUID." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(TelemetryConnectionString)', '(?i)(^|;)\s*IngestionEndpoint\s*=\s*https://[^;\s]+\s*(;|$)'))"
+           Text="The telemetry connection string must include an HTTPS IngestionEndpoint." />
   </Target>
 
 </Project>
