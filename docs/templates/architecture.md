@@ -21,6 +21,13 @@ Project short names are `func-proj` plus the canonical language name: `csharp`, 
 `typescript`, `powershell`, or `python`. Concrete template identities remain distinct. The `func templates list` table
 collapses each explicit group into one row; its JSON output keeps one entry per template.
 
+`func templates list` evaluates native constraints before grouping and hides templates with any result other than
+`Allowed`. Its `func-stack` evaluation checks only whether the named CLI stack is installed, ignoring project facts
+and attribute comparisons while retaining declaration validation. `--ignore-constraints` skips constraint evaluation
+entirely, with no per-template warnings; it does not expose host-hidden templates. If constraints hide all matching
+templates, table output reports the hidden-template count and suggests that switch. JSON retains its array shape
+and emits no hint.
+
 `func init` resolves an explicit template short name or asks `IProjectStack.GetInitTemplateAsync` for the default identity, then resolves the exact identity for the selected language, evaluates native constraints, binds host aliases, dry-runs validation, and instantiates the result. Creation requires a template with no handwritten fallback. Unnamed adoption may select no template or an operation-specific template that only adds files. `func new` uses the item-template discovery API. A workload's optional `templateRoot` is persisted in the workload store and exposed to the engine as a read-only source without managed installation. Selected-content integrity and private rendering remain proposed work.
 
 <a id="end-to-end-proof"></a>
@@ -170,7 +177,7 @@ The entry key (`stack` above) is arbitrary. `name` is the CLI stack ID, matched 
 When a template has no `func-stack` constraint, the CLI synthesizes a stack-only constraint from its nonblank
 `stack` tag, with no version or attribute requirements. Authored `func-stack` constraints are preserved, including
 invalid declarations; templates without a stack tag receive no synthesized constraint. Synthesis uses the existing
-project-stack comparison, not a separate installed-workload query.
+constraint evaluator. Creation compares project facts; `func templates list` supplies installed-stack context instead.
 
 The Template Engine loads and evaluates the declarations; the CLI adds no separate shape check. A constraint whose
 `type` names no registered constraint is `NotEvaluated`. Within a `func-stack` entry, missing or non-object `args`,

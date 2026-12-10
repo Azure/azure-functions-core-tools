@@ -40,8 +40,8 @@ The current CLI includes:
 
 The project-template discovery path, post-action dispatcher, and native `func-stack` constraints are integrated with
 `func init`; selected-item constraint evaluation, creation and post-action dispatch are integrated with `func new`.
-Constraint-based filtering while listing item templates, selected-content integrity checks, and private rendering remain
-out of scope.
+Constraint-based filtering of `func new` choices, selected-content integrity checks, and private rendering remain
+out of scope. `func templates list` filters native constraints by default and supports `--ignore-constraints`.
 The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
 No separate constraint catalog, resolver, or evaluator is introduced.
 
@@ -51,7 +51,19 @@ No separate constraint catalog, resolver, or evaluator is introduced.
 case-insensitive stack ID and attribute names, with exact attribute values, using the existing engine host.
 `FuncTemplateInfo` appends a stack-only constraint from the template's nonblank `stack` tag when no authored
 `func-stack` constraint exists. `Templater.EvaluateConstraintsAsync` passes that wrapper to
-`TemplateConstraintManager`, so synthesized and authored constraints share the existing project-stack comparison.
+`TemplateConstraintManager`, so synthesized and authored constraints share the same evaluator.
+`func templates list` sets only an installed-stack evaluation switch in `TemplateEngineContext`, which the host
+exposes as a mode parameter. `FuncStackConstraintFactory` receives a lazy `InstalledProjectStackCatalog` through DI
+and creates one of two constraints from that mode: `ProjectFuncStackConstraint` for project facts, or
+`InstalledFuncStackConstraint`, which resolves the catalog only in listing mode so other template operations don't
+resolve stack services. Both share declaration validation through the `FuncStackConstraint` base.
+In listing mode, `func-stack` checks installed
+CLI stack IDs case-insensitively without comparing project attributes. `func init` and `func new` retain project evaluation.
+Listing filters host-hidden templates and names first, then uses a native constraint manager to exclude every
+candidate with a non-`Allowed` result before table grouping. When no eligible candidates remain, table output reports
+the number hidden by constraints and suggests `--ignore-constraints`; JSON stays an array without diagnostics.
+The switch bypasses constraint evaluation entirely, without reading the installed-stack catalog or showing
+per-template warnings, but still honors host-hidden metadata and name filtering.
 The CLI does not read template JSON itself.
 Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
 `TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.

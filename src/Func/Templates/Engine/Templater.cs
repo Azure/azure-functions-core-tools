@@ -76,18 +76,19 @@ internal sealed class Templater : IDisposable
     }
 
     /// <summary>
-    /// Lists visible templates, optionally matching a name or short name.
+    /// Lists visible templates matching a name or short name, excluding failed constraints unless bypassed.
     /// </summary>
     /// <exception cref="System.Text.Json.JsonException">A template's host configuration is invalid.</exception>
     /// <exception cref="IOException">A template source or host configuration could not be read.</exception>
     /// <exception cref="UnauthorizedAccessException">Access to a template source or host configuration was denied.</exception>
-    internal async Task<IReadOnlyList<FuncTemplateInfo>> ListVisibleTemplatesAsync(string? filter, CancellationToken cancellationToken)
+    internal async Task<TemplateListingResult> ListVisibleTemplatesAsync(
+        string? filter, bool ignoreConstraints, CancellationToken cancellationToken)
     {
         IReadOnlyList<FuncTemplateInfo> templates = (await ListAsync(cancellationToken)).Templates;
         cancellationToken.ThrowIfCancellationRequested();
         string? query = string.IsNullOrWhiteSpace(filter) ? null : filter.Trim();
 
-        return [.. templates
+        FuncTemplateInfo[] candidates = [.. templates
             .Where(template => !template.HostData.IsHidden
                 && (query is null
                     || template.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
@@ -96,6 +97,19 @@ internal sealed class Templater : IDisposable
             .ThenBy(template => template.Name, StringComparer.Ordinal)
             .ThenBy(template => template.Identity, StringComparer.OrdinalIgnoreCase)
             .ThenBy(template => template.Identity, StringComparer.Ordinal)];
+
+        if (ignoreConstraints || candidates.Length == 0)
+        {
+            return new(candidates, 0);
+        }
+
+        using TemplateConstraintManager manager = new(_settings);
+        HashSet<string> allowed = [.. (await manager.EvaluateConstraintsAsync(candidates, cancellationToken))
+            .Where(template => template.Result.All(result => result.EvaluationStatus == TemplateConstraintResult.Status.Allowed))
+            .Select(template => template.Template.Identity)];
+        cancellationToken.ThrowIfCancellationRequested();
+        FuncTemplateInfo[] visible = [.. candidates.Where(template => allowed.Contains(template.Identity))];
+        return new(visible, candidates.Length - visible.Length);
     }
 
     /// <summary>
