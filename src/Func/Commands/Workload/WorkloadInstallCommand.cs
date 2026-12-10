@@ -26,6 +26,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
     private readonly IInteractionService _interaction;
     private readonly IWorkloadInstaller _installer;
+    private readonly IWorkloadPackageSource _packageSource;
     private readonly IWorkloadStore _store;
     private readonly WorkloadUpdateCommand _updateCommand;
     private readonly WorkloadCatalogOptions _catalogOptions;
@@ -81,6 +82,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
     public WorkloadInstallCommand(
         IInteractionService interaction,
         IWorkloadInstaller installer,
+        IWorkloadPackageSource packageSource,
         IWorkloadStore store,
         WorkloadUpdateCommand updateCommand,
         IOptions<WorkloadCatalogOptions> catalogOptions,
@@ -89,6 +91,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _installer = installer ?? throw new ArgumentNullException(nameof(installer));
+        _packageSource = packageSource ?? throw new ArgumentNullException(nameof(packageSource));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _updateCommand = updateCommand ?? throw new ArgumentNullException(nameof(updateCommand));
         _catalogOptions = catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));
@@ -275,48 +278,42 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             match = explicitMatches.FirstOrDefault();
         }
 
-        if (match is null)
-        {
-            // A physical package owned only by its logical package can still be
-            // requested directly; a newer copy would keep winning activation.
-            if (requestedVersion is not null)
-            {
-                WorkloadEntry[] newerPhysical = FindNewerEntries(
-                    installed.Where(e => string.Equals(e.PackageId, identifier, StringComparison.OrdinalIgnoreCase)),
-                    requestedVersion,
-                    useLogicalVersion: false);
-                if (newerPhysical.Length > 0)
-                {
-                    throw CreateNewerInstalledException(identifier, newerPhysical, requestedVersion, useLogicalVersion: false);
-                }
-            }
-
-            return null;
-        }
-
-        string display = match.Stack?.DisplayName ?? identifier;
-        string installedVersion = logical?.PackageVersion ?? match.PackageVersion;
-        string updateIdentifier = logical?.PackageId ?? match.PackageId;
+        // Even without an ownership match, a logically owned physical package can block activation.
+        string packageId = logical?.PackageId ?? match?.PackageId ?? identifier;
+        string display = match?.Stack?.DisplayName ?? identifier;
 
         if (requestedVersion is not null)
         {
             IEnumerable<WorkloadEntry> samePackage = logical is not null
-                ? installed.Where(entry => string.Equals(entry.LogicalPackage?.PackageId, updateIdentifier, StringComparison.OrdinalIgnoreCase))
-                : installed.Where(entry => string.Equals(entry.PackageId, updateIdentifier, StringComparison.OrdinalIgnoreCase));
+                ? installed.Where(entry => string.Equals(entry.LogicalPackage?.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
+                : installed.Where(entry => string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase));
             WorkloadEntry[] newer = FindNewerEntries(samePackage, requestedVersion, useLogicalVersion: logical is not null);
             if (newer.Length > 0)
             {
+                ResolvedPackage target = await ResolveRequestedVersionAsync(identifier, requestedVersion, source, includePrerelease, exact, cancellationToken);
+                if (!string.Equals(target.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
+                {
+                    // An alias can refer to a different package at the requested version.
+                    return null;
+                }
+
                 throw CreateNewerInstalledException(display, newer, requestedVersion, useLogicalVersion: logical is not null);
             }
         }
 
+        if (match is null)
+        {
+            return null;
+        }
+
+        string installedVersion = logical?.PackageVersion ?? match.PackageVersion;
         string prompt = $"'{display}' is already installed at {installedVersion}. Update instead?";
 
         if (!_interaction.IsInteractive)
         {
             _interaction.WriteHint(
                 $"'{display}' is already installed at {installedVersion}. " +
-                $"Run 'func workload update {updateIdentifier}' to upgrade, or pass --force to install side-by-side.");
+                $"Run 'func workload update {packageId}' to upgrade, or pass --force to install side-by-side.");
             return 1;
         }
 
@@ -328,7 +325,28 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             return null;
         }
 
-        return await DispatchToUpdateAsync(updateIdentifier, source, includePrerelease, allowUntrusted, cancellationToken);
+        return await DispatchToUpdateAsync(packageId, source, includePrerelease, allowUntrusted, cancellationToken);
+    }
+
+    private async Task<ResolvedPackage> ResolveRequestedVersionAsync(string identifier, NuGetVersion version, string? source,
+        bool? includePrerelease, bool exact, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _packageSource.ResolveAsync(identifier, version, source, includePrerelease, exact, cancellationToken);
+        }
+        catch (WorkloadCatalogException ex)
+        {
+            throw new GracefulException($"Workload discovery is unavailable: {ex.Message}", ex, isUserError: true);
+        }
+        catch (WorkloadPackageNotFoundException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
+        catch (AmbiguousPackageMatchException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
     }
 
     private async Task<string?> GetSideBySideWarningAsync(WorkloadEntry entry, CancellationToken cancellationToken)
