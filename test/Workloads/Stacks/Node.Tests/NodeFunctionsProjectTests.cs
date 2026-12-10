@@ -116,8 +116,9 @@ public class NodeFunctionsProjectTests : IDisposable
 
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Info && e.Line == "added 42 packages");
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Error && e.Line == "npm warn deprecated");
+        reporter.Output.ToString().Should().Be("added 42 packages" + Environment.NewLine);
+        reporter.Error.ToString().Should().Be("npm warn deprecated" + Environment.NewLine);
+        reporter.Logs.Should().BeEmpty();
     }
 
     [Fact]
@@ -138,7 +139,7 @@ public class NodeFunctionsProjectTests : IDisposable
         ex.IsUserError.Should().BeTrue();
         ex.Message.Should().Contain("install");
         ex.Message.Should().Contain("exit 1");
-        reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Error && e.Line == "ENOENT");
+        reporter.Error.ToString().Should().Be("ENOENT" + Environment.NewLine);
     }
 
     [Fact]
@@ -333,6 +334,10 @@ public class NodeFunctionsProjectTests : IDisposable
                 }
             }
         }
+
+        public TextWriter Output { get; } = new StringWriter();
+
+        public TextWriter Error { get; } = new StringWriter();
 
         public void ReportStatus(string message)
         {

@@ -17,6 +17,14 @@ internal sealed class InteractionFunctionsReporter(IInteractionService interacti
     private readonly Lock _gate = new();
 
     /// <inheritdoc />
+    /// <remarks>Writes go straight to the interaction service's unstyled output, outside the lock used by <see cref="WriteLog"/>.</remarks>
+    public TextWriter Output => _interaction.Output;
+
+    /// <inheritdoc />
+    /// <remarks>Writes go straight to the interaction service's unstyled stderr, outside the lock used by <see cref="WriteLog"/>.</remarks>
+    public TextWriter Error => _interaction.Error;
+
+    /// <inheritdoc />
     public void ReportStatus(string message)
     {
         if (string.IsNullOrWhiteSpace(message))

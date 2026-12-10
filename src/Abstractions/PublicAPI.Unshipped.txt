@@ -156,9 +156,13 @@ Azure.Functions.Cli.Common.GracefulException.GracefulException(string! message, 
 Azure.Functions.Cli.Common.GracefulException.IsUserError.get -> bool
 Azure.Functions.Cli.Common.GracefulException.VerboseMessage.get -> string?
 Azure.Functions.Cli.Common.IFunctionsReporter
+Azure.Functions.Cli.Common.IFunctionsReporter.Error.get -> System.IO.TextWriter!
+Azure.Functions.Cli.Common.IFunctionsReporter.Output.get -> System.IO.TextWriter!
 Azure.Functions.Cli.Common.IFunctionsReporter.ReportStatus(string! message) -> void
 Azure.Functions.Cli.Common.IFunctionsReporter.WriteLog(string! line, Azure.Functions.Cli.Common.FunctionsReportSeverity severity = Azure.Functions.Cli.Common.FunctionsReportSeverity.Info) -> void
 Azure.Functions.Cli.Common.NullFunctionsReporter
+Azure.Functions.Cli.Common.NullFunctionsReporter.Error.get -> System.IO.TextWriter!
+Azure.Functions.Cli.Common.NullFunctionsReporter.Output.get -> System.IO.TextWriter!
 Azure.Functions.Cli.Common.NullFunctionsReporter.ReportStatus(string! message) -> void
 Azure.Functions.Cli.Common.NullFunctionsReporter.WriteLog(string! line, Azure.Functions.Cli.Common.FunctionsReportSeverity severity = Azure.Functions.Cli.Common.FunctionsReportSeverity.Info) -> void
 Azure.Functions.Cli.Common.WorkingDirectory

@@ -111,12 +111,7 @@ internal sealed class NodeFunctionsProject(
         int exitCode;
         try
         {
-            exitCode = await _npmCli.RunStreamingAsync(
-                args,
-                root,
-                line => reporter.WriteLog(line, FunctionsReportSeverity.Info),
-                line => reporter.WriteLog(line, FunctionsReportSeverity.Error),
-                cancellationToken);
+            exitCode = await _npmCli.RunStreamingAsync(args, root, reporter.Output.WriteLine, reporter.Error.WriteLine, cancellationToken);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
         {

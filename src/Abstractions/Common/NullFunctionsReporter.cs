@@ -14,6 +14,10 @@ public sealed class NullFunctionsReporter : IFunctionsReporter
     {
     }
 
+    public TextWriter Output => TextWriter.Null;
+
+    public TextWriter Error => TextWriter.Null;
+
     public void ReportStatus(string message)
     {
     }

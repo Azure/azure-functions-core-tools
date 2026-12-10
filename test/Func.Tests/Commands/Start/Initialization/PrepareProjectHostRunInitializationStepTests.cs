@@ -292,6 +292,21 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     }
 
     [Fact]
+    public async Task Reporter_WritersReportEachLineAtTheirStreamSeverity()
+    {
+        RecordingRenderer renderer = new();
+        StartInitializationStepContext context = NewContext(renderer: renderer, stepId: "adapter_step");
+        await using var reporter = new FunctionsProjectHostRunReporter(context, CancellationToken.None);
+
+        reporter.Output.WriteLine("added 42 packages");
+        reporter.Error.Write("npm warn deprecated glob\r\nnpm warn ");
+        reporter.Error.Write("partial");
+        await reporter.CompleteAsync();
+
+        renderer.Events.OfType<StartInitializationLogEvent>().Select(log => (log.Line, log.Severity)).Should().Equal(("added 42 packages", FunctionsReportSeverity.Info), ("npm warn deprecated glob", FunctionsReportSeverity.Error), ("npm warn partial", FunctionsReportSeverity.Error));
+    }
+
+    [Fact]
     public async Task StackHostConfiguration_ForMatchingStack_IsMergedWithHighestPriority()
     {
         SetLocalSettings(new() { ["SharedKey"] = "fromFile" });

@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Text;
 using System.Threading.Channels;
 using Azure.Functions.Cli.Common;
 
@@ -20,13 +21,29 @@ internal sealed class FunctionsProjectHostRunReporter : IFunctionsReporter, IAsy
         AllowSynchronousContinuations = false,
     });
     private readonly Task _reader;
+    private readonly LogLineWriter _output;
+    private readonly LogLineWriter _error;
 
     public FunctionsProjectHostRunReporter(StartInitializationStepContext context, CancellationToken cancellationToken)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _cancellationToken = cancellationToken;
+        _output = new(this, FunctionsReportSeverity.Info);
+        _error = new(this, FunctionsReportSeverity.Error);
         _reader = Task.Run(ProcessReportsAsync, CancellationToken.None);
     }
+
+    /// <inheritdoc />
+    /// <remarks>Each line becomes an initialization log event at <see cref="FunctionsReportSeverity.Info"/>.</remarks>
+    public TextWriter Output => _output;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Each line becomes an initialization log event at <see cref="FunctionsReportSeverity.Error"/>, as stderr lines were reported
+    /// before. Plain and compact output show the line without a prefix; JSON output reports <c>"severity":"error"</c>. Lines are
+    /// reported as they arrive, before the exit code is known, so the severity can't depend on it.
+    /// </remarks>
+    public TextWriter Error => _error;
 
     public void ReportStatus(string message)
     {
@@ -50,6 +67,8 @@ internal sealed class FunctionsProjectHostRunReporter : IFunctionsReporter, IAsy
 
     public async Task CompleteAsync()
     {
+        _output.Flush();
+        _error.Flush();
         _reports.Writer.TryComplete();
         await _reader;
     }
@@ -80,6 +99,75 @@ internal sealed class FunctionsProjectHostRunReporter : IFunctionsReporter, IAsy
             {
                 // Project reporting is best-effort UI feedback; renderer failures must not escape into workload preparation.
             }
+        }
+    }
+
+    /// <summary>
+    /// Reports each line written to it through <see cref="FunctionsProjectHostRunReporter.WriteLog"/>, without its line terminator.
+    /// <see cref="Flush"/> reports a pending partial line.
+    /// </summary>
+    private sealed class LogLineWriter(FunctionsProjectHostRunReporter reporter, FunctionsReportSeverity severity) : TextWriter
+    {
+        private readonly StringBuilder _line = new();
+        private readonly Lock _gate = new();
+
+        public override Encoding Encoding => Encoding.Unicode;
+
+        public override void Write(char value)
+        {
+            lock (_gate)
+            {
+                Append(value);
+            }
+        }
+
+        public override void Write(string? value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                foreach (char c in value)
+                {
+                    Append(c);
+                }
+            }
+        }
+
+        public override void Flush()
+        {
+            lock (_gate)
+            {
+                if (_line.Length > 0)
+                {
+                    ReportLine();
+                }
+            }
+        }
+
+        private void Append(char value)
+        {
+            if (value == '\n')
+            {
+                ReportLine();
+                return;
+            }
+
+            _line.Append(value);
+        }
+
+        private void ReportLine()
+        {
+            if (_line.Length > 0 && _line[^1] == '\r')
+            {
+                _line.Length--;
+            }
+
+            reporter.WriteLog(_line.ToString(), severity);
+            _line.Clear();
         }
     }
 }

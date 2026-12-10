@@ -31,6 +31,10 @@ internal class TestInteractionService : IInteractionService
 
     public void WriteRawLine(string text) => WriteLine(text);
 
+    public TextWriter Output { get; } = new StringWriter();
+
+    public TextWriter Error { get; } = new StringWriter();
+
     public void WriteBlankLine() => _lines.Add(string.Empty);
 
     // --- Composed styled output ---
