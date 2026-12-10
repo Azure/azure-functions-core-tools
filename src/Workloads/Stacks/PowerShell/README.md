@@ -17,7 +17,8 @@ func workload install powershell
 
 The workload includes TemplateEngine templates for a PowerShell project
 (`func-proj` or `powershell`), HTTP trigger (`httptrigger`), timer trigger
-(`timertrigger`), and queue trigger (`queuetrigger`). `func init` creates the project, and `func new` adds a
+(`timertrigger`), queue trigger (`queuetrigger`), and blob trigger
+(`blobtrigger`). `func init` creates the project, and `func new` adds a
 function; its first argument is the item template's short name:
 
 ```shell
@@ -26,6 +27,7 @@ cd MyApp
 func new httptrigger --name Hello
 func new timertrigger --name Tick
 func new queuetrigger --name ProcessOrders --queue-name orders
+func new blobtrigger --name ProcessUploads --path uploads
 ```
 
 Projects include `host.json`, `local.settings.json`, `profile.ps1`, `.funcignore`,
@@ -49,9 +51,10 @@ against the Az modules. Both run only when the required Az module is available.
 HTTP triggers support `auth-level` (`function` by default, `anonymous`, or
 `admin`). Timer triggers use `0 */5 * * * *`; edit the generated `function.json`
 to change the schedule. Queue triggers support `queue-name` (default
-`myqueue-items`) and `connection` (default `AzureWebJobsStorage`). The default
-local storage setting uses Azurite, which must be running when testing timer or
-queue triggers locally.
+`myqueue-items`) and `connection` (default `AzureWebJobsStorage`). Blob triggers
+support `path` (the container, default `samples-workitems`) and `connection`. The
+default local storage setting uses Azurite, which must be running when testing
+timer, queue, or blob triggers locally.
 
 Packaged script templates use a `.ps1.txt` suffix to avoid NuGet installation
 script handling. TemplateEngine renames them to `.ps1` during generation.
