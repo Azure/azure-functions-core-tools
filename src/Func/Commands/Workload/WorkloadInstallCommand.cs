@@ -284,20 +284,26 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
         if (requestedVersion is not null)
         {
-            IEnumerable<WorkloadEntry> samePackage = logical is not null
-                ? installed.Where(entry => string.Equals(entry.LogicalPackage?.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
-                : installed.Where(entry => string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase));
-            WorkloadEntry[] newer = FindNewerEntries(samePackage, requestedVersion, useLogicalVersion: logical is not null);
+            bool useLogicalVersion = logical is not null;
+            WorkloadEntry[] newer = FindNewerInstalledEntries(installed, packageId, requestedVersion, useLogicalVersion);
             if (newer.Length > 0)
             {
                 ResolvedPackage target = await ResolveRequestedVersionAsync(identifier, requestedVersion, source, includePrerelease, exact, cancellationToken);
                 if (!string.Equals(target.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
                 {
                     // An alias can refer to a different package at the requested version.
-                    return null;
+                    useLogicalVersion = installed.Any(entry =>
+                        string.Equals(entry.LogicalPackage?.PackageId, target.PackageId, StringComparison.OrdinalIgnoreCase));
+                    newer = FindNewerInstalledEntries(installed, target.PackageId, requestedVersion, useLogicalVersion);
+                    if (newer.Length == 0)
+                    {
+                        return null;
+                    }
+
+                    display = target.PackageId;
                 }
 
-                throw CreateNewerInstalledException(display, newer, requestedVersion, useLogicalVersion: logical is not null);
+                throw CreateNewerInstalledException(display, newer, requestedVersion, useLogicalVersion);
             }
         }
 
@@ -373,6 +379,12 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         return $"{FormatNewerInstalledVersions(packageId, newerVersions)} " +
             $"{activation}To remove the newer {(newerVersions.Length == 1 ? "version" : "versions")}, run {FormatUninstallCommands(newer)}.";
     }
+
+    private static WorkloadEntry[] FindNewerInstalledEntries(
+        IReadOnlyList<WorkloadEntry> installed, string packageId, NuGetVersion requestedVersion, bool useLogicalVersion)
+        => FindNewerEntries(installed.Where(entry =>
+            string.Equals(useLogicalVersion ? entry.LogicalPackage?.PackageId : entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase)),
+            requestedVersion, useLogicalVersion);
 
     private static WorkloadEntry[] FindNewerEntries(IEnumerable<WorkloadEntry> entries, NuGetVersion requestedVersion, bool useLogicalVersion)
         => [.. entries.Select(entry => (Entry: entry, Version: WorkloadActivation.ParseVersionOrZero(
