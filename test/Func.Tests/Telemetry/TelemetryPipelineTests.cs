@@ -102,6 +102,49 @@ public sealed class TelemetryPipelineTests
     }
 
     [Fact]
+    public void TelemetryStorage_WriteDoesNotChangeExistingParentPermissions()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string parent = CreateTemporaryDirectory();
+        string directory = Path.Combine(parent, "owned");
+        Directory.CreateDirectory(directory);
+        UnixFileMode expected = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+            | UnixFileMode.GroupRead | UnixFileMode.GroupExecute;
+        File.SetUnixFileMode(parent, expected);
+        TelemetryStorage storage = new(TimeProvider.System);
+
+        storage.Write(
+            directory,
+            [CreateRecord(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow)],
+            CreateOptions(directory)).Should().BeTrue();
+
+        File.GetUnixFileMode(parent).Should().Be(expected);
+        Directory.Delete(parent, recursive: true);
+    }
+
+    [Fact]
+    public void TelemetryStorage_WriteDoesNotPersistWhileOptedOut()
+    {
+        string directory = CreateTemporaryDirectory();
+        TelemetryOptions options = CreateOptions(directory);
+        TelemetryStorage storage = new(TimeProvider.System);
+        storage.MarkOptedOut(options.TelemetryRoot).Should().BeTrue();
+
+        bool result = storage.Write(
+            directory,
+            [CreateRecord(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow)],
+            options);
+
+        result.Should().BeFalse();
+        Directory.EnumerateFiles(directory, "*.telemetry.json", SearchOption.AllDirectories).Should().BeEmpty();
+        Directory.Delete(directory, recursive: true);
+    }
+
+    [Fact]
     public void TelemetryStorage_InvalidSchemaEnvelopeIsQuarantinedAfterRead()
     {
         string directory = CreateTemporaryDirectory();
@@ -275,6 +318,8 @@ public sealed class TelemetryPipelineTests
 
     [Theory]
     [InlineData(400, false)]
+    [InlineData(401, false)]
+    [InlineData(403, false)]
     [InlineData(429, true)]
     public void AzureMonitorTelemetryExporter_ClassifiesPartialSuccessItemFailure(int itemStatus, bool isRetryable)
     {
@@ -296,6 +341,25 @@ public sealed class TelemetryPipelineTests
 
         result.Should().Be(
             isRetryable ? TelemetrySendResult.RetryableFailure : TelemetrySendResult.PermanentlyRejected);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public void AzureMonitorTelemetryExporter_AuthenticationFailureIsPermanentlyRejected(HttpStatusCode status)
+    {
+        StubHttpMessageHandler handler = new(_ => new(status));
+        using HttpClient client = new(handler);
+        using AzureMonitorTelemetryExporter exporter = new(
+            CreateOptions("storage").ConnectionString,
+            "installation",
+            client);
+
+        TelemetrySendResult result = exporter.Export(
+            CreateRecord(Guid.NewGuid().ToString("N"), DateTimeOffset.UtcNow),
+            TestContext.Current.CancellationToken);
+
+        result.Should().Be(TelemetrySendResult.PermanentlyRejected);
     }
 
     [Fact]
@@ -569,11 +633,18 @@ public sealed class TelemetryPipelineTests
         File.WriteAllText(Path.Combine(root, TelemetryConfiguration.OptOutMarkerFileName), string.Empty);
         ITelemetryNoticeStore noticeStore = Substitute.For<ITelemetryNoticeStore>();
         noticeStore.IsRecorded(home).Returns(true);
-        TelemetryRuntimeFactory factory = CreateRuntimeFactory(home, noticeStore, Substitute.For<IProcessEnvironment>());
+        ITelemetryFileLock fileLock = Substitute.For<ITelemetryFileLock>();
+        fileLock.TryAcquire(Arg.Any<string>()).Returns(Substitute.For<IDisposable>());
+        TelemetryRuntimeFactory factory = CreateRuntimeFactory(
+            home,
+            noticeStore,
+            Substitute.For<IProcessEnvironment>(),
+            fileLock: fileLock);
 
         using TelemetryRuntime? runtime = factory.Create();
 
         runtime.Should().NotBeNull();
+        fileLock.Received(1).TryAcquire(Arg.Any<string>());
         File.Exists(Path.Combine(root, TelemetryConfiguration.OptOutMarkerFileName)).Should().BeFalse();
         Directory.Delete(home, recursive: true);
     }
@@ -902,6 +973,7 @@ public sealed class TelemetryPipelineTests
         ITelemetryNoticeStore noticeStore,
         IProcessEnvironment environment,
         IBackgroundProcessLauncher? processLauncher = null,
+        ITelemetryFileLock? fileLock = null,
         string configuredConnectionString =
             "InstrumentationKey=11111111-1111-1111-1111-111111111111;"
             + "IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/")
@@ -910,7 +982,7 @@ public sealed class TelemetryPipelineTests
         return new(
             new TestTelemetryDirectoryProvider(home),
             new TelemetryStorage(timeProvider),
-            new TelemetryFileLock(),
+            fileLock ?? new TelemetryFileLock(),
             processLauncher ?? Substitute.For<IBackgroundProcessLauncher>(),
             noticeStore,
             environment,

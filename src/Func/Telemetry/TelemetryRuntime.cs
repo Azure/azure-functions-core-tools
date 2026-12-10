@@ -108,13 +108,22 @@ internal sealed class TelemetryRuntimeFactory(
             return null;
         }
 
-        _storage.ClearOptOut(telemetryRoot);
         if (!_noticeStore.IsRecorded(funcHome))
         {
             return null;
         }
 
         TelemetryOptions options = CreateOptions(funcHome, telemetryRoot, connectionString);
+        using (IDisposable? lease = AcquireForPurge(options.DrainLockFilePath, _purgeLockTimeout))
+        {
+            if (lease is null)
+            {
+                return null;
+            }
+
+            _storage.ClearOptOut(telemetryRoot);
+        }
+
         options.SuppressUpload = TelemetryConfiguration.IsOptedOut(
             _environment.Get(TelemetryConfiguration.SuppressUploadEnvironmentVariable));
         _storage.DeleteOtherPartitions(telemetryRoot, options.StorageDirectory);

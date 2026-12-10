@@ -292,5 +292,5 @@ internal sealed class AzureMonitorTelemetryExporter : ITelemetryBatchSender
     }
 
     private static bool IsRetryable(int status) =>
-        status is 401 or 403 or 408 or 429 or 439 or 500 or 502 or 503 or 504;
+        status is 408 or 429 or 439 or 500 or 502 or 503 or 504;
 }

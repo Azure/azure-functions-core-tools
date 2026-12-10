@@ -138,6 +138,11 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
             return true;
         }
 
+        if (IsOptedOut(options.TelemetryRoot))
+        {
+            return false;
+        }
+
         string queueDirectory = GetQueueDirectory(storageDirectory);
         CreatePrivateStorageDirectories(storageDirectory, queueDirectory);
 
@@ -177,6 +182,11 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
             if (enforceBounds)
             {
                 EnforceQueueBounds(queueDirectory, options, incomingBytes, incomingFiles: 1);
+            }
+
+            if (IsOptedOut(options.TelemetryRoot))
+            {
+                return false;
             }
 
             File.Move(temporaryPath, destinationPath);
@@ -584,15 +594,16 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         }
     }
 
-    private static void CreatePrivateDirectory(string path)
+    private static void CreatePrivateDirectory(string path, bool updateExistingPermissions = true)
     {
+        bool existed = Directory.Exists(path);
         Directory.CreateDirectory(path);
         if (IsReparsePoint(path))
         {
             throw new IOException($"Telemetry directory '{path}' cannot be a reparse point.");
         }
 
-        if (!OperatingSystem.IsWindows())
+        if (!OperatingSystem.IsWindows() && (updateExistingPermissions || !existed))
         {
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
@@ -603,7 +614,7 @@ internal sealed class TelemetryStorage(TimeProvider timeProvider) : ITelemetrySt
         string? storageRoot = Path.GetDirectoryName(storageDirectory);
         if (!string.IsNullOrEmpty(storageRoot))
         {
-            CreatePrivateDirectory(storageRoot);
+            CreatePrivateDirectory(storageRoot, updateExistingPermissions: false);
         }
 
         CreatePrivateDirectory(storageDirectory);
