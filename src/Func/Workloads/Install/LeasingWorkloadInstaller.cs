@@ -36,6 +36,10 @@ internal sealed class LeasingWorkloadInstaller(IWorkloadInstaller inner, IWorklo
         return result with { Entry = await LeaseAsync(result.Entry, cancellationToken) };
     }
 
+    public Task<string?> FindNewerVersionAsync(string packageId, NuGetVersion version, string? source,
+        bool? includePrerelease, CancellationToken cancellationToken = default)
+        => _inner.FindNewerVersionAsync(packageId, version, source, includePrerelease, cancellationToken);
+
     public async Task<WorkloadUpdateResult> UpdateAsync(string packageId, NuGetVersion? targetInstalledVersion, string? source,
         bool? includePrerelease, bool allowMajor, IProgress<WorkloadInstallProgress>? progress = null, bool allowUntrusted = false,
         CancellationToken cancellationToken = default)
