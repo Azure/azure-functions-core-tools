@@ -133,6 +133,7 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
         [
             .. values.EnumerateObject()
                 .Where(p => !loadedValues.ContainsKey(p.Name))
+                .Where(p => !string.Equals(p.Name, CliConfigurationNames.WorkerRuntimeSettingName, StringComparison.OrdinalIgnoreCase))
                 .Select(p => p.Name)
                 .Distinct(StringComparer.OrdinalIgnoreCase),
         ];

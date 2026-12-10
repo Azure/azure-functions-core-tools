@@ -179,7 +179,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
     }
 
     [Fact]
-    public void Get_NonStringWorkerRuntime_IsSkippedAndReported()
+    public void Get_NonStringWorkerRuntime_ReportsReadErrorInsteadOfSkippedValue()
     {
         WriteSettings("""{ "Values": { "FUNCTIONS_WORKER_RUNTIME": 1 } }""");
 
@@ -187,7 +187,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
 
         snapshot.WorkerRuntime.Should().BeNull();
         snapshot.WorkerRuntimeReadError.Should().NotBeNull();
-        snapshot.SkippedValueNames.Should().Equal("FUNCTIONS_WORKER_RUNTIME");
+        snapshot.SkippedValueNames.Should().BeEmpty();
     }
 
     [Fact]
