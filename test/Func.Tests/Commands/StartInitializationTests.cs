@@ -4,6 +4,7 @@
 using System.Text;
 using System.Text.Json;
 using Azure.Functions.Cli.Bundles;
+using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
@@ -243,6 +244,46 @@ public class StartInitializationTests : IDisposable
                 && startContext.HostRunContext.EnvironmentVariables["CUSTOM_ENV"] == "custom"
                 && !startContext.Options.DemoMode),
             Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("AzureWebJobsStorage__accountName", false, true)]
+    [InlineData("AzureWebJobsStorage__accountName", true, true)]
+    [InlineData("AzureWebJobsStorage__customOption", false, true)]
+    [InlineData("AzureWebJobsStorage__customOption", true, true)]
+    [InlineData("azurewebjobsstorage__blobServiceUri", false, true)]
+    [InlineData("AzureWebJobsStorageExtra__accountName", false, false)]
+    [InlineData("AzureWebJobsStorageExtra__accountName", true, false)]
+    [InlineData("AzureWebJobsStorage", true, false)]
+    public async Task EnsureAzurite_DetectsStorageIdentitySettingPrefix(string settingName, bool fromProcess, bool expected)
+    {
+        var workingDirectory = WorkingDirectory.FromExplicit(_tempDir);
+        FunctionsProjectHostRunContext hostRunContext = CreateHostRunContext(workingDirectory);
+        IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
+        environment.GetNames().Returns(fromProcess ? [settingName] : []);
+        if (!fromProcess)
+        {
+            hostRunContext.EnvironmentVariables[settingName] = string.Empty;
+        }
+
+        IManagedAzuriteOrchestrator orchestrator = Substitute.For<IManagedAzuriteOrchestrator>();
+        orchestrator.EnsureReadyAsync(Arg.Any<ManagedAzuriteRequest>(), Arg.Any<IProgress<string>?>(), Arg.Any<CancellationToken>())
+            .Returns(new ManagedAzuriteResult.Disabled("Skipped."));
+        var step = new EnsureAzuriteInitializationStep(orchestrator, environment);
+        var state = new StartInitializationState
+        {
+            Project = CreateProject(workingDirectory),
+            HostRunContext = hostRunContext,
+        };
+        var context = new StartInitializationStepContext(
+            CreateContext(workingDirectory, "5.0.0-test", 1, 0.001, true),
+            state, step, new RecordingStartInitializationRenderer(), TimeProvider.System);
+
+        await step.ExecuteAsync(context, TestContext.Current.CancellationToken);
+
+        await orchestrator.Received(1).EnsureReadyAsync(
+            Arg.Is<ManagedAzuriteRequest>(request => request.HasIdentityBasedStorageSettings == expected),
+            Arg.Any<IProgress<string>?>(), TestContext.Current.CancellationToken);
     }
 
     [Fact]

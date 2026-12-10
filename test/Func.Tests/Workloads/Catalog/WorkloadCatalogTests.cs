@@ -59,7 +59,7 @@ public sealed class WorkloadCatalogTests
     [Fact]
     public async Task ResolveAlias_FindsUntaggedWorkloadOnNuGetOrg()
     {
-        var nuget = new PackageSource(PackageSourceProvider.DefaultSourceUrl);
+        var nuget = new PackageSource(Constants.DefaultNuGetSource.Url, Constants.DefaultNuGetSource.Name);
         var index = new ServiceIndexResourceV3(JObject.Parse("""
             {"version":"3.0.0","resources":[
                 {"@id":"https://legacy.test/query","@type":"SearchQueryService"},
@@ -651,6 +651,40 @@ public sealed class WorkloadCatalogTests
             }
             """);
         return new ServiceIndexResourceV3(json, DateTime.UtcNow);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveLatestVersion_TransportFailure_WrapsUnlessCallerCanceled(bool cancel)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var failure = new HttpRequestException("Feed unavailable.");
+        var resource = Substitute.For<FindPackageByIdResource>();
+        resource.GetAllVersionsAsync(Arg.Any<string>(), Arg.Any<SourceCacheContext>(), Arg.Any<ILogger>(), cancellation.Token)
+            .Returns(_ =>
+            {
+                if (cancel)
+                {
+                    cancellation.Cancel();
+                }
+
+                return Task.FromException<IEnumerable<NuGetVersion>>(failure);
+            });
+        var client = new FakeClient(TestRepository.Build(_defaultSource, NewServiceIndex(), resource), null);
+        WorkloadCatalog catalog = NewCatalog((_defaultSource, client));
+
+        Func<Task> resolve = () => catalog.ResolveLatestVersionAsync("alpha", false, cancellationToken: cancellation.Token);
+
+        if (cancel)
+        {
+            await resolve.Should().ThrowAsync<OperationCanceledException>();
+        }
+        else
+        {
+            var error = (await resolve.Should().ThrowAsync<WorkloadCatalogException>()).Which;
+            error.InnerException.Should().BeSameAs(failure);
+        }
     }
 
     private static NuGetProtocolSourceClient BuildClient(

@@ -143,15 +143,15 @@ Add a sibling `Directory.Version.props` for the workload version:
 </Project>
 ```
 
-And a `release_notes.md`:
+Add a `release_notes.md` for the upcoming release only:
 
 ```markdown
-# Azure.Functions.Cli.Workloads.Node
+### Azure.Functions.Cli.Workloads.Node <version>
 
-## 1.0.0-preview.1
-
-- Initial scaffold of the Node.js workload (entry point + project stack).
+- <entry>
 ```
+
+Replace `<version>` and `<entry>` when preparing the release. After publishing, reset the file to the blank template rather than keeping previous releases in it.
 
 The SDK generates the manifest and packages the workload's publish output. The generated `entryPoint` and the assembly's `CliWorkload` attribute identify the workload to activate. Do not maintain a second copy of the stack declaration in C# or hand-author SDK-generated tags.
 
@@ -477,6 +477,21 @@ directory containing each matched `package.json`. When `files` is absent
 or blank, it selects `package.json` primary outputs; no such output is a failure.
 Targets not named `package.json`, process-start failures, and non-zero exits are
 reported as restore failures so the template's manual instructions can be displayed.
+
+The Python workload supports this action for uv-managed `pyproject.toml`
+targets in Python templates. Set `files` to the generated `pyproject.toml`
+and provide manual `uv sync` instructions. It runs `uv sync` in the target
+directory, honoring uv configuration and `UV_PROJECT_ENVIRONMENT`. Missing uv
+and failed syncs report failure. Restore of `requirements.txt` is not
+implemented by this post-action.
+
+The Python project template gives an explicit `--package-manager uv` or
+`--package-manager pip` choice precedence. It preserves the package manager
+detected for an existing uv- or pip-managed project, and uses uv for a fresh
+project with no existing or explicit choice. `--python-version` controls the
+generated pin (3.14 by default; use 3.15 on Windows ARM64).
+These options and defaults belong entirely to the template, without an
+initializer or a shared template-defaults API.
 
 The .NET workload also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
 for the same templates, running `dotnet add <target> package <id> [--version <v>]`

@@ -100,19 +100,55 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         }
         else
         {
-            _interaction.WriteTable(["Template", "Short names", "Language", "Stack", "Type"],
-                items.Select(item => new[]
-                {
-                    item.Name,
-                    string.Join(", ", item.ShortNames),
-                    item.Language ?? string.Empty,
-                    item.Stack ?? string.Empty,
-                    item.Type ?? string.Empty,
-                }));
+            _interaction.WriteTable(["Template", "Short names", "Language", "Type"], GroupRows(templates));
         }
 
         return 0;
     }
+
+    /// <summary>
+    /// Collapses variants that share an explicit group identity into one row listing every short name and language.
+    /// </summary>
+    /// <remarks>
+    /// A group is named after its highest-precedence template, with ties resolved by listing order, and rows sort by
+    /// that name. Templates without a group identity are never merged.
+    /// </remarks>
+    private static IEnumerable<string[]> GroupRows(IEnumerable<FuncTemplateInfo> templates)
+    {
+        List<List<FuncTemplateInfo>> groups = [];
+        Dictionary<string, List<FuncTemplateInfo>> byGroupIdentity = [with(StringComparer.OrdinalIgnoreCase)];
+        foreach (FuncTemplateInfo template in templates)
+        {
+            if (string.IsNullOrWhiteSpace(template.GroupIdentity))
+            {
+                groups.Add([template]);
+            }
+            else if (byGroupIdentity.TryGetValue(template.GroupIdentity, out List<FuncTemplateInfo>? group))
+            {
+                group.Add(template);
+            }
+            else
+            {
+                group = [template];
+                byGroupIdentity.Add(template.GroupIdentity, group);
+                groups.Add(group);
+            }
+        }
+
+        return groups
+            .Select(group => new[]
+            {
+                group.MaxBy(template => template.Precedence)!.Name,
+                JoinDistinct(group.SelectMany(template => template.ShortNameList)),
+                JoinDistinct(group.Select(template => template.TagsCollection.GetValueOrDefault("language"))),
+                JoinDistinct(group.Select(template => template.TagsCollection.GetValueOrDefault("type"))),
+            })
+            .OrderBy(row => row[0], StringComparer.OrdinalIgnoreCase)
+            .ThenBy(row => row[0], StringComparer.Ordinal);
+    }
+
+    private static string JoinDistinct(IEnumerable<string?> values)
+        => string.Join(", ", values.Where(value => !string.IsNullOrEmpty(value)).Distinct(StringComparer.OrdinalIgnoreCase));
 
     private enum ListFormat
     {

@@ -63,9 +63,25 @@ internal static class Constants
     public const string ProfilesCdnBaseUrlEnvironmentVariable = "FUNC_CLI_PROFILES_CDN_BASE_URL";
 
     /// <summary>
+    /// The default NuGet feed URL and display name, injected at build time via the <c>DefaultNugetSource</c> and
+    /// <c>DefaultNugetSourceName</c> MSBuild properties.
+    /// </summary>
+    public static readonly (string Url, string Name) DefaultNuGetSource =
+        typeof(Constants).Assembly.GetCustomAttribute<DefaultNuGetSourceAttribute>() is { } source
+            ? (source.Url, source.Name)
+            : ("https://api.nuget.org/v3/index.json", "nuget.org");
+
+    /// <summary>
     /// The telemetry connection string, injected at build time via Telemetry.props.
     /// </summary>
     public static readonly string TelemetryConnectionString =
         typeof(Constants).Assembly.GetCustomAttribute<TelemetryConnectionStringAttribute>()?.Value
         ?? Telemetry.TelemetryConfiguration.EmptyConnectionString;
+}
+
+[AttributeUsage(AttributeTargets.Assembly)]
+internal sealed class DefaultNuGetSourceAttribute(string url, string name) : Attribute
+{
+    public string Url => url;
+    public string Name => name;
 }

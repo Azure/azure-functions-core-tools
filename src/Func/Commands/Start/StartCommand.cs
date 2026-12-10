@@ -6,6 +6,7 @@ using System.CommandLine.Invocation;
 using System.Globalization;
 using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
+using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
@@ -286,6 +287,9 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
                 hostStreamForDashboard = azuriteFailureDetector;
             }
 
+            var hostFailureDetector = new HostFailureDetectingHostEventStream(hostStreamForDashboard, BuildHostFailureMessage);
+            hostStreamForDashboard = hostFailureDetector;
+
             IHostEventStream dashboardEventStream = _eventStreamFactory.Create(mode, initializationEvents, hostStreamForDashboard);
             var pipeline = new DashboardPipeline(state, dashboardEventStream, renderer, eventSink, _interaction);
             int exitCode = await pipeline.RunAsync(cancellationToken);
@@ -344,6 +348,14 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         => $"Managed Azurite returned a 500 (Internal Server Error), which usually means its data directory is "
             + $"corrupted or in a bad state. Delete '{paths.DataDirectory}' to reset Azurite, then run 'func run' again. "
             + $"Azurite debug log: '{paths.LogFilePath}'.";
+
+    private static string BuildHostFailureMessage(HostLogEntry failure)
+    {
+        string runtime = failure.GetAttribute<string>(HostLogAttributeKeys.WorkerRuntime) ?? "language";
+        string message = $"The {runtime} worker failed and could not be restarted, so the host stopped.";
+
+        return failure.ExceptionDetails is { } cause ? $"{message} Cause: {cause.FormatSummary()}" : message;
+    }
 
     private HostStartupOptions GetHostStartupOptions(DirectoryInfo projectDirectory)
         => ProjectDirectoryResolver.IsProjectDirectory(projectDirectory)

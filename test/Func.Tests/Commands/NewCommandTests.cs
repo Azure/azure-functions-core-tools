@@ -9,11 +9,13 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workers;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Commands;
@@ -1070,6 +1072,216 @@ public sealed class NewCommandTests : IDisposable
         AssertOnlyProjectConfig();
     }
 
+    [Theory]
+    [InlineData("v3", false)]
+    [InlineData("v3", true)]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    public async Task Constraints_RefuseBeforeWritingOrPrompting(string? detected, bool json)
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(detected is null
+                ? [] : new Dictionary<string, string> { ["programmingModel"] = detected }));
+        File.WriteAllText(Path.Combine(_project, ".func", "config.json"),
+            """{"stack":{"attributes":{"programmingModel":"v4"}}}""");
+        File.WriteAllText(Path.Combine(_project, "keep.txt"), "unchanged");
+        Dictionary<string, byte[]> before = Directory.GetFiles(_project, "*", SearchOption.AllDirectories)
+            .ToDictionary(path => path, File.ReadAllBytes);
+        ScriptedInteractionService interaction = new();
+        NewCommand command = CreateConstraintCommand(interaction);
+
+        int exitCode = await RunTemplateAsync(command, "http", "--force", "--format", json ? "json" : "plain");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Contain(detected is null ? "NotEvaluated" : "Restricted")
+            .And.Contain("programmingModel").And.NotContain("Run 'func init'");
+        interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        Directory.GetFiles(_project, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(before.Keys);
+        foreach ((string path, byte[] bytes) in before)
+        {
+            File.ReadAllBytes(path).Should().Equal(bytes);
+        }
+
+        await stack.Received(1).ReadProjectAttributesAsync(
+            Arg.Is<DirectoryInfo>(directory => directory.FullName == _project), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Constraints_MultipleFailures_PrintEachErrorAndRetainCombinedMessage()
+    {
+        string os = OperatingSystem.IsWindows() ? "Linux" : "Windows";
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", constraints: $$"""
+            {
+              "platform": { "type": "os", "args": "{{os}}" },
+              "model": { "type": "func-stack", "args": { "name": "dotnet", "attributes": { "programmingModel": "v4" } } }
+            }
+            """);
+        await InstallAsync();
+        ResolveProject();
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Refused", "--force");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Contain("os (Restricted)").And.Contain("func-stack (NotEvaluated)");
+        string[] failures = command.FailureMessage!.Split(Environment.NewLine);
+        failures.Should().HaveCount(2);
+        _interaction.Lines.Should().Equal(failures.Select(failure => $"ERROR: {failure}"));
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task Constraints_ReadOncePerCommandAndRefreshAfterProjectChanges()
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        string modelFile = Path.Combine(_project, "model.txt");
+        File.WriteAllText(modelFile, "v4");
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
+                new Dictionary<string, string> { ["programmingModel"] = File.ReadAllText(modelFile) }));
+        NewCommand command = CreateConstraintCommand();
+
+        int allowed = await RunTemplateAsync(command, "http", "--name", "Allowed");
+        File.WriteAllText(modelFile, "v3");
+        int refused = await RunTemplateAsync(command, "http", "--name", "Refused");
+
+        allowed.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Allowed.cs")).Should().Be("class Allowed { Function }");
+        refused.Should().Be(1);
+        command.FailureMessage.Should().Contain("this project has 'v3'");
+        File.Exists(Path.Combine(_project, "Refused.cs")).Should().BeFalse();
+        await stack.Received(2).ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AttributeReadFailure_UsesExistingErrorPathWithoutWriting(bool json)
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns<IEnumerable<KeyValuePair<string, string>>>(_ =>
+                throw new ProjectAttributeResolutionException("Cannot read model.txt."));
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders", "--format", json ? "json" : "plain");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Be($"Could not detect project attributes in '{_project}': Cannot read model.txt.");
+        _interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvalidAttribute_UsesExistingErrorPathWithoutWriting(bool json)
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
+                new Dictionary<string, string> { ["programming model"] = "v4" }));
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders", "--format", json ? "json" : "plain");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().StartWith("Attribute 'programming model' in 'stack 'dotnet'' has an invalid name.");
+        _interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task DuplicateAttribute_UsesExistingErrorPathWithoutWriting()
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        KeyValuePair<string, string>[] attributes = [new("programmingModel", "v4"), new("programmingModel", "v4")];
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(attributes));
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Be("Attribute 'programmingModel' in 'stack 'dotnet'' is declared more than once. Names are case-insensitive; remove the duplicate declaration.");
+        _interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AttributeReadCancellation_PropagatesWithoutWriting(bool readerThrows)
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            CancellationToken commandToken = call.Arg<CancellationToken>();
+            commandToken.CanBeCanceled.Should().BeTrue();
+            cancellation.Cancel();
+            if (readerThrows)
+            {
+                commandToken.ThrowIfCancellationRequested();
+            }
+
+            return new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
+                new Dictionary<string, string> { ["programmingModel"] = "v4" });
+        });
+        NewCommand command = CreateConstraintCommand();
+
+        Func<Task> invoke = () => command.Parse(["http", "--output", _project, "--name", "Orders"], _parserConfiguration)
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
+
+        await invoke.Should().ThrowAsync<OperationCanceledException>();
+        command.FailureMessage.Should().BeNull();
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task UnexpectedAttributeFailure_PropagatesWithoutWriting()
+    {
+        IProjectStack stack = ResolveAttributeProject();
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns<IEnumerable<KeyValuePair<string, string>>>(_ => throw new InvalidOperationException("Workload defect."));
+        NewCommand command = CreateConstraintCommand();
+
+        Func<Task> invoke = () => RunTemplateAsync(command, "http", "--name", "Orders");
+
+        await invoke.Should().ThrowAsync<InvalidOperationException>().WithMessage("Workload defect.");
+        command.FailureMessage.Should().BeNull();
+        AssertOnlyProjectConfig();
+    }
+
+    private void WriteConstrainedTemplate()
+        => TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#",
+            constraints: """{"model":{"type":"func-stack","args":{"name":"dotnet","attributes":{"programmingModel":"v4"}}}}""");
+
+    private IProjectStack ResolveAttributeProject()
+    {
+        IProjectStack stack = Substitute.For<IProjectStack>();
+        stack.Descriptor.Returns(new StackDescriptor("dotnet", "dotnet-isolated", ".NET"));
+        stack.SupportedLanguages.Returns([new LanguageDescriptor("csharp", "C#")]);
+        ResolveProject(stack: stack);
+        return stack;
+    }
+
+    private NewCommand CreateConstraintCommand(IInteractionService? interaction = null)
+        => CreateCommand(interaction, TemplateFixtures.CreateTemplaterFactory(_home,
+            [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory())]));
+
     private NewCommand CreateCommand(IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
         => new(
             interaction ?? _interaction,
@@ -1091,16 +1303,15 @@ public sealed class NewCommandTests : IDisposable
         => TemplateFixtures.WriteFunctionTemplate(
             _packages, "Func.Tests.Hidden", "C#", name: "Hidden trigger", shortName: "hidden", hostJson: """{"isHidden":true}""");
 
-    private void ResolveProject(string? language = "C#", TestProjectStack? stack = null)
+    private void ResolveProject(string? language = "C#", IProjectStack? stack = null)
     {
         WriteProjectConfig();
         stack ??= CreateStack("dotnet", "C#", "F#");
         LanguageDescriptor? descriptor = language is null
             ? null
             : stack.SupportedLanguages.Single(l => l.DisplayName == language);
-        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
-            .Returns(ProjectResolutionResults.Resolved(
-                new StubFunctionsProject(_project, stack, descriptor), "Test project."));
+        var result = ProjectResolutionResults.Resolved(new StubFunctionsProject(_project, stack, descriptor), "Test project.");
+        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>()).Returns(result);
     }
 
     private void WriteProjectConfig()
@@ -1143,7 +1354,8 @@ public sealed class NewCommandTests : IDisposable
         }
 
         return new(
-            new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], interaction));
+            new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], interaction),
+            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
     }
 
     private static ICoreTemplateComponent CreateComponent(Type interfaceType, IIdentifiedComponent instance)
