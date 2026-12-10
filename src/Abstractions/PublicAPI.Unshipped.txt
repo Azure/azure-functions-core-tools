@@ -41,7 +41,6 @@ Azure.Functions.Cli.IO.IFileSystemEntry.UnixFileMode.set -> void
 Azure.Functions.Cli.IO.IFile.Open(System.IO.FileStreamOptions! options) -> System.IO.Stream!
 Azure.Functions.Cli.IO.FileSystemExtensions
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!)
-Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).CopyTo(string! destinationPath, bool overwrite = false) -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).FindFileUpward(string! relativePath) -> Azure.Functions.Cli.IO.IFile?
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).Glob(System.Collections.Generic.IEnumerable<string!>! include, System.Collections.Generic.IEnumerable<string!>? exclude = null) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).Glob(string! pattern) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
@@ -68,7 +67,6 @@ Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFi
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystem!)
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystem!).DirectoryExists(string? path) -> bool
 Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystem!).FileExists(string? path) -> bool
-static Azure.Functions.Cli.IO.FileSystemExtensions.CopyTo(this Azure.Functions.Cli.IO.IDirectory! directory, string! destinationPath, bool overwrite = false) -> Azure.Functions.Cli.IO.IDirectory!
 static Azure.Functions.Cli.IO.FileSystemExtensions.DirectoryExists(this Azure.Functions.Cli.IO.IFileSystem! fileSystem, string? path) -> bool
 static Azure.Functions.Cli.IO.FileSystemExtensions.FileExists(this Azure.Functions.Cli.IO.IFileSystem! fileSystem, string? path) -> bool
 static Azure.Functions.Cli.IO.FileSystemExtensions.FindFileUpward(this Azure.Functions.Cli.IO.IDirectory! directory, string! relativePath) -> Azure.Functions.Cli.IO.IFile?

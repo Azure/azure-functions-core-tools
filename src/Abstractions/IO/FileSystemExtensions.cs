@@ -210,6 +210,7 @@ public static partial class FileSystemExtensions
         {
             ArgumentNullException.ThrowIfNull(file);
             ArgumentNullException.ThrowIfNull(content);
+            cancellationToken.ThrowIfCancellationRequested();
             await using Stream stream = file.Create(overwrite);
             await content.CopyToAsync(stream, cancellationToken);
         }
@@ -265,31 +266,6 @@ public static partial class FileSystemExtensions
 
     extension(IDirectory directory)
     {
-        /// <summary>
-        /// Recursively copies the directory's contents to <paramref name="destinationPath"/>, creating it if needed.
-        /// </summary>
-        /// <remarks>
-        /// Contents are merged into an existing destination. The copy is not atomic:
-        /// a failure can leave a partial copy.
-        /// </remarks>
-        /// <param name="destinationPath">The path to copy to.</param>
-        /// <param name="overwrite">Whether to replace existing files in the destination.</param>
-        /// <returns>The destination directory.</returns>
-        /// <exception cref="ArgumentException">
-        /// <paramref name="destinationPath"/> is <see langword="null"/>, empty, or whitespace.
-        /// </exception>
-        /// <exception cref="DirectoryNotFoundException">The directory does not exist.</exception>
-        /// <exception cref="IOException">
-        /// The destination is this directory or inside it, or a destination file exists and
-        /// <paramref name="overwrite"/> is <see langword="false"/>.
-        /// </exception>
-        public IDirectory CopyTo(string destinationPath, bool overwrite = false)
-        {
-            IDirectory destination = GetTransferDestination(directory, destinationPath);
-            CopyContents(directory, destination, overwrite);
-            return destination;
-        }
-
         /// <summary>
         /// Determines whether the directory contains no files or subdirectories.
         /// </summary>
@@ -375,36 +351,4 @@ public static partial class FileSystemExtensions
                 && !relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
         }
     }
-
-    private static IDirectory GetTransferDestination(IDirectory source, string destinationPath)
-    {
-        ArgumentNullException.ThrowIfNull(source);
-        IDirectory destination = source.FileSystem.GetDirectory(destinationPath);
-        if (!source.Exists)
-        {
-            throw new DirectoryNotFoundException($"Could not find directory '{source.FullName}'.");
-        }
-
-        if (destination.IsWithin(source))
-        {
-            throw new IOException($"Cannot copy directory '{source.FullName}' into itself ('{destination.FullName}').");
-        }
-
-        return destination;
-    }
-
-    private static void CopyContents(IDirectory source, IDirectory destination, bool overwrite)
-    {
-        destination.Create();
-        foreach (IFile file in source.EnumerateFiles())
-        {
-            file.CopyTo(destination.GetFile(file.Name).FullName, overwrite);
-        }
-
-        foreach (IDirectory child in source.EnumerateDirectories())
-        {
-            CopyContents(child, destination.GetDirectory(child.Name), overwrite);
-        }
-    }
-
 }

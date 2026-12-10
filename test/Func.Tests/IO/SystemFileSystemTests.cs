@@ -197,6 +197,35 @@ public sealed class SystemFileSystemTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteAllTextAsync_LongValidFileName_DoesNotExceedTemporaryNameLimit()
+    {
+        IFile file = _fileSystem.GetDirectory(_root.FullName).GetFile(new string('a', 240));
+
+        await file.WriteAllTextAsync("content", TestContext.Current.CancellationToken);
+
+        File.ReadAllText(file.FullName).Should().Be("content");
+        Directory.GetFiles(_root.FullName).Should().Equal(file.FullName);
+    }
+
+    [Fact]
+    public async Task WriteAllTextAsync_NewFile_PreservesDefaultUnixMode()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string expectedPath = Path.Combine(_root.FullName, "expected.txt");
+        File.WriteAllText(expectedPath, string.Empty);
+        UnixFileMode expectedMode = File.GetUnixFileMode(expectedPath);
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "actual.txt"));
+
+        await file.WriteAllTextAsync("content", TestContext.Current.CancellationToken);
+
+        File.GetUnixFileMode(file.FullName).Should().Be(expectedMode);
+    }
+
+    [Fact]
     public async Task WriteAllTextAsync_WithoutOverwrite_CreatesFileAndPreservesExistingContent()
     {
         IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "a.txt"));
