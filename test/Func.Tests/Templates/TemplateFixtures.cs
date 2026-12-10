@@ -5,8 +5,10 @@ using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Edge;
@@ -40,9 +42,18 @@ internal static class TemplateFixtures
         ICoreTemplateComponent dispatcher = Substitute.For<ICoreTemplateComponent>();
         dispatcher.InterfaceType.Returns(typeof(PostActionDispatcher));
         dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
+        List<ICoreTemplateComponent> registered = [dispatcher, .. components ?? []];
+        if (!registered.Any(component => component.Instance is FuncStackConstraintFactory))
+        {
+            ICoreTemplateComponent constraint = Substitute.For<ICoreTemplateComponent>();
+            constraint.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
+            constraint.Instance.Returns(new FuncStackConstraintFactory());
+            registered.Add(constraint);
+        }
+
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction),
+            new FuncTemplateComponentsProvider(registered, [], interaction),
             new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
     }
 

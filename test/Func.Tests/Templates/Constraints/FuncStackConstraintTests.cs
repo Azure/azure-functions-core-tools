@@ -96,6 +96,34 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     }
 
     [Theory]
+    [InlineData("node", Status.Allowed)]
+    [InlineData("NODE", Status.Allowed)]
+    [InlineData("python", Status.Restricted)]
+    [InlineData(null, Status.NotEvaluated)]
+    public async Task Evaluate_StackTagWithoutConstraint_EvaluatesSynthesizedConstraint(string? stack, Status expected)
+    {
+        WriteTemplate("{}", stackTag: "node");
+        using Templater templater = CreateTemplater(stack);
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Evaluate_StackTagWithAuthoredConstraint_DoesNotSynthesize()
+    {
+        WriteTemplate(NodeV4, stackTag: "python");
+        using Templater templater = CreateTemplater("node", new Dictionary<string, string> { ["programmingModel"] = "v4" });
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(Status.Allowed);
+    }
+
+    [Theory]
     [InlineData("""{"stack":{"type":"func-stack"}}""")]
     [InlineData("""{"stack":{"type":"func-stack","args":[]}}""")]
     [InlineData("""{"stack":{"type":"func-stack","args":"node"}}""")]
@@ -222,10 +250,12 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     }
 
     private void WriteTemplate(
-        string constraints, string symbols = "{}", Encoding? encoding = null, string? additionalConfigFiles = null, string? fragment = null)
+        string constraints, string symbols = "{}", Encoding? encoding = null, string? additionalConfigFiles = null,
+        string? fragment = null, string? stackTag = null)
     {
         string directory = Path.Combine(TemplatesDirectory, "item");
         string additionalConfig = additionalConfigFiles is null ? string.Empty : $"\n  \"additionalConfigFiles\": {additionalConfigFiles},";
+        string tags = stackTag is null ? """{"type":"item"}""" : $$"""{"type":"item","stack":"{{stackTag}}"}""";
         Directory.CreateDirectory(Path.Combine(directory, ".template.config"));
         File.WriteAllText(Path.Combine(directory, ".template.config", "template.json"),
             $$"""
@@ -233,7 +263,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
               "identity": "Func.Tests.Constraint",
               "name": "Func Tests Constraint",
               "shortName": "func-tests-constraint",
-              "tags": { "type": "item" },
+              "tags": {{tags}},
               "constraints": {{constraints}},{{additionalConfig}}
               "symbols": {{symbols}}
             }
