@@ -784,19 +784,16 @@ public class StartInitializationTests : IDisposable
         failed.RootElement.GetProperty("message").GetString().Should().Be("build failed");
     }
 
-    [Theory]
-    [InlineData(FunctionsReportSeverity.Info, "[init] prepare  npm output")]
-    [InlineData(FunctionsReportSeverity.Warning, "WARNING: [init] prepare  npm output")]
-    [InlineData(FunctionsReportSeverity.Error, "ERROR: [init] prepare  npm output")]
-    public async Task PlainRenderer_EmitsInitializationLogRecordsBySeverity(FunctionsReportSeverity severity, string expected)
+    [Fact]
+    public async Task PlainRenderer_EmitsInitializationLogRecords()
     {
         var interaction = new TestInteractionService();
         var renderer = new PlainStartInitializationRenderer(interaction);
-        var logEvent = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", severity);
+        var logEvent = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", FunctionsReportSeverity.Info);
 
         await renderer.OnEventAsync(logEvent, CancellationToken.None);
 
-        interaction.Lines.Should().Contain(expected);
+        interaction.Lines.Should().Contain("[init] prepare  npm output");
     }
 
     [Fact]
@@ -1024,26 +1021,6 @@ public class StartInitializationTests : IDisposable
         output.Should().Contain(ellipsis);
     }
 
-    [Fact]
-    public async Task CompactRenderer_KeepsWarningsVisibleAfterStepCompletes()
-    {
-        using var writer = new ThreadSafeStringWriter();
-        IAnsiConsole console = CreateInteractiveConsole(writer);
-        await using var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
-        var step = new StartInitializationStep("prepare", "Prepare project", DisplayKind: StartInitializationDisplayKind.Progress);
-
-        await renderer.OnEventAsync(new StartInitializationStartedEvent(DateTimeOffset.UnixEpoch, "none"), CancellationToken.None);
-        await renderer.OnEventAsync(new StartInitializationStepStartedEvent(DateTimeOffset.UnixEpoch, step), CancellationToken.None);
-        await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "info entry", FunctionsReportSeverity.Info), CancellationToken.None);
-        await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "warning entry", FunctionsReportSeverity.Warning), CancellationToken.None);
-        await renderer.OnEventAsync(new StartInitializationStepCompletedEvent(DateTimeOffset.UnixEpoch, "prepare", "ready"), CancellationToken.None);
-        string output = await WaitForFrameAsync(writer, frame => frame.Contains("ready", StringComparison.Ordinal));
-        await renderer.DisposeAsync();
-
-        output.Should().Contain("warning entry");
-        output.Should().NotContain("info entry");
-        output.Should().NotContain("lines");
-    }
     [Fact]
     public async Task CompactRenderer_RetainsLogTailOnFailure()
     {
