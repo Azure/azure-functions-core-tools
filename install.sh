@@ -57,6 +57,12 @@ done
 command -v dotnet >/dev/null 2>&1 \
     || fail "The .NET SDK was not found. Install the .NET ${MIN_SDK_MAJOR} SDK or later from ${DOTNET_DOWNLOAD}, then run this script again."
 
+# Resolve a relative --profile path now, before changing folders.
+case "$profile_path" in
+    ''|/*|[A-Za-z]:[\\/]*) ;;
+    *) profile_path="${PWD}/${profile_path}" ;;
+esac
+
 # Run dotnet from a neutral folder so a global.json in the current directory can't pin an older SDK.
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
@@ -80,13 +86,26 @@ installed_version() {
 }
 
 before="$(installed_version || true)"
+status=0
 if [ -n "$before" ]; then
-    dotnet tool update --global "$PACKAGE_ID" --prerelease --source "$FEED" || fail "dotnet tool update failed."
+    dotnet tool update --global "$PACKAGE_ID" --prerelease --source "$FEED" || status=$?
 else
-    dotnet tool install --global "$PACKAGE_ID" --prerelease --source "$FEED" || fail "dotnet tool install failed."
+    dotnet tool install --global "$PACKAGE_ID" --prerelease --source "$FEED" || status=$?
 fi
 
 after="$(installed_version || true)"
+# dotnet tool update won't move to a lower version, so a newer release (for example from nuget.org) stays installed.
+case "$after" in
+    ''|*.ci.*) ;;
+    *) fail "A newer release (${after}) is installed. Run 'dotnet tool uninstall -g Azure.Functions.Cli' first to switch to the nightly." ;;
+esac
+if [ "$status" -ne 0 ]; then
+    if [ -n "$before" ]; then
+        fail "dotnet tool update failed."
+    fi
+    fail "dotnet tool install failed."
+fi
+
 if [ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ]; then
     echo "Warning: Updated ${PACKAGE_ID} from ${before} to ${after}. Workloads and templates were reset." >&2
 fi
@@ -119,7 +138,9 @@ if [ -z "$profile_path" ]; then
     esac
 fi
 
-alias_line="alias func='${shim}'"
+# Escape single quotes so a path like /home/o'neil stays one quoted word.
+shim_quoted="$(printf '%s' "$shim" | sed "s/'/'\\\\''/g")"
+alias_line="alias func='${shim_quoted}'"
 
 # When piped from curl, stdin is the script, so ask on the terminal instead.
 if [ -z "$alias_choice" ]; then
@@ -138,8 +159,22 @@ fi
 
 echo
 if [ "$alias_choice" = "yes" ]; then
-    if [ -f "$profile_path" ] && grep -qF "$ALIAS_MARKER" "$profile_path"; then
-        echo "${profile_path} already has the nightly func alias; left it unchanged."
+    if [ -f "$profile_path" ] && grep -qxF "$ALIAS_MARKER" "$profile_path"; then
+        current="$(awk -v m="$ALIAS_MARKER" 'found { print; exit } $0 == m { found = 1 }' "$profile_path" | tr -d '\r')"
+        if [ "$current" = "$alias_line" ]; then
+            echo "${profile_path} already has this nightly func alias; left it unchanged."
+        else
+            # Replace a stale alias (for example from another DOTNET_CLI_HOME) on the line after the marker.
+            updated="$(ALIAS_LINE="$alias_line" awk -v m="$ALIAS_MARKER" '
+                skip { skip = 0; if ($0 ~ /^alias func=/) next }
+                { print }
+                $0 == m { print ENVIRON["ALIAS_LINE"]; skip = 1 }' "$profile_path")"
+            printf '%s\n' "$updated" > "$profile_path"
+            echo "Replaced the nightly func alias in ${profile_path}:"
+            echo "  ${ALIAS_MARKER}"
+            echo "  ${alias_line}"
+            echo "Open a new terminal or run: source ${profile_path}"
+        fi
     else
         mkdir -p "$(dirname "$profile_path")"
         printf '\n%s\n%s\n' "$ALIAS_MARKER" "$alias_line" >> "$profile_path"

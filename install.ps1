@@ -81,11 +81,17 @@ function Install-FuncNightly {
             & dotnet tool install @toolArgs
         }
 
-        if ($LASTEXITCODE -ne 0) {
-            throw "dotnet tool $(if ($before) { 'update' } else { 'install' }) failed with exit code $LASTEXITCODE."
+        $exitCode = $LASTEXITCODE
+        $after = Get-InstalledToolVersion $packageId
+        # dotnet tool update won't move to a lower version, so a newer release (for example from nuget.org) stays installed.
+        if ($after -and -not $after.Contains('.ci.')) {
+            throw "A newer release ($after) is installed. Run 'dotnet tool uninstall -g Azure.Functions.Cli' first to switch to the nightly."
         }
 
-        $after = Get-InstalledToolVersion $packageId
+        if ($exitCode -ne 0) {
+            throw "dotnet tool $(if ($before) { 'update' } else { 'install' }) failed with exit code $exitCode."
+        }
+
         if ($before -and $after -and $before -ne $after) {
             Write-Warning "Updated Azure.Functions.Cli from $before to $after. Workloads and templates were reset."
         }
@@ -104,6 +110,7 @@ function Install-FuncNightly {
     $shim = Join-Path $toolsDir $shimName
 
     if (-not $ProfilePath) { $ProfilePath = $PROFILE.CurrentUserAllHosts }
+    $ProfilePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ProfilePath)
     $aliasLine = "Set-Alias -Name func -Value '$($shim -replace "'", "''")'"
 
     $addIt = $false
@@ -124,15 +131,27 @@ function Install-FuncNightly {
     Write-Host ''
     if ($addIt) {
         $existing = ''
-        if (Test-Path $ProfilePath) { $existing = Get-Content $ProfilePath -Raw }
-        if ($existing -and $existing.Contains($aliasMarker)) {
-            Write-Host "$ProfilePath already has the nightly func alias; left it unchanged."
+        if (Test-Path $ProfilePath) { $existing = [IO.File]::ReadAllText($ProfilePath) }
+        $markerPattern = '(?m)^' + [regex]::Escape($aliasMarker) + '[ \t]*\r?\n(?<line>Set-Alias -Name func -Value [^\r\n]*(?:\r?\n|$))?'
+        $markerMatch = [regex]::Match($existing, $markerPattern)
+        $block = $aliasMarker + [Environment]::NewLine + $aliasLine + [Environment]::NewLine
+        if ($markerMatch.Success -and $markerMatch.Groups['line'].Value.TrimEnd() -eq $aliasLine) {
+            Write-Host "$ProfilePath already has this nightly func alias; left it unchanged."
+        }
+        elseif ($markerMatch.Success) {
+            # Replace a stale alias (for example from another DOTNET_CLI_HOME) and keep the file's byte order mark, if any.
+            $bytes = [IO.File]::ReadAllBytes($ProfilePath)
+            $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+            $updated = $existing.Substring(0, $markerMatch.Index) + $block + $existing.Substring($markerMatch.Index + $markerMatch.Length)
+            [IO.File]::WriteAllText($ProfilePath, $updated, (New-Object Text.UTF8Encoding($hasBom)))
+            Write-Host "Replaced the nightly func alias in ${ProfilePath}:"
+            Write-Host "  $aliasMarker"
+            Write-Host "  $aliasLine"
         }
         else {
             $profileDir = Split-Path $ProfilePath -Parent
             if ($profileDir -and -not (Test-Path $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
-            $block = [Environment]::NewLine + $aliasMarker + [Environment]::NewLine + $aliasLine + [Environment]::NewLine
-            Add-Content -Path $ProfilePath -Value $block -NoNewline
+            Add-Content -Path $ProfilePath -Value ([Environment]::NewLine + $block) -NoNewline
             Write-Host "Added to ${ProfilePath}:"
             Write-Host "  $aliasMarker"
             Write-Host "  $aliasLine"
