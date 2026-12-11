@@ -60,11 +60,15 @@ public sealed class WorkloadCompatibilityCheckerTests
 
     [Theory]
     [InlineData("functions-reporter.raw-writers.v1", true)]
-    [InlineData("a", true)]
+    [InlineData("a.v12", true)]
+    [InlineData("a", false)]
+    [InlineData("contract.v", false)]
+    [InlineData("contract.v1x", false)]
+    [InlineData("contract-v1", false)]
     [InlineData("Upper.v1", false)]
     [InlineData(".leading", false)]
     [InlineData("trailing-", false)]
-    [InlineData("double..dot", false)]
+    [InlineData("double..v1", false)]
     [InlineData("", false)]
     public void CapabilityName_Validates(string name, bool valid)
         => WorkloadCapabilityName.IsValid(name).Should().Be(valid);

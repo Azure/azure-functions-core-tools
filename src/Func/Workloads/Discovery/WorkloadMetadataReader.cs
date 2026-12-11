@@ -169,7 +169,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
             if (!WorkloadCapabilityName.IsValid(capability))
             {
                 throw new InvalidWorkloadException(
-                    $"'{metadataPath}' has invalid required capability '{capability}'. Use lowercase letters, digits, '.', and '-'.");
+                    $"'{metadataPath}' has invalid required capability '{capability}'. Use lowercase letters, digits, '.', and '-', ending in a version segment such as '.v1'.");
             }
 
             if (!seen.Add(capability))

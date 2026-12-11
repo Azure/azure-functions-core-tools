@@ -8,7 +8,8 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 /// </summary>
 /// <remarks>
 /// Add an identifier here in the same change that adds the contract a workload may depend on, and never remove one
-/// while the contract ships. A new identifier, not a changed meaning, marks an incompatible revision.
+/// while the contract ships. A new version segment (for example <c>.v2</c>), not a changed meaning, marks an
+/// incompatible revision.
 /// </remarks>
 internal static class CliCapabilities
 {

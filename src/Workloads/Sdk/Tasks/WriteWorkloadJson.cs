@@ -221,7 +221,7 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
         {
             if (!IsCapabilityName(capability.ItemSpec))
             {
-                Log.LogError($"WorkloadRequiredCapability '{capability.ItemSpec}' is invalid. Use lowercase letters, digits, '.', and '-'.");
+                Log.LogError($"WorkloadRequiredCapability '{capability.ItemSpec}' is invalid. Use lowercase letters, digits, '.', and '-', ending in a version segment such as '.v1'.");
             }
             else if (!seen.Add(capability.ItemSpec))
             {
@@ -246,7 +246,7 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
 
     private static bool IsCapabilityName(string value)
     {
-        if (value.Length == 0 || !IsLowerAlphanumeric(value[0]) || !IsLowerAlphanumeric(value[value.Length - 1]))
+        if (value.Length == 0 || !IsLowerAlphanumeric(value[0]) || !IsLowerAlphanumeric(value[value.Length - 1]) || !HasVersionSegment(value))
         {
             return false;
         }
@@ -264,6 +264,12 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
     }
 
     private static bool IsLowerAlphanumeric(char c) => c is (>= 'a' and <= 'z') or (>= '0' and <= '9');
+
+    private static bool HasVersionSegment(string value)
+    {
+        int dot = value.LastIndexOf('.');
+        return dot > 0 && value.Length > dot + 2 && value[dot + 1] == 'v' && value.Substring(dot + 2).All(c => c >= '0' && c <= '9');
+    }
 
     private static bool IsAsciiLetterOrDigit(char c) => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9');
 

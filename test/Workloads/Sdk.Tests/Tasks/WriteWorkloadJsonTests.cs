@@ -385,6 +385,7 @@ public sealed class WriteWorkloadJsonTests : IDisposable
     [InlineData("five", "a.v1")]
     [InlineData("5.1.0", "Bad Name")]
     [InlineData("5", "a.v1")]
+    [InlineData("5.1.0", "unversioned")]
     public void Execute_InvalidRequirements_Fails(string minCliVersion, string capability)
     {
         string outputPath = Path.Combine(_tempDir, "workload.json");

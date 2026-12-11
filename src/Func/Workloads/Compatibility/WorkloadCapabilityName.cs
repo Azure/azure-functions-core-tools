@@ -9,12 +9,12 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 internal static class WorkloadCapabilityName
 {
     /// <summary>
-    /// Returns <see langword="true"/> for non-empty identifiers made of lowercase letters and digits,
-    /// with single '.' or '-' separators between segments.
+    /// Returns <see langword="true"/> for identifiers made of lowercase letters and digits, with single '.' or '-'
+    /// separators between segments, ending in a '.v&lt;number&gt;' version segment.
     /// </summary>
     public static bool IsValid(string? value)
     {
-        if (string.IsNullOrEmpty(value) || !IsAlphanumeric(value[0]) || !IsAlphanumeric(value[^1]))
+        if (string.IsNullOrEmpty(value) || !IsAlphanumeric(value[0]) || !IsAlphanumeric(value[^1]) || !HasVersionSegment(value))
         {
             return false;
         }
@@ -37,4 +37,10 @@ internal static class WorkloadCapabilityName
     }
 
     private static bool IsAlphanumeric(char c) => c is (>= 'a' and <= 'z') or (>= '0' and <= '9');
+
+    private static bool HasVersionSegment(string value)
+    {
+        int dot = value.LastIndexOf('.');
+        return dot > 0 && value.Length > dot + 2 && value[dot + 1] == 'v' && value.AsSpan(dot + 2).IndexOfAnyExceptInRange('0', '9') < 0;
+    }
 }
