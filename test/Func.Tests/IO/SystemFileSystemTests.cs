@@ -9,7 +9,7 @@ namespace Azure.Functions.Cli.Tests.IO;
 public sealed class SystemFileSystemTests : IDisposable
 {
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("func-system-filesystem-");
-    private readonly IFileSystem _fileSystem = new SystemFileSystem();
+    private readonly SystemFileSystem _fileSystem = new();
 
     public void Dispose() => _root.Delete(recursive: true);
 
