@@ -116,7 +116,7 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
             }
         }
 
-        // Always await _exitTask to ensure stdout/stderr drain and resources (process + interceptor) are released.
+        // Always await _exitTask so stdout/stderr drain before the process and interceptor are released.
         try
         {
             await _exitTask;
@@ -124,6 +124,13 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
         catch
         {
             // _exitTask may fault after KillTree; we only need it to finish, not succeed.
+        }
+
+        // Disposed only here so shutdown never observes a disposed process.
+        await _process.DisposeAsync();
+        if (_outputInterceptor is not null)
+        {
+            await _outputInterceptor.DisposeAsync();
         }
     }
 
@@ -133,15 +140,21 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
         {
             [HostLogAttributeKeys.Stream] = HostProcessStreamNames.Cli,
             [HostLogAttributeKeys.HostVersion] = launchInfo.HostVersion,
-            [HostLogAttributeKeys.HostListenUri] = launchInfo.LocalBaseUri.ToString(),
         };
+
+        if (launchInfo.Port != 0)
+        {
+            attributes[HostLogAttributeKeys.HostListenUri] = launchInfo.ListenUri.ToString();
+        }
 
         _channel.Writer.TryWrite(new HostLogEntry(
             _timeProvider.GetUtcNow(),
             "Host.Process",
             LogLevel.Information,
             default,
-            $"Host process started. Listening on {launchInfo.LocalBaseUri}",
+            launchInfo.Port == 0
+                ? "Host process started. Waiting for the host to report its listening address."
+                : $"Host process started. Listening on {launchInfo.ListenUri}",
             Exception: null,
             attributes));
     }
@@ -192,14 +205,6 @@ internal sealed partial class HostProcessEventStream : IHostEventStream, IHostEv
         {
             _channel.Writer.TryComplete(ex);
             throw;
-        }
-        finally
-        {
-            await _process.DisposeAsync();
-            if (_outputInterceptor is not null)
-            {
-                await _outputInterceptor.DisposeAsync();
-            }
         }
     }
 

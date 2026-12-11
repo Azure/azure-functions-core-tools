@@ -54,6 +54,26 @@ public class FuncHomeResolverTests
         resolved.Should().Be(Path.GetFullPath(relative));
     }
 
+    [Fact]
+    public void Resolve_BesideBinaryWithoutEnvVar_ReturnsAppBaseDefault()
+    {
+        string expected = Path.GetFullPath(AppContext.BaseDirectory);
+
+        string resolved = WithEnv(null, () => FuncHomeResolver.Resolve(besideBinary: true));
+
+        resolved.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Resolve_BesideBinaryWithEnvVar_ReturnsOverride()
+    {
+        string custom = Path.Combine(Path.GetTempPath(), "func-home-" + Guid.NewGuid().ToString("N"));
+
+        string resolved = WithEnv(custom, () => FuncHomeResolver.Resolve(besideBinary: true));
+
+        resolved.Should().Be(Path.GetFullPath(custom));
+    }
+
     private static string WithEnv(string? value, Func<string> action)
     {
         string? previous = Environment.GetEnvironmentVariable(Constants.FuncHomeEnvironmentVariable);

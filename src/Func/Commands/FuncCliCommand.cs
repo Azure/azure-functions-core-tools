@@ -4,6 +4,8 @@
 using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Invocation;
+using System.CommandLine.Parsing;
+using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Commands;
 
@@ -19,7 +21,7 @@ namespace Azure.Functions.Cli.Commands;
 /// </summary>
 internal abstract class FuncCliCommand : Command
 {
-    private readonly Dictionary<Option, (string Stack, string Heading)?> _stackOptionHelp = [];
+    private readonly Dictionary<Option, StackDescriptor?> _stackOptionHelp = [];
 
     /// <summary>
     /// Strongly-typed path argument for commands that operate on a project
@@ -45,28 +47,48 @@ internal abstract class FuncCliCommand : Command
 
     internal string? GetHelpFooterHint() => HelpFooterHint;
 
-    internal string? GetOptionHelpHeading(Option option)
+    internal virtual void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
+    {
+    }
+
+    /// <summary>
+    /// Returns the options help documents for this command. Defaults to <see cref="Command.Options"/>; commands that
+    /// parse some options only on a selected route add them here so they stay documented.
+    /// </summary>
+    internal virtual IEnumerable<Option> GetHelpOptions() => Options;
+
+    internal static bool UsesJsonFormat(ParseResult parseResult, Option<string?> formatOption)
+        => parseResult.GetResult(formatOption) is { } format && CanReadValue(format)
+            && string.Equals(format.GetValueOrDefault<string?>()?.Trim(), "json", StringComparison.OrdinalIgnoreCase);
+
+    // Version and completion actions can clear parse errors without fixing arity.
+    // Reading such a value would add errors and preempt their action.
+    protected static bool CanReadValue(OptionResult result)
+        => !result.Errors.Any()
+            && result.Tokens.Count >= result.Option.Arity.MinimumNumberOfValues
+            && result.Tokens.Count <= result.Option.Arity.MaximumNumberOfValues;
+
+    internal StackDescriptor? GetOptionHelpStack(Option option)
     {
         ArgumentNullException.ThrowIfNull(option);
-        return _stackOptionHelp.TryGetValue(option, out (string Stack, string Heading)? owner) ? owner?.Heading : null;
+        return _stackOptionHelp.GetValueOrDefault(option);
     }
 
     /// <summary>
     /// Associates canonical options with a stack heading, leaving options shared by multiple stacks ungrouped.
     /// </summary>
-    protected void RegisterStackOptionHelp(string stack, string displayName, IEnumerable<Option> options)
+    protected void RegisterStackOptionHelp(StackDescriptor descriptor, IEnumerable<Option> options)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(stack);
-        ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
+        ArgumentNullException.ThrowIfNull(descriptor);
         ArgumentNullException.ThrowIfNull(options);
 
         foreach (Option option in options)
         {
-            if (!_stackOptionHelp.TryGetValue(option, out (string Stack, string Heading)? owner))
+            if (!_stackOptionHelp.TryGetValue(option, out StackDescriptor? owner))
             {
-                _stackOptionHelp.Add(option, (stack, displayName));
+                _stackOptionHelp.Add(option, descriptor);
             }
-            else if (owner is null || !string.Equals(owner.Value.Stack, stack, StringComparison.OrdinalIgnoreCase))
+            else if (!ReferenceEquals(owner, descriptor))
             {
                 _stackOptionHelp[option] = null;
             }

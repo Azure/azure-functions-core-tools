@@ -13,6 +13,14 @@ namespace Azure.Functions.Cli.Templates.Engine;
 /// </summary>
 internal static class FuncTemplateEngineHostParameters
 {
+    public const string StackEvaluationMode = "func:stack:evaluation-mode";
+
+    public const string InstalledStacksMode = "installed";
+
+    public const string StackAttributePrefix = "func:stack:attribute:";
+
+    public static string StackAttribute(string name) => StackAttributePrefix + name;
+
     /// <summary>
     /// Resolved project root directory.
     /// </summary>

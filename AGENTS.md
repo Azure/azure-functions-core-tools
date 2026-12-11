@@ -3,7 +3,7 @@
 ## Repository Overview
 
 Azure Functions Core Tools v5 CLI — rebuilt with **System.CommandLine**,
-**Spectre.Console**, and **.NET 10** using a workload-based extensibility model
+**Spectre.Console**, and **.NET 11** using a workload-based extensibility model
 (similar to `dotnet` CLI workloads).
 
 **This repo ships a CLI.** The user's terminal is the only entry point: design
@@ -133,6 +133,19 @@ identifiers, and release notes is **"Azure Functions CLI"**. The legacy
 it) is being phased out of v5. Don't reintroduce either when adding new
 output, error messages, or version notices.
 
+### Stack-agnostic user-facing text
+
+The core CLI is stack-agnostic, so user-facing text in `src/Func` (command
+and option help, errors, warnings, prompts, and logs) should not mention
+implementation technology such as NuGet, `.nupkg`, `NuGet.Config`, MSBuild,
+or `dotnet` commands unless the reference is justified for the specific
+message. Use neutral terms instead: "package", "package ID",
+"package source", "version", "the default template source". This also
+applies to default URLs: describe the default source rather than printing a
+provider-specific URL. Stack-specific wording belongs only in that stack's
+workload (e.g. the .NET workload may say `dotnet build`). Code identifiers,
+XML docs, and internal comments are out of scope.
+
 ### Console I/O, never call it directly
 
 Production code must **not** call:
@@ -214,7 +227,7 @@ we don't read app-style settings files.
 
 ### Testing stack
 
-- **xUnit** + **NSubstitute** for unit tests. Use **AwesomeAssertions** for
+- **xUnit v3** (on Microsoft.Testing.Platform) + **NSubstitute** for unit tests. Use **AwesomeAssertions** for
   fluent assertions (the maintained fork of FluentAssertions, which moved to a
   paid licence). No MSTest, no Moq, no FluentAssertions.
 - Common test packages are enforced by `test/Directory.Build.props`, don't
@@ -297,7 +310,7 @@ task matches:
 dotnet restore                    # Restore NuGet packages
 dotnet build                      # Build all projects
 dotnet test                       # Run all tests
-dotnet test --filter "FullyQualifiedName~ClassName"  # Run specific tests
+dotnet test --filter-class "*ClassName"  # Run specific tests (VSTest --filter also works)
 ```
 
 ## Project Conventions

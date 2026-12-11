@@ -2,10 +2,15 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.Text;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Update;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Console.Theme;
+using Azure.Functions.Cli.Tests.Console;
 using Azure.Functions.Cli.Update;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Semver;
 
@@ -15,6 +20,7 @@ public sealed class UpdateCommandTests
 {
     private static readonly Release _newerRelease = CreateRelease("5.2.0");
     private static readonly Release _sameRelease = CreateRelease("5.1.0");
+    private static readonly string _executablePath = Path.GetFullPath(Path.Combine("fake", "install", "func"));
 
     public static TheoryData<string> ReaderFailureCategories =>
     [
@@ -40,7 +46,7 @@ public sealed class UpdateCommandTests
         {
             harness.MetadataReader.ReadAsync(Arg.Any<CancellationToken>());
             harness.ReleaseFeed.GetLatestAsync(false, Arg.Any<CancellationToken>());
-            harness.Updater.UpdateAsync(_newerRelease, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
+            harness.Updater.UpdateAsync(_newerRelease, _executablePath, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
         });
     }
 
@@ -49,7 +55,7 @@ public sealed class UpdateCommandTests
     {
         var harness = new Harness();
         harness.MetadataReader.ReadAsync(Arg.Any<CancellationToken>())
-            .Returns(new InstallationMetadata(InstallationUpdatePolicy.External));
+            .Returns(new InstallationMetadata(InstallationUpdatePolicy.External, _executablePath));
 
         int exitCode = await harness.InvokeAsync();
 
@@ -58,9 +64,17 @@ public sealed class UpdateCommandTests
             .Contain("managed externally")
             .And.Contain("same installer or package manager")
             .And.Contain("https://aka.ms/func-cli");
-        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(default, default);
-        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetVersionAsync(default!, default);
-        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default, default);
+        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(
+            default,
+            TestContext.Current.CancellationToken);
+        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetVersionAsync(
+            default!,
+            TestContext.Current.CancellationToken);
+        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(
+            default!,
+            default!,
+            default,
+            TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -68,14 +82,85 @@ public sealed class UpdateCommandTests
     {
         var harness = new Harness();
         harness.MetadataReader.ReadAsync(Arg.Any<CancellationToken>())
-            .Returns(new InstallationMetadata(InstallationUpdatePolicy.InPlace));
+            .Returns(new InstallationMetadata(InstallationUpdatePolicy.InPlace, _executablePath));
         harness.ReleaseFeed.GetLatestAsync(false, Arg.Any<CancellationToken>()).Returns(_newerRelease);
 
         int exitCode = await harness.InvokeAsync("--yes");
 
         exitCode.Should().Be(0);
         await harness.Updater.Received(1)
-            .UpdateAsync(_newerRelease, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
+            .UpdateAsync(_newerRelease, _executablePath, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_SymlinkRetargetedAfterMetadataRead_UpdatesOriginalTarget()
+    {
+        string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "func"));
+        string originalTarget = Path.GetFullPath(Path.Combine("fake", "install-a", "func"));
+        string newTarget = Path.GetFullPath(Path.Combine("fake", "install-b", "func"));
+        string metadataPath = Path.Combine(Path.GetDirectoryName(originalTarget)!, InstallationMetadataReader.MetadataFileName);
+        IFileSystem fileSystem = Substitute.For<IFileSystem>();
+        fileSystem.ResolveFinalLinkTarget(linkPath).Returns(originalTarget);
+        fileSystem.OpenReadIfExists(metadataPath)
+            .Returns(_ => new MemoryStream(Encoding.UTF8.GetBytes("""{"schemaVersion":1,"updatePolicy":"in-place"}""")));
+        var metadataReader = new InstallationMetadataReader(
+            fileSystem,
+            Options.Create(new CliEnvironmentOptions { ProcessPath = linkPath }));
+        var harness = new Harness();
+        harness.ReleaseFeed.GetLatestAsync(false, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            fileSystem.ResolveFinalLinkTarget(linkPath).Returns(newTarget);
+            return _newerRelease;
+        });
+        var command = new UpdateCommand(
+            harness.ReleaseFeed, harness.Updater, metadataReader, harness.VersionProvider, harness.Interaction);
+        var root = new RootCommand { command };
+
+        int exitCode = await root.Parse(["update", "--yes"])
+            .InvokeAsync(
+                new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+                TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        fileSystem.Received(1).ResolveFinalLinkTarget(linkPath);
+        fileSystem.Received(1).OpenReadIfExists(metadataPath);
+        await harness.Updater.Received(1)
+            .UpdateAsync(_newerRelease, originalTarget, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_InteractiveUpdate_WritesOnlyCommandCompletion()
+    {
+        var harness = new Harness();
+        harness.ReleaseFeed.GetLatestAsync(false, Arg.Any<CancellationToken>()).Returns(_newerRelease);
+        harness.Updater.UpdateAsync(_newerRelease, _executablePath, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>())
+            .Returns(call =>
+            {
+                var progress = call.Arg<IProgress<UpdateProgress>>();
+                progress.Report(new UpdateProgress(UpdatePhase.Downloading));
+                progress.Report(new UpdateProgress(UpdatePhase.Extracting));
+                return Task.CompletedTask;
+            });
+        using var stdout = new BufferedConsole(interactive: true, ansi: true, noColor: true);
+        using var stderr = new BufferedConsole(interactive: true, ansi: true, noColor: true);
+        var interaction = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+        var command = new UpdateCommand(
+            harness.ReleaseFeed, harness.Updater, harness.MetadataReader, harness.VersionProvider, interaction);
+        var root = new RootCommand { command };
+
+        int exitCode = await root.Parse(["update", "--yes"])
+            .InvokeAsync(
+                new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+                TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        interaction.IsInteractive.Should().BeTrue();
+        stderr.Output.Should()
+            .Contain("Downloading Azure Functions CLI 5.2.0...")
+            .And.Contain("Extracting update package...")
+            .And.NotContain("\u2713");
+        stdout.Output.Should().Contain("Azure Functions CLI updated to 5.2.0.");
+        stdout.Output.Count(character => character == '\u2713').Should().Be(1);
     }
 
     [Fact]
@@ -83,15 +168,21 @@ public sealed class UpdateCommandTests
     {
         var harness = new Harness();
         harness.MetadataReader.ReadAsync(Arg.Any<CancellationToken>())
-            .Returns(new InstallationMetadata((InstallationUpdatePolicy)999));
+            .Returns(new InstallationMetadata((InstallationUpdatePolicy)999, _executablePath));
 
         Func<Task> act = async () => await harness.InvokeAsync("--yes");
 
         GracefulException exception = (await act.Should().ThrowAsync<GracefulException>()).Which;
         exception.IsUserError.Should().BeTrue();
         exception.Message.Should().Contain("https://aka.ms/func-cli");
-        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(default, default);
-        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default, default);
+        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(
+            default,
+            TestContext.Current.CancellationToken);
+        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(
+            default!,
+            default!,
+            default,
+            TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -109,8 +200,14 @@ public sealed class UpdateCommandTests
         exception.IsUserError.Should().BeTrue();
         exception.InnerException.Should().BeSameAs(readerFailure);
         exception.Message.Should().Contain("https://aka.ms/func-cli");
-        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(default, default);
-        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default, default);
+        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(
+            default,
+            TestContext.Current.CancellationToken);
+        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(
+            default!,
+            default!,
+            default,
+            TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -136,7 +233,7 @@ public sealed class UpdateCommandTests
 
         exitCode.Should().Be(0);
         harness.Interaction.AllOutput.Should().NotContain("CONFIRM:");
-        await harness.Updater.Received(1).UpdateAsync(_newerRelease, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
+        await harness.Updater.Received(1).UpdateAsync(_newerRelease, _executablePath, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -150,7 +247,7 @@ public sealed class UpdateCommandTests
         exitCode.Should().Be(0);
         harness.Interaction.IsInteractive.Should().BeFalse();
         harness.Interaction.AllOutput.Should().Contain("CONFIRM:");
-        await harness.Updater.Received(1).UpdateAsync(_newerRelease, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
+        await harness.Updater.Received(1).UpdateAsync(_newerRelease, _executablePath, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -163,7 +260,11 @@ public sealed class UpdateCommandTests
 
         exitCode.Should().Be(0);
         harness.Interaction.AllOutput.Should().Contain("Update cancelled.");
-        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default, default);
+        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(
+            default!,
+            default!,
+            default,
+            TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -214,7 +315,9 @@ public sealed class UpdateCommandTests
         GracefulException exception = (await act.Should().ThrowAsync<GracefulException>()).Which;
         exception.IsUserError.Should().BeTrue();
         exception.Message.Should().Contain("--version");
-        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetVersionAsync(default!, default);
+        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetVersionAsync(
+            default!,
+            TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -229,8 +332,12 @@ public sealed class UpdateCommandTests
         GracefulException exception = (await act.Should().ThrowAsync<GracefulException>()).Which;
         exception.IsUserError.Should().BeTrue();
         exception.Message.Should().Contain("--version");
-        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(default, default);
-        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetVersionAsync(default!, default);
+        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(
+            default,
+            TestContext.Current.CancellationToken);
+        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetVersionAsync(
+            default!,
+            TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -259,7 +366,11 @@ public sealed class UpdateCommandTests
 
         exitCode.Should().Be(0);
         harness.Interaction.AllOutput.Should().Contain("newer").And.Contain("No update was performed");
-        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default, default);
+        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(
+            default!,
+            default!,
+            default,
+            TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -273,7 +384,7 @@ public sealed class UpdateCommandTests
 
         exitCode.Should().Be(0);
         harness.Interaction.AllOutput.Should().Contain("Downgrading Azure Functions CLI");
-        await harness.Updater.Received(1).UpdateAsync(_newerRelease, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
+        await harness.Updater.Received(1).UpdateAsync(_newerRelease, _executablePath, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -286,7 +397,11 @@ public sealed class UpdateCommandTests
 
         exitCode.Should().Be(0);
         harness.Interaction.AllOutput.Should().Contain("already up to date");
-        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(default!, default, default);
+        await harness.Updater.DidNotReceiveWithAnyArgs().UpdateAsync(
+            default!,
+            default!,
+            default,
+            TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -302,7 +417,9 @@ public sealed class UpdateCommandTests
 
         OperationCanceledException exception = (await act.Should().ThrowAsync<OperationCanceledException>()).Which;
         exception.CancellationToken.IsCancellationRequested.Should().BeTrue();
-        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(default, default);
+        await harness.ReleaseFeed.DidNotReceiveWithAnyArgs().GetLatestAsync(
+            default,
+            TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -311,7 +428,7 @@ public sealed class UpdateCommandTests
         var harness = new Harness();
         using var cancellation = new CancellationTokenSource();
         harness.ReleaseFeed.GetLatestAsync(false, Arg.Any<CancellationToken>()).Returns(_newerRelease);
-        harness.Updater.UpdateAsync(_newerRelease, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>())
+        harness.Updater.UpdateAsync(_newerRelease, _executablePath, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>())
             .Returns<Task>(call =>
             {
                 cancellation.Cancel();
@@ -329,7 +446,7 @@ public sealed class UpdateCommandTests
     {
         var harness = new Harness();
         harness.ReleaseFeed.GetLatestAsync(false, Arg.Any<CancellationToken>()).Returns(_newerRelease);
-        harness.Updater.UpdateAsync(_newerRelease, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>())
+        harness.Updater.UpdateAsync(_newerRelease, _executablePath, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>())
             .Returns<Task>(_ => throw new InvalidDataException("unexpected updater failure"));
 
         Func<Task> act = async () => await harness.InvokeAsync("--yes");
@@ -343,7 +460,7 @@ public sealed class UpdateCommandTests
     {
         var harness = new Harness();
         harness.ReleaseFeed.GetLatestAsync(false, Arg.Any<CancellationToken>()).Returns(_newerRelease);
-        harness.Updater.UpdateAsync(_newerRelease, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>())
+        harness.Updater.UpdateAsync(_newerRelease, _executablePath, Arg.Any<IProgress<UpdateProgress>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
             {
                 IProgress<UpdateProgress> progress = call.Arg<IProgress<UpdateProgress>>();
@@ -415,7 +532,7 @@ public sealed class UpdateCommandTests
             Updater = Substitute.For<ICliUpdater>();
             MetadataReader = Substitute.For<IInstallationMetadataReader>();
             MetadataReader.ReadAsync(Arg.Any<CancellationToken>())
-                .Returns(new InstallationMetadata(InstallationUpdatePolicy.InPlace));
+                .Returns(new InstallationMetadata(InstallationUpdatePolicy.InPlace, _executablePath));
             VersionProvider = Substitute.For<ICliVersionProvider>();
             VersionProvider.Version.Returns("5.1.0");
             VersionProvider.InformationalVersion.Returns("5.1.0+test");

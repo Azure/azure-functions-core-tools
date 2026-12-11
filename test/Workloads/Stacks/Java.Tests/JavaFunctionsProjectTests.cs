@@ -3,6 +3,8 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workers;
+using NSubstitute;
 using Xunit;
 
 namespace Azure.Functions.Cli.Workloads.Java.Tests;
@@ -42,7 +44,7 @@ public class JavaFunctionsProjectTests : IDisposable
         });
 
         FunctionsProjectHostRunContext context = CreateContext();
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         Assert.Equal(_projectDir.FullName, observedRoot);
         Assert.Equal(
@@ -64,10 +66,10 @@ public class JavaFunctionsProjectTests : IDisposable
         FunctionsProjectHostRunContext context = CreateContext();
         context.Reporter = reporter;
 
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        Assert.Contains(reporter.Logs, e => e.Severity == FunctionsProjectReportSeverity.Info && e.Line == "[INFO] BUILD SUCCESS");
-        Assert.Contains(reporter.Logs, e => e.Severity == FunctionsProjectReportSeverity.Error && e.Line == "[WARNING] something");
+        Assert.Contains(reporter.Logs, e => e.Severity == FunctionsReportSeverity.Info && e.Line == "[INFO] BUILD SUCCESS");
+        Assert.Contains(reporter.Logs, e => e.Severity == FunctionsReportSeverity.Error && e.Line == "[WARNING] something");
     }
 
     [Fact]
@@ -83,12 +85,12 @@ public class JavaFunctionsProjectTests : IDisposable
         context.Reporter = reporter;
 
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => project.PrepareForHostRunAsync(context, default));
+            () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken));
 
         Assert.True(ex.IsUserError);
         Assert.Contains("mvn clean package", ex.Message);
         Assert.Contains("exit 1", ex.Message);
-        Assert.Contains(reporter.Logs, e => e.Severity == FunctionsProjectReportSeverity.Error && e.Line == "[ERROR] BUILD FAILURE");
+        Assert.Contains(reporter.Logs, e => e.Severity == FunctionsReportSeverity.Error && e.Line == "[ERROR] BUILD FAILURE");
     }
 
     [Fact]
@@ -103,7 +105,7 @@ public class JavaFunctionsProjectTests : IDisposable
         });
 
         FunctionsProjectHostRunContext context = CreateContext(skipBuild: true);
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         Assert.False(invoked);
         Assert.Equal(
@@ -118,7 +120,7 @@ public class JavaFunctionsProjectTests : IDisposable
         project.ResolveMavenCommand = (_, _) => Task.FromResult<string?>(null);
 
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => project.PrepareForHostRunAsync(CreateContext(), default));
+            () => project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken));
 
         Assert.True(ex.IsUserError);
         Assert.Contains("Could not find Apache Maven", ex.Message);
@@ -131,10 +133,48 @@ public class JavaFunctionsProjectTests : IDisposable
         JavaFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromResult(0));
 
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
-            () => project.PrepareForHostRunAsync(CreateContext(), default));
+            () => project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken));
 
         Assert.True(ex.IsUserError);
         Assert.Contains("No built Functions app", ex.Message);
+    }
+
+    [Fact]
+    public async Task Offline_passes_policy_to_maven_and_uses_offline_arguments()
+    {
+        JavaFunctionsProject project = CreateProject((_, _, _, _, _) => Task.FromResult(0));
+        bool? observedOffline = null;
+        project.RunMavenPackage = (_, _, offline, _, _, _) =>
+        {
+            observedOffline = offline;
+            CreateStagedApp();
+            return Task.FromResult(0);
+        };
+
+        await project.PrepareForHostRunAsync(CreateContext(offline: true), TestContext.Current.CancellationToken);
+
+        Assert.True(observedOffline);
+        Assert.Contains("--offline", JavaFunctionsProject.MavenArguments(true));
+        Assert.DoesNotContain("--offline", JavaFunctionsProject.MavenArguments(false));
+    }
+
+    [Fact]
+    public async Task Offline_rejects_maven_wrapper_before_it_can_download()
+    {
+        bool invoked = false;
+        JavaFunctionsProject project = CreateProject((_, _, _, _, _) =>
+        {
+            invoked = true;
+            return Task.FromResult(0);
+        });
+        project.ResolveMavenCommand = (_, _) => Task.FromResult<string?>(Path.Combine(_projectDir.FullName, "mvnw.cmd"));
+
+        GracefulException ex = await Assert.ThrowsAsync<GracefulException>(
+            () => project.PrepareForHostRunAsync(CreateContext(offline: true), TestContext.Current.CancellationToken));
+
+        Assert.False(invoked);
+        Assert.Contains("--no-build", ex.Message);
+        Assert.Contains("--offline", ex.Message);
     }
 
     [Theory]
@@ -157,21 +197,25 @@ public class JavaFunctionsProjectTests : IDisposable
     }
 
     private JavaFunctionsProject CreateProject(Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName))
+        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), JavaWorkloadTests.Stack)
         {
             ResolveMavenCommand = (_, _) => Task.FromResult<string?>("mvn"),
-            RunMavenPackage = runner,
+            RunMavenPackage = (root, command, _, onOut, onErr, token) => runner(root, command, onOut, onErr, token),
         };
 
-    private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false)
-        => new(_projectDir, "java", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild);
-
-    private sealed class CapturingReporter : IFunctionsProjectHostRunReporter
+    private FunctionsProjectHostRunContext CreateContext(bool skipBuild = false, bool offline = false)
     {
-        private readonly List<(string Line, FunctionsProjectReportSeverity Severity)> _logs = [];
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("java");
+        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    }
+
+    private sealed class CapturingReporter : IFunctionsReporter
+    {
+        private readonly List<(string Line, FunctionsReportSeverity Severity)> _logs = [];
         private readonly object _gate = new();
 
-        public IReadOnlyList<(string Line, FunctionsProjectReportSeverity Severity)> Logs
+        public IReadOnlyList<(string Line, FunctionsReportSeverity Severity)> Logs
         {
             get
             {
@@ -186,7 +230,7 @@ public class JavaFunctionsProjectTests : IDisposable
         {
         }
 
-        public void WriteLog(string line, FunctionsProjectReportSeverity severity = FunctionsProjectReportSeverity.Info)
+        public void WriteLog(string line, FunctionsReportSeverity severity = FunctionsReportSeverity.Info)
         {
             lock (_gate)
             {

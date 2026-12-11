@@ -4,6 +4,7 @@
 using System.Text;
 using System.Text.Json;
 using Azure.Functions.Cli.Bundles;
+using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
@@ -22,6 +23,7 @@ using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NuGet.Versioning;
@@ -146,7 +148,8 @@ public class StartInitializationTests : IDisposable
         result.Project.Should().BeSameAs(project);
         project.PreparedContexts.Single().Should().BeSameAs(result.HostRunContext);
         result.HostRunContext.StartupDirectory.FullName.Should().Be(startupDirectory.FullName);
-        result.HostRunContext.WorkerRuntime.Should().Be("dotnet-isolated");
+        result.HostRunContext.Worker.Should().BeSameAs(result.Worker);
+        result.HostRunContext.EnvironmentVariables[FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable].Should().Be("dotnet-isolated");
     }
 
     [Fact]
@@ -241,6 +244,46 @@ public class StartInitializationTests : IDisposable
                 && startContext.HostRunContext.EnvironmentVariables["CUSTOM_ENV"] == "custom"
                 && !startContext.Options.DemoMode),
             Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("AzureWebJobsStorage__accountName", false, true)]
+    [InlineData("AzureWebJobsStorage__accountName", true, true)]
+    [InlineData("AzureWebJobsStorage__customOption", false, true)]
+    [InlineData("AzureWebJobsStorage__customOption", true, true)]
+    [InlineData("azurewebjobsstorage__blobServiceUri", false, true)]
+    [InlineData("AzureWebJobsStorageExtra__accountName", false, false)]
+    [InlineData("AzureWebJobsStorageExtra__accountName", true, false)]
+    [InlineData("AzureWebJobsStorage", true, false)]
+    public async Task EnsureAzurite_DetectsStorageIdentitySettingPrefix(string settingName, bool fromProcess, bool expected)
+    {
+        var workingDirectory = WorkingDirectory.FromExplicit(_tempDir);
+        FunctionsProjectHostRunContext hostRunContext = CreateHostRunContext(workingDirectory);
+        IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
+        environment.GetNames().Returns(fromProcess ? [settingName] : []);
+        if (!fromProcess)
+        {
+            hostRunContext.EnvironmentVariables[settingName] = string.Empty;
+        }
+
+        IManagedAzuriteOrchestrator orchestrator = Substitute.For<IManagedAzuriteOrchestrator>();
+        orchestrator.EnsureReadyAsync(Arg.Any<ManagedAzuriteRequest>(), Arg.Any<IProgress<string>?>(), Arg.Any<CancellationToken>())
+            .Returns(new ManagedAzuriteResult.Disabled("Skipped."));
+        var step = new EnsureAzuriteInitializationStep(orchestrator, environment);
+        var state = new StartInitializationState
+        {
+            Project = CreateProject(workingDirectory),
+            HostRunContext = hostRunContext,
+        };
+        var context = new StartInitializationStepContext(
+            CreateContext(workingDirectory, "5.0.0-test", 1, 0.001, true),
+            state, step, new RecordingStartInitializationRenderer(), TimeProvider.System);
+
+        await step.ExecuteAsync(context, TestContext.Current.CancellationToken);
+
+        await orchestrator.Received(1).EnsureReadyAsync(
+            Arg.Is<ManagedAzuriteRequest>(request => request.HasIdentityBasedStorageSettings == expected),
+            Arg.Any<IProgress<string>?>(), TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -501,6 +544,7 @@ public class StartInitializationTests : IDisposable
         result.Worker.Id.Should().Be(installedWorker.Id);
         result.Worker.WorkerConfigPath.Should().Be(installedWorker.WorkerConfigPath);
         result.Worker.Version.Should().Be(installedWorker.Version);
+        result.HostRunContext.Worker.Should().BeSameAs(result.Worker);
         await workerInstaller.Received(1)
             .InstallAsync(workerId, Arg.Any<IReadOnlyDictionary<string, VersionRange>>(), Arg.Any<CancellationToken>());
     }
@@ -516,7 +560,7 @@ public class StartInitializationTests : IDisposable
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(project, "found package.json"));
         var profileSource = new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "bundled");
-        Dictionary<string, VersionRange> workerRanges = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, VersionRange> workerRanges = [with(StringComparer.OrdinalIgnoreCase)];
         var profile = new ResolvedProfile(
             "flex",
             profileSource,
@@ -561,7 +605,7 @@ public class StartInitializationTests : IDisposable
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(project, "found requirements.txt"));
         var profileSource = new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "bundled");
-        Dictionary<string, VersionRange> workerRanges = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, VersionRange> workerRanges = [with(StringComparer.OrdinalIgnoreCase)];
         var profile = new ResolvedProfile(
             "windows-consumption",
             profileSource,
@@ -627,7 +671,7 @@ public class StartInitializationTests : IDisposable
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(project, "found .csproj"));
         var profileSource = new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "bundled");
-        Dictionary<string, VersionRange> workerRanges = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, VersionRange> workerRanges = [with(StringComparer.OrdinalIgnoreCase)];
         var profile = new ResolvedProfile(
             "flex",
             profileSource,
@@ -725,7 +769,7 @@ public class StartInitializationTests : IDisposable
     {
         using var stream = new MemoryStream();
         var renderer = new JsonStartInitializationRenderer(stream, ownsStream: false);
-        var logEvent = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", FunctionsProjectReportSeverity.Warning);
+        var logEvent = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", FunctionsReportSeverity.Warning);
         var failedEvent = new StartInitializationStepFailedEvent(DateTimeOffset.UnixEpoch, "prepare", "build failed");
 
         await renderer.OnEventAsync(logEvent, CancellationToken.None);
@@ -750,7 +794,7 @@ public class StartInitializationTests : IDisposable
     {
         var interaction = new TestInteractionService();
         var renderer = new PlainStartInitializationRenderer(interaction);
-        var logEvent = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", FunctionsProjectReportSeverity.Info);
+        var logEvent = new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "npm output", FunctionsReportSeverity.Info);
 
         await renderer.OnEventAsync(logEvent, CancellationToken.None);
 
@@ -817,7 +861,10 @@ public class StartInitializationTests : IDisposable
     {
         using var writer = new ThreadSafeStringWriter();
         IAnsiConsole console = CreateInteractiveConsole(writer);
-        var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
+        await using var renderer = new CompactStartInitializationRenderer(
+            new TestInteractionService(),
+            "5.0.0-test",
+            console);
         var startedEvent = new StartInitializationStartedEvent(DateTimeOffset.UnixEpoch, "none");
         var resolveProfileStep = new StartInitializationStep(ResolveProfileInitializationStep.StepId, "Resolve profile");
         var resolveStartedEvent = new StartInitializationStepStartedEvent(DateTimeOffset.UnixEpoch, resolveProfileStep);
@@ -842,11 +889,11 @@ public class StartInitializationTests : IDisposable
 
         await renderer.OnEventAsync(startedEvent, CancellationToken.None);
         await renderer.OnEventAsync(resolveStartedEvent, CancellationToken.None);
-        await Task.Delay(500);
+        await Task.Delay(500, TestContext.Current.CancellationToken);
         await renderer.OnEventAsync(resolveCompletedEvent, CancellationToken.None);
         await renderer.OnEventAsync(installStartedEvent, CancellationToken.None);
         await renderer.OnEventAsync(installProgressEvent, CancellationToken.None);
-        await Task.Delay(500);
+        await Task.Delay(500, TestContext.Current.CancellationToken);
         await renderer.OnEventAsync(installCompletedEvent, CancellationToken.None);
         var runInfo = new DashboardRunInfo(CliVersion: "5.0.0-test", ProfileName: "none", StackName: ".NET");
         var eventStream = new InMemoryHostEventStream();
@@ -885,7 +932,7 @@ public class StartInitializationTests : IDisposable
     {
         using var writer = new ThreadSafeStringWriter();
         IAnsiConsole console = CreateInteractiveConsole(writer);
-        var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
+        await using var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
         var step = new StartInitializationStep("prepare", "Prepare project", DisplayKind: StartInitializationDisplayKind.Progress);
 
         await renderer.OnEventAsync(new StartInitializationStartedEvent(DateTimeOffset.UnixEpoch, "none"), CancellationToken.None);
@@ -893,30 +940,42 @@ public class StartInitializationTests : IDisposable
         await renderer.OnEventAsync(new StartInitializationProgressEvent(DateTimeOffset.UnixEpoch, "prepare", double.NaN, "running npm install"), CancellationToken.None);
         for (int i = 1; i <= 12; i++)
         {
-            await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", $"entry {i:00}", FunctionsProjectReportSeverity.Info), CancellationToken.None);
+            await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", $"entry {i:00}", FunctionsReportSeverity.Info), CancellationToken.None);
+            if (i == 10)
+            {
+                // Ensure the transcript contains an earlier frame with entries that will leave the tail.
+                await WaitForFrameAsync(writer, frame => frame.Contains("10 lines", StringComparison.Ordinal));
+            }
         }
 
-        await WaitForOutputAsync(writer, output => output.Contains("entry 12", StringComparison.Ordinal));
-        string runningOutput = writer.ToString();
+        string runningOutput = await WaitForFrameAsync(writer, frame => frame.Contains("12 lines", StringComparison.Ordinal));
 
         runningOutput.Should().Contain("running npm install");
+        runningOutput.Should().Contain("12 lines");
         runningOutput.Should().NotContain("entry 01");
         runningOutput.Should().NotContain("entry 02");
-        runningOutput.Should().Contain("entry 03");
-        runningOutput.Should().Contain("entry 12");
+        int previousEntryIndex = -1;
+        for (int i = 3; i <= 12; i++)
+        {
+            string entry = $"entry {i:00}";
+            int entryIndex = runningOutput.IndexOf(entry, StringComparison.Ordinal);
+            entryIndex.Should().BeGreaterThan(previousEntryIndex);
+            runningOutput.Split(entry, StringSplitOptions.None).Length.Should().Be(2);
+            previousEntryIndex = entryIndex;
+        }
 
         await renderer.OnEventAsync(new StartInitializationStepCompletedEvent(DateTimeOffset.UnixEpoch, "prepare", "ready"), CancellationToken.None);
-        await WaitForOutputAsync(writer, output => output.Contains("ready", StringComparison.Ordinal));
+        await WaitForFrameAsync(writer, frame => frame.Contains("ready", StringComparison.Ordinal));
         await renderer.OnEventAsync(new StartInitializationCompletedEvent(DateTimeOffset.UnixEpoch, CreateResult()), CancellationToken.None);
         await renderer.DisposeAsync();
 
-        string completedOutput = writer.ToString();
+        string completedTranscript = writer.ToString();
+        string completedOutput = GetLatestFrame(completedTranscript);
         completedOutput.Should().Contain("ready");
-
-        // On success the log area collapses entirely. The old collapsed summary row was the only place a
-        // line count was followed by an ellipsis ("N lines…"), so its absence guards the full collapse.
+        completedOutput.Should().NotContain("entry ");
+        completedOutput.Should().NotContain("lines");
         string ellipsis = console.Profile.Capabilities.Unicode ? "\u2026" : "...";
-        completedOutput.Should().NotContain($"lines{ellipsis}");
+        completedTranscript.Should().NotContain($"lines{ellipsis}");
     }
 
     [Fact]
@@ -924,21 +983,20 @@ public class StartInitializationTests : IDisposable
     {
         using var writer = new ThreadSafeStringWriter();
         IAnsiConsole console = CreateInteractiveConsole(writer);
-        var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
+        await using var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
         var step = new StartInitializationStep("prepare", "Prepare project", DisplayKind: StartInitializationDisplayKind.Progress);
 
         await renderer.OnEventAsync(new StartInitializationStartedEvent(DateTimeOffset.UnixEpoch, "none"), CancellationToken.None);
         await renderer.OnEventAsync(new StartInitializationStepStartedEvent(DateTimeOffset.UnixEpoch, step), CancellationToken.None);
         for (int i = 1; i <= 3; i++)
         {
-            await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", $"line {i}", FunctionsProjectReportSeverity.Info), CancellationToken.None);
+            await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", $"line {i}", FunctionsReportSeverity.Info), CancellationToken.None);
         }
 
-        await WaitForOutputAsync(writer, output => output.Contains("3 lines", StringComparison.Ordinal));
+        string output = await WaitForFrameAsync(writer, frame => frame.Contains("3 lines", StringComparison.Ordinal));
 
         await renderer.DisposeAsync();
 
-        string output = writer.ToString();
         output.Should().Contain("3 lines");
         output.Should().Contain("line 3");
     }
@@ -954,7 +1012,7 @@ public class StartInitializationTests : IDisposable
 
         await renderer.OnEventAsync(new StartInitializationStartedEvent(DateTimeOffset.UnixEpoch, "none"), CancellationToken.None);
         await renderer.OnEventAsync(new StartInitializationStepStartedEvent(DateTimeOffset.UnixEpoch, step), CancellationToken.None);
-        await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", longLine, FunctionsProjectReportSeverity.Info), CancellationToken.None);
+        await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", longLine, FunctionsReportSeverity.Info), CancellationToken.None);
 
         string ellipsis = console.Profile.Capabilities.Unicode ? "\u2026" : "...";
         await WaitForOutputAsync(writer, output => output.Contains(ellipsis, StringComparison.Ordinal));
@@ -973,21 +1031,23 @@ public class StartInitializationTests : IDisposable
     {
         using var writer = new ThreadSafeStringWriter();
         IAnsiConsole console = CreateInteractiveConsole(writer);
-        var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
+        await using var renderer = new CompactStartInitializationRenderer(new TestInteractionService(), "5.0.0-test", console);
         var step = new StartInitializationStep("prepare", "Prepare project", DisplayKind: StartInitializationDisplayKind.Progress);
 
         await renderer.OnEventAsync(new StartInitializationStartedEvent(DateTimeOffset.UnixEpoch, "none"), CancellationToken.None);
         await renderer.OnEventAsync(new StartInitializationStepStartedEvent(DateTimeOffset.UnixEpoch, step), CancellationToken.None);
-        await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "error tail", FunctionsProjectReportSeverity.Error), CancellationToken.None);
+        await renderer.OnEventAsync(new StartInitializationLogEvent(DateTimeOffset.UnixEpoch, "prepare", "error tail", FunctionsReportSeverity.Error), CancellationToken.None);
         await renderer.OnEventAsync(new StartInitializationStepFailedEvent(DateTimeOffset.UnixEpoch, "prepare", "build failed"), CancellationToken.None);
-        await WaitForOutputAsync(writer, output => output.Contains("build failed", StringComparison.Ordinal)
-            && output.Contains("error tail", StringComparison.Ordinal));
+        await WaitForFrameAsync(writer, frame => frame.Contains("build failed", StringComparison.Ordinal)
+            && frame.Contains("error tail", StringComparison.Ordinal)
+            && frame.Contains("1 line", StringComparison.Ordinal));
         await renderer.DisposeAsync();
 
-        string output = writer.ToString();
+        string output = GetOutputAfterLastCursorRestore(writer.ToString());
 
         output.Should().Contain("build failed");
         output.Should().Contain("error tail");
+        output.Should().Contain("1 line");
         output.Should().NotContain("1 lines");
     }
 
@@ -1034,7 +1094,7 @@ public class StartInitializationTests : IDisposable
             int renderedFrameCount = 0;
             for (int attempt = 0; attempt < 20 && renderedFrameCount < 2; attempt++)
             {
-                await Task.Delay(100);
+                await Task.Delay(100, TestContext.Current.CancellationToken);
                 output = writer.ToString();
                 renderedFrameCount = spinner.Frames.Distinct().Count(frame => output.Contains(frame, StringComparison.Ordinal));
             }
@@ -1080,12 +1140,12 @@ public class StartInitializationTests : IDisposable
             await WaitForOutputAsync(writer, output => output.Contains("Resolve worker", StringComparison.Ordinal));
 
             Task<bool> confirmTask = renderer.ConfirmAsync("Install?", defaultValue: true, CancellationToken.None);
-            await promptStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await promptStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken);
             string outputDuringPrompt = writer.ToString();
             int statusIndex = outputDuringPrompt.LastIndexOf("Resolve worker", StringComparison.Ordinal);
             int promptIndex = outputDuringPrompt.LastIndexOf("Install?", StringComparison.Ordinal);
 
-            await Task.Delay(300);
+            await Task.Delay(300, TestContext.Current.CancellationToken);
 
             (statusIndex >= 0).Should().BeTrue($"Expected status output before prompt. Output: {outputDuringPrompt}");
             (promptIndex > statusIndex).Should().BeTrue($"Expected prompt to render after status output. Output: {outputDuringPrompt}");
@@ -1150,7 +1210,7 @@ public class StartInitializationTests : IDisposable
     private static FunctionsProjectHostRunContext CreateHostRunContext(WorkingDirectory workingDirectory)
         => new(
             workingDirectory.Info,
-            "dotnet-isolated",
+            CreateWorker("dotnet-isolated", "dotnet-isolated"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
                 ["FUNCTIONS_WORKER_RUNTIME"] = "dotnet-isolated",
@@ -1183,7 +1243,27 @@ public class StartInitializationTests : IDisposable
             Out = new TestTerminalOutput(writer),
         });
 
-    private static async Task WaitForOutputAsync(StringWriter writer, Func<string, bool> predicate)
+    private static string GetLatestFrame(string output)
+    {
+        int frameStart = output.LastIndexOf("Azure Functions CLI", StringComparison.Ordinal);
+        return frameStart < 0 ? string.Empty : output[frameStart..];
+    }
+
+    private static string GetOutputAfterLastCursorRestore(string output)
+    {
+        const string cursorRestore = "\u001b[?25h";
+        int liveDisplayEnd = output.LastIndexOf(cursorRestore, StringComparison.Ordinal);
+        return liveDisplayEnd < 0 ? string.Empty : output[(liveDisplayEnd + cursorRestore.Length)..];
+    }
+
+    private static async Task<string> WaitForFrameAsync(StringWriter writer, Func<string, bool> predicate)
+    {
+        // Return the matching snapshot: a second read could observe a partially written redraw.
+        string output = await WaitForOutputAsync(writer, output => predicate(GetLatestFrame(output)));
+        return GetLatestFrame(output);
+    }
+
+    private static async Task<string> WaitForOutputAsync(StringWriter writer, Func<string, bool> predicate)
     {
         string output = string.Empty;
         for (int attempt = 0; attempt < 20; attempt++)
@@ -1191,13 +1271,14 @@ public class StartInitializationTests : IDisposable
             output = writer.ToString();
             if (predicate(output))
             {
-                return;
+                return output;
             }
 
             await Task.Delay(100);
         }
 
         predicate(output).Should().BeTrue($"Expected output condition was not met. Output: {output}");
+        return output;
     }
 
     private static DemoStartInitializationRunner CreateRunner(
@@ -1230,7 +1311,6 @@ public class StartInitializationTests : IDisposable
         interaction.ConfirmAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
             .Returns(true);
         hostProcessRunner ??= CreateSuccessfulHostProcessRunner();
-        IWorkloadPaths workloadPaths = CreateWorkloadPaths();
         IExtensionBundleResolver bundleResolver = Substitute.For<IExtensionBundleResolver>();
         var bundleSectionReader = new HostJsonBundleSectionReader();
 
@@ -1245,7 +1325,6 @@ public class StartInitializationTests : IDisposable
             workloadInstaller,
             interaction,
             new LocalSettingsProvider(),
-            workloadPaths,
             hostProcessRunner,
             new ProcessEnvironment(),
             CreateDisabledAzuriteOrchestrator(),
@@ -1290,14 +1369,6 @@ public class StartInitializationTests : IDisposable
         runner.StartAsync(Arg.Any<HostProcessStartContext>(), Arg.Any<CancellationToken>())
             .Returns(eventStream);
         return runner;
-    }
-
-    private static IWorkloadPaths CreateWorkloadPaths()
-    {
-        IWorkloadPaths workloadPaths = Substitute.For<IWorkloadPaths>();
-        workloadPaths.GetInstallDirectory(Arg.Any<string>(), Arg.Any<string>())
-            .Returns(callInfo => Path.Combine(Path.GetTempPath(), "workloads", (string)callInfo[0], (string)callInfo[1]));
-        return workloadPaths;
     }
 
     private static IWorkloadInstaller CreateSuccessfulInstaller()
@@ -1399,6 +1470,7 @@ public class StartInitializationTests : IDisposable
         {
             PackageId = HostWorkloadPackage.CurrentPackageId,
             PackageVersion = packageVersion,
+            PackageRoot = Path.Combine(Path.GetTempPath(), "workloads", HostWorkloadPackage.CurrentPackageId, packageVersion),
             Kind = WorkloadKind.Content,
             Aliases = ["host"],
             DisplayName = "Azure Functions host",
@@ -1410,6 +1482,7 @@ public class StartInitializationTests : IDisposable
         {
             PackageId = packageId,
             PackageVersion = packageVersion,
+            PackageRoot = Path.Combine(Path.GetTempPath(), "workloads", packageId, packageVersion),
             Kind = WorkloadKind.Content,
             Aliases = packageId.EndsWith("-worker", StringComparison.OrdinalIgnoreCase) ? [packageId] : [],
             DisplayName = packageId,
@@ -1532,9 +1605,7 @@ public class StartInitializationTests : IDisposable
 
         public override WorkingDirectory WorkingDirectory => workingDirectory;
 
-        public override string StackName => stackName;
-
-        public override string StackDisplayName => stackDisplayName;
+        public override IProjectStack Stack { get; } = new TestProjectStack(stackName, stackDisplayName);
 
         public override bool SupportsExtensionBundles => supportsExtensionBundles;
 

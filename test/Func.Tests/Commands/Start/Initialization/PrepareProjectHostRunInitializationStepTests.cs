@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.CommandLine;
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
@@ -54,6 +55,19 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         _interaction.DidNotReceiveWithAnyArgs().WriteWarning(default!);
     }
 
+    [Fact]
+    public async Task ExposesSelectedWorkerOnHostRunContext()
+    {
+        SetLocalSettings([]);
+        StartInitializationStepContext context = NewContext();
+
+        await NewStep().ExecuteAsync(context, CancellationToken.None);
+
+        context.State.HostRunContext!.Worker.Should().BeSameAs(context.State.Worker);
+        context.State.HostRunContext.EnvironmentVariables[FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable]
+            .Should().Be(context.State.Worker!.WorkerRuntime);
+    }
+
     [Theory]
     [InlineData("PrivateSetting")]
     [InlineData(EncryptedSecretSentinel)]
@@ -65,9 +79,9 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         File.SetLastWriteTimeUtc(settingsPath, originalWriteTime);
         var project = new FakeProject(_projectDir);
         var renderer = new RecordingRenderer();
-        var stackConfigurations = new Dictionary<string, StartHostConfiguration>(StringComparer.OrdinalIgnoreCase)
+        var stackConfigurations = new Dictionary<IProjectStack, StartHostConfiguration>
         {
-            ["node"] = new StartHostConfiguration { StartupNotice = "Startup notice must not run." },
+            [FakeProject.NodeStack] = new StartHostConfiguration { StartupNotice = "Startup notice must not run." },
         };
         StartInitializationStepContext context = NewContext(project, renderer, stackConfigurations: stackConfigurations);
 
@@ -102,9 +116,9 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         });
         _processEnv.Get("ProcessKey").Returns("fromShell");
         var project = new FakeProject(_projectDir);
-        var stackConfigurations = new Dictionary<string, StartHostConfiguration>(StringComparer.OrdinalIgnoreCase)
+        var stackConfigurations = new Dictionary<IProjectStack, StartHostConfiguration>
         {
-            ["node"] = new StartHostConfiguration
+            [FakeProject.NodeStack] = new StartHostConfiguration
             {
                 EnvironmentVariables = new Dictionary<string, string> { ["StackKey"] = "fromStack" },
             },
@@ -253,7 +267,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         renderer.Events.Any(ev => ev is StartInitializationLogEvent log
             && log.StepId == PrepareProjectHostRunInitializationStep.StepId
             && log.Line == "npm install output"
-            && log.Severity == FunctionsProjectReportSeverity.Warning).Should().BeTrue();
+            && log.Severity == FunctionsReportSeverity.Warning).Should().BeTrue();
     }
 
     [Fact]
@@ -264,7 +278,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await using var reporter = new FunctionsProjectHostRunReporter(context, CancellationToken.None);
 
         reporter.ReportStatus("building");
-        reporter.WriteLog("build output", FunctionsProjectReportSeverity.Error);
+        reporter.WriteLog("build output", FunctionsReportSeverity.Error);
         await reporter.CompleteAsync();
 
         renderer.Events.Any(ev => ev is StartInitializationProgressEvent progress
@@ -274,16 +288,16 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         renderer.Events.Any(ev => ev is StartInitializationLogEvent log
             && log.StepId == "adapter_step"
             && log.Line == "build output"
-            && log.Severity == FunctionsProjectReportSeverity.Error).Should().BeTrue();
+            && log.Severity == FunctionsReportSeverity.Error).Should().BeTrue();
     }
 
     [Fact]
     public async Task StackHostConfiguration_ForMatchingStack_IsMergedWithHighestPriority()
     {
         SetLocalSettings(new() { ["SharedKey"] = "fromFile" });
-        var stackConfigurations = new Dictionary<string, StartHostConfiguration>(StringComparer.OrdinalIgnoreCase)
+        var stackConfigurations = new Dictionary<IProjectStack, StartHostConfiguration>
         {
-            ["node"] = new StartHostConfiguration
+            [FakeProject.NodeStack] = new StartHostConfiguration
             {
                 EnvironmentVariables = new Dictionary<string, string>
                 {
@@ -305,9 +319,9 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     public async Task StackHostConfiguration_ForNonMatchingStack_IsIgnored()
     {
         SetLocalSettings([]);
-        var stackConfigurations = new Dictionary<string, StartHostConfiguration>(StringComparer.OrdinalIgnoreCase)
+        var stackConfigurations = new Dictionary<IProjectStack, StartHostConfiguration>
         {
-            ["dotnet"] = new StartHostConfiguration
+            [new TestProjectStack("dotnet", ".NET")] = new StartHostConfiguration
             {
                 EnvironmentVariables = new Dictionary<string, string> { ["FUNCTIONS_ENABLE_DEBUGGER_WAIT"] = "True" },
             },
@@ -317,6 +331,55 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         await NewStep().ExecuteAsync(context, CancellationToken.None);
 
         context.State.HostRunContext!.EnvironmentVariables.ContainsKey("FUNCTIONS_ENABLE_DEBUGGER_WAIT").Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task ParsedItems_ReachOnlyMatchingProjectWithoutEnteringEnvironment(bool offline, bool noBuild)
+    {
+        SetLocalSettings([]);
+        var command = new RootCommand();
+        var registry = new StartOptionRegistry(command);
+        var contributor = new FakeOptionContributor();
+        contributor.GetStartOptions(registry);
+        StartHostConfiguration configuration = contributor.Configure(command.Parse("--no-sync"));
+        var otherItems = new FunctionsProjectItems();
+        otherItems.Add<IFakePreparationOptions>(new FakePreparationOptions(false));
+        var configurations = new Dictionary<IProjectStack, StartHostConfiguration>(ReferenceEqualityComparer.Instance)
+        {
+            [contributor.Stack] = configuration,
+            [new TestProjectStack("other", "Other")] = new StartHostConfiguration { Items = otherItems },
+        };
+        var project = new FakeProject(_projectDir);
+        StartInitializationStepContext context = NewContext(project, stackConfigurations: configurations, offline: offline, noBuild: noBuild);
+
+        await NewStep().ExecuteAsync(context, CancellationToken.None);
+
+        project.ObservedContext!.Worker.Should().BeSameAs(context.State.Worker);
+        project.ObservedContext.Items.Get<IFakePreparationOptions>().NoSync.Should().BeTrue();
+        project.ObservedContext.Items.Get<string>("sync-mode").Should().Be("disabled");
+        project.ObservedContext.Items.Should().NotBeSameAs(configuration.Items);
+        project.ObservedContext.Offline.Should().Be(offline);
+        project.ObservedContext.SkipBuild.Should().Be(noBuild);
+        project.ObservedContext.EnvironmentVariables.Keys.Should().NotContain("--no-sync");
+    }
+
+    [Fact]
+    public async Task Items_ForNonMatchingStack_AreNotPassedToProject()
+    {
+        SetLocalSettings([]);
+        var items = new FunctionsProjectItems();
+        items.Add<IFakePreparationOptions>(new FakePreparationOptions(true));
+        var configurations = new Dictionary<IProjectStack, StartHostConfiguration>(ReferenceEqualityComparer.Instance)
+        {
+            [new TestProjectStack("other", "Other")] = new StartHostConfiguration { Items = items },
+        };
+        var project = new FakeProject(_projectDir);
+
+        await NewStep().ExecuteAsync(NewContext(project, stackConfigurations: configurations), CancellationToken.None);
+
+        project.ObservedContext!.Items.Should().BeEmpty();
     }
 
     private string SetEncryptedLocalSettings(Dictionary<string, string> values)
@@ -341,14 +404,16 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         FunctionsProject? project = null,
         IStartInitializationRenderer? renderer = null,
         string? stepId = null,
-        IReadOnlyDictionary<string, StartHostConfiguration>? stackConfigurations = null,
-        bool demoMode = true)
+        IReadOnlyDictionary<IProjectStack, StartHostConfiguration>? stackConfigurations = null,
+        bool demoMode = true,
+        bool offline = false,
+        bool noBuild = false)
     {
         var options = new StartCommandOptions(
             WorkingDirectory.FromExplicit(_projectDir),
             Port: null, Cors: [], CorsCredentials: false, Functions: [],
-            NoBuild: false, EnableAuth: false, RequestedProfileName: null, RequestedHostVersion: null,
-            Offline: false, OutputMode: OutputMode.Plain, NoTui: true, LogFilePath: null,
+            NoBuild: noBuild, EnableAuth: false, RequestedProfileName: null, RequestedHostVersion: null,
+            Offline: offline, OutputMode: OutputMode.Plain, NoTui: true, LogFilePath: null,
             DemoMode: demoMode, DemoFunctionCount: 0, DemoSpeedMultiplier: 0.001, DemoAutoExit: true,
             StackHostConfigurations: stackConfigurations);
 
@@ -377,11 +442,13 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     {
         public bool PrepareCalled { get; private set; }
 
+        public FunctionsProjectHostRunContext? ObservedContext { get; private set; }
+
         public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
 
-        public override string StackName => "node";
+        internal static IProjectStack NodeStack { get; } = new TestProjectStack("node", "Node.js");
 
-        public override string StackDisplayName => "Node.js";
+        public override IProjectStack Stack => NodeStack;
 
         public override bool SupportsExtensionBundles => true;
 
@@ -390,7 +457,32 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         public override Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
         {
             PrepareCalled = true;
+            ObservedContext = context;
             return Task.CompletedTask;
+        }
+    }
+
+    private interface IFakePreparationOptions
+    {
+        public bool NoSync { get; }
+    }
+
+    private sealed record FakePreparationOptions(bool NoSync) : IFakePreparationOptions;
+
+    private sealed class FakeOptionContributor : IStartHostOptionContributor
+    {
+        private readonly Option<bool> _noSync = new("--no-sync");
+
+        public IProjectStack Stack => FakeProject.NodeStack;
+
+        public IReadOnlyList<Option> GetStartOptions(StartOptionRegistry registry) => [registry.GetOrAdd(_noSync)];
+
+        public StartHostConfiguration Configure(ParseResult parseResult)
+        {
+            var items = new FunctionsProjectItems();
+            items.Add<IFakePreparationOptions>(new FakePreparationOptions(parseResult.GetValue(_noSync)));
+            items.Add("sync-mode", "disabled");
+            return new StartHostConfiguration { Items = items };
         }
     }
 
@@ -399,7 +491,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         public override Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
         {
             context.Reporter.ReportStatus("running npm install");
-            context.Reporter.WriteLog("npm install output", FunctionsProjectReportSeverity.Warning);
+            context.Reporter.WriteLog("npm install output", FunctionsReportSeverity.Warning);
             return Task.CompletedTask;
         }
     }

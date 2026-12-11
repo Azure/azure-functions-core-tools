@@ -24,7 +24,10 @@ internal sealed class InstallationMetadataReader(
     public async Task<InstallationMetadata> ReadAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string metadataPath = GetMetadataPath();
+        string processPath = _environment.ProcessPath;
+        // Windows apphosts don't resolve file symlinks, such as WinGet portable aliases.
+        string? linkTarget = Path.IsPathFullyQualified(processPath) ? _fileSystem.ResolveFinalLinkTarget(processPath) : null;
+        string metadataPath = GetMetadataPath(linkTarget);
         Stream? source = _fileSystem.OpenReadIfExists(metadataPath);
         if (source is null)
         {
@@ -72,7 +75,7 @@ internal sealed class InstallationMetadataReader(
 
         InstallationUpdatePolicy updatePolicy = ParseUpdatePolicy(document.UpdatePolicy, metadataPath);
 
-        return new InstallationMetadata(updatePolicy);
+        return new InstallationMetadata(updatePolicy, linkTarget ?? processPath);
     }
 
     private static int? ReadSchemaVersion(JsonElement root)
@@ -82,7 +85,7 @@ internal sealed class InstallationMetadataReader(
             return null;
         }
 
-        HashSet<string> propertyNames = new(StringComparer.Ordinal);
+        HashSet<string> propertyNames = [with(StringComparer.Ordinal)];
         int? schemaVersion = null;
         foreach (JsonProperty property in root.EnumerateObject())
         {
@@ -102,8 +105,13 @@ internal sealed class InstallationMetadataReader(
         return schemaVersion;
     }
 
-    private string GetMetadataPath()
+    private string GetMetadataPath(string? linkTarget)
     {
+        if (linkTarget is not null)
+        {
+            return Path.Combine(Path.GetDirectoryName(linkTarget)!, MetadataFileName);
+        }
+
         string baseDirectory = _environment.BaseDirectory;
         if (string.IsNullOrWhiteSpace(baseDirectory) || !Path.IsPathFullyQualified(baseDirectory))
         {

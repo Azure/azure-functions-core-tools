@@ -1,0 +1,761 @@
+#nullable enable
+abstract Azure.Functions.Cli.Bundles.ExtensionBundleResolution.<Clone>$() -> Azure.Functions.Cli.Bundles.ExtensionBundleResolution!
+abstract Azure.Functions.Cli.Commands.FuncCommand.Description.get -> string!
+abstract Azure.Functions.Cli.Commands.FuncCommand.ExecuteAsync(Azure.Functions.Cli.Commands.FuncCommandInvocationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!
+abstract Azure.Functions.Cli.Commands.FuncCommand.Name.get -> string!
+abstract Azure.Functions.Cli.Commands.FuncCommandArgument.ValueType.get -> System.Type!
+abstract Azure.Functions.Cli.Commands.FuncCommandInvocationContext.GetValue<T>(Azure.Functions.Cli.Commands.FuncCommandArgument<T>! argument) -> T?
+abstract Azure.Functions.Cli.Commands.FuncCommandInvocationContext.GetValue<T>(Azure.Functions.Cli.Commands.FuncCommandOption<T>! option) -> T?
+abstract Azure.Functions.Cli.Commands.FuncCommandOption.ValueType.get -> System.Type!
+abstract Azure.Functions.Cli.Projects.FunctionsProject.Stack.get -> Azure.Functions.Cli.Projects.IProjectStack!
+abstract Azure.Functions.Cli.Projects.FunctionsProject.SupportsExtensionBundles.get -> bool
+abstract Azure.Functions.Cli.Projects.FunctionsProject.WorkerReference.get -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
+abstract Azure.Functions.Cli.Projects.FunctionsProject.WorkingDirectory.get -> Azure.Functions.Cli.Common.WorkingDirectory!
+abstract Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.<Clone>$() -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome!
+abstract Azure.Functions.Cli.Projects.ProjectCreationFailure.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationFailure!
+abstract Azure.Functions.Cli.Projects.ProjectCreationResult.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationResult!
+abstract Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.CanProcess(Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext! context) -> bool
+abstract Azure.Functions.Cli.Templates.PostActions.RestorePostAction.CanProcess(Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext! context) -> bool
+abstract Azure.Functions.Cli.Templates.PostActions.RestorePostAction.RestoreAsync(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! targetPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+abstract Azure.Functions.Cli.Workers.FunctionsWorkerReference.ResolveWorkerAsync(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult!>!
+abstract Azure.Functions.Cli.Workers.FunctionsWorkerReference.WorkerRuntime.get -> string!
+abstract Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure!
+abstract Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult!
+abstract Azure.Functions.Cli.Workloads.FunctionsCliBuilder.AddProjectFactory(Azure.Functions.Cli.Projects.IFunctionsProjectFactory! factory) -> void
+abstract Azure.Functions.Cli.Workloads.FunctionsCliBuilder.AddProjectFactory<TFactory>() -> void
+abstract Azure.Functions.Cli.Workloads.FunctionsCliBuilder.AddTemplateComponent(Azure.Functions.Cli.Templates.ITemplateComponent! component) -> void
+abstract Azure.Functions.Cli.Workloads.FunctionsCliBuilder.AddTemplateComponent<TComponent>() -> void
+abstract Azure.Functions.Cli.Workloads.FunctionsCliBuilder.RegisterCommand(Azure.Functions.Cli.Commands.FuncCommand! command) -> void
+abstract Azure.Functions.Cli.Workloads.FunctionsCliBuilder.RegisterCommand(System.Type! commandType) -> void
+abstract Azure.Functions.Cli.Workloads.FunctionsCliBuilder.RegisterCommand<TCommand>() -> void
+abstract Azure.Functions.Cli.Workloads.FunctionsCliBuilder.Services.get -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+abstract Azure.Functions.Cli.Workloads.Workload.Configure(Azure.Functions.Cli.Workloads.FunctionsCliBuilder! builder) -> void
+Azure.Functions.Cli.Abstractions.Common.Constants
+Azure.Functions.Cli.Abstractions.Common.FuncHomeResolver
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.<Clone>$() -> Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext!
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.BundleId.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.BundleId.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.Deconstruct(out string! BundleId, out string! HostJsonVersionRange, out string? WorkerRuntime, out string? ProfileName, out string? ProfileBundleVersionRange) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext? other) -> bool
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.ExtensionBundleProjectContext(string! BundleId, string! HostJsonVersionRange, string? WorkerRuntime, string? ProfileName, string? ProfileBundleVersionRange) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.HostJsonVersionRange.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.HostJsonVersionRange.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.ProfileBundleVersionRange.get -> string?
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.ProfileBundleVersionRange.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.ProfileName.get -> string?
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.ProfileName.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.WorkerRuntime.get -> string?
+Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.WorkerRuntime.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.Deconstruct(out string! HostJsonRange, out string! ProfileRange, out string? HighestVersionSatisfyingHostJsonOnly, out string! Hint) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.EmptyIntersection(string! HostJsonRange, string! ProfileRange, string? HighestVersionSatisfyingHostJsonOnly, string! Hint) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection? other) -> bool
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.HighestVersionSatisfyingHostJsonOnly.get -> string?
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.HighestVersionSatisfyingHostJsonOnly.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.Hint.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.Hint.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.HostJsonRange.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.HostJsonRange.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.ProfileRange.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.ProfileRange.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.ExtensionBundleResolution(Azure.Functions.Cli.Bundles.ExtensionBundleResolution! original) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.ConstraintRange.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.ConstraintRange.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.Deconstruct(out string! ConstraintRange, out System.Collections.Generic.IReadOnlyList<string!>! InstalledVersions, out string! Hint) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall? other) -> bool
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.Hint.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.Hint.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.InstalledVersions.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.InstalledVersions.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.NoCompatibleInstall(string! ConstraintRange, System.Collections.Generic.IReadOnlyList<string!>! InstalledVersions, string! Hint) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.Deconstruct(out string! Message, out Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? RuntimeWarning) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved? other) -> bool
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.Message.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.Message.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.NotResolved(string! Message, Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? RuntimeWarning = null) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.RuntimeWarning.get -> Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning?
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.RuntimeWarning.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.BundleId.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.BundleId.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.Deconstruct(out string! BundleId, out string! Version, out string! Path, out Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? RuntimeWarning) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved? other) -> bool
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.Path.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.Path.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.Resolved(string! BundleId, string! Version, string! Path, Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? RuntimeWarning) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.RuntimeWarning.get -> Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning?
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.RuntimeWarning.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.Version.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.Version.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.Deconstruct(out string! Hint) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing? other) -> bool
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.Hint.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.Hint.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.WorkloadMissing(string! Hint) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.<Clone>$() -> Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning!
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.Deconstruct(out string! WorkerRuntime, out System.Collections.Generic.IReadOnlyList<string!>! SupportedRuntimes, out string! ProfileName) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? other) -> bool
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.ExtensionBundleSupportedRuntimeWarning(string! WorkerRuntime, System.Collections.Generic.IReadOnlyList<string!>! SupportedRuntimes, string! ProfileName) -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.ProfileName.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.ProfileName.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.SupportedRuntimes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.SupportedRuntimes.init -> void
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.WorkerRuntime.get -> string!
+Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.WorkerRuntime.init -> void
+Azure.Functions.Cli.Bundles.IExtensionBundleResolver
+Azure.Functions.Cli.Bundles.IExtensionBundleResolver.ResolveAsync(Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<Azure.Functions.Cli.Bundles.ExtensionBundleResolution!>!
+Azure.Functions.Cli.Bundles.IInstalledBundleWorkloads
+Azure.Functions.Cli.Bundles.IInstalledBundleWorkloads.ListInstalledAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Bundles.InstalledBundleWorkload!>!>!
+Azure.Functions.Cli.Bundles.InstalledBundleWorkload
+Azure.Functions.Cli.Bundles.InstalledBundleWorkload.<Clone>$() -> Azure.Functions.Cli.Bundles.InstalledBundleWorkload!
+Azure.Functions.Cli.Bundles.InstalledBundleWorkload.Deconstruct(out string! PackageVersion, out string! InstallDirectory) -> void
+Azure.Functions.Cli.Bundles.InstalledBundleWorkload.Equals(Azure.Functions.Cli.Bundles.InstalledBundleWorkload? other) -> bool
+Azure.Functions.Cli.Bundles.InstalledBundleWorkload.InstallDirectory.get -> string!
+Azure.Functions.Cli.Bundles.InstalledBundleWorkload.InstallDirectory.init -> void
+Azure.Functions.Cli.Bundles.InstalledBundleWorkload.InstalledBundleWorkload(string! PackageVersion, string! InstallDirectory) -> void
+Azure.Functions.Cli.Bundles.InstalledBundleWorkload.PackageVersion.get -> string!
+Azure.Functions.Cli.Bundles.InstalledBundleWorkload.PackageVersion.init -> void
+Azure.Functions.Cli.Commands.FuncCommand
+Azure.Functions.Cli.Commands.FuncCommand.FuncCommand() -> void
+Azure.Functions.Cli.Commands.FuncCommandArgument
+Azure.Functions.Cli.Commands.FuncCommandArgument.Description.get -> string!
+Azure.Functions.Cli.Commands.FuncCommandArgument.IsRequired.get -> bool
+Azure.Functions.Cli.Commands.FuncCommandArgument.Name.get -> string!
+Azure.Functions.Cli.Commands.FuncCommandArgument<T>
+Azure.Functions.Cli.Commands.FuncCommandArgument<T>.FuncCommandArgument(string! name, string! description, bool isRequired = false) -> void
+Azure.Functions.Cli.Commands.FuncCommandInvocationContext
+Azure.Functions.Cli.Commands.FuncCommandInvocationContext.FuncCommandInvocationContext() -> void
+Azure.Functions.Cli.Commands.FuncCommandOption
+Azure.Functions.Cli.Commands.FuncCommandOption.Description.get -> string!
+Azure.Functions.Cli.Commands.FuncCommandOption.Name.get -> string!
+Azure.Functions.Cli.Commands.FuncCommandOption.ShortName.get -> string?
+Azure.Functions.Cli.Commands.FuncCommandOption<T>
+Azure.Functions.Cli.Commands.FuncCommandOption<T>.DefaultValue.get -> T
+Azure.Functions.Cli.Commands.FuncCommandOption<T>.FuncCommandOption(string! name, string? shortName, string! description) -> void
+Azure.Functions.Cli.Commands.FuncCommandOption<T>.FuncCommandOption(string! name, string? shortName, string! description, T defaultValue) -> void
+Azure.Functions.Cli.Commands.FuncCommandOption<T>.HasDefaultValue.get -> bool
+Azure.Functions.Cli.Common.CommandParsingException
+Azure.Functions.Cli.Common.CommandParsingException.CommandParsingException(string! message) -> void
+Azure.Functions.Cli.Common.CommandUnknownException
+Azure.Functions.Cli.Common.CommandUnknownException.CommandName.get -> string!
+Azure.Functions.Cli.Common.CommandUnknownException.CommandUnknownException(string! commandName) -> void
+Azure.Functions.Cli.Common.FunctionsReportSeverity
+Azure.Functions.Cli.Common.FunctionsReportSeverity.Error = 2 -> Azure.Functions.Cli.Common.FunctionsReportSeverity
+Azure.Functions.Cli.Common.FunctionsReportSeverity.Info = 0 -> Azure.Functions.Cli.Common.FunctionsReportSeverity
+Azure.Functions.Cli.Common.FunctionsReportSeverity.Warning = 1 -> Azure.Functions.Cli.Common.FunctionsReportSeverity
+Azure.Functions.Cli.Common.GracefulException
+Azure.Functions.Cli.Common.GracefulException.GracefulException(string! message, bool isUserError) -> void
+Azure.Functions.Cli.Common.GracefulException.GracefulException(string! message, bool isUserError, string? verboseMessage) -> void
+Azure.Functions.Cli.Common.GracefulException.GracefulException(string! message, System.Exception? innerException = null, bool isUserError = false, string? verboseMessage = null) -> void
+Azure.Functions.Cli.Common.GracefulException.IsUserError.get -> bool
+Azure.Functions.Cli.Common.GracefulException.VerboseMessage.get -> string?
+Azure.Functions.Cli.Common.IFunctionsReporter
+Azure.Functions.Cli.Common.IFunctionsReporter.ReportStatus(string! message) -> void
+Azure.Functions.Cli.Common.IFunctionsReporter.WriteLog(string! line, Azure.Functions.Cli.Common.FunctionsReportSeverity severity = Azure.Functions.Cli.Common.FunctionsReportSeverity.Info) -> void
+Azure.Functions.Cli.Common.NullFunctionsReporter
+Azure.Functions.Cli.Common.NullFunctionsReporter.ReportStatus(string! message) -> void
+Azure.Functions.Cli.Common.NullFunctionsReporter.WriteLog(string! line, Azure.Functions.Cli.Common.FunctionsReportSeverity severity = Azure.Functions.Cli.Common.FunctionsReportSeverity.Info) -> void
+Azure.Functions.Cli.Common.WorkingDirectory
+Azure.Functions.Cli.Common.WorkingDirectory.<Clone>$() -> Azure.Functions.Cli.Common.WorkingDirectory!
+Azure.Functions.Cli.Common.WorkingDirectory.CreateIfNotExists() -> void
+Azure.Functions.Cli.Common.WorkingDirectory.Deconstruct(out System.IO.DirectoryInfo! Info, out bool WasExplicit, out string? OriginalPath) -> void
+Azure.Functions.Cli.Common.WorkingDirectory.Equals(Azure.Functions.Cli.Common.WorkingDirectory? other) -> bool
+Azure.Functions.Cli.Common.WorkingDirectory.Exists.get -> bool
+Azure.Functions.Cli.Common.WorkingDirectory.Info.get -> System.IO.DirectoryInfo!
+Azure.Functions.Cli.Common.WorkingDirectory.Info.init -> void
+Azure.Functions.Cli.Common.WorkingDirectory.OriginalPath.get -> string?
+Azure.Functions.Cli.Common.WorkingDirectory.OriginalPath.init -> void
+Azure.Functions.Cli.Common.WorkingDirectory.WasExplicit.get -> bool
+Azure.Functions.Cli.Common.WorkingDirectory.WasExplicit.init -> void
+Azure.Functions.Cli.Common.WorkingDirectory.WorkingDirectory(System.IO.DirectoryInfo! Info, bool WasExplicit, string? OriginalPath = null) -> void
+Azure.Functions.Cli.Projects.BundleChannel
+Azure.Functions.Cli.Projects.BundleChannel.Experimental = 3 -> Azure.Functions.Cli.Projects.BundleChannel
+Azure.Functions.Cli.Projects.BundleChannel.Preview = 2 -> Azure.Functions.Cli.Projects.BundleChannel
+Azure.Functions.Cli.Projects.BundleChannel.Stable = 1 -> Azure.Functions.Cli.Projects.BundleChannel
+Azure.Functions.Cli.Projects.BundleChannel.Unknown = 0 -> Azure.Functions.Cli.Projects.BundleChannel
+Azure.Functions.Cli.Projects.ExtensionBundle
+Azure.Functions.Cli.Projects.FunctionsProject
+Azure.Functions.Cli.Projects.FunctionsProject.FunctionsProject() -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.<Clone>$() -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.Deconstruct(out Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext! RunContext, out Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome! Outcome) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.Equals(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? other) -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.FunctionsProjectHostRunCompletionContext(Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext! RunContext, Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome! Outcome) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.Outcome.get -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.Outcome.init -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.RunContext.get -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.RunContext.init -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.EnvironmentVariables.get -> System.Collections.Generic.IDictionary<string!, string!>!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.FunctionsProjectHostRunContext(System.IO.DirectoryInfo! startupDirectory, Azure.Functions.Cli.Workers.IFunctionsWorker! worker, System.Collections.Generic.IDictionary<string!, string!>! environmentVariables, bool skipBuild = false, bool offline = false) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Items.get -> Azure.Functions.Cli.Projects.FunctionsProjectItems!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Items.init -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Offline.get -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Reporter.get -> Azure.Functions.Cli.Common.IFunctionsReporter!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Reporter.set -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.SkipBuild.get -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.StartupDirectory.get -> System.IO.DirectoryInfo!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.StartupDirectory.set -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Worker.get -> Azure.Functions.Cli.Workers.IFunctionsWorker!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled.Canceled() -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled.Equals(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled? other) -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.Completed(int ExitCode) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.Deconstruct(out int ExitCode) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.Equals(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed? other) -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.ExitCode.get -> int
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.ExitCode.init -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.Deconstruct(out System.Exception! Exception) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.Equals(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed? other) -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.Exception.get -> System.Exception!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.Exception.init -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.Failed(System.Exception! Exception) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.FunctionsProjectHostRunOutcome(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome! original) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcomes
+Azure.Functions.Cli.Projects.FunctionsProjectItems
+Azure.Functions.Cli.Projects.FunctionsProjectItems.Add(string! key, object! value) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectItems.Add<T>(T value) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectItems.ContainsKey(object! key) -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectItems.Count.get -> int
+Azure.Functions.Cli.Projects.FunctionsProjectItems.FunctionsProjectItems() -> void
+Azure.Functions.Cli.Projects.FunctionsProjectItems.FunctionsProjectItems(Azure.Functions.Cli.Projects.FunctionsProjectItems! items) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectItems.Get(string! key) -> object!
+Azure.Functions.Cli.Projects.FunctionsProjectItems.Get<T>() -> T
+Azure.Functions.Cli.Projects.FunctionsProjectItems.Get<T>(string! key) -> T
+Azure.Functions.Cli.Projects.FunctionsProjectItems.GetEnumerator() -> System.Collections.Generic.IEnumerator<System.Collections.Generic.KeyValuePair<object!, object!>>!
+Azure.Functions.Cli.Projects.FunctionsProjectItems.Keys.get -> System.Collections.Generic.IEnumerable<object!>!
+Azure.Functions.Cli.Projects.FunctionsProjectItems.this[object! key].get -> object!
+Azure.Functions.Cli.Projects.FunctionsProjectItems.TryGet<T>(out T value) -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectItems.TryGet<T>(string! key, out T value) -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectItems.TryGetValue(object! key, out object! value) -> bool
+Azure.Functions.Cli.Projects.FunctionsProjectItems.Values.get -> System.Collections.Generic.IEnumerable<object!>!
+Azure.Functions.Cli.Projects.IFunctionsProjectFactory
+Azure.Functions.Cli.Projects.IFunctionsProjectFactory.TryCreateProjectAsync(Azure.Functions.Cli.Projects.ProjectCreationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Azure.Functions.Cli.Projects.ProjectCreationResult!>!
+Azure.Functions.Cli.Projects.IHostOutputInterceptor
+Azure.Functions.Cli.Projects.IHostOutputInterceptor.TryIntercept(string! line) -> bool
+Azure.Functions.Cli.Projects.IProjectStack
+Azure.Functions.Cli.Projects.IProjectStack.Descriptor.get -> Azure.Functions.Cli.Projects.StackDescriptor!
+Azure.Functions.Cli.Projects.IProjectStack.GetInitTemplateAsync(Azure.Functions.Cli.Projects.ProjectInitContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+Azure.Functions.Cli.Projects.IProjectStack.ReadProjectAttributesAsync(System.IO.DirectoryInfo! projectDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>!>
+Azure.Functions.Cli.Projects.IProjectStack.SupportedLanguages.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Projects.LanguageDescriptor!>!
+Azure.Functions.Cli.Projects.IStartHostOptionContributor
+Azure.Functions.Cli.Projects.IStartHostOptionContributor.Configure(System.CommandLine.ParseResult! parseResult) -> Azure.Functions.Cli.Projects.StartHostConfiguration!
+Azure.Functions.Cli.Projects.IStartHostOptionContributor.GetStartOptions(Azure.Functions.Cli.Projects.StartOptionRegistry! registry) -> System.Collections.Generic.IReadOnlyList<System.CommandLine.Option!>!
+Azure.Functions.Cli.Projects.IStartHostOptionContributor.Stack.get -> Azure.Functions.Cli.Projects.IProjectStack!
+Azure.Functions.Cli.Projects.LanguageDescriptor
+Azure.Functions.Cli.Projects.LanguageDescriptor.<Clone>$() -> Azure.Functions.Cli.Projects.LanguageDescriptor!
+Azure.Functions.Cli.Projects.LanguageDescriptor.Aliases.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Azure.Functions.Cli.Projects.LanguageDescriptor.DisplayName.get -> string!
+Azure.Functions.Cli.Projects.LanguageDescriptor.Equals(Azure.Functions.Cli.Projects.LanguageDescriptor? other) -> bool
+Azure.Functions.Cli.Projects.LanguageDescriptor.IsMatch(string? value) -> bool
+Azure.Functions.Cli.Projects.LanguageDescriptor.LanguageDescriptor(string! languageIdentifier, string! displayName, params string![]! aliases) -> void
+Azure.Functions.Cli.Projects.LanguageDescriptor.LanguageIdentifier.get -> string!
+Azure.Functions.Cli.Projects.ProjectCreationContext
+Azure.Functions.Cli.Projects.ProjectCreationContext.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationContext!
+Azure.Functions.Cli.Projects.ProjectCreationContext.Deconstruct(out Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory) -> void
+Azure.Functions.Cli.Projects.ProjectCreationContext.Equals(Azure.Functions.Cli.Projects.ProjectCreationContext? other) -> bool
+Azure.Functions.Cli.Projects.ProjectCreationContext.ProjectCreationContext(Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory) -> void
+Azure.Functions.Cli.Projects.ProjectCreationContext.WorkingDirectory.get -> Azure.Functions.Cli.Common.WorkingDirectory!
+Azure.Functions.Cli.Projects.ProjectCreationContext.WorkingDirectory.init -> void
+Azure.Functions.Cli.Projects.ProjectCreationFailure
+Azure.Functions.Cli.Projects.ProjectCreationFailure.Message.get -> string!
+Azure.Functions.Cli.Projects.ProjectCreationFailure.ProjectCreationFailure(Azure.Functions.Cli.Projects.ProjectCreationFailure! original) -> void
+Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved
+Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.Deconstruct(out Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure! WorkerFailure, out string! Message) -> void
+Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.Equals(Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved? other) -> bool
+Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.WorkerFailure.get -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure!
+Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.WorkerFailure.init -> void
+Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.WorkerNotResolved(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure! WorkerFailure, string! Message) -> void
+Azure.Functions.Cli.Projects.ProjectCreationFailures
+Azure.Functions.Cli.Projects.ProjectCreationResult
+Azure.Functions.Cli.Projects.ProjectCreationResult.Created
+Azure.Functions.Cli.Projects.ProjectCreationResult.Created.Created(Azure.Functions.Cli.Projects.FunctionsProject! Project, string! Reason) -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.Created.Deconstruct(out Azure.Functions.Cli.Projects.FunctionsProject! Project, out string! Reason) -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.Created.Equals(Azure.Functions.Cli.Projects.ProjectCreationResult.Created? other) -> bool
+Azure.Functions.Cli.Projects.ProjectCreationResult.Created.Project.get -> Azure.Functions.Cli.Projects.FunctionsProject!
+Azure.Functions.Cli.Projects.ProjectCreationResult.Created.Project.init -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.Created.Reason.get -> string!
+Azure.Functions.Cli.Projects.ProjectCreationResult.Created.Reason.init -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.Failed
+Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.Deconstruct(out Azure.Functions.Cli.Projects.ProjectCreationFailure! Failure) -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.Equals(Azure.Functions.Cli.Projects.ProjectCreationResult.Failed? other) -> bool
+Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.Failed(Azure.Functions.Cli.Projects.ProjectCreationFailure! Failure) -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.Failure.get -> Azure.Functions.Cli.Projects.ProjectCreationFailure!
+Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.Failure.init -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated
+Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.Deconstruct(out string! Reason) -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.Equals(Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated? other) -> bool
+Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.NotCreated(string! Reason) -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.Reason.get -> string!
+Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.Reason.init -> void
+Azure.Functions.Cli.Projects.ProjectCreationResult.ProjectCreationResult(Azure.Functions.Cli.Projects.ProjectCreationResult! original) -> void
+Azure.Functions.Cli.Projects.ProjectCreationResults
+Azure.Functions.Cli.Projects.ProjectInitContext
+Azure.Functions.Cli.Projects.ProjectInitContext.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectInitContext!
+Azure.Functions.Cli.Projects.ProjectInitContext.Deconstruct(out Azure.Functions.Cli.Projects.ProjectInitOperation Operation, out Azure.Functions.Cli.Projects.LanguageDescriptor! Language, out Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory, out string? ProjectName) -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.Equals(Azure.Functions.Cli.Projects.ProjectInitContext? other) -> bool
+Azure.Functions.Cli.Projects.ProjectInitContext.Language.get -> Azure.Functions.Cli.Projects.LanguageDescriptor!
+Azure.Functions.Cli.Projects.ProjectInitContext.Language.init -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.Operation.get -> Azure.Functions.Cli.Projects.ProjectInitOperation
+Azure.Functions.Cli.Projects.ProjectInitContext.Operation.init -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.ProjectInitContext(Azure.Functions.Cli.Projects.ProjectInitOperation Operation, Azure.Functions.Cli.Projects.LanguageDescriptor! Language, Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory, string? ProjectName) -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.ProjectName.get -> string?
+Azure.Functions.Cli.Projects.ProjectInitContext.ProjectName.init -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.WorkingDirectory.get -> Azure.Functions.Cli.Common.WorkingDirectory!
+Azure.Functions.Cli.Projects.ProjectInitContext.WorkingDirectory.init -> void
+Azure.Functions.Cli.Projects.ProjectInitOperation
+Azure.Functions.Cli.Projects.ProjectInitOperation.Adopt = 1 -> Azure.Functions.Cli.Projects.ProjectInitOperation
+Azure.Functions.Cli.Projects.ProjectInitOperation.Create = 0 -> Azure.Functions.Cli.Projects.ProjectInitOperation
+Azure.Functions.Cli.Projects.StackDescriptor
+Azure.Functions.Cli.Projects.StackDescriptor.<Clone>$() -> Azure.Functions.Cli.Projects.StackDescriptor!
+Azure.Functions.Cli.Projects.StackDescriptor.Description.get -> string?
+Azure.Functions.Cli.Projects.StackDescriptor.DisplayName.get -> string!
+Azure.Functions.Cli.Projects.StackDescriptor.Equals(Azure.Functions.Cli.Projects.StackDescriptor? other) -> bool
+Azure.Functions.Cli.Projects.StackDescriptor.Identifier.get -> string!
+Azure.Functions.Cli.Projects.StackDescriptor.StackDescriptor(string! identifier, string! workerRuntime, string! displayName, string? description = null) -> void
+Azure.Functions.Cli.Projects.StackDescriptor.WorkerRuntime.get -> string!
+Azure.Functions.Cli.Projects.StartHostConfiguration
+Azure.Functions.Cli.Projects.StartHostConfiguration.<Clone>$() -> Azure.Functions.Cli.Projects.StartHostConfiguration!
+Azure.Functions.Cli.Projects.StartHostConfiguration.EnvironmentVariables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Azure.Functions.Cli.Projects.StartHostConfiguration.EnvironmentVariables.init -> void
+Azure.Functions.Cli.Projects.StartHostConfiguration.Equals(Azure.Functions.Cli.Projects.StartHostConfiguration? other) -> bool
+Azure.Functions.Cli.Projects.StartHostConfiguration.Items.get -> Azure.Functions.Cli.Projects.FunctionsProjectItems!
+Azure.Functions.Cli.Projects.StartHostConfiguration.Items.init -> void
+Azure.Functions.Cli.Projects.StartHostConfiguration.OutputInterceptor.get -> Azure.Functions.Cli.Projects.IHostOutputInterceptor?
+Azure.Functions.Cli.Projects.StartHostConfiguration.OutputInterceptor.init -> void
+Azure.Functions.Cli.Projects.StartHostConfiguration.StartHostConfiguration() -> void
+Azure.Functions.Cli.Projects.StartHostConfiguration.StartupNotice.get -> string?
+Azure.Functions.Cli.Projects.StartHostConfiguration.StartupNotice.init -> void
+Azure.Functions.Cli.Projects.StartOptionRegistry
+Azure.Functions.Cli.Projects.StartOptionRegistry.GetOrAdd<T>(System.CommandLine.Option<T>! option) -> System.CommandLine.Option<T>!
+Azure.Functions.Cli.Projects.StartOptionRegistry.SetActiveStack(string! stack) -> void
+Azure.Functions.Cli.Projects.StartOptionRegistry.StartOptionRegistry(System.CommandLine.Command! command) -> void
+Azure.Functions.Cli.Templates.ITemplateComponent
+Azure.Functions.Cli.Templates.ITemplateComponent.Id.get -> System.Guid
+Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>
+Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.AddReferencePostAction() -> void
+Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.Id.get -> System.Guid
+Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.ProcessAsync(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.ReferenceHandler
+Azure.Functions.Cli.Templates.PostActions.IPostActionFileMatcher
+Azure.Functions.Cli.Templates.PostActions.IPostActionFileMatcher.MatchTargetPaths(string! sourcePattern) -> System.Collections.Generic.IReadOnlyList<string!>!
+Azure.Functions.Cli.Templates.PostActions.IPostActionProcessor
+Azure.Functions.Cli.Templates.PostActions.IPostActionProcessor.CanProcess(Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext! context) -> bool
+Azure.Functions.Cli.Templates.PostActions.IPostActionProcessor.ProcessAsync(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Azure.Functions.Cli.Templates.PostActions.PostActionContext
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.ActionId.get -> System.Guid
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.Arguments.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.ContinueOnError.get -> bool
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.Description.get -> string?
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.FileChanges.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Templates.PostActions.PostActionFileChange!>!
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.FileMatcher.get -> Azure.Functions.Cli.Templates.PostActions.IPostActionFileMatcher?
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.ManualInstructions.get -> string?
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.OutputBasePath.get -> string!
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.PostActionContext(System.Guid actionId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! arguments, string? description, string? manualInstructions, bool continueOnError, string! outputBasePath, System.Collections.Generic.IReadOnlyList<string!>! primaryOutputs, System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Templates.PostActions.PostActionFileChange!>! fileChanges) -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.PostActionContext(System.Guid actionId, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! arguments, string? description, string? manualInstructions, bool continueOnError, string! outputBasePath, System.Collections.Generic.IReadOnlyList<string!>! primaryOutputs, System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Templates.PostActions.PostActionFileChange!>! fileChanges, Azure.Functions.Cli.Common.IFunctionsReporter? reporter = null, Azure.Functions.Cli.Templates.PostActions.IPostActionFileMatcher? fileMatcher = null) -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.PrimaryOutputs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Azure.Functions.Cli.Templates.PostActions.PostActionContext.Reporter.get -> Azure.Functions.Cli.Common.IFunctionsReporter!
+Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions
+Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!)
+Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!).GetConfiguredFiles(string! argumentName, System.Func<string!, bool>? matchCriteria = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!).GetConfiguredPaths(string! argumentName) -> System.Collections.Generic.IReadOnlyList<string!>!
+Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!).TryGetConfiguredFiles(string! argumentName, out System.Collections.Generic.IReadOnlyList<string!>! paths, System.Func<string!, bool>? matchCriteria = null) -> bool
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChange
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.<Clone>$() -> Azure.Functions.Cli.Templates.PostActions.PostActionFileChange!
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.Equals(Azure.Functions.Cli.Templates.PostActions.PostActionFileChange? other) -> bool
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.Kind.get -> Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.PostActionFileChange(string! targetRelativePath, Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind kind) -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.TargetRelativePath.get -> string!
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind.Change = 3 -> Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind.Create = 0 -> Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind.Delete = 1 -> Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind
+Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind.Overwrite = 2 -> Azure.Functions.Cli.Templates.PostActions.PostActionFileChangeKind
+Azure.Functions.Cli.Templates.PostActions.PostActionReference
+Azure.Functions.Cli.Templates.PostActions.PostActionReference.PostActionReference() -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionReference.PostActionReference(Azure.Functions.Cli.Templates.PostActions.PostActionReference! original) -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionReference.Reference.get -> string!
+Azure.Functions.Cli.Templates.PostActions.PostActionReference.Reference.init -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionReference.ReferenceType.get -> string!
+Azure.Functions.Cli.Templates.PostActions.PostActionReference.ReferenceType.init -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionReference.Version.get -> string?
+Azure.Functions.Cli.Templates.PostActions.PostActionReference.Version.init -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext
+Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext.IsCompatibleWith(Azure.Functions.Cli.Projects.IProjectStack! stack) -> bool
+Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext.Language.get -> string!
+Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext.PostActionSelectionContext(string! stack, string! language) -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext.Stack.get -> string!
+Azure.Functions.Cli.Templates.PostActions.RestorePostAction
+Azure.Functions.Cli.Templates.PostActions.RestorePostAction.Id.get -> System.Guid
+Azure.Functions.Cli.Templates.PostActions.RestorePostAction.ProcessAsync(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+Azure.Functions.Cli.Templates.PostActions.RestorePostAction.RestorePostAction() -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerId
+Azure.Functions.Cli.Workers.FunctionsWorkerId.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerId!
+Azure.Functions.Cli.Workers.FunctionsWorkerId.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerId? other) -> bool
+Azure.Functions.Cli.Workers.FunctionsWorkerId.FunctionsWorkerId(string! value) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerId.Value.get -> string!
+Azure.Functions.Cli.Workers.FunctionsWorkerReference
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext? other) -> bool
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext.FunctionsWorkerResolutionContext(Azure.Functions.Cli.Workers.IFunctionsWorkerResolver! resolver) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext.Resolver.get -> Azure.Functions.Cli.Workers.IFunctionsWorkerResolver!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.FunctionsWorkerResolutionFailure(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure! original) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.Deconstruct(out Azure.Functions.Cli.Workers.FunctionsWorkerId! WorkerId, out string! PackageId, out string! PackageVersion, out string! WorkerConfigPath, out string! Message) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation? other) -> bool
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.InvalidInstallation(Azure.Functions.Cli.Workers.FunctionsWorkerId! WorkerId, string! PackageId, string! PackageVersion, string! WorkerConfigPath, string! Message) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.PackageId.get -> string!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.PackageId.init -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.PackageVersion.get -> string!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.PackageVersion.init -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.WorkerConfigPath.get -> string!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.WorkerConfigPath.init -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.WorkerId.get -> Azure.Functions.Cli.Workers.FunctionsWorkerId!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.WorkerId.init -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.Message.get -> string!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.Deconstruct(out Azure.Functions.Cli.Workers.FunctionsWorkerId! WorkerId, out string? VersionConstraint, out string! Message) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion? other) -> bool
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.MissingCompatibleVersion(Azure.Functions.Cli.Workers.FunctionsWorkerId! WorkerId, string? VersionConstraint, string! Message) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.VersionConstraint.get -> string?
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.VersionConstraint.init -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.WorkerId.get -> Azure.Functions.Cli.Workers.FunctionsWorkerId!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.WorkerId.init -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.Deconstruct(out Azure.Functions.Cli.Workers.FunctionsWorkerId! WorkerId, out string! Message) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled? other) -> bool
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.NotInstalled(Azure.Functions.Cli.Workers.FunctionsWorkerId! WorkerId, string! Message) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.WorkerId.get -> Azure.Functions.Cli.Workers.FunctionsWorkerId!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.WorkerId.init -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailures
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.FunctionsWorkerResolutionResult(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult! original) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.Deconstruct(out Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure! Failure) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved? other) -> bool
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.Failure.get -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.Failure.init -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.NotResolved(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure! Failure) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.Deconstruct(out Azure.Functions.Cli.Workers.IFunctionsWorker! Worker) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved? other) -> bool
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.Resolved(Azure.Functions.Cli.Workers.IFunctionsWorker! Worker) -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.Worker.get -> Azure.Functions.Cli.Workers.IFunctionsWorker!
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.Worker.init -> void
+Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResults
+Azure.Functions.Cli.Workers.IFunctionsWorker
+Azure.Functions.Cli.Workers.IFunctionsWorker.Id.get -> Azure.Functions.Cli.Workers.FunctionsWorkerId!
+Azure.Functions.Cli.Workers.IFunctionsWorker.Version.get -> string!
+Azure.Functions.Cli.Workers.IFunctionsWorker.WorkerConfigPath.get -> string!
+Azure.Functions.Cli.Workers.IFunctionsWorker.WorkerRuntime.get -> string!
+Azure.Functions.Cli.Workers.IFunctionsWorkerResolver
+Azure.Functions.Cli.Workers.IFunctionsWorkerResolver.ResolveWorkerAsync(Azure.Functions.Cli.Workers.FunctionsWorkerId! workerId, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult!>!
+Azure.Functions.Cli.Workloads.CliWorkloadAttribute<T>
+Azure.Functions.Cli.Workloads.CliWorkloadAttribute<T>.CliWorkloadAttribute() -> void
+Azure.Functions.Cli.Workloads.FunctionsCliBuilder
+Azure.Functions.Cli.Workloads.FunctionsCliBuilder.FunctionsCliBuilder() -> void
+Azure.Functions.Cli.Workloads.Workload
+Azure.Functions.Cli.Workloads.Workload.Workload() -> void
+const Azure.Functions.Cli.Abstractions.Common.Constants.FuncHomeDirectoryName = ".azure-functions" -> string!
+const Azure.Functions.Cli.Abstractions.Common.Constants.FuncHomeEnvironmentVariable = "FUNC_CLI_HOME" -> string!
+const Azure.Functions.Cli.Bundles.IInstalledBundleWorkloads.BundleWorkloadPackageId = "Azure.Functions.Cli.Workloads.ExtensionBundles" -> string!
+const Azure.Functions.Cli.Projects.ExtensionBundle.DefaultVersionRange = "[4.*, 5.0.0)" -> string!
+const Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable = "FUNCTIONS_WORKER_RUNTIME" -> string!
+const Azure.Functions.Cli.Projects.StartHostConfiguration.DeferredWorkerEnvironmentPrefix = "FUNCTIONS_CORETOOLS_DEFER_ENV__" -> string!
+override Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.GetHashCode() -> int
+override Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.ToString() -> string!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.<Clone>$() -> Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.GetHashCode() -> int
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.ToString() -> string!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.GetHashCode() -> int
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.<Clone>$() -> Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.GetHashCode() -> int
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.ToString() -> string!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.<Clone>$() -> Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.GetHashCode() -> int
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.ToString() -> string!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.<Clone>$() -> Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.GetHashCode() -> int
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.ToString() -> string!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.ToString() -> string!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.<Clone>$() -> Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing!
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.GetHashCode() -> int
+override Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.ToString() -> string!
+override Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.GetHashCode() -> int
+override Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.ToString() -> string!
+override Azure.Functions.Cli.Bundles.InstalledBundleWorkload.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Bundles.InstalledBundleWorkload.GetHashCode() -> int
+override Azure.Functions.Cli.Bundles.InstalledBundleWorkload.ToString() -> string!
+override Azure.Functions.Cli.Commands.FuncCommandArgument<T>.ValueType.get -> System.Type!
+override Azure.Functions.Cli.Commands.FuncCommandOption<T>.ValueType.get -> System.Type!
+override Azure.Functions.Cli.Common.WorkingDirectory.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Common.WorkingDirectory.GetHashCode() -> int
+override Azure.Functions.Cli.Common.WorkingDirectory.ToString() -> string!
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.ToString() -> string!
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled.<Clone>$() -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled!
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled.ToString() -> string!
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.<Clone>$() -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed!
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.ToString() -> string!
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.<Clone>$() -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed!
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.ToString() -> string!
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.ToString() -> string!
+override Azure.Functions.Cli.Projects.LanguageDescriptor.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.LanguageDescriptor.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.LanguageDescriptor.ToString() -> string!
+override Azure.Functions.Cli.Projects.ProjectCreationContext.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.ProjectCreationContext.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.ProjectCreationContext.ToString() -> string!
+override Azure.Functions.Cli.Projects.ProjectCreationFailure.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.ProjectCreationFailure.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.ProjectCreationFailure.ToString() -> string!
+override Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved!
+override Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.ToString() -> string!
+override Azure.Functions.Cli.Projects.ProjectCreationResult.Created.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationResult.Created!
+override Azure.Functions.Cli.Projects.ProjectCreationResult.Created.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.ProjectCreationResult.Created.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.ProjectCreationResult.Created.ToString() -> string!
+override Azure.Functions.Cli.Projects.ProjectCreationResult.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationResult.Failed!
+override Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.ToString() -> string!
+override Azure.Functions.Cli.Projects.ProjectCreationResult.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated!
+override Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.ToString() -> string!
+override Azure.Functions.Cli.Projects.ProjectCreationResult.ToString() -> string!
+override Azure.Functions.Cli.Projects.ProjectInitContext.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.ProjectInitContext.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.ProjectInitContext.ToString() -> string!
+override Azure.Functions.Cli.Projects.StackDescriptor.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.StackDescriptor.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.StackDescriptor.ToString() -> string!
+override Azure.Functions.Cli.Projects.StartHostConfiguration.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Projects.StartHostConfiguration.GetHashCode() -> int
+override Azure.Functions.Cli.Projects.StartHostConfiguration.ToString() -> string!
+override Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.GetHashCode() -> int
+override Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.ToString() -> string!
+override Azure.Functions.Cli.Templates.PostActions.PostActionReference.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Templates.PostActions.PostActionReference.GetHashCode() -> int
+override Azure.Functions.Cli.Templates.PostActions.PostActionReference.ToString() -> string!
+override Azure.Functions.Cli.Workers.FunctionsWorkerId.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Workers.FunctionsWorkerId.GetHashCode() -> int
+override Azure.Functions.Cli.Workers.FunctionsWorkerId.ToString() -> string!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext.GetHashCode() -> int
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext.ToString() -> string!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.GetHashCode() -> int
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.GetHashCode() -> int
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.ToString() -> string!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.GetHashCode() -> int
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.ToString() -> string!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.GetHashCode() -> int
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.ToString() -> string!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.ToString() -> string!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.GetHashCode() -> int
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.GetHashCode() -> int
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.ToString() -> string!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.Equals(object? obj) -> bool
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.GetHashCode() -> int
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.ToString() -> string!
+override Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.ToString() -> string!
+override sealed Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution? other) -> bool
+override sealed Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution? other) -> bool
+override sealed Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution? other) -> bool
+override sealed Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution? other) -> bool
+override sealed Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution? other) -> bool
+override sealed Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled.Equals(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome? other) -> bool
+override sealed Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.Equals(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome? other) -> bool
+override sealed Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.Equals(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome? other) -> bool
+override sealed Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.Equals(Azure.Functions.Cli.Projects.ProjectCreationFailure? other) -> bool
+override sealed Azure.Functions.Cli.Projects.ProjectCreationResult.Created.Equals(Azure.Functions.Cli.Projects.ProjectCreationResult? other) -> bool
+override sealed Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.Equals(Azure.Functions.Cli.Projects.ProjectCreationResult? other) -> bool
+override sealed Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.Equals(Azure.Functions.Cli.Projects.ProjectCreationResult? other) -> bool
+override sealed Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure? other) -> bool
+override sealed Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure? other) -> bool
+override sealed Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure? other) -> bool
+override sealed Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult? other) -> bool
+override sealed Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult? other) -> bool
+static Azure.Functions.Cli.Abstractions.Common.FuncHomeResolver.Resolve() -> string!
+static Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.operator !=(Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext? left, Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext.operator ==(Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext? left, Azure.Functions.Cli.Bundles.ExtensionBundleProjectContext? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.operator !=(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection.operator ==(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EmptyIntersection? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.operator !=(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall.operator ==(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NoCompatibleInstall? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.operator !=(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved.operator ==(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.NotResolved? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.operator !=(Azure.Functions.Cli.Bundles.ExtensionBundleResolution? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.operator ==(Azure.Functions.Cli.Bundles.ExtensionBundleResolution? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.operator !=(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved.operator ==(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Resolved? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.operator !=(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing.operator ==(Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing? left, Azure.Functions.Cli.Bundles.ExtensionBundleResolution.WorkloadMissing? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.operator !=(Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? left, Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? right) -> bool
+static Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.operator ==(Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? left, Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning? right) -> bool
+static Azure.Functions.Cli.Bundles.InstalledBundleWorkload.operator !=(Azure.Functions.Cli.Bundles.InstalledBundleWorkload? left, Azure.Functions.Cli.Bundles.InstalledBundleWorkload? right) -> bool
+static Azure.Functions.Cli.Bundles.InstalledBundleWorkload.operator ==(Azure.Functions.Cli.Bundles.InstalledBundleWorkload? left, Azure.Functions.Cli.Bundles.InstalledBundleWorkload? right) -> bool
+static Azure.Functions.Cli.Common.NullFunctionsReporter.Instance.get -> Azure.Functions.Cli.Common.NullFunctionsReporter!
+static Azure.Functions.Cli.Common.WorkingDirectory.FromCwd() -> Azure.Functions.Cli.Common.WorkingDirectory!
+static Azure.Functions.Cli.Common.WorkingDirectory.FromExplicit(string! path) -> Azure.Functions.Cli.Common.WorkingDirectory!
+static Azure.Functions.Cli.Common.WorkingDirectory.operator !=(Azure.Functions.Cli.Common.WorkingDirectory? left, Azure.Functions.Cli.Common.WorkingDirectory? right) -> bool
+static Azure.Functions.Cli.Common.WorkingDirectory.operator ==(Azure.Functions.Cli.Common.WorkingDirectory? left, Azure.Functions.Cli.Common.WorkingDirectory? right) -> bool
+static Azure.Functions.Cli.Projects.ExtensionBundle.IdFor(Azure.Functions.Cli.Projects.BundleChannel channel) -> string!
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.operator !=(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.operator ==(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled.operator !=(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled.operator ==(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Canceled? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.operator !=(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed.operator ==(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Completed? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.operator !=(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed.operator ==(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Failed? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.operator !=(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.operator ==(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome? right) -> bool
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcomes.Canceled() -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome!
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcomes.Completed(int exitCode) -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome!
+static Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcomes.Failed(System.Exception! exception) -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome!
+static Azure.Functions.Cli.Projects.LanguageDescriptor.operator !=(Azure.Functions.Cli.Projects.LanguageDescriptor? left, Azure.Functions.Cli.Projects.LanguageDescriptor? right) -> bool
+static Azure.Functions.Cli.Projects.LanguageDescriptor.operator ==(Azure.Functions.Cli.Projects.LanguageDescriptor? left, Azure.Functions.Cli.Projects.LanguageDescriptor? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationContext.operator !=(Azure.Functions.Cli.Projects.ProjectCreationContext? left, Azure.Functions.Cli.Projects.ProjectCreationContext? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationContext.operator ==(Azure.Functions.Cli.Projects.ProjectCreationContext? left, Azure.Functions.Cli.Projects.ProjectCreationContext? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationFailure.operator !=(Azure.Functions.Cli.Projects.ProjectCreationFailure? left, Azure.Functions.Cli.Projects.ProjectCreationFailure? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationFailure.operator ==(Azure.Functions.Cli.Projects.ProjectCreationFailure? left, Azure.Functions.Cli.Projects.ProjectCreationFailure? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.operator !=(Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved? left, Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved.operator ==(Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved? left, Azure.Functions.Cli.Projects.ProjectCreationFailure.WorkerNotResolved? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationFailures.WorkerNotResolved(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure! workerFailure, string? message = null) -> Azure.Functions.Cli.Projects.ProjectCreationFailure!
+static Azure.Functions.Cli.Projects.ProjectCreationResult.Created.operator !=(Azure.Functions.Cli.Projects.ProjectCreationResult.Created? left, Azure.Functions.Cli.Projects.ProjectCreationResult.Created? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationResult.Created.operator ==(Azure.Functions.Cli.Projects.ProjectCreationResult.Created? left, Azure.Functions.Cli.Projects.ProjectCreationResult.Created? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.operator !=(Azure.Functions.Cli.Projects.ProjectCreationResult.Failed? left, Azure.Functions.Cli.Projects.ProjectCreationResult.Failed? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationResult.Failed.operator ==(Azure.Functions.Cli.Projects.ProjectCreationResult.Failed? left, Azure.Functions.Cli.Projects.ProjectCreationResult.Failed? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.operator !=(Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated? left, Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated.operator ==(Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated? left, Azure.Functions.Cli.Projects.ProjectCreationResult.NotCreated? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationResult.operator !=(Azure.Functions.Cli.Projects.ProjectCreationResult? left, Azure.Functions.Cli.Projects.ProjectCreationResult? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationResult.operator ==(Azure.Functions.Cli.Projects.ProjectCreationResult? left, Azure.Functions.Cli.Projects.ProjectCreationResult? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectCreationResults.Created(Azure.Functions.Cli.Projects.FunctionsProject! project, string! reason) -> Azure.Functions.Cli.Projects.ProjectCreationResult!
+static Azure.Functions.Cli.Projects.ProjectCreationResults.Failed(Azure.Functions.Cli.Projects.ProjectCreationFailure! failure) -> Azure.Functions.Cli.Projects.ProjectCreationResult!
+static Azure.Functions.Cli.Projects.ProjectCreationResults.NotCreated(string! reason) -> Azure.Functions.Cli.Projects.ProjectCreationResult!
+static Azure.Functions.Cli.Projects.ProjectInitContext.operator !=(Azure.Functions.Cli.Projects.ProjectInitContext? left, Azure.Functions.Cli.Projects.ProjectInitContext? right) -> bool
+static Azure.Functions.Cli.Projects.ProjectInitContext.operator ==(Azure.Functions.Cli.Projects.ProjectInitContext? left, Azure.Functions.Cli.Projects.ProjectInitContext? right) -> bool
+static Azure.Functions.Cli.Projects.StackDescriptor.operator !=(Azure.Functions.Cli.Projects.StackDescriptor? left, Azure.Functions.Cli.Projects.StackDescriptor? right) -> bool
+static Azure.Functions.Cli.Projects.StackDescriptor.operator ==(Azure.Functions.Cli.Projects.StackDescriptor? left, Azure.Functions.Cli.Projects.StackDescriptor? right) -> bool
+static Azure.Functions.Cli.Projects.StartHostConfiguration.Empty.get -> Azure.Functions.Cli.Projects.StartHostConfiguration!
+static Azure.Functions.Cli.Projects.StartHostConfiguration.operator !=(Azure.Functions.Cli.Projects.StartHostConfiguration? left, Azure.Functions.Cli.Projects.StartHostConfiguration? right) -> bool
+static Azure.Functions.Cli.Projects.StartHostConfiguration.operator ==(Azure.Functions.Cli.Projects.StartHostConfiguration? left, Azure.Functions.Cli.Projects.StartHostConfiguration? right) -> bool
+static Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.GetConfiguredFiles(this Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! argumentName, System.Func<string!, bool>? matchCriteria = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.GetConfiguredPaths(this Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! argumentName) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.TryGetConfiguredFiles(this Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! argumentName, out System.Collections.Generic.IReadOnlyList<string!>! paths, System.Func<string!, bool>? matchCriteria = null) -> bool
+static Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.operator !=(Azure.Functions.Cli.Templates.PostActions.PostActionFileChange? left, Azure.Functions.Cli.Templates.PostActions.PostActionFileChange? right) -> bool
+static Azure.Functions.Cli.Templates.PostActions.PostActionFileChange.operator ==(Azure.Functions.Cli.Templates.PostActions.PostActionFileChange? left, Azure.Functions.Cli.Templates.PostActions.PostActionFileChange? right) -> bool
+static Azure.Functions.Cli.Templates.PostActions.PostActionReference.operator !=(Azure.Functions.Cli.Templates.PostActions.PostActionReference? left, Azure.Functions.Cli.Templates.PostActions.PostActionReference? right) -> bool
+static Azure.Functions.Cli.Templates.PostActions.PostActionReference.operator ==(Azure.Functions.Cli.Templates.PostActions.PostActionReference? left, Azure.Functions.Cli.Templates.PostActions.PostActionReference? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerId.operator !=(Azure.Functions.Cli.Workers.FunctionsWorkerId? left, Azure.Functions.Cli.Workers.FunctionsWorkerId? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerId.operator ==(Azure.Functions.Cli.Workers.FunctionsWorkerId? left, Azure.Functions.Cli.Workers.FunctionsWorkerId? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerReference.FromWorkerInfo(Azure.Functions.Cli.Workers.FunctionsWorkerId! workerId, string! workerRuntime, string! workerConfigPath) -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
+static Azure.Functions.Cli.Workers.FunctionsWorkerReference.FromWorkerInfo(Azure.Functions.Cli.Workers.FunctionsWorkerId! workerId, string! workerRuntime, string! workerConfigPath, string! version) -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
+static Azure.Functions.Cli.Workers.FunctionsWorkerReference.FromWorkerInfo(string! workerId, string! workerRuntime, string! workerConfigPath) -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
+static Azure.Functions.Cli.Workers.FunctionsWorkerReference.FromWorkerInfo(string! workerId, string! workerRuntime, string! workerConfigPath, string! version) -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
+static Azure.Functions.Cli.Workers.FunctionsWorkerReference.FromWorkload(Azure.Functions.Cli.Workers.FunctionsWorkerId! workerId) -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
+static Azure.Functions.Cli.Workers.FunctionsWorkerReference.FromWorkload(Azure.Functions.Cli.Workers.FunctionsWorkerId! workerId, string! workerRuntime) -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
+static Azure.Functions.Cli.Workers.FunctionsWorkerReference.FromWorkload(string! workerId) -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
+static Azure.Functions.Cli.Workers.FunctionsWorkerReference.FromWorkload(string! workerId, string! workerRuntime) -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext.operator !=(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext.operator ==(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.operator !=(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation.operator ==(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.InvalidInstallation? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.operator !=(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion.operator ==(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.MissingCompatibleVersion? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.operator !=(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled.operator ==(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.NotInstalled? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.operator !=(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.operator ==(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailures.InvalidInstallation(Azure.Functions.Cli.Workers.FunctionsWorkerId! workerId, string! packageId, string! packageVersion, string! workerConfigPath, string! message) -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure!
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailures.MissingCompatibleVersion(Azure.Functions.Cli.Workers.FunctionsWorkerId! workerId, string? versionConstraint, string! message) -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure!
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailures.NotInstalled(Azure.Functions.Cli.Workers.FunctionsWorkerId! workerId, string! message) -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure!
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.operator !=(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved.operator ==(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.NotResolved? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.operator !=(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.operator ==(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.operator !=(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved.operator ==(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved? left, Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Resolved? right) -> bool
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResults.NotResolved(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure! failure) -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult!
+static Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResults.Resolved(Azure.Functions.Cli.Workers.IFunctionsWorker! worker) -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult!
+virtual Azure.Functions.Cli.Bundles.ExtensionBundleResolution.EqualityContract.get -> System.Type!
+virtual Azure.Functions.Cli.Bundles.ExtensionBundleResolution.Equals(Azure.Functions.Cli.Bundles.ExtensionBundleResolution? other) -> bool
+virtual Azure.Functions.Cli.Bundles.ExtensionBundleResolution.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Azure.Functions.Cli.Commands.FuncCommand.Arguments.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Commands.FuncCommandArgument!>!
+virtual Azure.Functions.Cli.Commands.FuncCommand.Options.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Commands.FuncCommandOption!>!
+virtual Azure.Functions.Cli.Commands.FuncCommand.Subcommands.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Commands.FuncCommand!>!
+virtual Azure.Functions.Cli.Projects.FunctionsProject.CompleteHostRunAsync(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+virtual Azure.Functions.Cli.Projects.FunctionsProject.Language.get -> Azure.Functions.Cli.Projects.LanguageDescriptor?
+virtual Azure.Functions.Cli.Projects.FunctionsProject.PrepareForHostRunAsync(Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+virtual Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.EqualityContract.get -> System.Type!
+virtual Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.Equals(Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome? other) -> bool
+virtual Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Azure.Functions.Cli.Projects.ProjectCreationFailure.EqualityContract.get -> System.Type!
+virtual Azure.Functions.Cli.Projects.ProjectCreationFailure.Equals(Azure.Functions.Cli.Projects.ProjectCreationFailure? other) -> bool
+virtual Azure.Functions.Cli.Projects.ProjectCreationFailure.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Azure.Functions.Cli.Projects.ProjectCreationResult.EqualityContract.get -> System.Type!
+virtual Azure.Functions.Cli.Projects.ProjectCreationResult.Equals(Azure.Functions.Cli.Projects.ProjectCreationResult? other) -> bool
+virtual Azure.Functions.Cli.Projects.ProjectCreationResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.ReferenceHandler.Invoke(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! targetPath, TReference! reference, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+virtual Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.TryFindTargets(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, out System.Collections.Generic.IReadOnlyList<string!>! targets) -> bool
+virtual Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.TryGetReference(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! referenceType, string! referenceValue, out TReference? reference) -> bool
+virtual Azure.Functions.Cli.Templates.PostActions.PostActionReference.<Clone>$() -> Azure.Functions.Cli.Templates.PostActions.PostActionReference!
+virtual Azure.Functions.Cli.Templates.PostActions.PostActionReference.EqualityContract.get -> System.Type!
+virtual Azure.Functions.Cli.Templates.PostActions.PostActionReference.Equals(Azure.Functions.Cli.Templates.PostActions.PostActionReference? other) -> bool
+virtual Azure.Functions.Cli.Templates.PostActions.PostActionReference.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Azure.Functions.Cli.Templates.PostActions.RestorePostAction.TryFindTargets(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, out System.Collections.Generic.IReadOnlyList<string!>! targets) -> bool
+virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.EqualityContract.get -> System.Type!
+virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure? other) -> bool
+virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.EqualityContract.get -> System.Type!
+virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult? other) -> bool
+virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
+Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.RegisterReferenceHandlers(params (string! ReferenceType, Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference!>.ReferenceHandler! Handler)[]! handlers) -> void
+Azure.Functions.Cli.Projects.ProjectAttributeResolutionException
+Azure.Functions.Cli.Projects.ProjectAttributeResolutionException.ProjectAttributeResolutionException(string! message) -> void
+Azure.Functions.Cli.Projects.ProjectAttributeResolutionException.ProjectAttributeResolutionException(string! message, System.Exception? innerException) -> void

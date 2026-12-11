@@ -17,8 +17,8 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
 {
     public Option<string[]?> FeaturesOption { get; } = new("--features")
     {
-        Description = "Components to install, repeatable or comma-separated: node, python, go, dotnet, java, or powershell for full stack setup; "
-            + "runtime for host and extension bundle; host for host only.",
+        Description = "Components to install, repeatable or comma-separated: a stack ID with a setup recipe, "
+            + "a worker name, 'runtime' for host and extension bundle, or 'host' for host only.",
         Arity = ArgumentArity.OneOrMore,
     };
 
@@ -40,7 +40,7 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
 
     public Option<string?> SourceOption { get; } = new("--source")
     {
-        Description = "NuGet package source to use for workload resolution and installation.",
+        Description = "Package source URL to use for workload resolution and installation.",
     };
 
     public Option<bool?> PrereleaseOption { get; } = new("--prerelease")
@@ -104,17 +104,8 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
         }
 
         OptionResult? check = parseResult.GetResult(setup.CheckOption);
-        OptionResult? format = parseResult.GetResult(setup.FormatOption);
         return (check is not null && CanReadValue(check) && check.GetValueOrDefault<bool>())
-            || (format is not null && CanReadValue(format)
-                && string.Equals(format.GetValueOrDefault<string?>()?.Trim(), "json", StringComparison.OrdinalIgnoreCase));
-
-        // Version and completion actions can clear parse errors without fixing
-        // arity. Reading such a value would add errors and preempt their action.
-        static bool CanReadValue(OptionResult result)
-            => !result.Errors.Any()
-                && result.Tokens.Count >= result.Option.Arity.MinimumNumberOfValues
-                && result.Tokens.Count <= result.Option.Arity.MaximumNumberOfValues;
+            || UsesJsonFormat(parseResult, setup.FormatOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)

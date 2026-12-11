@@ -28,31 +28,28 @@ internal sealed class GoFunctionsProject : FunctionsProject
     private readonly WorkingDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public GoFunctionsProject(WorkingDirectory workingDirectory)
+    public GoFunctionsProject(WorkingDirectory workingDirectory, GoProjectStack stack)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
-        // The Go worker's worker.config.json declares language "native"; the host indexes WorkerConfig
-        // by that language. The workload id stays "go" (matches the package and install command).
-        _workerReference = FunctionsWorkerReference.FromWorkload("go", workerRuntime: "native");
+        Stack = stack ?? throw new ArgumentNullException(nameof(stack));
+        _workerReference = FunctionsWorkerReference.FromWorkload("go", stack.Descriptor.WorkerRuntime);
     }
 
     // Internal seam so tests can stub out the `go build` invocation
     // without spawning real processes. stdout and stderr lines are streamed to
     // the callbacks as the process produces them, and the task yields the exit code.
-    internal Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> RunGoBuild { get; set; } = DefaultRunGoBuildAsync;
+    internal Func<string, string, bool, Action<string>, Action<string>, CancellationToken, Task<int>> RunGoBuild { get; set; } = DefaultRunGoBuildAsync;
 
-    internal Func<CancellationToken, Task<(int Major, int Minor)?>> ReadGoVersion { get; set; } = DefaultReadGoVersionAsync;
+    internal Func<bool, CancellationToken, Task<(int Major, int Minor)?>> ReadGoVersion { get; set; } = DefaultReadGoVersionAsync;
 
     // Run `go mod tidy` before building so missing/stale module entries are resolved
     // (especially for apps scaffolded from the version-less go.mod template). Internal
     // seam for tests.
-    internal Func<string, Action<string>, Action<string>, CancellationToken, Task<int>> RunGoModTidy { get; set; } = DefaultRunGoModTidyAsync;
+    internal Func<string, bool, Action<string>, Action<string>, CancellationToken, Task<int>> RunGoModTidy { get; set; } = DefaultRunGoModTidyAsync;
 
     public override WorkingDirectory WorkingDirectory => _workingDirectory;
 
-    public override string StackName => "go";
-
-    public override string StackDisplayName => "Go";
+    public override IProjectStack Stack { get; }
 
     public override bool SupportsExtensionBundles => true;
 
@@ -79,7 +76,7 @@ internal sealed class GoFunctionsProject : FunctionsProject
         }
 
         context.Reporter.ReportStatus("Checking Go toolchain");
-        (int Major, int Minor)? version = await ReadGoVersion(cancellationToken).ConfigureAwait(false);
+        (int Major, int Minor)? version = await ReadGoVersion(context.Offline, cancellationToken).ConfigureAwait(false);
         if (version is null)
         {
             throw new GracefulException(
@@ -101,13 +98,15 @@ internal sealed class GoFunctionsProject : FunctionsProject
         context.Reporter.ReportStatus("Running go mod tidy");
         int tidyExit = await RunGoModTidy(
             root,
-            line => context.Reporter.WriteLog(line, FunctionsProjectReportSeverity.Info),
-            line => context.Reporter.WriteLog(line, FunctionsProjectReportSeverity.Error),
+            context.Offline,
+            line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Info),
+            line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error),
             cancellationToken).ConfigureAwait(false);
         if (tidyExit != 0)
         {
             throw new GracefulException(
-                $"'go mod tidy' failed (exit {tidyExit}).",
+                $"'go mod tidy' failed (exit {tidyExit})."
+                + (context.Offline ? " Ensure Go modules are available locally, or remove --offline." : string.Empty),
                 isUserError: true);
         }
 
@@ -115,14 +114,16 @@ internal sealed class GoFunctionsProject : FunctionsProject
         int exitCode = await RunGoBuild(
             root,
             outputPath,
-            line => context.Reporter.WriteLog(line, FunctionsProjectReportSeverity.Info),
-            line => context.Reporter.WriteLog(line, FunctionsProjectReportSeverity.Error),
+            context.Offline,
+            line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Info),
+            line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Error),
             cancellationToken).ConfigureAwait(false);
 
         if (exitCode != 0)
         {
             throw new GracefulException(
-                $"'go build' failed (exit {exitCode}).",
+                $"'go build' failed (exit {exitCode})."
+                + (context.Offline ? " Ensure Go modules are available locally, or remove --offline." : string.Empty),
                 isUserError: true);
         }
 
@@ -132,7 +133,7 @@ internal sealed class GoFunctionsProject : FunctionsProject
         // correct <project>/bin/app launch path.
     }
 
-    private static async Task<(int Major, int Minor)?> DefaultReadGoVersionAsync(CancellationToken cancellationToken)
+    private static async Task<(int Major, int Minor)?> DefaultReadGoVersionAsync(bool offline, CancellationToken cancellationToken)
     {
         try
         {
@@ -143,6 +144,7 @@ internal sealed class GoFunctionsProject : FunctionsProject
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
+            ApplyOfflineEnvironment(psi, offline);
             psi.ArgumentList.Add("version");
 
             using var process = Process.Start(psi);
@@ -179,6 +181,7 @@ internal sealed class GoFunctionsProject : FunctionsProject
     private static async Task<int> DefaultRunGoBuildAsync(
         string workingDirectory,
         string outputPath,
+        bool offline,
         Action<string> onOutputLine,
         Action<string> onErrorLine,
         CancellationToken cancellationToken)
@@ -189,21 +192,35 @@ internal sealed class GoFunctionsProject : FunctionsProject
             Directory.CreateDirectory(outputDir);
         }
 
-        return await RunGoAsync(workingDirectory, ["build", "-o", outputPath, "."], onOutputLine, onErrorLine, cancellationToken).ConfigureAwait(false);
+        return await RunGoAsync(workingDirectory, ["build", "-o", outputPath, "."], offline, onOutputLine, onErrorLine, cancellationToken).ConfigureAwait(false);
     }
 
     private static Task<int> DefaultRunGoModTidyAsync(
         string workingDirectory,
+        bool offline,
         Action<string> onOutputLine,
         Action<string> onErrorLine,
         CancellationToken cancellationToken)
-        => RunGoAsync(workingDirectory, ["mod", "tidy"], onOutputLine, onErrorLine, cancellationToken);
+        => RunGoAsync(workingDirectory, ["mod", "tidy"], offline, onOutputLine, onErrorLine, cancellationToken);
+
+    internal static void ApplyOfflineEnvironment(ProcessStartInfo startInfo, bool offline)
+    {
+        if (offline)
+        {
+            startInfo.Environment["GOTOOLCHAIN"] = "local";
+            startInfo.Environment["GOPROXY"] = "off";
+            startInfo.Environment["GONOPROXY"] = "none";
+            startInfo.Environment["GOSUMDB"] = "off";
+            startInfo.Environment["GOVCS"] = "*:off";
+        }
+    }
 
     // Streams each line of stdout and stderr to the callbacks as `go` produces them, waits for exit, and
     // returns the exit code. Mirrors the live-streaming process core used by the .NET stack.
     private static async Task<int> RunGoAsync(
         string workingDirectory,
         string[] arguments,
+        bool offline,
         Action<string> onOutputLine,
         Action<string> onErrorLine,
         CancellationToken cancellationToken)
@@ -216,6 +233,7 @@ internal sealed class GoFunctionsProject : FunctionsProject
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        ApplyOfflineEnvironment(psi, offline);
         foreach (string arg in arguments)
         {
             psi.ArgumentList.Add(arg);

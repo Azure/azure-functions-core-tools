@@ -1,7 +1,9 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Globalization;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Spectre.Console;
@@ -10,6 +12,29 @@ namespace Azure.Functions.Cli.Tests.Console;
 
 public class SpectreInteractionServiceTests
 {
+    [Fact]
+    public void RedirectTextToStandardError_RoutesDispatcherTextWithoutChangingPromptCapability()
+    {
+        using BufferedConsole stdout = new(interactive: false, ansi: false, noColor: true);
+        using BufferedConsole stderr = new(interactive: true, ansi: true, noColor: true);
+        SpectreInteractionService service = new(new DefaultTheme(), stdout, stderr);
+        service.WriteRawLine("before");
+
+        service.RedirectTextToStandardError();
+        service.WriteBlankLine();
+        service.WriteLine("Processing post-creation actions...");
+        service.WriteLine(line => line.Plain("Manual instructions: ").Command("complete manually"));
+        service.WriteError("Post action failed.");
+        service.WriteRawLine("after");
+
+        stdout.Output.Should().Be("before" + Environment.NewLine);
+        stderr.Output.Should().Contain("Processing post-creation actions...")
+            .And.Contain("Manual instructions: complete manually")
+            .And.Contain("Post action failed.")
+            .And.EndWith("after" + Environment.NewLine);
+        service.IsInteractive.Should().BeFalse();
+    }
+
     [Fact]
     public void WriteRawLine_LongText_WritesVerbatimToInjectedStdout()
     {
@@ -28,6 +53,25 @@ public class SpectreInteractionServiceTests
         wrapped.WriteLine(text);
         wrapped.Output.Should().NotBe(stdout.Output);
         wrapped.Output.Replace(Environment.NewLine, string.Empty).Should().Be(text);
+    }
+
+    [Fact]
+    public void WriteTable_NarrowWidth_WrapsCellsVerticallyWithoutTruncating()
+    {
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        stdout.Profile.Width = 50;
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+        string[] aliases = ["func-proj", "csharp", "fsharp", "go", "java", "javascript", "powershell", "python", "typescript"];
+
+        service.WriteTable(["Template", "Short names", "Type"], [["Azure Functions project", string.Join(", ", aliases), "project"]]);
+
+        string[] lines = stdout.Output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        lines.Should().AllSatisfy(line => line.Length.Should().BeLessThanOrEqualTo(50));
+        lines.Length.Should().BeGreaterThan(5);
+        stdout.Output.Should().NotContain("…");
+        string text = string.Concat(lines);
+        aliases.Should().AllSatisfy(alias => text.Should().Contain(alias));
     }
 
     [Fact]
@@ -300,6 +344,7 @@ public class SpectreInteractionServiceTests
     {
         return typeof(IInteractionService).GetMethods()
             .Where(method => method.Name.StartsWith("PromptFor", StringComparison.Ordinal) || method.Name == nameof(IInteractionService.ConfirmAsync))
+            .Select(method => method.IsGenericMethodDefinition ? method.MakeGenericMethod(typeof(string)) : method)
             .SelectMany(method => new[] { false, true }.Select(interactive => new object[] { method, interactive }));
     }
 
@@ -316,6 +361,7 @@ public class SpectreInteractionServiceTests
             Type t when t == typeof(bool) => parameter.Name == "whenInputUnavailable",
             Type t when t == typeof(CancellationToken) => CancellationToken.None,
             Type t when t == typeof(IEnumerable<string>) => new[] { "first", "second" },
+            Type t when t == typeof(Func<string, string>) => (Func<string, string>)(value => value),
             Type t when t == typeof(IEnumerable<MultiSelectionChoice>) => new[] { new MultiSelectionChoice("first") },
             _ => throw new InvalidOperationException($"Uncovered prompt parameter: {parameter}"),
         })];
@@ -340,6 +386,7 @@ public class SpectreInteractionServiceTests
             Type t when t == typeof(bool) => parameter.Name == "whenInputUnavailable",
             Type t when t == typeof(CancellationToken) => cancellation.Token,
             Type t when t == typeof(IEnumerable<string>) => Array.Empty<string>(),
+            Type t when t == typeof(Func<string, string>) => (Func<string, string>)(value => value),
             Type t when t == typeof(IEnumerable<MultiSelectionChoice>) => Array.Empty<MultiSelectionChoice>(),
             _ => throw new InvalidOperationException($"Uncovered prompt parameter: {parameter}"),
         })];
@@ -441,5 +488,360 @@ public class SpectreInteractionServiceTests
         stderr.Reads.Should().Be(prompted ? reads : 0);
         if (prompted) stderr.Output.Should().Contain("Pick");
         else stderr.Output.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true, "\u2713")]
+    [InlineData(false, "[x]")]
+    public async Task Progress_KeepsTitleAndCollapsesDetailOnSuccess(bool unicode, string check)
+    {
+        var (service, stdout, stderr) = CreateService(interactive: true, unicode);
+
+        int result = await service.RunWithProgressAsync("Installing [workload]", (progress, _) =>
+        {
+            progress.SetDescription("Downloading [package]");
+            Assert.Contains("Installing [workload]", stderr.ToString());
+            Assert.Contains(unicode ? "\u2514 Downloading [package]" : "` Downloading [package]", stderr.ToString());
+            Assert.DoesNotContain("100%", stderr.ToString());
+            Assert.DoesNotContain("\u2501", stderr.ToString());
+            Assert.DoesNotContain("\u2500", stderr.ToString());
+            stderr.GetStringBuilder().Clear();
+            return Task.FromResult(42);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(42, result);
+        Assert.EndsWith($"{check} Installing [workload]{Environment.NewLine}", stderr.ToString());
+        Assert.Empty(stdout.ToString());
+    }
+
+    [Theory]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, false)]
+    public async Task Progress_CompletionStaysOnSpinnerRow(bool unicode, bool writeCompletion, bool hasDetail)
+    {
+        var writer = new CaptureWriter();
+        IAnsiConsole console = CreateConsole(writer, interactive: true, unicode);
+        var service = new SpectreInteractionService(new DefaultTheme(), console, console);
+        service.WriteLine("Before operation");
+        int spinnerRow = -1;
+
+        await service.RunWithProgressAsync("Installing workload", (progress, _) =>
+        {
+            if (hasDetail)
+            {
+                progress.SetDescription("Downloading");
+            }
+
+            spinnerRow = GetRenderedRow(writer.GetStringBuilder().ToString(), "Installing workload");
+            Assert.Equal(1, spinnerRow);
+            return Task.FromResult(0);
+        }, TestContext.Current.CancellationToken, writeCompletion: writeCompletion);
+
+        if (!writeCompletion)
+        {
+            service.WriteSuccess("Installed workload");
+        }
+
+        Assert.Equal(spinnerRow, GetRenderedRow(
+            writer.GetStringBuilder().ToString(), writeCompletion ? "Installing workload" : "Installed workload"));
+        Assert.DoesNotContain("\x1b[0A", writer.GetStringBuilder().ToString());
+    }
+
+    [Fact]
+    public async Task Progress_FailureStaysOnSpinnerRow()
+    {
+        var (service, _, stderr) = CreateService(interactive: true);
+        int spinnerRow = -1;
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.RunWithProgressAsync<int>("Installing workload", (progress, _) =>
+            {
+                progress.SetDescription("Extracting");
+                spinnerRow = GetRenderedRow(stderr.GetStringBuilder().ToString(), "Installing workload");
+                Assert.Equal(0, spinnerRow);
+                throw new InvalidOperationException("Invalid package");
+            }, TestContext.Current.CancellationToken, writeCompletion: false));
+
+        Assert.Equal(spinnerRow, GetRenderedRow(stderr.GetStringBuilder().ToString(), "Installing workload"));
+    }
+
+    [Fact]
+    public async Task Progress_RefreshesWhileWaitingForOperation()
+    {
+        var (service, _, stderr) = CreateService(interactive: true);
+
+        await service.RunWithProgressAsync("Downloading", async (_, _) =>
+        {
+            await Task.Delay(250);
+            return 0;
+        }, TestContext.Current.CancellationToken);
+
+        // Include a refresh beyond the initial frame, final frame, and completion row.
+        Assert.True(Regex.Matches(stderr.ToString(), "Downloading").Count >= 4);
+    }
+
+    [Theory]
+    [InlineData(true, "\u00d7", "\u2514")]
+    [InlineData(false, "[!]", "`")]
+    public async Task Progress_FailureRetainsLatestDetailAndPropagates(bool unicode, string failure, string gutter)
+    {
+        var (service, _, stderr) = CreateService(interactive: true, unicode);
+        var expected = new InvalidOperationException("Download failed");
+
+        InvalidOperationException actual = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.RunWithProgressAsync<int>("Installing workload", (progress, _) =>
+            {
+                progress.SetDescription("Resolving");
+                progress.SetDescription("Downloading [package]");
+                throw expected;
+            }, TestContext.Current.CancellationToken));
+
+        Assert.Same(expected, actual);
+        Assert.EndsWith(
+            $"{failure} Installing workload{Environment.NewLine}  {gutter} Downloading [package]{Environment.NewLine}",
+            stderr.ToString());
+        Assert.DoesNotContain("\u2713", stderr.ToString());
+        Assert.DoesNotContain("[x]", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task Progress_CancellationRetainsDetailWithoutSuccess()
+    {
+        var (service, _, stderr) = CreateService(interactive: true);
+        using var cts = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.RunWithProgressAsync<int>("Installing workload", (progress, ct) =>
+            {
+                Assert.Equal(cts.Token, ct);
+                progress.SetDescription("Downloading");
+                cts.Cancel();
+                ct.ThrowIfCancellationRequested();
+                return Task.FromResult(0);
+            }, cts.Token));
+
+        Assert.EndsWith(
+            $"\u00d7 Installing workload{Environment.NewLine}  \u2514 Downloading{Environment.NewLine}",
+            stderr.ToString());
+        Assert.DoesNotContain("\u2713", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task Progress_PreCancelledDoesNotStartActionOrDisplay()
+    {
+        var (service, stdout, stderr) = CreateService(interactive: true);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        bool invoked = false;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.RunWithProgressAsync("Installing", (_, _) =>
+            {
+                invoked = true;
+                return Task.FromResult(0);
+            }, cts.Token));
+
+        Assert.False(invoked);
+        Assert.Empty(stdout.ToString());
+        Assert.Empty(stderr.ToString());
+    }
+
+    [Fact]
+    public async Task Progress_DeterminateUpdatesRemainAvailableAndCanReturnToIndeterminate()
+    {
+        var (service, _, stderr) = CreateService(interactive: true);
+
+        await service.RunWithProgressAsync("Installing", (progress, _) =>
+        {
+            progress.SetTotal(100);
+            progress.Report(40);
+            progress.Increment(10);
+            progress.SetDescription("Downloading");
+            Assert.Contains("50%", stderr.ToString());
+
+            stderr.GetStringBuilder().Clear();
+            progress.SetTotal(null);
+            progress.Report(90);
+            progress.Increment(10);
+            progress.SetDescription("Extracting");
+            Assert.DoesNotContain("%", stderr.ToString());
+            return Task.FromResult(0);
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Progress_NonInteractiveLogsDistinctPhasesOnlyToStderr()
+    {
+        var (service, stdout, stderr) = CreateService(interactive: false);
+
+        await service.RunWithProgressAsync("Installing", (progress, _) =>
+        {
+            progress.SetDescription("Installing");
+            progress.SetDescription("Downloading");
+            progress.SetDescription("Downloading");
+            progress.SetTotal(100);
+            progress.Report(50);
+            progress.Increment(10);
+            progress.SetDescription("Extracting");
+            return Task.FromResult(0);
+        }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            $"Installing...{Environment.NewLine}Downloading...{Environment.NewLine}Extracting...{Environment.NewLine}",
+            stderr.ToString());
+        Assert.Empty(stdout.ToString());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task StatusWrappersUseTheSameCompletionTreatment(bool generic)
+    {
+        var (service, stdout, stderr) = CreateService(interactive: true);
+
+        if (generic)
+        {
+            int result = await service.ShowStatusAsync(
+                "Fetching catalog...", _ => Task.FromResult(42), TestContext.Current.CancellationToken);
+            Assert.Equal(42, result);
+        }
+        else
+        {
+            await service.StatusAsync(
+                "Fetching catalog...",
+                _ => Task.CompletedTask,
+                TestContext.Current.CancellationToken);
+        }
+
+        Assert.EndsWith($"\u2713 Fetching catalog...{Environment.NewLine}", stderr.ToString());
+        Assert.DoesNotContain("\u2514", stderr.ToString());
+        Assert.Empty(stdout.ToString());
+    }
+
+    [Fact]
+    public async Task Status_NonInteractivePreservesPlainLogging()
+    {
+        var (service, stdout, stderr) = CreateService(interactive: false);
+
+        await service.StatusAsync("Fetching catalog", _ => Task.CompletedTask, TestContext.Current.CancellationToken);
+
+        Assert.Equal($"Fetching catalog...{Environment.NewLine}", stderr.ToString());
+        Assert.Empty(stdout.ToString());
+    }
+
+    [Fact]
+    public async Task Progress_DisplayFinishesBeforeNextOperation()
+    {
+        var (service, _, stderr) = CreateService(interactive: true);
+
+        await service.StatusAsync("First", _ => Task.CompletedTask, TestContext.Current.CancellationToken);
+        await service.StatusAsync("Second", _ => Task.CompletedTask, TestContext.Current.CancellationToken);
+
+        Assert.Contains($"\u2713 First{Environment.NewLine}", stderr.ToString());
+        Assert.EndsWith($"\u2713 Second{Environment.NewLine}", stderr.ToString());
+        Assert.Equal(0, GetRenderedRow(stderr.GetStringBuilder().ToString(), "First"));
+        Assert.Equal(1, GetRenderedRow(stderr.GetStringBuilder().ToString(), "Second"));
+    }
+
+    [Fact]
+    public async Task Progress_CallerOwnedCompletionDoesNotAddSuccessRow()
+    {
+        var (service, _, stderr) = CreateService(interactive: true);
+
+        await service.RunWithProgressAsync("Updating workload", (_, _) => Task.FromResult(0),
+            TestContext.Current.CancellationToken, writeCompletion: false);
+        await service.StatusAsync(
+            "Scaffolding",
+            _ => Task.CompletedTask,
+            TestContext.Current.CancellationToken,
+            writeCompletion: false);
+
+        Assert.DoesNotContain("\u2713", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task Progress_CallerOwnedCompletionStillRetainsFailure()
+    {
+        var (service, _, stderr) = CreateService(interactive: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => service.RunWithProgressAsync<int>("Installing", (progress, _) =>
+            {
+                progress.SetDescription("Extracting");
+                throw new InvalidOperationException("Invalid package");
+            }, TestContext.Current.CancellationToken, writeCompletion: false));
+
+        Assert.EndsWith($"\u00d7 Installing{Environment.NewLine}  \u2514 Extracting{Environment.NewLine}", stderr.ToString());
+    }
+
+    [Fact]
+    public async Task Progress_RedirectedStdoutRemainsNonInteractiveWhenStderrIsTerminal()
+    {
+        var stdout = new StringWriter();
+        var stderr = new CaptureWriter();
+        var service = new SpectreInteractionService(
+            new DefaultTheme(),
+            CreateConsole(stdout, interactive: false, unicode: true),
+            CreateConsole(stderr, interactive: true, unicode: true));
+
+        await service.StatusAsync("Fetching catalog", _ => Task.CompletedTask, TestContext.Current.CancellationToken);
+
+        Assert.False(service.IsInteractive);
+        Assert.Equal($"Fetching catalog...{Environment.NewLine}", stderr.ToString());
+        Assert.Empty(stdout.ToString());
+    }
+
+    private static (SpectreInteractionService Service, StringWriter Stdout, StringWriter Stderr) CreateService(
+        bool interactive, bool unicode = true)
+    {
+        var stdout = new StringWriter();
+        var stderr = new CaptureWriter();
+        IAnsiConsole output = CreateConsole(stdout, interactive, unicode);
+        IAnsiConsole error = CreateConsole(stderr, interactive, unicode);
+        return (new SpectreInteractionService(new DefaultTheme(), output, error), stdout, stderr);
+    }
+
+    private static IAnsiConsole CreateConsole(StringWriter writer, bool interactive, bool unicode)
+    {
+        IAnsiConsole console = AnsiConsole.Create(new AnsiConsoleSettings
+        {
+            Ansi = interactive ? AnsiSupport.Yes : AnsiSupport.No,
+            ColorSystem = ColorSystemSupport.NoColors,
+            Interactive = interactive ? InteractionSupport.Yes : InteractionSupport.No,
+            Out = new AnsiConsoleOutput(writer),
+            Enrichment = new ProfileEnrichment { UseDefaultEnrichers = false },
+        });
+        console.Profile.Capabilities.Unicode = unicode;
+        console.Profile.Width = 120;
+        return console;
+    }
+
+    private static int GetRenderedRow(string output, string text)
+    {
+        int textIndex = output.LastIndexOf(text, StringComparison.Ordinal);
+        Assert.True(textIndex >= 0, $"Expected rendered text '{text}'.");
+        int row = 0;
+
+        // These short rows do not wrap; only newlines and vertical cursor movements change their position.
+        foreach (Match movement in Regex.Matches(output[..textIndex], @"\n|\x1b\[(\d*)([ABEF])"))
+        {
+            int distance = movement.Groups[1].Value is ""
+                ? 1 : Math.Max(1, int.Parse(movement.Groups[1].Value, CultureInfo.InvariantCulture));
+            row = Math.Max(0, row + (movement.Groups[2].Value is "A" or "F" ? -distance : distance));
+        }
+
+        return row;
+    }
+
+    private sealed class CaptureWriter : StringWriter
+    {
+        public override string ToString()
+            => Regex.Replace(base.ToString(), @"\x1b\[[0-?]*[ -/]*[@-~]", string.Empty);
     }
 }

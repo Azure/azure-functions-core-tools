@@ -10,7 +10,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload list [--all-versions|-a] [--json] [--verbose]</c>.
+/// <c>func workload list [--all-versions|-a] [--format default|json] [--verbose]</c>.
 /// Default view is a compact 3-column table (Alias, Display Name, Version)
 /// showing only the loaded version per workload. <c>--verbose</c> switches
 /// to the same definition-list "card" layout as <c>func workload search</c>
@@ -32,9 +32,9 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         Description = "List every installed version of every workload. Default: loaded version only.",
     };
 
-    public Option<bool> JsonOption { get; } = new("--json")
+    public Option<WorkloadListFormat> FormatOption { get; } = new("--format")
     {
-        Description = "Emit machine-readable JSON instead of a table.",
+        Description = "Output format: default (table) or json.",
     };
 
     public WorkloadListCommand(IInteractionService interaction, IWorkloadProvider workloads, IWorkloadStore store)
@@ -45,13 +45,13 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         _store = store ?? throw new ArgumentNullException(nameof(store));
 
         Options.Add(AllVersionsOption);
-        Options.Add(JsonOption);
+        Options.Add(FormatOption);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         bool allVersions = parseResult.GetValue(AllVersionsOption);
-        bool json = parseResult.GetValue(JsonOption);
+        bool json = parseResult.GetValue(FormatOption) == WorkloadListFormat.Json;
         bool verbose = IsVerbose(parseResult);
 
         IReadOnlyList<ListRow> rows = allVersions
@@ -92,10 +92,10 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         IEnumerable<ListRow> sorted = rows.OrderBy(r => r.DisplayName, StringComparer.OrdinalIgnoreCase);
 
         _interaction.WriteTable(
-            ["Alias", "Display Name", "Version"],
+            ["Aliases", "Display Name", "Version"],
             sorted.Select(r => new[]
             {
-                PrimaryAlias(r),
+                string.Join(", ", r.Aliases),
                 DisplayNameOrPackageId(r),
                 r.PackageVersion,
             }));
@@ -146,7 +146,7 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             first = false;
 
             ListRow header = group.First();
-            string alias = PrimaryAlias(header);
+            string alias = string.Join(", ", header.Aliases);
             string displayName = DisplayNameOrPackageId(header);
 
             _interaction.WriteLine(line =>
@@ -253,8 +253,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             logical?.PackageId ?? entry.PackageId,
             logical?.PackageVersion ?? entry.PackageVersion,
             logical?.Aliases ?? entry.Aliases,
-            logical?.DisplayName ?? loadedInfo?.DisplayName ?? GetDisplayName(entry),
-            logical?.Description ?? loadedInfo?.Description ?? entry.Description,
+            entry.Stack?.DisplayName ?? logical?.DisplayName ?? loadedInfo?.DisplayName ?? GetDisplayName(entry),
+            entry.Stack?.Description ?? logical?.Description ?? loadedInfo?.Description ?? entry.Description,
             entry.PackageId,
             entry.PackageVersion,
             entry.RuntimeIdentifier,
@@ -269,8 +269,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             workload.PackageId,
             workload.PackageVersion,
             workload.Aliases,
-            workload.DisplayName,
-            workload.Description,
+            workload.Stack?.DisplayName ?? workload.DisplayName,
+            workload.Stack?.Description ?? workload.Description,
             workload.PackageId,
             workload.PackageVersion,
             RuntimeIdentifier: null,
@@ -301,9 +301,6 @@ internal sealed class WorkloadListCommand : FuncCliCommand
 
         return string.Join(", ", owners);
     }
-
-    private static string PrimaryAlias(ListRow row)
-        => row.Aliases.Count == 0 ? string.Empty : row.Aliases[0];
 
     private static string DisplayNameOrPackageId(ListRow row)
         => string.IsNullOrWhiteSpace(row.DisplayName) ? row.PackageId : row.DisplayName;
@@ -362,5 +359,11 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             HashCode.Combine(
                 StringComparer.OrdinalIgnoreCase.GetHashCode(obj.PackageId),
                 StringComparer.Ordinal.GetHashCode(obj.Version));
+    }
+
+    internal enum WorkloadListFormat
+    {
+        Default,
+        Json,
     }
 }

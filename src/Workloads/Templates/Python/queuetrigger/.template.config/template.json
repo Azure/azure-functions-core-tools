@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Queue" ],
+  "identity": "Azure.Functions.Cli.Python.QueueTrigger.Python",
+  "groupIdentity": "Azure.Functions.Cli.QueueTrigger",
+  "name": "Azure Functions Queue trigger",
+  "description": "A Queue Storage trigger that runs when a message is added to a queue.",
+  "shortName": "queuetrigger",
+  "defaultName": "queue_trigger",
+  "tags": {
+    "language": "Python",
+    "stack": "python",
+    "type": "item"
+  },
+  "symbols": {
+    "FunctionName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "functionName",
+      "replaces": "FunctionName",
+      "fileRename": "FunctionName"
+    },
+    "FunctionNameIsValid": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "name",
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$"
+      }
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "AzureWebJobsStorage",
+      "description": "The app setting that contains the storage connection.",
+      "replaces": "ConnectionValue"
+    },
+    "QueueName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "myqueue-items",
+      "description": "The queue to monitor.",
+      "replaces": "QueueNameValue"
+    }
+  },
+  "forms": {
+    "functionName": {
+      "identifier": "replace",
+      "pattern": "(?s)^(?![a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$).*",
+      "replacement": "queue_trigger"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "functions/function_FunctionName.py" }
+  ],
+  "postActions": [
+    {
+      "condition": "(!FunctionNameIsValid)",
+      "description": "Function Name is not valid.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true,
+      "manualInstructions": [
+        { "text": "Using the default name 'queue_trigger'. Names start with a letter, end with a letter or digit, and use 2-128 letters, digits, or underscores." }
+      ]
+    }
+  ]
+}

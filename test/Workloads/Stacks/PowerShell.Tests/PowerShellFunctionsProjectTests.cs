@@ -40,7 +40,7 @@ public class PowerShellFunctionsProjectTests : IDisposable
     {
         PowerShellFunctionsProject project = CreateProject();
 
-        Assert.Equal("powershell", project.StackName);
+        Assert.Equal("powershell", project.Stack.Descriptor.Identifier);
     }
 
     [Fact]
@@ -48,7 +48,7 @@ public class PowerShellFunctionsProjectTests : IDisposable
     {
         PowerShellFunctionsProject project = CreateProject();
 
-        Assert.Equal("PowerShell", project.StackDisplayName);
+        Assert.Equal("PowerShell", project.Stack.Descriptor.DisplayName);
     }
 
     [Fact]
@@ -66,7 +66,7 @@ public class PowerShellFunctionsProjectTests : IDisposable
 
         FunctionsWorkerResolutionResult result = await project.WorkerReference.ResolveWorkerAsync(
             new FunctionsWorkerResolutionContext(_workerResolver),
-            default);
+            TestContext.Current.CancellationToken);
 
         FunctionsWorkerResolutionResult.Resolved resolved = Assert.IsType<FunctionsWorkerResolutionResult.Resolved>(result);
         Assert.Equal("powershell", resolved.Worker.WorkerRuntime);
@@ -78,11 +78,11 @@ public class PowerShellFunctionsProjectTests : IDisposable
         PowerShellFunctionsProject project = CreateProject();
         FunctionsProjectHostRunContext context = new(
             _projectDir,
-            "powershell",
+            CreateWorker("powershell", "powershell"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
         // Should complete without side-effects.
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         Assert.Equal(_projectDir.FullName, context.StartupDirectory.FullName);
     }
@@ -93,17 +93,17 @@ public class PowerShellFunctionsProjectTests : IDisposable
         PowerShellFunctionsProject project = CreateProject();
 
         await Assert.ThrowsAsync<ArgumentNullException>(
-            () => project.PrepareForHostRunAsync(null!, default));
+            () => project.PrepareForHostRunAsync(null!, TestContext.Current.CancellationToken));
     }
 
     [Fact]
     public void Constructor_NullWorkingDirectory_throws()
     {
-        Assert.Throws<ArgumentNullException>(() => new PowerShellFunctionsProject(null!));
+        Assert.Throws<ArgumentNullException>(() => new PowerShellFunctionsProject(null!, PowerShellWorkloadTests.Stack));
     }
 
     private PowerShellFunctionsProject CreateProject()
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName));
+        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), PowerShellWorkloadTests.Stack);
 
     private static IFunctionsWorker CreateWorker(string workerId, string workerRuntime)
         => new TestFunctionsWorker(new FunctionsWorkerId(workerId), workerRuntime, "worker.config.json", "1.0.0");

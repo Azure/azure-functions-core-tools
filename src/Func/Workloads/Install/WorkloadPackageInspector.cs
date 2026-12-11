@@ -20,7 +20,7 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
         using PackageArchiveReader reader = OpenPackage(path);
         NuspecReader nuspec = reader.NuspecReader;
         WorkloadPackageIdentity identity = new(
-            nuspec.GetId().ToLowerInvariant(),
+            nuspec.GetId(),
             nuspec.GetVersion().ToNormalizedString(),
             [.. nuspec.GetPackageTypes().Select(t => t.Name)],
             WorkloadPackageTags.ParseValues(nuspec.GetTags(), WorkloadPackageTags.AliasPrefix),
@@ -173,7 +173,7 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
         catch (Exception ex) when (ex is InvalidDataException or PackagingException)
         {
             stream.Dispose();
-            throw new InvalidWorkloadException($"Failed to read .nupkg at '{path}': {ex.Message}", ex);
+            throw new InvalidWorkloadException($"Failed to read package at '{path}': {ex.Message}", ex);
         }
         catch
         {

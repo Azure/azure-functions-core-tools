@@ -5,6 +5,7 @@ on:
     paths:
       - install.ps1
       - install.sh
+      - eng/tools/publish-tools/npm/**
       - test/Installers/**
       - .github/workflows/installer-tests.yml
   push:
@@ -13,6 +14,7 @@ on:
     paths:
       - install.ps1
       - install.sh
+      - eng/tools/publish-tools/npm/**
       - test/Installers/**
       - .github/workflows/installer-tests.yml
 
@@ -31,7 +33,9 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Validate installer metadata publication
         shell: pwsh
         run: ./test/Installers/InstallationMetadata.Tests.ps1
+      - name: Validate npm installation metadata
+        run: node --test test/Installers/NpmInstallationMetadata.test.js

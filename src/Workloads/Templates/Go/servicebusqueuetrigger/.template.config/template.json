@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Service Bus" ],
+  "identity": "Azure.Functions.Cli.Go.ServiceBusQueueTrigger",
+  "groupIdentity": "Azure.Functions.Cli.ServiceBusQueueTrigger",
+  "name": "Azure Functions Service Bus queue trigger",
+  "description": "A Service Bus trigger that runs when a message is added to a queue.",
+  "shortName": "servicebusqueuetrigger",
+  "defaultName": "ServiceBusQueueFunction",
+  "tags": {
+    "language": "Go",
+    "stack": "go",
+    "type": "item"
+  },
+  "sourceName": "SourceFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "ServiceBusConnection",
+      "description": "The app setting that contains the Service Bus connection.",
+      "replaces": "ConnectionValue"
+    },
+    "QueueName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "myqueue",
+      "description": "The queue to monitor.",
+      "replaces": "QueueNameValue"
+    },
+    "FunctionName": {
+      "type": "generated",
+      "generator": "regex",
+      "replaces": "TemplateFunctionName",
+      "fileRename": "TemplateFunctionFile",
+      "parameters": {
+        "source": "name",
+        "steps": [
+          { "regex": "[^a-zA-Z0-9_]", "replacement": "_" },
+          { "regex": "^[^a-zA-Z]", "replacement": "Function$&" }
+        ]
+      }
+    }
+  },
+  "primaryOutputs": [
+    { "path": "TemplateFunctionFile_function.go" }
+  ]
+}

@@ -2,10 +2,19 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Configuration;
+using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 
 namespace Azure.Functions.Cli.Templates.Engine;
 
-internal sealed class TemplaterFactory(CliConfigurationPathsOptions configurationPaths) : ITemplaterFactory
+/// <summary>
+/// Creates templaters using the configured template engine components and settings location.
+/// </summary>
+/// <param name="configurationPaths">The service to resolve configuration paths from.</param>
+/// <param name="componentProvider">The provider that builds template engine components.</param>
+internal sealed class TemplaterFactory(
+    CliConfigurationPathsOptions configurationPaths, IFuncTemplateComponentProvider componentProvider,
+    IPhysicalFileSystem fileSystem)
+    : ITemplaterFactory
 {
     /// <summary>
     /// Sub-directory (under the func home) that holds the engine's settings,
@@ -13,13 +22,45 @@ internal sealed class TemplaterFactory(CliConfigurationPathsOptions configuratio
     /// </summary>
     private const string SettingsDirectoryName = "templates";
 
-    private readonly CliConfigurationPathsOptions _configurationPaths = configurationPaths ?? throw new ArgumentNullException(nameof(configurationPaths));
+    private readonly CliConfigurationPathsOptions _configurationPaths = configurationPaths
+        ?? throw new ArgumentNullException(nameof(configurationPaths));
+    private readonly IFuncTemplateComponentProvider _componentProvider = componentProvider
+        ?? throw new ArgumentNullException(nameof(componentProvider));
+    private readonly IPhysicalFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public Templater Create(TemplateEngineContext context)
+        => Create(context, checkOnly: false);
+
+    public Templater CreateForCheckOnly(TemplateEngineContext context)
+        => Create(context, checkOnly: true);
+
+    private Templater Create(TemplateEngineContext context, bool checkOnly)
     {
         ArgumentNullException.ThrowIfNull(context);
-
         string settingsLocation = Path.Combine(_configurationPaths.Home, SettingsDirectoryName);
-        return new Templater(new TemplateEngineSession(context, settingsLocation));
+        return new Templater(context, settingsLocation, _componentProvider.Get(),
+            GetFileSystem(settingsLocation, checkOnly));
+    }
+
+    private IPhysicalFileSystem GetFileSystem(string settingsLocation, bool checkOnly)
+    {
+        if (!checkOnly)
+        {
+            return _fileSystem;
+        }
+
+        string hostSettingsDirectory = Path.Combine(settingsLocation, FuncTemplateEngineHost.Identifier);
+        IPhysicalFileSystem readOnlyFileSystem = new ReadOnlyTemplateHiveFileSystem(_fileSystem, settingsLocation);
+        string hostSettingsVirtualizationPath = !_fileSystem.DirectoryExists(settingsLocation)
+            ? settingsLocation
+            : _fileSystem.DirectoryExists(hostSettingsDirectory)
+                ? Path.Combine(hostSettingsDirectory, FuncTemplateEngineHost.CliVersion)
+                : hostSettingsDirectory;
+        IPhysicalFileSystem virtualizedFileSystem = new Microsoft.TemplateEngine.Utils.InMemoryFileSystem(
+            hostSettingsVirtualizationPath, readOnlyFileSystem);
+        string packagesDirectory = Path.Combine(settingsLocation, "packages");
+        return _fileSystem.DirectoryExists(packagesDirectory)
+            ? virtualizedFileSystem
+            : new Microsoft.TemplateEngine.Utils.InMemoryFileSystem(packagesDirectory, virtualizedFileSystem);
     }
 }

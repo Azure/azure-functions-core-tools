@@ -1,45 +1,28 @@
 # `func new`
 
-## Purpose
+Navigation gateway, not a competing specification. Start with [Templates Architecture](../docs/templates/README.md), then the [proposed behavior contract](../docs/templates/architecture.md) and [implementation baseline and authorization gates](../docs/templates/implementation.md).
 
-`func new` creates a function from an installed item template in an existing
-Azure Functions project. Template discovery and project creation use the single
-Microsoft Template Engine integration under `src/Func/Templates/Engine`.
+## Current behavior
 
-## Current command behavior
+[NewCommand](../src/Func/Commands/NewCommand.cs) takes positional `[template]`, `--output` / `-o`, `--name` / `-n`, `--force`,
+`--non-interactive`, `--allow-scripts`, `--list` / `-l`, and `--format`, plus inherited/global options. It has no `--template` / `-t`
+(templates may define those), `--path`, positional path or public dry-run. As in `func init`, `--output` names the
+directory and defaults to the current directory; for `func new` it must be an existing project. It creates functions
+from installed item templates in an initialized project; `--list` remains unavailable.
 
-The template engine integration currently creates a command-scoped engine
-session and lists installed templates as func-owned catalog entries. Catalog
-entries include the template identity, names, type, language, package
-information, and projected func host metadata and parameter definitions.
+`func new` skips first-run setup. Unrecognized projects fail without running setup or modifying the target.
 
-The `func new` command is not yet connected to template resolution, argument
-parsing, selection, or invocation. Until those steps are implemented, creation
-and `--list` fail with a diagnostic and nonzero exit code before changing
-project files or configuration.
+The existing [Templater](../src/Func/Templates/Engine/Templater.cs) lists installed templates, including those exposed
+from workload `templateRoot` paths. `func new` filters by item type and effective project language before matching
+identities or short names, binds selected-template options, performs native preflight, creates files, and dispatches
+merged post actions in plain and JSON modes. Output format is validated before writes. `--list` reports unavailable
+before the initialization check. Public dry-run, package lifecycle, and grammar changes remain out of scope; historical
+specifications and checkboxes are evidence only.
 
-## Template model
-
-- Microsoft Template Engine owns template discovery and package registration.
-- Templates declare their kind through `tags.type`; `item` identifies function
-  templates and `project` identifies project templates.
-- Func projects template metadata and parameter definitions into its own
-  catalog models. Raw Template Engine types remain inside the integration.
-- Func host context and constraint declarations are defined by the
-  integration contracts in `docs/template-engine-integration` and
-  `docs/template-engine-constraints`.
-- One command-scoped engine session is used for operations within a command.
-  The shared func settings hive retains installed package state.
-
-## Command integration
-
-The command execution design in `docs/func-new-execution` covers project
-context resolution, candidate filtering, strict template-parameter parsing,
-selection, preview, and invocation. The command should enable creation only
-when each step uses the same resolved context and engine session. `--force`
-controls file-conflict behavior; it does not bypass template selection,
-validation, or compatibility checks.
-
-Package lifecycle behavior is specified separately in
-`docs/template-package-install`. It shares the Template Engine integration but
-does not participate in project resolution or template invocation.
+JSON stdout is exactly one document with snake_case keys and lowercase status values, matching `func setup`. After
+creation it includes `success`, `exit_code`, `error` (failures only), `template`, `name`, `language`, `output_path`,
+`files`, and a single `post_action_status`: `success`, `failure` (any action failed, was unsupported, or threw), or
+`cancelled`. Anything but `success` returns `success: false` and exit code 1 while retaining the created files.
+Pre-creation failures contain only `success: false`, `exit_code`, and `error`. In JSON mode, dispatcher diagnostics
+and output reported by workload post-actions go to stderr. See the [JSON contract](../docs/templates/architecture.md#func-new-json)
+and [post-action follow-ups](../docs/templates/implementation.md#func-new-post-action-follow-ups).

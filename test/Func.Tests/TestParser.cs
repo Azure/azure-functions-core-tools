@@ -4,16 +4,19 @@
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Commands.Start.Initialization;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
-using Azure.Functions.Cli.Quickstart;
+using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Update;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests;
@@ -67,11 +70,22 @@ internal static class TestParser
         services.AddSingleton(interaction);
         services.AddSingleton(Substitute.For<IPlatform>());
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
+        services.AddSingleton<IFileSystem, PhysicalFileSystem>();
+        services.AddSingleton(new CliConfigurationPathsOptions(
+            Path.Combine(Path.GetTempPath(), "func-cli-tests", Guid.NewGuid().ToString("N"))));
         services.AddOptions<StackOptions>();
         services.AddOptions<HostStartupOptions>();
         services.AddBuiltInCommands();
+        services.AddSingleton<ITemplaterFactory>(provider =>
+            new TemplaterFactory(
+                provider.GetRequiredService<CliConfigurationPathsOptions>(),
+                new FuncTemplateComponentsProvider([], [], provider.GetRequiredService<IInteractionService>()),
+                new Microsoft.TemplateEngine.Utils.PhysicalFileSystem()));
         services.AddProfiles();
         services.AddSingleton(Substitute.For<Cli.Projects.IFunctionsProjectResolver>());
+        services.AddSingleton<Cli.Projects.InstalledProjectStackCatalog>();
+        services.AddSingleton<IProjectStackConfiguration, ProjectStackConfiguration>();
+        services.AddSingleton<Cli.Common.IFileSystem, Cli.Common.PhysicalFileSystem>();
         services.AddSingleton(Substitute.For<Cli.Workloads.Storage.IWorkloadPaths>());
         services.AddSingleton(Substitute.For<Cli.Bundles.IHostJsonBundleSectionReader>());
         services.AddSingleton(Substitute.For<Cli.Bundles.IInstalledBundleWorkloads>());
@@ -97,6 +111,7 @@ internal static class TestParser
         emptyStore.GetWorkloadsAsync(Arg.Any<CancellationToken>())
             .Returns([]);
         services.AddSingleton(emptyStore);
+        services.AddSingleton(Substitute.For<IWorkloadRuntimeIdentifierProvider>());
         services.AddSingleton(Substitute.For<IWorkloadLoader>());
 
         // Loaded workloads are registered individually as singletons at host
@@ -115,11 +130,10 @@ internal static class TestParser
         // resolve without standing up the real install/uninstall side effects.
         services.AddSingleton(Substitute.For<Cli.Workloads.Install.IWorkloadInstaller>());
         services.AddSingleton(Substitute.For<Cli.Workloads.Catalog.IWorkloadCatalog>());
-
-        // Quickstart: stub manifest service, scaffolder, and resolver so the command resolves.
-        services.AddSingleton(Substitute.For<IQuickstartManifestService>());
-        services.AddSingleton(Substitute.For<IQuickstartScaffolder>());
-        services.AddSingleton(Substitute.For<IQuickstartProviderResolver>());
+        TemplateCatalog templateCatalog = Substitute.For<TemplateCatalog>(
+            Options.Create(new TemplateCatalogOptions()),
+            (Func<NuGet.Configuration.PackageSource, Cli.Workloads.Catalog.NuGetProtocolSourceClient>)(_ => null!));
+        services.AddSingleton(templateCatalog);
 
         // Update: stub network, installation metadata, and updater boundaries.
         services.AddSingleton(Substitute.For<IReleaseFeed>());

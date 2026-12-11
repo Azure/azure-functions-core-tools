@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Event Hubs" ],
+  "identity": "Azure.Functions.Cli.Python.EventHubTrigger.Python",
+  "groupIdentity": "Azure.Functions.Cli.EventHubTrigger",
+  "name": "Azure Functions Event Hubs trigger",
+  "description": "An Event Hubs trigger that runs when events are received.",
+  "shortName": "eventhubtrigger",
+  "defaultName": "eventhub_trigger",
+  "tags": {
+    "language": "Python",
+    "stack": "python",
+    "type": "item"
+  },
+  "symbols": {
+    "FunctionName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "functionName",
+      "replaces": "FunctionName",
+      "fileRename": "FunctionName"
+    },
+    "FunctionNameIsValid": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "name",
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$"
+      }
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "EventHubConnection",
+      "description": "The app setting that contains the Event Hubs connection.",
+      "replaces": "ConnectionValue"
+    },
+    "EventHubName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "samples-workitems",
+      "description": "The event hub to monitor.",
+      "replaces": "EventHubNameValue"
+    }
+  },
+  "forms": {
+    "functionName": {
+      "identifier": "replace",
+      "pattern": "(?s)^(?![a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$).*",
+      "replacement": "eventhub_trigger"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "functions/function_FunctionName.py" }
+  ],
+  "postActions": [
+    {
+      "condition": "(!FunctionNameIsValid)",
+      "description": "Function Name is not valid.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true,
+      "manualInstructions": [
+        { "text": "Using the default name 'eventhub_trigger'. Names start with a letter, end with a letter or digit, and use 2-128 letters, digits, or underscores." }
+      ]
+    }
+  ]
+}

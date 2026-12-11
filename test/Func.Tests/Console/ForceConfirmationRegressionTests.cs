@@ -4,16 +4,14 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Commands.Quickstart;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Projects;
-using Azure.Functions.Cli.Quickstart;
-using Azure.Functions.Cli.Tests.Commands.Quickstart;
+using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
-using Xunit.Abstractions;
 
 namespace Azure.Functions.Cli.Tests.Console;
 
@@ -47,50 +45,23 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
     public async Task Init_Force_OnlyClearsWhenConfirmedOrInputUnavailable(
         bool stdoutInput, bool stdoutAnsi, bool stderrInput, bool stderrAnsi, Response response)
     {
-        var initializer = Substitute.For<IProjectInitializer>();
-        initializer.Stack.Returns("python");
-        initializer.DisplayName.Returns("Python");
-        initializer.SupportedLanguages.Returns(["python"]);
-        initializer.GetInitOptions(Arg.Any<IInitOptionRegistry>()).Returns([]);
+        IProjectStack stack = new TestProjectStack("python", "Python", languages: [new("python", "Python")]);
+        using TempDirectory templates = new PhysicalFileSystem().CreateTempDirectory();
+        string package = TemplateFixtures.WriteInitProjectPackage(templates.Path);
+        string home = Path.Combine(templates.Path, "home");
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var localSettings = Substitute.For<ILocalSettingsProvider>();
         localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
         var bundles = Substitute.For<IInstalledBundleWorkloads>();
         bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
 
         await AssertForceConfirmationAsync(
-            service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), localSettings,
+            service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
                 Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
-                new InstalledBundleScanner(bundles), [initializer]),
+                new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([stack]),
+                TemplateFixtures.CreateTemplaterFactory(home), [stack]),
             stdoutInput, stdoutAnsi, stderrInput, stderrAnsi, response, CancellationToken.None);
 
-        await initializer.Received(!stdoutInput || response == Response.Yes ? 1 : 0).InitializeAsync(
-            Arg.Any<InitContext>(), Arg.Any<ParseResult>(), Arg.Any<CancellationToken>());
-    }
-
-    [Theory]
-    [MemberData(nameof(Profiles))]
-    public async Task Quickstart_Force_OnlyClearsWhenConfirmedOrInputUnavailable(
-        bool stdoutInput, bool stdoutAnsi, bool stderrInput, bool stderrAnsi, Response response)
-    {
-        var provider = QuickstartTestHelpers.CreateProvider();
-        var entry = QuickstartTestHelpers.CreateEntry();
-        var manifest = new QuickstartManifest([entry]);
-        var resolver = Substitute.For<IQuickstartProviderResolver>();
-        resolver.SelectProviderAsync(Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(provider);
-        resolver.ResolveOrPromptLanguageAsync(Arg.Any<string?>(), provider, manifest, Arg.Any<CancellationToken>())
-            .Returns(("Python", (int?)null));
-        var manifestService = Substitute.For<IQuickstartManifestService>();
-        manifestService.GetManifestAsync(Arg.Any<CancellationToken>()).Returns(manifest);
-        var scaffolder = Substitute.For<IQuickstartScaffolder>();
-
-        await AssertForceConfirmationAsync(service => new QuickstartCommand(
-                new QuickstartListCommand(service, resolver, manifestService, [provider]),
-                new QuickstartInfoCommand(service, resolver, manifestService),
-                service, resolver, manifestService, scaffolder, [provider]),
-            stdoutInput, stdoutAnsi, stderrInput, stderrAnsi, response, CancellationToken.None);
-
-        await scaffolder.Received(!stdoutInput || response == Response.Yes ? 1 : 0).ScaffoldAsync(
-            entry, Arg.Any<string>(), Arg.Any<FetchMode>(), Arg.Any<CancellationToken>());
     }
 
     private async Task AssertForceConfirmationAsync(
@@ -141,7 +112,7 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
             int? result = null;
             var exception = await Record.ExceptionAsync(async () =>
             {
-                result = await command.Parse([directory, "--stack", "python", "--language", "python", "--force"])
+                result = await command.Parse(["--output", directory, "--stack", "python", "--language", "python", "--force"])
                     .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellationToken);
             });
             bool shouldClear = !stdoutInput || response == Response.Yes;

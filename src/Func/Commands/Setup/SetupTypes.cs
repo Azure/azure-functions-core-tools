@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Catalog;
 using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Commands.Setup;
@@ -15,7 +16,7 @@ internal sealed record SetupFeaturePlan(
     IReadOnlyList<string> WorkerRuntimes,
     bool IncludeExtensionBundle);
 
-internal sealed record SetupRuntimeFeature(string Name, string ProfileRuntime, bool InstallWorker);
+internal sealed record SetupRuntimeFeature(string Name, string ProfileRuntime, bool InstallWorker, StackPackage? Package = null);
 
 internal sealed record SetupProfileScope(ResolvedProfile? Profile)
 {
@@ -43,7 +44,7 @@ internal sealed record SetupDependency(
     // TODO: this should not be hardcoded in the CLI; discover the stack package
     // from the catalog (e.g. via an `alias:stack-<name>` tag) so new stacks don't
     // require a CLI release.
-    private static readonly HashSet<string> _stacks = new(StringComparer.OrdinalIgnoreCase) { "node", "python", "go", "dotnet", "java", "powershell" };
+    private static readonly HashSet<string> _stacks = [with(StringComparer.OrdinalIgnoreCase), "node", "python", "go", "dotnet", "java", "powershell"];
 
     public static IReadOnlyList<string> Stacks => [.. _stacks];
 
@@ -108,6 +109,22 @@ internal sealed record SetupDependency(
 
     public static bool SupportsStack(string stack)
         => !string.IsNullOrWhiteSpace(stack) && _stacks.Contains(stack.Trim());
+
+    public static string StackDisplayName(string stack)
+    {
+        ArgumentNullException.ThrowIfNull(stack);
+
+        return stack.Trim().ToLowerInvariant() switch
+        {
+            "dotnet" => ".NET",
+            "go" => "Go",
+            "java" => "Java",
+            "node" => "Node.js",
+            "powershell" => "PowerShell",
+            "python" => "Python",
+            _ => throw new ArgumentException($"Unsupported stack '{stack}'.", nameof(stack)),
+        };
+    }
 
     private static string StackPackageSuffix(string stack)
         => stack.Trim().ToLowerInvariant() switch
@@ -175,11 +192,5 @@ internal sealed record SetupDependencyResult(
 }
 
 internal sealed record ProfileSetupOutcome(int FailureCount);
-
-internal enum SetupBundlePolicy
-{
-    NotSupported,
-    DefaultStable,
-}
 
 internal sealed class SetupConfigurationException(string message) : Exception(message);

@@ -1,0 +1,58 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Service Bus" ],
+  "identity": "Azure.Functions.Cli.DotNet.ServiceBusQueueTrigger.CSharp",
+  "groupIdentity": "Azure.Functions.Cli.ServiceBusQueueTrigger",
+  "name": "Azure Functions Service Bus queue trigger",
+  "description": "A Service Bus trigger that runs when a message is added to a queue.",
+  "shortName": "servicebusqueuetrigger",
+  "tags": {
+    "language": "C#",
+    "stack": "dotnet",
+    "type": "item"
+  },
+  "sourceName": "ServiceBusQueueFunction",
+  "symbols": {
+    "namespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "Company.Function",
+      "description": "The namespace for the function.",
+      "replaces": "FunctionNamespace"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "ServiceBusConnection",
+      "description": "The app setting that contains the Service Bus connection.",
+      "replaces": "ConnectionValue"
+    },
+    "QueueName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "myqueue",
+      "description": "The queue to monitor.",
+      "replaces": "QueueNameValue"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "ServiceBusQueueFunction.cs" }
+  ],
+  "postActions": [
+    {
+      "description": "Add the Service Bus extension package.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.ServiceBus",
+        "version": "5.24.0",
+        "projectFileExtensions": ".csproj"
+      },
+      "manualInstructions": [
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.ServiceBus version 5.24.0 to your .csproj." }
+      ]
+    }
+  ]
+}

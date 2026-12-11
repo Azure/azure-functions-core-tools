@@ -9,37 +9,28 @@ namespace Azure.Functions.Cli.Workloads.Python.Tests;
 
 public class PythonWorkloadTests
 {
+    internal static PythonProjectStack Stack { get; } = new(new("python", "python", "Python"), new());
+
     [Fact]
-    public void Configure_RegistersProjectInitializer()
+    public void Configure_RegistersProjectStack()
     {
         ServiceCollection services = new();
         FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
         builder.Services.Returns(services);
 
-        new PythonWorkload().Configure(builder);
+        new PythonWorkload(Stack.Descriptor).Configure(builder);
 
         ServiceProvider provider = services.BuildServiceProvider();
-        IProjectInitializer initializer = provider.GetRequiredService<IProjectInitializer>();
-        initializer.Should().BeOfType<PythonProjectInitializer>();
-        initializer.Stack.Should().Be("python");
-        initializer.SupportedLanguages.Should().ContainSingle().Subject.Should().Be("Python");
-
         IProjectStack stack = provider.GetRequiredService<IProjectStack>();
-        stack.Should().BeOfType<PythonProjectStack>();
         stack.Should().BeSameAs(provider.GetRequiredService<PythonProjectStack>());
-        stack.Should().NotBeAssignableTo<IProjectInitializer>();
-        stack.Stack.Should().Be(initializer.Stack);
-        stack.DisplayName.Should().Be("Python").And.Be(initializer.DisplayName);
-        stack.WorkerRuntimeAliases.Should().BeEmpty().And.Equal(initializer.WorkerRuntimeAliases);
-        stack.SupportedLanguages.Should().Equal(initializer.SupportedLanguages);
-        stack.SupportedLanguageAliases.Should().BeSameAs(initializer.SupportedLanguageAliases);
-        stack.SupportedLanguageAliases["Python"].Should().Equal("py");
+        stack.Descriptor.Should().BeSameAs(Stack.Descriptor);
+        stack.SupportedLanguages.Select(l => l.LanguageIdentifier).Should().Equal("python");
     }
 
     [Fact]
     public void Configure_NullBuilder_Throws()
     {
-        FluentActions.Invoking(() => new PythonWorkload().Configure(null!)).Should().ThrowExactly<ArgumentNullException>();
+        FluentActions.Invoking(() => new PythonWorkload(Stack.Descriptor).Configure(null!)).Should().ThrowExactly<ArgumentNullException>();
     }
 
     [Fact]
@@ -49,8 +40,11 @@ public class PythonWorkloadTests
         FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
         builder.Services.Returns(services);
 
-        new PythonWorkload().Configure(builder);
+        new PythonWorkload(Stack.Descriptor).Configure(builder);
 
-        builder.Received(1).AddProjectFactory(Arg.Any<PythonProjectFactory>());
+        builder.Received(1).AddProjectFactory<PythonProjectFactory>();
+        builder.Received(1).AddTemplateComponent<PythonRestorePostActionProcessor>();
+        using ServiceProvider provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IUvSyncRunner>().Should().BeOfType<UvSyncRunner>();
     }
 }

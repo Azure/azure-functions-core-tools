@@ -3,161 +3,1407 @@
 
 using System.CommandLine;
 using System.CommandLine.Invocation;
+using System.Text.Json;
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Constraints;
+using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.Tests.Templates;
+using Azure.Functions.Cli.Workers;
+using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
-public class NewCommandTests
+public sealed class NewCommandTests : IDisposable
 {
-    private readonly TestInteractionService _interaction;
+    private const string CSharpHttp = "Func.Tests.Http.CSharp";
+    private const string FSharpHttp = "Func.Tests.Http.FSharp";
+    private static readonly Guid _postActionId = Guid.NewGuid();
+    private static readonly ParserConfiguration _parserConfiguration = new() { EnablePosixBundling = false };
+
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "func-new-tests-" + Guid.NewGuid().ToString("N"));
+    private readonly string _home;
+    private readonly string _packages;
+    private readonly string _project;
+    private readonly TestInteractionService _interaction = new();
+    private readonly IFunctionsProjectResolver _projectResolver = Substitute.For<IFunctionsProjectResolver>();
+    private readonly IProjectStackConfiguration _configuration = Substitute.For<IProjectStackConfiguration>();
 
     public NewCommandTests()
     {
-        _interaction = new TestInteractionService();
+        _home = Path.Combine(_root, "home");
+        _packages = Path.Combine(_root, "templates");
+        _project = Path.Combine(_root, "project");
+        Directory.CreateDirectory(_project);
+        _configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(HasProjectConfig: true));
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_root, recursive: true);
+        }
+        catch (IOException)
+        {
+            // Best-effort cleanup; a leftover temp directory doesn't affect test results.
+        }
     }
 
     [Fact]
     public void NewCommand_HasExpectedOptions()
     {
-        var cmd = new NewCommand(_interaction);
-        var optionNames = cmd.Options.Select(o => o.Name).ToList();
+        NewCommand command = CreateCommand();
 
-        optionNames.Should().Contain("--name");
-        optionNames.Should().Contain("--template");
-        optionNames.Should().Contain("--force");
-        optionNames.Should().Contain("--non-interactive");
-        optionNames.Should().Contain("--list");
-        optionNames.Should().Contain("--format");
-        optionNames.Should().NotContain("--output");
+        command.Options.Select(option => option.Name).Should()
+            .Contain(["--output", "--name", "--force", "--non-interactive", "--list", "--format"])
+            .And.NotContain("--template");
     }
 
-    [Theory]
-    [InlineData("plain")]
-    [InlineData("json")]
-    public async Task NewCommand_List_FailsWithMigrationDiagnostic(string format)
+    [Fact]
+    public void NewCommand_HasTemplateArgument()
     {
-        var command = new NewCommand(_interaction);
-        ParseResult result = command.Parse(["--list", "--format", format]);
+        NewCommand command = CreateCommand();
 
-        int exitCode = await result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
-
-        exitCode.Should().Be(1);
-        _interaction.AllOutput.Should().Contain("temporarily unavailable");
-    }
-
-    [Theory]
-    [InlineData("--output", "json")]
-    [InlineData("--output=json")]
-    [InlineData("--output:json")]
-    public void NewCommand_RemovedOutputOption_ReportsUnrecognizedOption(params string[] args)
-    {
-        var command = new NewCommand(_interaction);
-        ParseResult result = command.Parse(["--list", .. args]);
-
-        result.Errors.Should().Contain(error =>
-            error.Message.Contains("Unrecognized", StringComparison.Ordinal)
-            && error.Message.Contains("--output", StringComparison.Ordinal));
-    }
-
-    [Theory]
-    [InlineData("--output", "json")]
-    [InlineData("--output=json")]
-    [InlineData("--output:json")]
-    public void NewCommand_RemovedOutputOptionWithExplicitPath_ReportsUnrecognizedOption(params string[] args)
-    {
-        var command = new NewCommand(_interaction);
-        ParseResult result = command.Parse([".", "--list", .. args]);
-
-        result.Errors.Should().Contain(error =>
-            error.Message.Contains("Unrecognized", StringComparison.Ordinal)
-            && error.Message.Contains("--output", StringComparison.Ordinal));
+        command.Arguments.Select(argument => argument.Name).Should().Equal("template");
     }
 
     [Fact]
     public void NewCommand_RegisteredInParser()
     {
         var root = TestParser.CreateRoot(_interaction);
-        var names = root.Subcommands.Select(c => c.Name).ToList();
 
-        names.Should().Contain("new");
-    }
-
-    [Fact]
-    public void NewCommand_HasPathArgument()
-    {
-        var cmd = new NewCommand(_interaction);
-        cmd.Arguments.Should().ContainSingle();
-        cmd.Arguments[0].Name.Should().Be("path");
-    }
-
-    // Single-dash typos like `-name` must surface as unrecognized options, not "needs a project".
-    [Fact]
-    public void NewCommand_SingleDashLongOption_ReportsUnrecognizedOption()
-    {
-        var root = TestParser.CreateRoot(_interaction);
-
-        ParseResult result = root.Parse(
-            new[] { "new", "--template", "HttpTrigger-Python", "-name", "ttpt" },
-            new ParserConfiguration { EnablePosixBundling = false });
-
-        result.Errors.Should().Contain(e => e.Message.Contains("Unrecognized option '-name'", System.StringComparison.Ordinal));
+        root.Subcommands.Should().ContainSingle(command => command.Name == "new").Which.Should().BeOfType<NewCommand>();
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task NewCommand_Unavailable_LeavesTargetUnchanged(bool exists, bool force)
+    [InlineData("interaction")]
+    [InlineData("projectResolver")]
+    [InlineData("templaterFactory")]
+    [InlineData("configuration")]
+    public void Constructor_NullDependency_Throws(string parameterName)
     {
-        string directory = Path.Combine(Path.GetTempPath(), $"func-new-unavailable-{Guid.NewGuid():N}");
-        string configDirectory = Path.Combine(directory, ".func");
-        string configPath = Path.Combine(configDirectory, "config.json");
-        const string config = """{"stack":{"runtime":"node"},"custom":"keep"}""";
-        if (exists)
+        Action act = () => _ = new NewCommand(
+            parameterName == "interaction" ? null! : _interaction,
+            parameterName == "projectResolver" ? null! : _projectResolver,
+            parameterName == "templaterFactory" ? null! : TemplateFixtures.CreateTemplaterFactory(_home),
+            parameterName == "configuration" ? null! : _configuration);
+
+        act.Should().Throw<ArgumentNullException>().WithParameterName(parameterName);
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("json")]
+    public async Task List_FailsWithMigrationDiagnosticWithoutResolvingProject(string format)
+    {
+        int exitCode = await RunAsync(CreateCommand(), "--list", "--format", format);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
+            .And.Contain("temporarily unavailable");
+        await _projectResolver.DidNotReceiveWithAnyArgs()
+            .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        Directory.EnumerateFileSystemEntries(_project).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, "--output")]
+    [InlineData(false, "-o")]
+    [InlineData(true, "--output")]
+    public async Task Output_SelectsProjectDirectory(bool beforeTemplate, string option)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string[] args = beforeTemplate
+            ? [option, _project, "http", "--name", "Orders"]
+            : ["http", option, _project, "--name", "Orders"];
+
+        int exitCode = await InvokeAsync(CreateCommand(), args);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        await _projectResolver.Received(1).ResolveProjectAsync(
+            Arg.Is<ProjectResolutionContext>(context => context.WorkingDirectory.Info.FullName == _project),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task PositionalPath_IsRejectedWithoutWriting()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        NewCommand command = CreateCommand();
+        command.OutputOption.DefaultValueFactory = _ => WorkingDirectory.FromExplicit(_project);
+
+        int exitCode = await InvokeAsync(command, ["http", _project, "--name", "Orders"]);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal($"ERROR: Unrecognized argument '{_project}'. Specify the template before template options.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(".")]
+    [InlineData("./app")]
+    public async Task PathLikeFirstToken_IsReadAsTemplate(string reference)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: No function item template '{reference}' is available for this dotnet (C#) project. "
+                + $"Available templates: {CSharpHttp}.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task InvalidFormat_FailsBeforeResolvingProject()
+    {
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--format", "xml", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal("ERROR: --format must be one of: plain, json. Got 'xml'.");
+        await _projectResolver.DidNotReceiveWithAnyArgs()
+            .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        Directory.EnumerateFileSystemEntries(_project).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task MissingPath_FailsWithoutResolvingProject()
+    {
+        string missing = Path.Combine(_root, "missing");
+
+        int exitCode = await InvokeAsync(CreateCommand(), ["http", "--output", missing, "--name", "Orders"]);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal($"ERROR: The specified path does not exist: '{missing}'");
+        await _projectResolver.DidNotReceiveWithAnyArgs()
+            .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        Directory.Exists(missing).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task UnresolvedProject_ReportsResolverMessage()
+    {
+        WriteProjectConfig();
+        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(ProjectResolutionResults.NotResolved("Not a Functions project."));
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal("ERROR: Not a Functions project.");
+        await _projectResolver.Received(1).ResolveProjectAsync(
+            Arg.Is<ProjectResolutionContext>(context => context.WorkingDirectory.Info.FullName == _project),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Template_IsSelectedFromProjectLanguageOnly()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "http", "F#", shortName: "fsharp-http");
+        await InstallAsync(includeBasicPackage: true);
+        ResolveProject("C#");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", "--non-interactive");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        _interaction.Lines.Should().Equal($"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs");
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+    }
+
+    [Theory]
+    [InlineData(FSharpHttp)]
+    [InlineData("fsharp-http")]
+    [InlineData(TemplateFixtures.ItemTemplateIdentity)]
+    [InlineData(TemplateFixtures.ItemTemplateShortName)]
+    public async Task Template_FromAnotherOrNoLanguage_IsNotAvailable(string reference)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        TemplateFixtures.WriteFunctionTemplate(_packages, FSharpHttp, "F#", shortName: "fsharp-http");
+        await InstallAsync(includeBasicPackage: true);
+        ResolveProject("C#");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: No function item template '{reference}' is available for this dotnet (C#) project. "
+                + $"Available templates: {CSharpHttp}.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task NoTemplatesForLanguage_Fails()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, FSharpHttp, "F#");
+        await InstallAsync(includeBasicPackage: true);
+        ResolveProject("C#");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal("ERROR: No function item templates are available for this dotnet (C#) project.");
+    }
+
+    [Fact]
+    public async Task NullProjectLanguage_UsesSingleLanguageStack()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject(language: null, CreateStack("dotnet", "C#"));
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+    }
+
+    [Fact]
+    public async Task NullProjectLanguage_UsesConfiguredStackLanguage()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        TemplateFixtures.WriteFunctionTemplate(_packages, FSharpHttp, "F#");
+        await InstallAsync();
+        ResolveProject(language: null);
+        _configuration.Read(Arg.Any<DirectoryInfo>())
+            .Returns(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "dotnet", Language: "fsharp"));
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--format", "json", "--name", "Orders");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        using var document = JsonDocument.Parse(
+            _interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
+        document.RootElement.GetProperty("template").GetString().Should().Be(FSharpHttp);
+        document.RootElement.GetProperty("language").GetString().Should().Be("fsharp");
+    }
+
+    [Fact]
+    public async Task NullProjectLanguage_UnknownConfiguredLanguage_Fails()
+    {
+        ResolveProject(language: null);
+        _configuration.Read(Arg.Any<DirectoryInfo>())
+            .Returns(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "dotnet", Language: "cobol"));
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().ContainSingle().Which.Should().Contain("cobol");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("dotnet", "C#", "F#")]
+    [InlineData("node")]
+    public async Task NullProjectLanguage_WithoutSingleLanguageStack_Fails(string stack, params string[] languages)
+    {
+        ResolveProject(language: null, CreateStack(stack, languages));
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: Cannot determine the language of this {stack} project, "
+                + "so no function item template can be selected.");
+    }
+
+    [Fact]
+    public async Task Template_PrefersIdentityOverShortName()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "http", "C#", name: "Exact", shortName: "exact");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), " HTTP ", "--name", "Orders");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        _interaction.Lines[0].Should().Be("SUCCESS: Created function 'Orders' from template 'http'.");
+    }
+
+    [Theory]
+    [InlineData("--template", false)]
+    [InlineData("-t", false)]
+    [InlineData("--template", true)]
+    [InlineData("-t", true)]
+    public async Task RemovedTemplateOption_FailsWithoutWriting(string option, bool interactive)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+        string[] args = interactive ? [option, "http", "--name", "Orders"] : [option, "http", "--name", "Orders", "--non-interactive"];
+
+        int exitCode = await RunAsync(CreateCommand(interaction), args);
+
+        exitCode.Should().Be(1);
+        interaction.Lines.Should().Equal(interactive
+            ? ["SELECT: Select a template [HTTP trigger]",
+                $"ERROR: Unrecognized option '{option}'. Options for template '{CSharpHttp}': --auth-level (-a)."]
+            : ["ERROR: Specify a function template, for example 'func new http'. Available templates: http."]);
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("--template")]
+    [InlineData("-t")]
+    public async Task TemplateDefinedTemplateOption_IsBoundToSelectedTemplate(string option)
+    {
+        TemplateFixtures.WriteFunctionTemplate(
+            _packages, CSharpHttp, "C#", hostJson: """{"symbolInfo":{"AuthLevel":{"longName":"template","shortName":"t"}}}""");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", option, "Anonymous", "--name", "Orders");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Anonymous }");
+    }
+
+    [Theory]
+    [InlineData("Func.Tests.Http")]
+    [InlineData("htt")]
+    [InlineData("HTTP trigger")]
+    public async Task Template_PartialReferenceOrDisplayName_IsNotAvailable(string reference)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: No function item template '{reference}' is available for this dotnet (C#) project. "
+                + $"Available templates: {CSharpHttp}.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("http")]
+    [InlineData("HtTp")]
+    public async Task Template_AmbiguousShortName_ListsIdentities(string reference)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.B", "C#", name: "http");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.A", "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: Multiple function item templates match '{reference}': Func.Tests.A, Func.Tests.B. "
+                + "Specify a template identity instead.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task Interactive_PromptsForTemplateAndName()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+
+        int exitCode = await RunAsync(CreateCommand(interaction));
+
+        exitCode.Should().Be(0, interaction.AllOutput);
+        interaction.Lines.Should().Equal(
+            "SELECT: Select a template [HTTP trigger]",
+            "INPUT: Function name (default: HttpFunction)",
+            $"SUCCESS: Created function 'HttpFunction' from template '{CSharpHttp}'.",
+            "  ./HttpFunction.cs");
+    }
+
+    [Fact]
+    public async Task Picker_UsesUniqueLabelsAndCreatesSelectedTemplate()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.B", "C#", shortName: "b");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.A", "C#", shortName: "a");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.C", "C#", name: "HTTP trigger (Func.Tests.A)", shortName: "c");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new(selections: ["HTTP trigger (Func.Tests.A) #2"]);
+
+        int exitCode = await RunAsync(CreateCommand(interaction), "--name", "Orders");
+
+        exitCode.Should().Be(0, interaction.AllOutput);
+        interaction.Lines[0].Should().Be(
+            "SELECT: Select a template "
+                + "[HTTP trigger (Func.Tests.A), HTTP trigger (Func.Tests.B), HTTP trigger (Func.Tests.A) #2]");
+        interaction.Lines[1].Should().Be("SUCCESS: Created function 'Orders' from template 'Func.Tests.C'.");
+    }
+
+    [Fact]
+    public async Task NonInteractive_WithoutTemplate_ListsTemplates()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Timer", "C#", name: "Timer", shortName: "timer");
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+
+        int exitCode = await RunAsync(CreateCommand(interaction), "--non-interactive", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        interaction.Lines.Should().Equal(
+            "ERROR: Specify a function template, for example 'func new http'. Available templates: http, timer.");
+    }
+
+    [Theory]
+    [InlineData(null, "SELECT: Select a template [HTTP trigger]")]
+    [InlineData(null, "ERROR: Specify a function template, for example 'func new http'. Available templates: http.", "--non-interactive")]
+    [InlineData("missing", $"ERROR: No function item template 'missing' is available for this dotnet (C#) project. Available templates: {CSharpHttp}.")]
+    public async Task HiddenTemplate_IsOmittedFromPickerAndSuggestions(string? template, string expected, params string[] args)
+    {
+        WriteHiddenTemplate();
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+        string[] options = [.. args, "--name", "Orders"];
+
+        await (template is null
+            ? RunAsync(CreateCommand(interaction), options)
+            : RunTemplateAsync(CreateCommand(interaction), template, options));
+
+        interaction.Lines[0].Should().Be(expected);
+        File.Exists(Path.Combine(_project, "Hidden.cs")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("Func.Tests.Hidden")]
+    public async Task HiddenTemplate_ExplicitReference_CreatesFunction(string reference)
+    {
+        WriteHiddenTemplate();
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Hidden");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        _interaction.Lines[0].Should().Be("SUCCESS: Created function 'Hidden' from template 'Func.Tests.Hidden'.");
+        File.Exists(Path.Combine(_project, "Hidden.cs")).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task OnlyHiddenTemplates_WithoutTemplate_Fails()
+    {
+        WriteHiddenTemplate();
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+
+        int exitCode = await RunAsync(CreateCommand(interaction), "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        interaction.Lines.Should().Equal("ERROR: No function item templates are available for this dotnet (C#) project.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task BlankPromptedName_PromptsAgain()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new(inputs: ["  ", "Orders"]);
+
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction), "http", "--name", " ");
+
+        exitCode.Should().Be(0, interaction.AllOutput);
+        interaction.Lines.Should().Equal(
+            "INPUT: Function name (default: HttpFunction)",
+            "WARNING: The function name cannot be blank.",
+            "INPUT: Function name (default: HttpFunction)",
+            $"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.",
+            "  ./Orders.cs");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task BlankName_WhenPromptingUnavailable_Fails(string? name)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string[] args = name is null ? [] : ["--name", name];
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", args);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal("ERROR: Specify a function name with --name when prompting is unavailable.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task JsonFormat_WithoutPostActions_WritesOneSuccessDocument()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction), "http", "--format", "JSON", "--name", "Orders");
+
+        exitCode.Should().Be(0, interaction.AllOutput);
+        string line = interaction.Lines.Should().ContainSingle().Subject;
+        line.Should().StartWith("JSON: ");
+        using var document = JsonDocument.Parse(line["JSON: ".Length..]);
+        JsonElement root = document.RootElement;
+        root.EnumerateObject().Select(property => property.Name).Should().Equal(
+            "success", "exit_code", "template", "name", "language", "output_path", "files", "post_action_status");
+        root.GetProperty("success").GetBoolean().Should().BeTrue();
+        root.GetProperty("exit_code").GetInt32().Should().Be(0);
+        root.GetProperty("post_action_status").GetString().Should().Be("success");
+        root.GetProperty("template").GetString().Should().Be(CSharpHttp);
+        root.GetProperty("name").GetString().Should().Be("Orders");
+        root.GetProperty("language").GetString().Should().Be("csharp");
+        root.GetProperty("output_path").GetString().Should().Be(_project);
+        root.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
+    }
+
+    [Fact]
+    public async Task JsonFormat_NeverPrompts()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction), "http", "--format", "json");
+
+        exitCode.Should().Be(1);
+        interaction.Lines.Should().Equal("ERROR: Specify a function name with --name when prompting is unavailable.");
+    }
+
+    [Theory]
+    [InlineData("http")]
+    [InlineData("other")]
+    public async Task MalformedHostConfiguration_FailsWithoutWriting(string reference)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", hostJson: "{ not json");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Other", "C#", shortName: "other");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().ContainSingle().Which.Should()
+            .StartWith($"ERROR: Invalid host configuration for template '{CSharpHttp}'");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task MalformedHostConfiguration_InAnotherLanguage_DoesNotBlockCreation()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        TemplateFixtures.WriteFunctionTemplate(_packages, FSharpHttp, "F#", hostJson: "{ not json");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+    }
+
+    [Theory]
+    [InlineData("--auth-level")]
+    [InlineData("-a")]
+    public async Task TemplateOption_IsBoundToSelectedTemplate(string option)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", option, "Anonymous", "--name", "Orders");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Anonymous }");
+    }
+
+    [Theory]
+    [InlineData(
+        "Unrecognized option '--does-not-exist'. Options for template 'Func.Tests.Http.CSharp': --auth-level (-a).",
+        "--does-not-exist", "value")]
+    [InlineData("Unrecognized option '-name'. Options for template 'Func.Tests.Http.CSharp': --auth-level (-a).", "-name", "ttpt")]
+    [InlineData("Unrecognized argument 'extra'. Specify the template before template options.", "extra")]
+    public async Task UnrecognizedToken_FailsWithoutWriting(string expectedError, params string[] args)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", ["--name", "Orders", .. args]);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal($"ERROR: {expectedError}");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task TemplateWithoutOptions_RejectsOptionWithoutWriting()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", hostJson: "{}");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", "--auth-level", "Anonymous");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal("ERROR: Unrecognized option '--auth-level'. Template 'Func.Tests.Http.CSharp' has no options.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task TemplateWithoutOptions_CreatesFunctionWithTemplateDefaults()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", hostJson: "{}");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+    }
+
+    [Fact]
+    public async Task TemplateOption_WrongType_FailsWithoutWriting()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", authLevelDataType: "integer");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", "--auth-level", "Anonymous");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal("ERROR: Invalid value 'Anonymous' for option '--auth-level'.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task TemplateOption_RedefiningBuiltInOption_FailsWithoutWriting()
+    {
+        TemplateFixtures.WriteFunctionTemplate(
+            _packages, CSharpHttp, "C#", hostJson: """{"symbolInfo":{"AuthLevel":{"longName":"name"}}}""");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            "ERROR: Template 'Func.Tests.Http.CSharp' has func.host.json option '--name' "
+                + "that conflicts with a built-in option.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task InvalidForce_AfterTemplateOption_DoesNotAuthorizeOverwrite()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string file = Path.Combine(_project, "Orders.cs");
+        File.WriteAllText(file, "existing");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", "--auth-level", "--force=garbage");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal("ERROR: Invalid value 'garbage' for option '--force'. Expected 'true' or 'false'.");
+        File.ReadAllText(file).Should().Be("existing");
+    }
+
+    [Theory]
+    [InlineData("--auth-level")]
+    [InlineData("-a")]
+    public async Task EmptyChoiceValue_IsPassedToTemplateEngine(string option)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", authLevelChoices: ["Anonymous", "Function", "Admin"]);
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", option, "", "--non-interactive");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders {  }");
+        File.ReadAllText(Path.Combine(_project, ".func", "config.json")).Should().Be("{}");
+    }
+
+    [Theory]
+    [InlineData("  ")]
+    [InlineData("Bogus")]
+    public async Task InvalidChoiceValue_ListsValidValuesWithoutWriting(string value)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", authLevelChoices: ["Anonymous", "Function", "Admin"]);
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", "--auth-level", value);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: Invalid value '{value}' for option '--auth-level'. Valid values: Anonymous, Function, Admin.");
+        AssertOnlyProjectConfig();
+        File.ReadAllText(Path.Combine(_project, ".func", "config.json")).Should().Be("{}");
+    }
+
+    [Fact]
+    public async Task ExistingFile_WithoutForce_FailsWithoutChangingProject()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        File.WriteAllText(Path.Combine(_project, "Orders.cs"), "existing");
+        File.WriteAllText(Path.Combine(_project, "keep.txt"), "keep");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            "ERROR: Cannot create function 'Orders' because these files already exist: ./Orders.cs. "
+                + "Use --force to overwrite them.");
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("existing");
+        File.ReadAllText(Path.Combine(_project, "keep.txt")).Should().Be("keep");
+        Directory.EnumerateFileSystemEntries(_project).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task ExistingFile_WithForce_OverwritesOnlyTemplateFiles()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        File.WriteAllText(Path.Combine(_project, "Orders.cs"), "existing");
+        File.WriteAllText(Path.Combine(_project, "keep.txt"), "keep");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders", "--force");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        File.ReadAllText(Path.Combine(_project, "keep.txt")).Should().Be("keep");
+        Directory.EnumerateFileSystemEntries(_project).Should().HaveCount(3);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task JsonFormat_PostActions_ReportsOverallResultAndCreatedFiles(bool succeeds)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: _postActionId);
+        await InstallAsync();
+        ResolveProject();
+        ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds);
+
+        int exitCode = await RunTemplateAsync(
+            CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor)),
+            "http", "--format", "json", "--name", "Orders");
+
+        exitCode.Should().Be(succeeds ? 0 : 1, _interaction.AllOutput);
+        using var document = JsonDocument.Parse(
+            _interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
+        document.RootElement.GetProperty("success").GetBoolean().Should().Be(succeeds);
+        document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(exitCode);
+        document.RootElement.GetProperty("post_action_status").GetString()
+            .Should().Be(succeeds ? "success" : "failure");
+        document.RootElement.GetProperty("files").EnumerateArray().Select(file => file.GetString())
+            .Should().Equal("./Orders.cs");
+        if (succeeds)
         {
-            Directory.CreateDirectory(configDirectory);
-            await File.WriteAllTextAsync(configPath, config);
-            await File.WriteAllTextAsync(Path.Combine(directory, "host.json"), "{}");
-            Directory.CreateDirectory(Path.Combine(directory, "empty"));
+            document.RootElement.TryGetProperty("error", out _).Should().BeFalse();
+        }
+        else
+        {
+            document.RootElement.EnumerateObject().Select(property => property.Name)
+                .Should().StartWith(["success", "exit_code", "error"]);
+            document.RootElement.GetProperty("error").GetString()
+                .Should().Be("Function 'Orders' was created, but its post-creation actions did not complete.");
         }
 
-        try
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        await processor.Received(1).ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("Success", "success")]
+    [InlineData("Failure", "failure")]
+    [InlineData("Cancelled", "cancelled")]
+    [InlineData("Failure, Cancelled", "failure")]
+    public void PostActionStatus_IsReportedAsOneValue(string status, string expected)
+        => NewCommand.ToPostActionStatusText(Enum.Parse<PostActionExecutionStatus>(status)).Should().Be(expected);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task ThrowingPostAction_KeepsFilesAndReportsFailure(bool json, bool processorTimeout)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: _postActionId);
+        await InstallAsync();
+        ResolveProject();
+        ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds: true);
+        Exception failure = processorTimeout
+            ? new TaskCanceledException("The package feed timed out.")
+            : new InvalidOperationException("The package feed is unavailable.");
+        processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<bool>(failure));
+        List<string> args = ["--name", "Orders"];
+        if (json)
         {
-            var command = new NewCommand(_interaction);
-            string[] args = [directory, "--template", "HttpTrigger", "--name", "Example", "--non-interactive"];
-            if (force)
-            {
-                args = [.. args, "--force"];
-            }
-
-            int exitCode = await command.Parse(args).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
-
-            exitCode.Should().Be(1);
-            _interaction.AllOutput.Should().Contain("temporarily unavailable");
-            Directory.Exists(directory).Should().Be(exists);
-            if (exists)
-            {
-                Directory.GetFileSystemEntries(directory, "*", SearchOption.AllDirectories)
-                    .Should().BeEquivalentTo([configDirectory, configPath, Path.Combine(directory, "host.json"), Path.Combine(directory, "empty")]);
-                (await File.ReadAllTextAsync(configPath)).Should().Be(config);
-                (await File.ReadAllTextAsync(Path.Combine(directory, "host.json"))).Should().Be("{}");
-            }
+            args.AddRange(["--format", "json"]);
         }
-        finally
+
+        // Only the non-timeout cases pass --verbose, which adds the exception details.
+        bool verbose = !processorTimeout;
+        if (verbose)
         {
-            if (Directory.Exists(directory))
-            {
-                Directory.Delete(directory, recursive: true);
-            }
+            args.Add("--verbose");
+        }
+
+        NewCommand command = CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor));
+        command.Options.Add(new Option<bool>("--verbose"));
+        int exitCode = await RunTemplateAsync(command, "http", [.. args]);
+
+        string expectedError =
+            $"Function 'Orders' was created, but its post-creation actions failed: {failure.Message}";
+        exitCode.Should().Be(1, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        _interaction.Lines.Should().Contain($"ERROR: {expectedError}");
+        string verboseDetail = $"ERROR: {failure.GetType().FullName}: {failure.Message}";
+        _interaction.Lines.Count(line => line.StartsWith(verboseDetail, StringComparison.Ordinal))
+            .Should().Be(verbose ? 1 : 0);
+        command.FailureMessage.Should().Be(expectedError);
+        command.JsonResultWritten.Should().Be(json);
+        if (json)
+        {
+            using var document = JsonDocument.Parse(
+            _interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
+            JsonElement root = document.RootElement;
+            root.GetProperty("success").GetBoolean().Should().BeFalse();
+            root.GetProperty("exit_code").GetInt32().Should().Be(1);
+            root.GetProperty("error").GetString().Should().Be(expectedError);
+            root.GetProperty("post_action_status").GetString().Should().Be("failure");
+            root.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
+        }
+        else
+        {
+            _interaction.Lines.Should().NotContain(line => line.StartsWith("JSON: ", StringComparison.Ordinal));
         }
     }
 
     [Fact]
-    public void NewCommand_NullInteraction_Throws()
+    public async Task PostAction_WithNoRegisteredProcessor_ReportsActionAndLeavesCreatedFile()
     {
-        Action act = () => _ = new NewCommand(null!);
+        Guid packageAdd = new("B17581D1-C5C9-4489-8F0A-004BE667B814");
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: packageAdd);
+        await InstallAsync();
+        ResolveProject();
 
-        act.Should().Throw<ArgumentNullException>().WithParameterName("interaction");
+        int exitCode = await RunTemplateAsync(CreateCommand(templaterFactory: CreatePostActionTemplaterFactory()),
+            "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        _interaction.Lines.Should().Contain($"ERROR: Post action '{packageAdd}' is not supported.")
+            .And.Contain("Manual instructions: Register the function manually.")
+            .And.EndWith("ERROR: Function 'Orders' was created, but its post-creation actions did not complete.");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CancellationDuringPostAction_PropagatesAfterFileCreation(bool processorThrows)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: _postActionId);
+        await InstallAsync();
+        ResolveProject();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds: true);
+        processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            cancellation.Cancel();
+            CancellationToken token = call.Arg<CancellationToken>();
+            token.IsCancellationRequested.Should().BeTrue();
+            if (processorThrows)
+            {
+                token.ThrowIfCancellationRequested();
+            }
+
+            return true;
+        });
+        NewCommand command = CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor));
+
+        Func<Task> invoke = () => command
+            .Parse(["http", "--output", _project, "--name", "Orders"], _parserConfiguration)
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
+
+        await invoke.Should().ThrowAsync<OperationCanceledException>();
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task PostActions_AreDispatchedAfterCreation(bool succeeds)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: _postActionId);
+        await InstallAsync();
+        ResolveProject();
+        ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds);
+
+        int exitCode = await RunTemplateAsync(
+            CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor)),
+            "http", "--name", "Orders");
+
+        exitCode.Should().Be(succeeds ? 0 : 1, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        _interaction.Lines.Should().Contain("Processing post-creation actions...");
+        await processor.Received(1).ProcessAsync(
+            Arg.Is<EnginePostActionContext>(context => context.Action.ActionId == _postActionId),
+            Arg.Any<CancellationToken>());
+        if (succeeds)
+        {
+            _interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal))
+                .And.EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs"]);
+        }
+        else
+        {
+            _interaction.Lines.Should().NotContain(line => line.StartsWith("SUCCESS:", StringComparison.Ordinal));
+            _interaction.Lines.Should().Contain("ERROR: Post action failed.")
+                .And.EndWith("ERROR: Function 'Orders' was created, but its post-creation actions did not complete.");
+        }
+    }
+
+    [Theory]
+    [InlineData("--non-interactive")]
+    [InlineData("--format", "json")]
+    [InlineData("--allow-scripts", "no")]
+    [InlineData("--allow-scripts", "prompt", "--non-interactive")]
+    [InlineData("--allow-scripts", "prompt", "--format", "json")]
+    public async Task RunScript_NonPromptingOptionsDeclineEvenOnInteractiveConsole(params string[] options)
+    {
+        Guid actionId = PostActionDispatcher.RunScriptActionId;
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: actionId);
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+        ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds: true);
+        processor.Id.Returns(actionId);
+        NewCommand command = CreateCommand(interaction, CreatePostActionTemplaterFactory(processor, interaction));
+
+        int exitCode = await RunTemplateAsync(command, "http", ["--name", "Orders", .. options]);
+
+        interaction.Lines.Should().NotContain(line => line.StartsWith("CONFIRM:", StringComparison.Ordinal));
+        await processor.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
+        exitCode.Should().Be(1);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        if (options.Contains("json"))
+        {
+            string json = interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..];
+            using var document = JsonDocument.Parse(json);
+            document.RootElement.GetProperty("post_action_status").GetString().Should().Be("cancelled");
+        }
+    }
+
+    [Theory]
+    [InlineData]
+    [InlineData("--non-interactive")]
+    [InlineData("--format", "json")]
+    public async Task RunScript_AllowScriptsYes_RunsWithoutPrompting(params string[] options)
+    {
+        Guid actionId = PostActionDispatcher.RunScriptActionId;
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: actionId);
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new();
+        ICorePostActionProcessor processor = CreatePostActionProcessor(succeeds: true);
+        processor.Id.Returns(actionId);
+        NewCommand command = CreateCommand(interaction, CreatePostActionTemplaterFactory(processor, interaction));
+
+        int exitCode = await RunTemplateAsync(command, "http", ["--name", "Orders", "--allow-scripts", "yes", .. options]);
+
+        exitCode.Should().Be(0, interaction.AllOutput);
+        interaction.Lines.Should().NotContain(line => line.StartsWith("CONFIRM:", StringComparison.Ordinal));
+        await processor.Received(1).ProcessAsync(
+            Arg.Is<EnginePostActionContext>(context => context.Action.ActionId == actionId),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("--allow-scripts")]
+    [InlineData("--allow-scripts=maybe")]
+    public async Task InvalidAllowScripts_RejectsBeforeCreatingFunction(string option)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        NewCommand command = CreateCommand();
+        ParseResult result = command.Parse(["http", "--output", _project, "--name", "Orders", option], _parserConfiguration);
+
+        int exitCode = await result.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
+
+        result.Errors.Should().NotBeEmpty();
+        exitCode.Should().NotBe(0);
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("v3", false)]
+    [InlineData("v3", true)]
+    [InlineData(null, false)]
+    [InlineData(null, true)]
+    public async Task Constraints_RefuseBeforeWritingOrPrompting(string? detected, bool json)
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(detected is null
+                ? [] : new Dictionary<string, string> { ["programmingModel"] = detected }));
+        File.WriteAllText(Path.Combine(_project, ".func", "config.json"),
+            """{"stack":{"attributes":{"programmingModel":"v4"}}}""");
+        File.WriteAllText(Path.Combine(_project, "keep.txt"), "unchanged");
+        Dictionary<string, byte[]> before = Directory.GetFiles(_project, "*", SearchOption.AllDirectories)
+            .ToDictionary(path => path, File.ReadAllBytes);
+        ScriptedInteractionService interaction = new();
+        NewCommand command = CreateConstraintCommand(interaction);
+
+        int exitCode = await RunTemplateAsync(command, "http", "--force", "--format", json ? "json" : "plain");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Contain(detected is null ? "NotEvaluated" : "Restricted")
+            .And.Contain("programmingModel").And.NotContain("Run 'func init'");
+        interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        Directory.GetFiles(_project, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(before.Keys);
+        foreach ((string path, byte[] bytes) in before)
+        {
+            File.ReadAllBytes(path).Should().Equal(bytes);
+        }
+
+        await stack.Received(1).ReadProjectAttributesAsync(
+            Arg.Is<DirectoryInfo>(directory => directory.FullName == _project), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Constraints_MultipleFailures_PrintEachErrorAndRetainCombinedMessage()
+    {
+        string os = OperatingSystem.IsWindows() ? "Linux" : "Windows";
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", constraints: $$"""
+            {
+              "platform": { "type": "os", "args": "{{os}}" },
+              "model": { "type": "func-stack", "args": { "name": "dotnet", "attributes": { "programmingModel": "v4" } } }
+            }
+            """);
+        await InstallAsync();
+        ResolveProject();
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Refused", "--force");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Contain("os (Restricted)").And.Contain("func-stack (NotEvaluated)");
+        string[] failures = command.FailureMessage!.Split(Environment.NewLine);
+        failures.Should().HaveCount(2);
+        _interaction.Lines.Should().Equal(failures.Select(failure => $"ERROR: {failure}"));
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task Constraints_ReadOncePerCommandAndRefreshAfterProjectChanges()
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        string modelFile = Path.Combine(_project, "model.txt");
+        File.WriteAllText(modelFile, "v4");
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(_ =>
+            new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
+                new Dictionary<string, string> { ["programmingModel"] = File.ReadAllText(modelFile) }));
+        NewCommand command = CreateConstraintCommand();
+
+        int allowed = await RunTemplateAsync(command, "http", "--name", "Allowed");
+        File.WriteAllText(modelFile, "v3");
+        int refused = await RunTemplateAsync(command, "http", "--name", "Refused");
+
+        allowed.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Allowed.cs")).Should().Be("class Allowed { Function }");
+        refused.Should().Be(1);
+        command.FailureMessage.Should().Contain("this project has 'v3'");
+        File.Exists(Path.Combine(_project, "Refused.cs")).Should().BeFalse();
+        await stack.Received(2).ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AttributeReadFailure_UsesExistingErrorPathWithoutWriting(bool json)
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns<IEnumerable<KeyValuePair<string, string>>>(_ =>
+                throw new ProjectAttributeResolutionException("Cannot read model.txt."));
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders", "--format", json ? "json" : "plain");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Be($"Could not detect project attributes in '{_project}': Cannot read model.txt.");
+        _interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task InvalidAttribute_UsesExistingErrorPathWithoutWriting(bool json)
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
+                new Dictionary<string, string> { ["programming model"] = "v4" }));
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders", "--format", json ? "json" : "plain");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().StartWith("Attribute 'programming model' in 'stack 'dotnet'' has an invalid name.");
+        _interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task DuplicateAttribute_UsesExistingErrorPathWithoutWriting()
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        KeyValuePair<string, string>[] attributes = [new("programmingModel", "v4"), new("programmingModel", "v4")];
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(attributes));
+        NewCommand command = CreateConstraintCommand();
+
+        int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        command.FailureMessage.Should().Be("Attribute 'programmingModel' in 'stack 'dotnet'' is declared more than once. Names are case-insensitive; remove the duplicate declaration.");
+        _interaction.Lines.Should().Equal($"ERROR: {command.FailureMessage}");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AttributeReadCancellation_PropagatesWithoutWriting(bool readerThrows)
+    {
+        WriteConstrainedTemplate();
+        await InstallAsync();
+        IProjectStack stack = ResolveAttributeProject();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            CancellationToken commandToken = call.Arg<CancellationToken>();
+            commandToken.CanBeCanceled.Should().BeTrue();
+            cancellation.Cancel();
+            if (readerThrows)
+            {
+                commandToken.ThrowIfCancellationRequested();
+            }
+
+            return new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
+                new Dictionary<string, string> { ["programmingModel"] = "v4" });
+        });
+        NewCommand command = CreateConstraintCommand();
+
+        Func<Task> invoke = () => command.Parse(["http", "--output", _project, "--name", "Orders"], _parserConfiguration)
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
+
+        await invoke.Should().ThrowAsync<OperationCanceledException>();
+        command.FailureMessage.Should().BeNull();
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task UnexpectedAttributeFailure_PropagatesWithoutWriting()
+    {
+        IProjectStack stack = ResolveAttributeProject();
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns<IEnumerable<KeyValuePair<string, string>>>(_ => throw new InvalidOperationException("Workload defect."));
+        NewCommand command = CreateConstraintCommand();
+
+        Func<Task> invoke = () => RunTemplateAsync(command, "http", "--name", "Orders");
+
+        await invoke.Should().ThrowAsync<InvalidOperationException>().WithMessage("Workload defect.");
+        command.FailureMessage.Should().BeNull();
+        AssertOnlyProjectConfig();
+    }
+
+    private void WriteConstrainedTemplate()
+        => TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#",
+            constraints: """{"model":{"type":"func-stack","args":{"name":"dotnet","attributes":{"programmingModel":"v4"}}}}""");
+
+    private IProjectStack ResolveAttributeProject()
+    {
+        IProjectStack stack = Substitute.For<IProjectStack>();
+        stack.Descriptor.Returns(new StackDescriptor("dotnet", "dotnet-isolated", ".NET"));
+        stack.SupportedLanguages.Returns([new LanguageDescriptor("csharp", "C#")]);
+        ResolveProject(stack: stack);
+        return stack;
+    }
+
+    private NewCommand CreateConstraintCommand(IInteractionService? interaction = null)
+        => CreateCommand(interaction, TemplateFixtures.CreateTemplaterFactory(_home,
+            [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))))]));
+
+    private NewCommand CreateCommand(IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
+        => new(
+            interaction ?? _interaction,
+            _projectResolver,
+            templaterFactory ?? TemplateFixtures.CreateTemplaterFactory(_home),
+            _configuration);
+
+    private async Task InstallAsync(bool includeBasicPackage = false)
+    {
+        string settingsLocation = Path.Combine(_home, "templates");
+        await TemplateFixtures.InstallAsync(_packages, settingsLocation);
+        if (includeBasicPackage)
+        {
+            await TemplateFixtures.InstallAsync(TemplateFixtures.WriteBasicPackage(_root), settingsLocation);
+        }
+    }
+
+    private void WriteHiddenTemplate()
+        => TemplateFixtures.WriteFunctionTemplate(
+            _packages, "Func.Tests.Hidden", "C#", name: "Hidden trigger", shortName: "hidden", hostJson: """{"isHidden":true}""");
+
+    private void ResolveProject(string? language = "C#", IProjectStack? stack = null)
+    {
+        WriteProjectConfig();
+        stack ??= CreateStack("dotnet", "C#", "F#");
+        LanguageDescriptor? descriptor = language is null
+            ? null
+            : stack.SupportedLanguages.Single(l => l.DisplayName == language);
+        var result = ProjectResolutionResults.Resolved(new StubFunctionsProject(_project, stack, descriptor), "Test project.");
+        _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>()).Returns(result);
+    }
+
+    private void WriteProjectConfig()
+    {
+        Directory.CreateDirectory(Path.Combine(_project, ".func"));
+        File.WriteAllText(Path.Combine(_project, ".func", "config.json"), "{}");
+    }
+
+    private void AssertOnlyProjectConfig()
+        => Directory.EnumerateFiles(_project, "*", SearchOption.AllDirectories)
+            .Should().Equal(Path.Combine(_project, ".func", "config.json"));
+
+    private Task<int> RunAsync(NewCommand command, params string[] args)
+        => InvokeAsync(command, ["--output", _project, .. args]);
+
+    private Task<int> RunTemplateAsync(NewCommand command, string template, params string[] args)
+        => InvokeAsync(command, [template, "--output", _project, .. args]);
+
+    private static Task<int> InvokeAsync(NewCommand command, string[] args)
+        => command.Parse(args, _parserConfiguration).InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
+
+    private static ICorePostActionProcessor CreatePostActionProcessor(bool succeeds)
+    {
+        ICorePostActionProcessor processor = Substitute.For<ICorePostActionProcessor>();
+        processor.Id.Returns(_postActionId);
+        processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(succeeds);
+        return processor;
+    }
+
+    private TemplaterFactory CreatePostActionTemplaterFactory(ICorePostActionProcessor? processor = null, IInteractionService? interaction = null)
+    {
+        interaction ??= _interaction;
+        List<ICoreTemplateComponent> components =
+            [CreateComponent(typeof(PostActionDispatcher), new PostActionDispatcher(interaction))];
+        if (processor is not null)
+        {
+            components.Add(CreateComponent(typeof(ICorePostActionProcessor), processor));
+        }
+
+        return new(
+            new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], interaction),
+            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
+    }
+
+    private static ICoreTemplateComponent CreateComponent(Type interfaceType, IIdentifiedComponent instance)
+    {
+        ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(interfaceType);
+        component.Instance.Returns(instance);
+        return component;
+    }
+
+    private sealed class ScriptedInteractionService(IEnumerable<string>? inputs = null, IEnumerable<string>? selections = null)
+        : TestInteractionService
+    {
+        private readonly Queue<string> _inputs = new(inputs ?? []);
+        private readonly Queue<string> _selections = new(selections ?? []);
+
+        public override bool IsInteractive => true;
+
+        public override async Task<string> PromptForSelectionAsync(
+            string title, IEnumerable<string> choices, CancellationToken cancellationToken = default)
+        {
+            string selected = await base.PromptForSelectionAsync(title, choices, cancellationToken);
+            return _selections.TryDequeue(out string? scripted) ? scripted : selected;
+        }
+
+        public override async Task<string> PromptForInputAsync(
+            string prompt, string? defaultValue = null, CancellationToken cancellationToken = default)
+        {
+            string value = await base.PromptForInputAsync(prompt, defaultValue, cancellationToken);
+            return _inputs.TryDequeue(out string? scripted) ? scripted : value;
+        }
+    }
+
+    private sealed class StubFunctionsProject(string directory, IProjectStack stack, LanguageDescriptor? language)
+        : FunctionsProject
+    {
+        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+
+        public override IProjectStack Stack { get; } = stack;
+
+        public override LanguageDescriptor? Language { get; } = language;
+
+        public override bool SupportsExtensionBundles => false;
+
+        public override FunctionsWorkerReference WorkerReference { get; } =
+            FunctionsWorkerReference.FromWorkload(stack.Descriptor.Identifier);
+    }
+
+    private static TestProjectStack CreateStack(string stack, params string[] languages)
+        => new(stack, stack, languages: [.. languages.Select(l => new LanguageDescriptor(l.ToLowerInvariant().Replace("#", "sharp"), l))]);
 }

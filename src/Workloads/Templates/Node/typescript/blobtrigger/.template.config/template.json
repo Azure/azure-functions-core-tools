@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Blob" ],
+  "identity": "Azure.Functions.Cli.Node.BlobTrigger.TypeScript",
+  "groupIdentity": "Azure.Functions.Cli.BlobTrigger",
+  "name": "Azure Functions Blob trigger",
+  "description": "A Blob Storage trigger that runs when a blob is added or updated in a container.",
+  "shortName": "blobtrigger",
+  "tags": {
+    "language": "TypeScript",
+    "stack": "node",
+    "type": "item"
+  },
+  "sourceName": "BlobFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "AzureWebJobsStorage",
+      "description": "The app setting that contains the storage connection.",
+      "replaces": "ConnectionValue"
+    },
+    "Path": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "samples-workitems",
+      "description": "The blob container to monitor.",
+      "replaces": "PathValue"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "src/functions/BlobFunction.ts" }
+  ]
+}

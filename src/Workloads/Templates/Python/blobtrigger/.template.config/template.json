@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Blob" ],
+  "identity": "Azure.Functions.Cli.Python.BlobTrigger.Python",
+  "groupIdentity": "Azure.Functions.Cli.BlobTrigger",
+  "name": "Azure Functions Blob trigger",
+  "description": "A Blob Storage trigger that runs when a blob is added or updated in a container.",
+  "shortName": "blobtrigger",
+  "defaultName": "BlobTrigger",
+  "tags": {
+    "language": "Python",
+    "stack": "python",
+    "type": "item"
+  },
+  "symbols": {
+    "FunctionName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "functionName",
+      "replaces": "FunctionName",
+      "fileRename": "FunctionName"
+    },
+    "FunctionNameIsValid": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "name",
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$"
+      }
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "AzureWebJobsStorage",
+      "description": "The app setting that contains the storage connection.",
+      "replaces": "ConnectionValue"
+    },
+    "Path": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "samples-workitems",
+      "description": "The blob container to monitor.",
+      "replaces": "PathValue"
+    }
+  },
+  "forms": {
+    "functionName": {
+      "identifier": "replace",
+      "pattern": "(?s)^(?![a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$).*",
+      "replacement": "BlobTrigger"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "functions/function_FunctionName.py" }
+  ],
+  "postActions": [
+    {
+      "condition": "(!FunctionNameIsValid)",
+      "description": "Function Name is not valid.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true,
+      "manualInstructions": [
+        { "text": "Using the default name 'BlobTrigger'. Names start with a letter, end with a letter or digit, and use 2-128 letters, digits, or underscores." }
+      ]
+    }
+  ]
+}

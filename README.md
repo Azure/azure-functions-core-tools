@@ -5,9 +5,9 @@
 |main|[![Build Status](https://dev.azure.com/azfunc/public/_apis/build/status%2Fazure%2Fazure-functions-core-tools%2Fcoretools.public?repoName=Azure%2Fazure-functions-core-tools&branchName=main)](https://dev.azure.com/azfunc/public/_build/latest?definitionId=579&repoName=Azure%2Fazure-functions-core-tools&branchName=main) |
 |vnext|[![Build Status](https://dev.azure.com/azfunc/public/_apis/build/status%2Fazure%2Fazure-functions-core-tools%2Fcoretools.public?repoName=Azure%2Fazure-functions-core-tools&branchName=vnext)](https://dev.azure.com/azfunc/public/_build/latest?definitionId=579&repoName=Azure%2Fazure-functions-core-tools&branchName=vnext)|
 
-# Azure Functions Core Tools
+# Azure Functions CLI
 
-The Azure Functions Core Tools provide a local development experience for creating, developing, testing, running, and debugging Azure Functions.
+The Azure Functions CLI provides a local development experience for creating, developing, testing, running, and debugging Azure Functions.
 
 ## Installation
 
@@ -71,33 +71,52 @@ In GitHub Actions, the installer also appends the install dir to `$GITHUB_PATH`,
 ## Usage
 
 ```bash
-func <command> [path] [options]
+func <command> [arguments] [options]
 ```
 
 | Command | Description |
 |---------|-------------|
-| `func init [path]` | Initialize a new Azure Functions project |
-| `func new [path]` | Function scaffolding is temporarily unavailable |
+| `func init [template-name] [--output <path>]` | Initialize a new Azure Functions project |
+| `func new [template] [--output <path>]` | Add a function to an existing Functions project |
 | `func run [path]` | Start the Functions host locally (alias: `func start`) |
 | `func workload install <id>` | Install a language workload |
 | `func workload list` | List installed workloads |
 | `func version` | Display version information |
 | `func help [command]` | Display help for a command |
 
+`func init` uses the current directory unless `--output` (or `-o`) specifies a
+destination. A positional argument selects an installed template by short name,
+so replace the former `func init my-app` directory syntax with
+`func init --output my-app`.
+
+`func run` uses a full-screen log dashboard in supported interactive terminals.
+Scroll with the mouse or keyboard, drag to select logs, and press Ctrl+C to copy
+a selection or stop the host when nothing is selected. Use `--no-tui` for
+streaming text or `--format=json` for NDJSON. See
+[output modes and controls](docs/func-start-output-modes.md) for history limits,
+clipboard behavior, and terminal compatibility.
+
 ## Architecture
 
-The function-template engine is implemented under `src/Func/Templates/Engine`
-on `Microsoft.TemplateEngine`. `func new` command integration is in progress;
-until available, scaffolding and `--list` return a nonzero exit code without
-modifying the target directory. `func init`, quickstarts, setup, and runtime
-execution remain available.
+The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`.
+`func new` filters installed item templates by the project's effective language and checks the selected template's
+native constraints against attributes read from the current project files. Only `Allowed` proceeds to option binding
+and native preflight; a refused template writes no project files, including with `--force`.
+`func new` reads these attributes once, before it selects a template. If the stack can't read them (for example, from a
+malformed `package.json`) or returns an invalid attribute, `func new` exits 1 before selecting any template, including
+templates without constraints, and writes nothing, as `func init` stops before it runs a template.
+
+`func new --list` remains unavailable. `func new` skips first-run setup and fails without modifying a directory that is
+not a recognized Functions project.
+
+`func init`, setup, and Functions runtime execution remain available.
 
 The v5 CLI is a ground-up rebuild using:
 
-- **System.CommandLine 2.0.6** — command parsing (following the dotnet CLI model)
+- **System.CommandLine 3.0.0** — command parsing (following the dotnet CLI model)
 - **Spectre.Console** — rich terminal output (tables, prompts, spinners)
 - **Dependency Injection** — Microsoft.Extensions.DependencyInjection
-- **.NET 10** — target framework
+- **.NET 11** — target framework
 - **Workload model** — core CLI + optional language workloads (dotnet, node, python, etc.)
 
 ## Project Structure
@@ -125,14 +144,15 @@ eng/
   scripts/                 # Build and validation scripts
   res/                     # Resources (icons, MSI assets)
 docs/
-  vnext.md                 # v5 design document
-  modernization.md         # Modernization design document
+  cli-architecture.md      # CLI architecture
+  repo-structure.md        # Repository navigation
+  templates/README.md      # Templates Architecture entry point (proposed)
 Azure.Functions.Cli.slnx   # Solution file
 ```
 
 ## Development
 
-**Prerequisites:** .NET 10 SDK (see `global.json` for the exact version)
+**Prerequisites:** .NET 11 SDK (see `global.json` for the exact version)
 
 ### Build
 
@@ -158,6 +178,22 @@ export PATH="$PATH:$(pwd)/out/bin/Func/debug"
 func <command>
 ```
 
+### Package as a .NET tool
+
+From the repository root, build and install the tool from the local package output:
+
+```bash
+dotnet pack src/Func/Func.csproj -c Release -p:PackFuncAsTool=true
+dotnet tool install --global Azure.Functions.Cli --source ./out/pkg/release --prerelease
+func --version
+```
+
+Packing produces an `Azure.Functions.Cli` pointer package and one self-contained
+package per supported runtime. The .NET SDK selects the matching package when
+installing the tool. When publishing to a feed, publish the runtime packages
+before the pointer. Update a global tool installation with
+`dotnet tool update --global Azure.Functions.Cli` using the same feed.
+
 ### Set Up Language Workloads
 
 `func setup` installs the host and the selected language's stack and worker workloads,
@@ -170,6 +206,10 @@ func setup --features powershell --yes
 ```
 
 In an existing project, setup uses its configured runtime when `--features` is omitted.
+The interactive picker shows friendly names such as `.NET` and `Node.js`; the
+"Already installed" list also shows stack identifiers, for example `node (Node.js)`.
+Command-line arguments and configuration continue to use stack identifiers such as
+`dotnet` and `node`.
 `func setup --check` checks the same dependencies without installing them and returns
 a nonzero exit code when a required stack workload is missing.
 
@@ -239,6 +279,7 @@ Common runtime identifiers: `osx-arm64`, `osx-x64`, `linux-x64`, `win-x64`
 
 ## Documentation
 
+- [Templates Architecture](docs/templates/README.md) — proposed design for `func init` and `func new`, document status and review gates; not implementation approval.
 - [Code and test Azure Functions locally](https://docs.microsoft.com/azure/azure-functions/functions-run-local)
 - [Contributing Guide](CONTRIBUTING.md)
 - [Design proposals](proposed/)
@@ -247,7 +288,7 @@ Files under `proposed/` capture design intent while a design is being shaped and
 
 ## Telemetry
 
-The Azure Functions Core Tools collect usage data in order to help us improve your experience.
+The Azure Functions CLI collects usage data in order to help us improve your experience.
 The data is anonymous and doesn't include any user specific or personal information. The data is collected by Microsoft.
 
 You can opt-out of telemetry by setting the `FUNC_CLI_TELEMETRY_OPTOUT` environment variable to any value other than `no`, `n`, `0`, `false`, or `off`. The legacy `FUNCTIONS_CORE_TOOLS_TELEMETRY_OPTOUT` variable from Core Tools v4 is still honored.

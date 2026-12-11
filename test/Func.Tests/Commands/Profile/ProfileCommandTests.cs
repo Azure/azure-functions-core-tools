@@ -85,7 +85,7 @@ public sealed class ProfileCommandTests : IDisposable
             ProjectOptions(["flex"], defaultProfile: "flex"),
             Source(ProfileSourceKind.BuiltIn, Profile("flex", hostRange: "[4.0.0, 5.0.0)")));
 
-        int exit = await InvokeAsync(command, "--json", _tempDir);
+        int exit = await InvokeAsync(command, "--format", "json", _tempDir);
 
         exit.Should().Be(0);
         _interaction.Lines.Should().NotContain(l => l.StartsWith("TABLE:"));
@@ -95,13 +95,26 @@ public sealed class ProfileCommandTests : IDisposable
         json.Should().Contain("\"source\":\"built-in\"");
     }
 
+    [Fact]
+    public void List_InvalidFormat_IsRejectedByParser()
+    {
+        ProfileListCommand command = CreateListCommand(ProjectOptions(), Source(ProfileSourceKind.BuiltIn, Profile("flex")));
+        var root = new RootCommand();
+        root.Subcommands.Add(command);
+
+        ParseResult result = root.Parse(["list", "--format", "yaml", _tempDir]);
+
+        result.Errors.Should().ContainSingle();
+        result.Errors[0].Message.Should().Contain("yaml");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task List_BundledRegistry_IncludesAllHostingProfiles(bool json)
     {
         ProfileListCommand command = CreateListCommand(ProjectOptions(), new BuiltInProfileSource(new ProfileDocumentParser()));
-        string[] args = json ? ["--source", "built-in", "--json", _tempDir] : ["--source", "built-in", _tempDir];
+        string[] args = ["--source", "built-in", "--format", json ? "json" : "default", _tempDir];
         string[] expectedNames =
         [
             "flex", "linux-consumption", "linux-dedicated",
@@ -375,7 +388,7 @@ public sealed class ProfileCommandTests : IDisposable
 
     private sealed class FakeProfileFileSystem : IFileSystem
     {
-        private readonly Dictionary<string, string> _files = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, string> _files = [with(StringComparer.OrdinalIgnoreCase)];
 
         public Task<string?> ReadAllTextIfExistsAsync(string path, CancellationToken cancellationToken)
         {
@@ -421,6 +434,9 @@ public sealed class ProfileCommandTests : IDisposable
         public void CopyDirectory(string sourcePath, string destinationPath) => throw new NotImplementedException();
         public void DeleteDirectory(string path) => throw new NotImplementedException();
         public IReadOnlyList<string> GetFiles(string directoryPath) => throw new NotImplementedException();
+        public DateTime GetLastWriteTimeUtc(string path) => throw new NotImplementedException();
+        public Microsoft.Extensions.FileProviders.IFileInfo GetFileInfo(string path) => throw new NotImplementedException();
+        public string? ResolveFinalLinkTarget(string path) => throw new NotImplementedException();
         public void ExtractZip(string zipPath, string destinationDirectory) => throw new NotImplementedException();
 
         public void ExtractTarGz(string tarGzPath, string destinationDirectory) => throw new NotImplementedException();
@@ -438,7 +454,7 @@ public sealed class ProfileCommandTests : IDisposable
         public Task<ProfileSourceSnapshot> LoadAsync(ProfileSourceContext context, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Dictionary<string, ProfileDefinition> profiles = new(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, ProfileDefinition> profiles = [with(StringComparer.OrdinalIgnoreCase)];
             foreach ((string name, ProfileDefinition definition) in _profiles)
             {
                 profiles.Add(name, definition);

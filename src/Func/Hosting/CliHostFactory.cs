@@ -2,16 +2,17 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Bundles;
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
-using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Console.Clipboard;
+using Azure.Functions.Cli.Console.Terminal;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Http;
-using Azure.Functions.Cli.Quickstart;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Update;
@@ -38,9 +39,10 @@ internal static class CliHostFactory
     /// Creates the builder, registers installed workloads, and builds the
     /// host. Caller is responsible for <see cref="IHost.StartAsync"/>.
     /// </summary>
-    public static async Task<IHost> CreateHostAsync(IInteractionService interaction, CancellationToken cancellationToken = default)
+    public static async Task<IHost> CreateHostAsync(IInteractionService interaction, CancellationToken cancellationToken = default,
+        ConsoleInterruptCoordinator? interrupts = null)
     {
-        HostApplicationBuilder builder = CreateBuilder(interaction);
+        HostApplicationBuilder builder = CreateBuilder(interaction, interrupts);
         await builder.RegisterWorkloadsAsync(cancellationToken);
         return builder.Build();
     }
@@ -51,7 +53,7 @@ internal static class CliHostFactory
     /// before workloads register; production code should use
     /// <see cref="CreateHostAsync"/>.
     /// </summary>
-    public static HostApplicationBuilder CreateBuilder(IInteractionService interaction)
+    public static HostApplicationBuilder CreateBuilder(IInteractionService interaction, ConsoleInterruptCoordinator? interrupts = null)
     {
         ArgumentNullException.ThrowIfNull(interaction);
 
@@ -61,11 +63,17 @@ internal static class CliHostFactory
         HostApplicationBuilder builder = Host.CreateEmptyApplicationBuilder(null);
         builder.Services.AddSingleton(interaction);
         builder.Services.AddSingleton<IPlatform, Platform>();
+        builder.Services.AddSingleton<ITerminalSessionFactory, TerminalSessionFactory>();
+        builder.Services.AddSingleton<IClipboardWriter, ClipboardWriter>();
+        if (interrupts is not null)
+        {
+            builder.Services.AddSingleton(interrupts);
+        }
 
         var workingDirectory = new DirectoryInfo(Environment.CurrentDirectory);
         var localSettingsProvider = new LocalSettingsProvider();
         var configurationPaths = new CliConfigurationPathsOptions();
-        var configurationProvider = new CliConfigurationProvider(localSettingsProvider, configurationPaths);
+        CliConfigurationProvider configurationProvider = new(localSettingsProvider, configurationPaths);
         builder.Services.AddSingleton(localSettingsProvider);
         builder.Services.AddSingleton<ILocalSettingsProvider>(localSettingsProvider);
         builder.Services.AddSingleton(configurationPaths);
@@ -92,8 +100,8 @@ internal static class CliHostFactory
 
         builder.Services.AddSingleton<IProcessEnvironment, ProcessEnvironment>();
         builder.Services.AddSingleton<IFileSystem, PhysicalFileSystem>();
+        builder.Services.AddSingleton<IProjectStackConfiguration, ProjectStackConfiguration>();
         builder.Services.AddSingleton<IInstallationMetadataReader, InstallationMetadataReader>();
-        builder.Services.AddSingleton<FuncAliasNudge>();
         builder.Services.AddSingleton<IWorkerConfigFileSystem, WorkerConfigFileSystem>();
         builder.Services.AddSingleton<IFunctionsWorkerContentResolver, DefaultFunctionsWorkerContentResolver>();
         builder.Services.AddSingleton<IFunctionsWorkerResolverFactory, DefaultFunctionsWorkerResolverFactory>();
@@ -123,14 +131,13 @@ internal static class CliHostFactory
         builder.Services.AddCliUpdate();
         builder.Services.AddBuiltInCommands();
         builder.Services.AddFirstRunExperience();
-        builder.Services.AddQuickstartScaffolder();
         builder.Services.AddWorkloadStorage();
         builder.Services.AddProfiles();
         builder.Services.AddWorkloadCatalog();
+        builder.Services.AddTemplateCatalog();
         builder.Services.AddWorkloadInstaller();
-        builder.Services.AddQuickstartManifest();
         builder.Services.AddManagedAzurite();
-        builder.Services.AddSingleton<ITemplaterFactory, TemplaterFactory>();
+        builder.Services.AddTemplating();
 
         return builder;
     }

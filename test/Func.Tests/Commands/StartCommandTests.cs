@@ -3,17 +3,22 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start;
+using Azure.Functions.Cli.Commands.Start.Azurite;
+using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Console.Terminal;
+using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.Dashboard;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Hosting.Events;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 
@@ -57,20 +62,25 @@ public class StartCommandTests : IDisposable
             startOptionContributors: [new FakeStartHostOptionContributor()]);
 
         cmd.Options.Select(o => o.Name).Should().Contain("--fake-stack-option");
-        cmd.GetOptionHelpHeading(cmd.Options.Single(o => o.Name == "--fake-stack-option"))
+        cmd.GetOptionHelpStack(cmd.Options.Single(o => o.Name == "--fake-stack-option"))!.DisplayName
             .Should().Be("fake");
     }
 
-    [Theory]
-    [InlineData("fake", "Friendly stack")]
-    [InlineData("FAKE", "Friendly stack")]
-    [InlineData("other", "fake")]
-    public void StartCommand_ResolvesHelpHeadingFromMatchingProjectStack(string stackId, string expectedHeading)
+    [Fact]
+    public void StartCommand_RejectsMultipleOptionContributorsForSameStack()
     {
-        var stack = Substitute.For<IProjectStack>();
-        stack.Stack.Returns(stackId);
-        stack.DisplayName.Returns("Friendly stack");
-        var contributor = new FakeStartHostOptionContributor();
+        Action act = () => _ = new StartCommand(
+            _interaction, _palette, _cliVersionProvider, _initializationRunner,
+            Substitute.For<IOptionsMonitor<HostStartupOptions>>(), _shortcutLabels, _platform,
+            startOptionContributors: [new FakeStartHostOptionContributor(), new FakeStartHostOptionContributor(id: "FAKE")]);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*contributors*FAKE*");
+    }
+
+    [Fact]
+    public void StartCommand_UsesContributorsOwnStackLabel()
+    {
+        var contributor = new FakeStartHostOptionContributor("Friendly stack");
 
         var cmd = new StartCommand(
             _interaction, _palette, _cliVersionProvider,
@@ -78,10 +88,9 @@ public class StartCommandTests : IDisposable
             Substitute.For<IOptionsMonitor<HostStartupOptions>>(),
             _shortcutLabels,
             _platform,
-            startOptionContributors: [contributor],
-            projectStacks: [stack]);
+            startOptionContributors: [contributor]);
 
-        cmd.GetOptionHelpHeading(contributor.Option).Should().Be(expectedHeading);
+        cmd.GetOptionHelpStack(contributor.Option)!.DisplayName.Should().Be("Friendly stack");
     }
 
     [Fact]
@@ -117,19 +126,113 @@ public class StartCommandTests : IDisposable
         result.Should().BeSameAs(builtIn);
     }
 
-    private sealed class FakeStartHostOptionContributor : IStartHostOptionContributor
+    private sealed class FakeStartHostOptionContributor(string displayName = "fake", string id = "fake") : IStartHostOptionContributor
     {
-        public string Stack => "fake";
+        public IProjectStack Stack { get; } = new TestProjectStack(id, displayName);
 
         public Option<bool> Option { get; } = new("--fake-stack-option");
+
+        public Option<string?> ValueOption { get; } = new("--fake-preparation-value");
 
         public IReadOnlyList<Option> GetStartOptions(StartOptionRegistry registry)
         {
             registry.GetOrAdd(Option);
-            return [Option];
+            registry.GetOrAdd(ValueOption);
+            return [Option, ValueOption];
         }
 
-        public StartHostConfiguration Configure(ParseResult parseResult) => StartHostConfiguration.Empty;
+        public StartHostConfiguration Configure(ParseResult parseResult)
+        {
+            var items = new FunctionsProjectItems();
+            items.Add<IFakePreparationOptions>(new FakePreparationOptions(parseResult.GetValue(Option)));
+
+            string? value = parseResult.GetValue(ValueOption);
+            if (value is not null)
+            {
+                items.Add("fake-preparation-value", value);
+            }
+
+            return new StartHostConfiguration { Items = items };
+        }
+    }
+
+    private interface IFakePreparationOptions
+    {
+        public bool Enabled { get; }
+    }
+
+    private sealed record FakePreparationOptions(bool Enabled) : IFakePreparationOptions;
+
+    [Theory]
+    [InlineData("start")]
+    [InlineData("run")]
+    public async Task StartCommand_ParsesWorkloadPreparationOptions(string command)
+    {
+        var source = new InMemoryHostEventStream();
+        source.Complete();
+        _initializationRunner.RunAsync(Arg.Any<StartInitializationContext>(), Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>())
+            .Returns(CreateInitializationResult(source));
+        var contributor = new FakeStartHostOptionContributor();
+        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction, services =>
+        {
+            services.AddSingleton(_cliVersionProvider);
+            services.AddSingleton(_initializationRunner);
+            services.AddSingleton<IStartHostOptionContributor>(contributor);
+        });
+        var root = Parser.CreateCommand(services);
+
+        int exitCode = await root.Parse($"{command} \"{_tempDir}\" --format=plain --fake-stack-option --fake-preparation-value private-option-value --offline --no-build")
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        await _initializationRunner.Received(1).RunAsync(
+            Arg.Is<StartInitializationContext>(context =>
+                context.Options.Offline && context.Options.NoBuild
+                && context.Options.StackHostConfigurations[contributor.Stack].Items.Get<IFakePreparationOptions>().Enabled
+                && context.Options.StackHostConfigurations[contributor.Stack].Items.Get<string>("fake-preparation-value") == "private-option-value"
+                && !context.Options.StackHostConfigurations[contributor.Stack].EnvironmentVariables.Any()),
+            Arg.Any<IStartInitializationRenderer>(),
+            Arg.Any<CancellationToken>());
+
+        var initialization = (StartInitializationContext)_initializationRunner.ReceivedCalls().Single().GetArguments()[0]!;
+        var project = new PreparationRecordingProject(_tempDir, contributor.Stack);
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("fake");
+        worker.WorkerConfigPath.Returns(Path.Combine(_tempDir, "worker.config.json"));
+        ILocalSettingsProvider localSettings = Substitute.For<ILocalSettingsProvider>();
+        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
+        var step = new PrepareProjectHostRunInitializationStep(localSettings, environment, _interaction);
+        var state = new StartInitializationState { Project = project, Worker = worker };
+        var stepContext = new StartInitializationStepContext(initialization, state, step, Substitute.For<IStartInitializationRenderer>(), TimeProvider.System);
+
+        await step.ExecuteAsync(stepContext, TestContext.Current.CancellationToken);
+
+        project.Context!.Items.Get<IFakePreparationOptions>().Enabled.Should().BeTrue();
+        project.Context.Items.Get<string>("fake-preparation-value").Should().Be("private-option-value");
+        project.Context.Offline.Should().BeTrue();
+        project.Context.SkipBuild.Should().BeTrue();
+        project.Context.EnvironmentVariables.Keys.Should().NotContain("--fake-stack-option");
+        project.Context.EnvironmentVariables.Values.Should().NotContain("private-option-value");
+    }
+
+    private sealed class PreparationRecordingProject(string directory, IProjectStack stack) : FunctionsProject
+    {
+        public FunctionsProjectHostRunContext? Context { get; private set; }
+
+        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+
+        public override IProjectStack Stack => stack;
+
+        public override bool SupportsExtensionBundles => true;
+
+        public override FunctionsWorkerReference WorkerReference { get; } = FunctionsWorkerReference.FromWorkload("fake");
+
+        public override Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
+        {
+            Context = context;
+            return Task.CompletedTask;
+        }
     }
 
     [Fact]
@@ -269,7 +372,9 @@ public class StartCommandTests : IDisposable
             + "--cors http://localhost,http://example --cors-credentials";
         var result = root.Parse(commandLine);
 
-        int exitCode = await result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        int exitCode = await result.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         string[] expectedWarnings = outputMode == "compact"
@@ -297,6 +402,124 @@ public class StartCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task StartCommand_ManagedAzuriteReturns500_SuggestsRunCommand()
+    {
+        InMemoryHostEventStream source = new();
+        source.Write(new HostLogEntry(
+            DateTimeOffset.UnixEpoch,
+            "Host.Process",
+            LogLevel.Information,
+            default,
+            "Status: 500 (Internal Server Error) Server: Azurite-Blob/3.35.0",
+            Exception: null,
+            HostLogEntry.EmptyAttributes));
+        source.Complete();
+        StartInitializationResult initializationResult = CreateInitializationResult(source) with
+        {
+            AzuritePaths = new AzuriteManagedPaths("azurite-data", "azurite.log")
+        };
+        _initializationRunner.RunAsync(
+                Arg.Any<StartInitializationContext>(),
+                Arg.Any<IStartInitializationRenderer>(),
+                Arg.Any<CancellationToken>())
+            .Returns(initializationResult);
+
+        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction, services =>
+        {
+            services.AddSingleton(_cliVersionProvider);
+            services.AddSingleton(_initializationRunner);
+        });
+        var root = Parser.CreateCommand(services);
+
+        int exitCode = await root.Parse($"run \"{_tempDir}\" --format=plain")
+            .InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+                TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain(line =>
+            line.Contains("Managed Azurite returned a 500", StringComparison.Ordinal)
+            && line.Contains("run 'func run' again", StringComparison.Ordinal));
+        _interaction.Lines.Should().NotContain(line => line.Contains("func start", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task StartCommand_WhenHostReportsFailure_ThrowsGracefulExceptionWithCause()
+    {
+        InMemoryHostEventStream source = new();
+        source.Write(new HostLogEntry(
+            DateTimeOffset.UnixEpoch,
+            "RpcFunctionInvocationDispatcher",
+            LogLevel.Error,
+            default,
+            "Exceeded language worker restart retry count for runtime:node.",
+            Exception: null,
+            new Dictionary<string, object?>
+            {
+                [HostLogAttributeKeys.CliEventKind] = CliEventKinds.HostFailed,
+                [HostLogAttributeKeys.WorkerRuntime] = "node",
+            })
+        {
+            ExceptionDetails = new HostLogExceptionDetails(
+                "WorkerProcessExitException",
+                "node exited with code 1",
+                InnerException: new HostLogExceptionDetails("System.Exception", "boom,boom")),
+        });
+        source.Complete();
+        _initializationRunner.RunAsync(
+                Arg.Any<StartInitializationContext>(),
+                Arg.Any<IStartInitializationRenderer>(),
+                Arg.Any<CancellationToken>())
+            .Returns(CreateInitializationResult(source));
+
+        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction, services =>
+        {
+            services.AddSingleton(_cliVersionProvider);
+            services.AddSingleton(_initializationRunner);
+        });
+        var root = Parser.CreateCommand(services);
+
+        var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
+        var ex = (await FluentActions.Awaiting(() => root.Parse($"run \"{_tempDir}\" --format=plain").InvokeAsync(config))
+            .Should().ThrowAsync<GracefulException>()).Which;
+        ex.Message.Should().Contain("node worker failed");
+        ex.Message.Should().Contain("Cause: WorkerProcessExitException: node exited with code 1 ---> System.Exception: boom,boom");
+    }
+
+    [Fact]
+    public async Task StartCommand_WhenStartupInputPreventsHandoff_FallsBackWithoutOpeningATerminal()
+    {
+        var source = new InMemoryHostEventStream();
+        source.Complete();
+        IInteractionService interaction = Substitute.For<IInteractionService>();
+        ITerminalSessionFactory factory = Substitute.For<ITerminalSessionFactory>();
+        interaction.IsInteractive.Returns(true);
+        interaction.Theme.Returns(new DefaultTheme());
+        interaction.CanUseFullScreen(factory).Returns(true, false);
+        _initializationRunner.RunAsync(Arg.Any<StartInitializationContext>(), Arg.Any<IStartInitializationRenderer>(),
+            Arg.Any<CancellationToken>()).Returns(CreateInitializationResult(source));
+        IServiceProvider services = TestParser.BuildServiceProviderWith(interaction, collection =>
+        {
+            collection.AddSingleton(_cliVersionProvider);
+            collection.AddSingleton(_initializationRunner);
+            collection.AddSingleton(factory);
+        });
+        var root = Parser.CreateCommand(services);
+
+        int exitCode = await root.Parse($"run \"{_tempDir}\"").InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        interaction.Received().WriteWarning(
+            "Full-screen input is unavailable after initialization; continuing with --format=plain for this run.");
+        interaction.DidNotReceive().OpenFullScreen(Arg.Any<ITerminalSessionFactory>(), Arg.Any<CancellationToken>());
+        await _initializationRunner.Received(1).RunAsync(
+            Arg.Is<StartInitializationContext>(context => context.Options.OutputMode == OutputMode.Compact),
+            Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task StartCommand_DemoSwitch_SetsDemoMode()
     {
         var source = new InMemoryHostEventStream();
@@ -318,11 +541,42 @@ public class StartCommandTests : IDisposable
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain --demo");
 
-        int exitCode = await result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        int exitCode = await result.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         await _initializationRunner.Received(1).RunAsync(
             Arg.Is<StartInitializationContext>(context => context.Options.DemoMode),
+            Arg.Any<IStartInitializationRenderer>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("run")]
+    [InlineData("start")]
+    public async Task StartCommand_ExplicitZeroPort_OverridesConfiguredPort(string command)
+    {
+        var source = new InMemoryHostEventStream();
+        source.Complete();
+        _initializationRunner.RunAsync(
+                Arg.Any<StartInitializationContext>(),
+                Arg.Any<IStartInitializationRenderer>(),
+                Arg.Any<CancellationToken>())
+            .Returns(CreateInitializationResult(source));
+        var options = Substitute.For<IOptionsMonitor<HostStartupOptions>>();
+        options.Get(Arg.Any<string>()).Returns(new HostStartupOptions { Port = 9091 });
+        var cmd = new StartCommand(_interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform);
+        var root = new RootCommand { cmd };
+
+        int exitCode = await root.Parse([command, _tempDir, "--format", "plain", "--port", "0", "--no-build", "--no-azurite"])
+            .InvokeAsync(
+                new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+                TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        await _initializationRunner.Received(1).RunAsync(
+            Arg.Is<StartInitializationContext>(context => context.Options.Port == 0),
             Arg.Any<IStartInitializationRenderer>(),
             Arg.Any<CancellationToken>());
     }
@@ -342,6 +596,7 @@ public class StartCommandTests : IDisposable
         var startupOptions = new HostStartupOptions
         {
             Port = 9091,
+            Address = "0.0.0.0",
             Cors = "http://localhost,http://example",
             CorsCredentials = true,
         };
@@ -350,15 +605,49 @@ public class StartCommandTests : IDisposable
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain");
 
-        int exitCode = await result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        int exitCode = await result.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         options.Received(1).Get(new DirectoryInfo(_tempDir).FullName);
         await _initializationRunner.Received(1).RunAsync(
             Arg.Is<StartInitializationContext>(context =>
                 context.Options.Port == 9091
+                && context.Options.Address == "0.0.0.0"
                 && context.Options.Cors.SequenceEqual(new[] { "http://localhost", "http://example" })
                 && context.Options.CorsCredentials),
+            Arg.Any<IStartInitializationRenderer>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("run", "0.0.0.0")]
+    [InlineData("start", "0.0.0.0")]
+    [InlineData("run", "127.0.0.1")]
+    [InlineData("start", "::1")]
+    public async Task StartCommand_ExplicitAddress_OverridesConfiguredAddress(string command, string address)
+    {
+        var source = new InMemoryHostEventStream();
+        source.Complete();
+        _initializationRunner.RunAsync(
+                Arg.Any<StartInitializationContext>(),
+                Arg.Any<IStartInitializationRenderer>(),
+                Arg.Any<CancellationToken>())
+            .Returns(CreateInitializationResult(source));
+        var options = Substitute.For<IOptionsMonitor<HostStartupOptions>>();
+        options.Get(Arg.Any<string>()).Returns(new HostStartupOptions { Address = "192.0.2.1" });
+        var cmd = new StartCommand(_interaction, _palette, _cliVersionProvider, _initializationRunner, options, _shortcutLabels, _platform);
+        var root = new RootCommand { cmd };
+
+        int exitCode = await root.Parse([command, _tempDir, "--format", "plain", "--port", "0", "--address", address])
+            .InvokeAsync(
+                new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+                TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        await _initializationRunner.Received(1).RunAsync(
+            Arg.Is<StartInitializationContext>(context => context.Options.Port == 0 && context.Options.Address == address),
             Arg.Any<IStartInitializationRenderer>(),
             Arg.Any<CancellationToken>());
     }
@@ -385,7 +674,9 @@ public class StartCommandTests : IDisposable
         string projectDirectory = Environment.CurrentDirectory;
         var result = root.Parse($"start \"{projectDirectory}\" --format=plain");
 
-        int exitCode = await result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        int exitCode = await result.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         options.DidNotReceive().Get(Arg.Any<string>());
@@ -417,7 +708,9 @@ public class StartCommandTests : IDisposable
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain");
 
-        int exitCode = await result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        int exitCode = await result.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         TestFunctionsProject project = initializationResult.Project.Should().BeOfType<TestFunctionsProject>().Subject;
@@ -449,7 +742,9 @@ public class StartCommandTests : IDisposable
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain");
 
-        int exitCode = await result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        int exitCode = await result.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(11);
         TestFunctionsProject project = initializationResult.Project.Should().BeOfType<TestFunctionsProject>().Subject;
@@ -485,7 +780,9 @@ public class StartCommandTests : IDisposable
         var root = new RootCommand { cmd };
         var result = root.Parse($"start \"{_tempDir}\" --format=plain");
 
-        int exitCode = await result.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+        int exitCode = await result.InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain("WARNING: Project cleanup failed: cleanup failed");
@@ -496,7 +793,7 @@ public class StartCommandTests : IDisposable
         project ??= new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
             project.WorkingDirectory.Info,
-            project.TestWorker.WorkerRuntime,
+            project.TestWorker,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
         var runInfo = new DashboardRunInfo(CliVersion: "5.0.0-test", ProfileName: "none", StackName: ".NET");
@@ -533,9 +830,7 @@ public class StartCommandTests : IDisposable
 
         public override WorkingDirectory WorkingDirectory => _workingDirectory;
 
-        public override string StackName => "dotnet-isolated";
-
-        public override string StackDisplayName => ".NET";
+        public override IProjectStack Stack { get; } = new TestProjectStack("dotnet-isolated", ".NET");
 
         public override bool SupportsExtensionBundles => false;
 

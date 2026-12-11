@@ -124,10 +124,11 @@ internal sealed class UpdateCommand : FuncCliCommand, IBuiltInCommand
             async (progressContext, ct) =>
             {
                 var reporter = new ProgressAdapter(progressContext, target.Version.ToString());
-                await _updater.UpdateAsync(target, reporter, ct);
+                await _updater.UpdateAsync(target, installationMetadata.ExecutablePath, reporter, ct);
                 return true;
             },
-            cancellationToken);
+            cancellationToken,
+            writeCompletion: false);
 
         _interaction.WriteSuccess($"Azure Functions CLI updated to {target.Version}.");
         return 0;

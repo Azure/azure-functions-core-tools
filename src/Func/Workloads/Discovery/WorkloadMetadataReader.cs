@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Workloads.Discovery;
@@ -52,7 +53,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
                 stream,
                 WorkloadJsonContext.Default.WorkloadMetadata);
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
             throw new InvalidWorkloadException(
                 $"Failed to parse '{metadataPath}': {ex.Message}",
@@ -85,6 +86,13 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
                 + Environment.NewLine
                 + "Check for spelling or try updating the CLI to the latest version.");
         }
+
+        if (metadata.Stack is not null && metadata.Kind is not (WorkloadKind.Workload or WorkloadKind.RidPointer))
+        {
+            throw new InvalidWorkloadException($"'{metadataPath}' defines a stack for unsupported kind '{metadata.Kind.ToWireValue()}'.");
+        }
+
+        ValidateTemplateRoot(metadata, metadataPath, packageDirectory);
 
         switch (metadata.Kind)
         {
@@ -128,6 +136,30 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
         }
     }
 
+    private static void ValidateTemplateRoot(WorkloadMetadata metadata, string metadataPath, string packageDirectory)
+    {
+        if (metadata.TemplateRoot is null)
+        {
+            return;
+        }
+
+        if (metadata.Kind != WorkloadKind.Workload)
+        {
+            throw new InvalidWorkloadException(
+                $"'{metadataPath}' defines templateRoot, which is only supported for kind 'workload'.");
+        }
+
+        try
+        {
+            metadata.TemplateRoot = Path.NormalizePath(metadata.TemplateRoot, packageDirectory);
+        }
+        catch (ArgumentException ex)
+        {
+            throw new InvalidWorkloadException(
+                $"'{metadataPath}' has invalid templateRoot '{metadata.TemplateRoot}': {ex.Message}", ex);
+        }
+    }
+
     private static void ValidateNoEntryPoint(WorkloadMetadata metadata, string metadataPath)
     {
         if (metadata.EntryPoint is not null)
@@ -164,7 +196,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
                 $"'{metadataPath}' declares kind 'rid-pointer' but does not define a non-empty packages map.");
         }
 
-        HashSet<string> runtimeIdentifiers = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> runtimeIdentifiers = [with(StringComparer.OrdinalIgnoreCase)];
         foreach ((string runtimeIdentifier, string packageId) in metadata.Packages)
         {
             if (!IsNormalizedRuntimeIdentifier(runtimeIdentifier))
@@ -214,6 +246,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
                 $"'{metadataPath}' is missing entryPoint.type.");
         }
 
+        // TODO: Use Path.NormalizePath for EntryPointSpec.AssemblyPath validation after reviewing the no-'..' contract.
         // Reject anything that would let a package escape its content root:
         // absolute paths or `..` segments. Defense-in-depth — the loader
         // also checks.

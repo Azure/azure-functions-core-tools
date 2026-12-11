@@ -3,17 +3,21 @@
 
 using Azure.Functions.Cli.Common;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using Microsoft.TemplateEngine.Edge;
-
-using OrchestratorComponents = Microsoft.TemplateEngine.Orchestrator.RunnableProjects.Components;
 
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Template engine host that exposes one command's <see cref="TemplateEngineContext"/> as host parameters.
+/// Template engine host that exposes one command's <see cref="TemplateEngineContext"/> as host parameters and
+/// refuses overwrites that the command did not force.
 /// </summary>
-internal class FuncTemplateEngineHost(TemplateEngineContext context)
-    : DefaultTemplateEngineHost(Identifier, AssemblyCliVersionProvider.Instance.Version, CreateDefaults(context), _builtIns)
+/// <param name="context">The template engine context for the current command.</param>
+/// <param name="components">The template components to expose to the engine.</param>
+/// <param name="fileSystem">The template engine physical file system.</param>
+internal class FuncTemplateEngineHost(
+    TemplateEngineContext context, IReadOnlyList<ICoreTemplateComponent> components, IPhysicalFileSystem fileSystem)
+    : DefaultTemplateEngineHost(Identifier, CliVersion, CreateDefaults(context), Pairs(components)), ITemplateEngineHost
 {
     /// <summary>
     /// Host identifier reported to <c>Microsoft.TemplateEngine</c>. Using a
@@ -25,15 +29,17 @@ internal class FuncTemplateEngineHost(TemplateEngineContext context)
 
     private const string WorkingDirectoryParameter = "WorkingDirectory";
 
-    private static readonly IReadOnlyList<(Type, IIdentifiedComponent)> _builtIns =
-    [
-        ..Components.AllComponents,
-        ..OrchestratorComponents.AllComponents,
-        ..FuncTemplateComponents.AllComponents,
-    ];
-
     private readonly TemplateEngineContext _context = context ?? throw new ArgumentNullException(nameof(context));
+    private readonly IPhysicalFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
+    IPhysicalFileSystem ITemplateEngineHost.FileSystem => _fileSystem;
+
+    /// <summary>
+    /// The CLI version, reported to <c>Microsoft.TemplateEngine</c> as the host version.
+    /// </summary>
+    internal static string CliVersion => AssemblyCliVersionProvider.Instance.Version;
+
+    /// <inheritdoc />
     public override bool TryGetHostParamDefault(string paramName, out string? value)
     {
         // The base host answers WorkingDirectory with the process current directory before it consults defaults.
@@ -46,9 +52,30 @@ internal class FuncTemplateEngineHost(TemplateEngineContext context)
         return base.TryGetHostParamDefault(paramName, out value);
     }
 
+    /// <summary>
+    /// Refuses to overwrite existing files. The engine asks only when creation runs without force, and a refusal
+    /// makes it return
+    /// <see cref="Microsoft.TemplateEngine.Edge.Template.CreationResultStatus.DestructiveChangesDetected"/>
+    /// before it writes anything.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="DefaultTemplateEngineHost"/> approves every overwrite, so a file that appears after a dry run would
+    /// otherwise be replaced. Its implementation is explicit, so this host re-implements the interface.
+    /// </remarks>
+    bool ITemplateEngineHost.OnPotentiallyDestructiveChangesDetected(
+        IReadOnlyList<IFileChange> changes, IReadOnlyList<IFileChange> destructiveChanges) => false;
+
     private static Dictionary<string, string> CreateDefaults(TemplateEngineContext context)
     {
-        Dictionary<string, string> defaults = new(StringComparer.Ordinal);
+        ArgumentNullException.ThrowIfNull(context);
+
+        // Attribute names are case-insensitive, so these defaults match parameter names ignoring case.
+        Dictionary<string, string> defaults = [with(StringComparer.OrdinalIgnoreCase)];
+
+        if (context.EvaluateInstalledStacks)
+        {
+            defaults[FuncTemplateEngineHostParameters.StackEvaluationMode] = FuncTemplateEngineHostParameters.InstalledStacksMode;
+        }
 
         if (context.Project is { } project)
         {
@@ -62,6 +89,11 @@ internal class FuncTemplateEngineHost(TemplateEngineContext context)
             {
                 defaults[FuncTemplateEngineHostParameters.Language] = project.Language;
             }
+
+            foreach ((string name, string value) in project.Attributes)
+            {
+                defaults[FuncTemplateEngineHostParameters.StackAttribute(name)] = value;
+            }
         }
 
         if (context.Bundle is { } bundle)
@@ -71,6 +103,16 @@ internal class FuncTemplateEngineHost(TemplateEngineContext context)
         }
 
         return defaults;
+    }
+
+    /// <summary>
+    /// Pairs each component's interface type with its instance, the form the engine registers built-in components in.
+    /// </summary>
+    private static List<(Type InterfaceType, IIdentifiedComponent Instance)> Pairs(
+        IReadOnlyList<ICoreTemplateComponent> components)
+    {
+        ArgumentNullException.ThrowIfNull(components);
+        return [.. components.Select(component => (component.InterfaceType, component.Instance))];
     }
 
     // Trim so the value doesn't depend on whether the user typed a trailing separator.

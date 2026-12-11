@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Commands.Start.Host;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
 using NuGet.Packaging;
@@ -48,7 +49,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         return ResolveUpdateTarget(packageId, targetInstalledVersion, explicitMatches);
     }
 
-    public async Task<WorkloadInstallResult?> TryReuseExplicitAsync(string packageId, string version, CancellationToken cancellationToken = default)
+    public async Task<WorkloadInstallResult?> TryReuseExplicitAsync(string packageId, string version, WorkloadStackRequirement? requiredStack = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
@@ -57,24 +58,30 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         WorkloadEntry? existing = installed.FirstOrDefault(entry =>
             string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
             && string.Equals(entry.PackageVersion, version, StringComparison.Ordinal));
-        if (existing is null
-            || existing.IsImplicitlyInstalled
-            || !Directory.Exists(_paths.GetInstallDirectory(existing.PackageId, existing.PackageVersion)))
+        if (existing is null || existing.IsImplicitlyInstalled)
         {
             return null;
         }
 
+        string packageRoot = GetPackageRoot(existing);
+        if (!Directory.Exists(packageRoot))
+        {
+            return null;
+        }
+
+        requiredStack?.ValidateInstalled(existing, _metadataReader.Read(packageRoot));
         return new WorkloadInstallResult(existing, true);
     }
 
-    public Task<WorkloadInstallResult?> TryReuseImplementationAsync(string packageId, string version, string runtimeIdentifier, LogicalPackage logicalPackage, CancellationToken cancellationToken = default)
-        => TryReuseImplementationCoreAsync(packageId, version, runtimeIdentifier, logicalPackage, currentLogicalOwner: null, cancellationToken);
+    public Task<WorkloadInstallResult?> TryReuseImplementationAsync(string packageId, string version, string runtimeIdentifier, LogicalPackage logicalPackage,
+        WorkloadStackRequirement? requiredStack = null, CancellationToken cancellationToken = default)
+        => TryReuseImplementationCoreAsync(packageId, version, runtimeIdentifier, logicalPackage, currentLogicalOwner: null, requiredStack, cancellationToken);
 
     public Task<WorkloadInstallResult?> TryReuseImplementationForUpdateAsync(WorkloadEntry currentEntry, string packageId, string version,
         string runtimeIdentifier, LogicalPackage logicalPackage, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(currentEntry);
-        return TryReuseImplementationCoreAsync(packageId, version, runtimeIdentifier, logicalPackage, currentEntry, cancellationToken);
+        return TryReuseImplementationCoreAsync(packageId, version, runtimeIdentifier, logicalPackage, currentEntry, requiredStack: null, cancellationToken);
     }
 
     public async Task<WorkloadInstallResult> InstallAsync(InspectedWorkloadPackage package, string source, WorkloadOwnershipKind ownership,
@@ -133,7 +140,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                     await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, entry, cancellationToken);
                 if (moved.PreviousEntryRemoved)
                 {
-                    TryDeleteDirectory(_paths.GetInstallDirectory(currentLogicalOwner.PackageId, currentLogicalOwner.PackageVersion));
+                    TryDeleteDirectory(GetPackageRoot(currentLogicalOwner));
                 }
 
                 return new WorkloadInstallResult(moved.Entry, false);
@@ -192,7 +199,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
             if (moved.PreviousEntryRemoved)
             {
-                string oldPath = _paths.GetInstallDirectory(currentEntry.PackageId, currentEntry.PackageVersion);
+                string oldPath = GetPackageRoot(currentEntry);
                 if (!string.Equals(oldPath, finalPath, StringComparison.Ordinal))
                 {
                     TryDeleteDirectory(oldPath);
@@ -246,14 +253,16 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
         if (result.EntryRemoved)
         {
-            TryDeleteDirectory(_paths.GetInstallDirectory(physicalPackageId, physicalVersion));
+            WorkloadEntry removedEntry = result.Entry
+                ?? throw new InvalidOperationException("The workload store did not return the removed entry.");
+            TryDeleteDirectory(GetPackageRoot(removedEntry));
         }
 
         return true;
     }
 
     private async Task<WorkloadInstallResult?> TryReuseImplementationCoreAsync(string packageId, string version, string runtimeIdentifier,
-        LogicalPackage logicalPackage, WorkloadEntry? currentLogicalOwner, CancellationToken cancellationToken)
+        LogicalPackage logicalPackage, WorkloadEntry? currentLogicalOwner, WorkloadStackRequirement? requiredStack, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
@@ -261,7 +270,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         ArgumentNullException.ThrowIfNull(logicalPackage);
 
         IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
-        WorkloadEntry? existing = FindReusableImplementation(installed, packageId, version, runtimeIdentifier);
+        WorkloadEntry? existing = FindReusableImplementation(installed, packageId, version, runtimeIdentifier, requiredStack);
         if (existing is null)
         {
             return null;
@@ -281,7 +290,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, incoming, cancellationToken);
             if (moved.PreviousEntryRemoved)
             {
-                TryDeleteDirectory(_paths.GetInstallDirectory(currentLogicalOwner.PackageId, currentLogicalOwner.PackageVersion));
+                TryDeleteDirectory(GetPackageRoot(currentLogicalOwner));
             }
 
             return new WorkloadInstallResult(moved.Entry, false);
@@ -325,7 +334,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 || !string.Equals(currentLogicalOwner.PackageVersion, version, StringComparison.Ordinal));
 
     private WorkloadEntry? FindReusableImplementation(IReadOnlyList<WorkloadEntry> installed, string packageId, string version,
-        string runtimeIdentifier)
+        string runtimeIdentifier, WorkloadStackRequirement? requiredStack)
     {
         WorkloadEntry? existing = installed.FirstOrDefault(entry =>
             string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
@@ -336,24 +345,27 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             return null;
         }
 
-        string installPath = _paths.GetInstallDirectory(existing.PackageId, existing.PackageVersion);
+        string installPath = GetPackageRoot(existing);
         if (!Directory.Exists(installPath))
         {
             return null;
         }
 
+        WorkloadMetadata metadata;
         try
         {
-            WorkloadMetadata metadata = _metadataReader.Read(installPath);
-            return metadata.Kind is WorkloadKind.Workload or WorkloadKind.Content
-                && string.Equals(metadata.RuntimeIdentifier, runtimeIdentifier, StringComparison.Ordinal)
-                ? existing
-                : null;
+            metadata = _metadataReader.Read(installPath);
         }
         catch (InvalidWorkloadException)
         {
             return null;
         }
+
+        requiredStack?.ValidateInstalled(existing, metadata);
+        return metadata.Kind is WorkloadKind.Workload or WorkloadKind.Content
+            && string.Equals(metadata.RuntimeIdentifier, runtimeIdentifier, StringComparison.Ordinal)
+            ? existing
+            : null;
     }
 
     private static WorkloadEntry CreateEntry(InspectedWorkloadPackage package, string source, WorkloadOwnershipKind ownership, LogicalPackage? logicalPackage)
@@ -362,12 +374,14 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             PackageId = package.Identity.PackageId,
             PackageVersion = package.Identity.Version,
             Aliases = package.Identity.Aliases,
-            DisplayName = GetDisplayName(package.Metadata, package.Identity.Title, package.Identity.PackageId),
-            Description = GetDescription(package.Metadata, package.Identity.Description),
+            DisplayName = package.Metadata.Stack?.DisplayName ?? GetDisplayName(package.Metadata, package.Identity.Title, package.Identity.PackageId),
+            Description = package.Metadata.Stack is { } stack ? stack.Description ?? string.Empty : GetDescription(package.Metadata, package.Identity.Description),
             EntryPoint = package.Metadata.EntryPoint,
+            Stack = package.Metadata.Stack,
             Kind = package.Metadata.Kind,
             Source = source,
             RuntimeIdentifier = package.Metadata.RuntimeIdentifier,
+            TemplateRoot = package.Metadata.TemplateRoot,
             IsImplicitlyInstalled = ownership != WorkloadOwnershipKind.Explicit,
             LogicalPackage = logicalPackage,
             InstallRefCount = 1,
@@ -378,13 +392,16 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         {
             PackageId = entry.PackageId,
             PackageVersion = entry.PackageVersion,
+            PackageRoot = entry.PackageRoot,
             Aliases = entry.Aliases,
             DisplayName = entry.DisplayName,
             Description = entry.Description,
             EntryPoint = entry.EntryPoint,
+            Stack = entry.Stack,
             Kind = entry.Kind,
             Source = entry.Source,
             RuntimeIdentifier = entry.RuntimeIdentifier,
+            TemplateRoot = entry.TemplateRoot,
             IsImplicitlyInstalled = ownership != WorkloadOwnershipKind.Explicit && entry.IsImplicitlyInstalled,
             LogicalPackage = entry.LogicalPackage ?? logicalPackage,
             InstallRefCount = entry.InstallRefCount,
@@ -398,13 +415,16 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         {
             PackageId = incoming.PackageId,
             PackageVersion = incoming.PackageVersion,
+            PackageRoot = incoming.PackageRoot,
             Aliases = incoming.Aliases,
             DisplayName = incoming.DisplayName,
             Description = incoming.Description,
             EntryPoint = incoming.EntryPoint,
+            Stack = incoming.Stack,
             Kind = incoming.Kind,
             Source = incoming.Source,
             RuntimeIdentifier = incoming.RuntimeIdentifier,
+            TemplateRoot = incoming.TemplateRoot,
             IsImplicitlyInstalled = existing.IsImplicitlyInstalled && incoming.IsImplicitlyInstalled,
             LogicalPackage = existing.LogicalPackage ?? incoming.LogicalPackage,
             InstallRefCount = existing.InstallRefCount + (addExplicit ? 1 : 0) + (addLogical ? 1 : 0),
@@ -413,7 +433,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
     private bool IsExistingInstallationValid(WorkloadEntry entry, WorkloadMetadata expectedMetadata)
     {
-        string installPath = _paths.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
+        string installPath = GetPackageRoot(entry);
         if (!Directory.Exists(installPath))
         {
             return false;
@@ -423,6 +443,10 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         {
             WorkloadMetadata actual = _metadataReader.Read(installPath);
             return actual.Kind == expectedMetadata.Kind
+                && (expectedMetadata.Stack is null || (entry.Kind == WorkloadKind.Workload && string.Equals(actual.RuntimeIdentifier, entry.RuntimeIdentifier, StringComparison.Ordinal)))
+                && SameStackDeclaration(actual.Stack, expectedMetadata.Stack)
+                && SameStackDeclaration(actual.Stack, entry.Stack)
+                && string.Equals(actual.TemplateRoot, expectedMetadata.TemplateRoot, StringComparison.Ordinal)
                 && string.Equals(actual.RuntimeIdentifier, expectedMetadata.RuntimeIdentifier, StringComparison.Ordinal);
         }
         catch (InvalidWorkloadException)
@@ -483,12 +507,19 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
     private static void EnsureMetadataMatchesInspection(WorkloadMetadata expected, WorkloadMetadata actual, string packageId)
     {
         if (expected.Kind != actual.Kind
+            || !SameStackDeclaration(expected.Stack, actual.Stack)
+            || !string.Equals(expected.TemplateRoot, actual.TemplateRoot, StringComparison.Ordinal)
             || !string.Equals(expected.RuntimeIdentifier, actual.RuntimeIdentifier, StringComparison.Ordinal))
         {
             throw new InvalidWorkloadException(
                 $"Package '{packageId}' workload.json changed while the package was being installed.");
         }
     }
+
+    // StackDescriptor equality compares stable identifiers, not a package version's declaration.
+    private static bool SameStackDeclaration(StackDescriptor? left, StackDescriptor? right)
+        => left?.Identifier == right?.Identifier && left?.WorkerRuntime == right?.WorkerRuntime
+            && left?.DisplayName == right?.DisplayName && left?.Description == right?.Description;
 
     private static PackageArchiveReader OpenPackage(string nupkgPath)
     {
@@ -501,7 +532,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         {
             stream.Dispose();
             throw new InvalidWorkloadException(
-                $"Failed to read .nupkg at '{nupkgPath}': {ex.Message}",
+                $"Failed to read package at '{nupkgPath}': {ex.Message}",
                 ex);
         }
         catch
@@ -511,21 +542,31 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
     }
 
-    private static Task ExtractPackageAsync(PackageArchiveReader reader, string destination, CancellationToken cancellationToken)
-        => ExtractPackageFilesAsync(reader, destination, IsInstallablePackageFile, cancellationToken);
-
-    private static async Task ExtractPackageFilesAsync(PackageArchiveReader reader, string destination, Func<string, bool> include,
-        CancellationToken cancellationToken)
+    private static async Task ExtractPackageAsync(PackageArchiveReader reader, string destination, CancellationToken cancellationToken)
     {
+        string destinationPrefix = Path.GetFullPath(destination) + Path.DirectorySeparatorChar;
+        StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         foreach (string packageFile in await reader.GetFilesAsync(cancellationToken))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!include(packageFile))
+            string relativePath = packageFile.Replace('\\', '/');
+            string targetPath = Path.GetFullPath(Path.Combine(destination, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+            if (!targetPath.StartsWith(destinationPrefix, comparison))
+            {
+                throw new InvalidWorkloadException($"Package entry '{packageFile}' resolves outside the workload install directory.");
+            }
+
+            string normalizedPath = Path.GetRelativePath(destination, targetPath).Replace('\\', '/');
+            if (IgnorePackageFile(normalizedPath))
             {
                 continue;
             }
 
-            string targetPath = Path.Combine(destination, packageFile.Replace('/', Path.DirectorySeparatorChar));
+            if (relativePath.EndsWith('/'))
+            {
+                continue;
+            }
+
             Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
             using Stream entryStream = await reader.GetStreamAsync(packageFile, cancellationToken);
             using FileStream output = File.Create(targetPath);
@@ -533,14 +574,31 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
     }
 
-    private static bool IsMetadataFile(string packageFile)
-        => string.Equals(packageFile, WorkloadMetadataReader.MetadataFileName, StringComparison.OrdinalIgnoreCase);
+    private static bool IgnorePackageFile(string packageFile)
+    {
+        // Verify trust against the original archive; these root files are not runtime payload.
+        if (string.Equals(packageFile, "[Content_Types].xml", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(packageFile, ".signature.p7s", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
 
-    private static bool IsInstallablePackageFile(string packageFile)
-        => IsMetadataFile(packageFile) || IsPayloadFile(packageFile);
+        // Exclude the entire package relationship subtree, not similarly named payload directories.
+        if (string.Equals(packageFile, "_rels", StringComparison.OrdinalIgnoreCase)
+            || packageFile.StartsWith("_rels/", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
 
-    private static bool IsPayloadFile(string packageFile)
-        => packageFile.StartsWith("tools/", StringComparison.OrdinalIgnoreCase);
+        // Preserve other payload files in this directory; only NuGet core-property documents are bookkeeping.
+        if (packageFile.StartsWith("package/services/metadata/core-properties/", StringComparison.OrdinalIgnoreCase)
+            && packageFile.EndsWith(".psmdcp", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return false;
+    }
 
     private static void EnsureHostExecutableBit(string installPath, string packageId, string? runtimeIdentifier)
     {
@@ -571,8 +629,21 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             ? metadata.Description
             : string.IsNullOrWhiteSpace(nuspecDescription) ? string.Empty : nuspecDescription;
 
+    private static string GetPackageRoot(WorkloadEntry entry)
+    {
+        if (!string.IsNullOrWhiteSpace(entry.PackageRoot))
+        {
+            return entry.PackageRoot;
+        }
+
+        throw new InvalidOperationException(
+            $"Workload '{entry.PackageId}' version '{entry.PackageVersion}' has no package root.");
+    }
+
     private static void TryDeleteDirectory(string path)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+
         try
         {
             if (Directory.Exists(path))

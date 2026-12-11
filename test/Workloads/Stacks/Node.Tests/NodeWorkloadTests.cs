@@ -9,38 +9,28 @@ namespace Azure.Functions.Cli.Workloads.Node.Tests;
 
 public class NodeWorkloadTests
 {
+    internal static NodeProjectStack Stack { get; } = new(new("node", "node", "Node.js"));
+
     [Fact]
-    public void Configure_RegistersProjectInitializer()
+    public void Configure_RegistersProjectStack()
     {
         ServiceCollection services = new();
         FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
         builder.Services.Returns(services);
 
-        new NodeWorkload().Configure(builder);
+        new NodeWorkload(Stack.Descriptor).Configure(builder);
 
         ServiceProvider provider = services.BuildServiceProvider();
-        IProjectInitializer initializer = provider.GetRequiredService<IProjectInitializer>();
-        initializer.Should().BeOfType<NodeProjectInitializer>();
-        initializer.Stack.Should().Be("node");
-        initializer.SupportedLanguages.Should().Equal(["JavaScript", "TypeScript"]);
-
         IProjectStack stack = provider.GetRequiredService<IProjectStack>();
-        stack.Should().BeOfType<NodeProjectStack>();
         stack.Should().BeSameAs(provider.GetRequiredService<NodeProjectStack>());
-        stack.Should().NotBeAssignableTo<IProjectInitializer>();
-        stack.Stack.Should().Be(initializer.Stack);
-        stack.DisplayName.Should().Be("Node.js").And.Be(initializer.DisplayName);
-        stack.WorkerRuntimeAliases.Should().BeEmpty().And.Equal(initializer.WorkerRuntimeAliases);
-        stack.SupportedLanguages.Should().Equal(initializer.SupportedLanguages);
-        stack.SupportedLanguageAliases.Should().BeSameAs(initializer.SupportedLanguageAliases);
-        stack.SupportedLanguageAliases["JavaScript"].Should().Equal("js");
-        stack.SupportedLanguageAliases["TypeScript"].Should().Equal("ts");
+        stack.Descriptor.Should().BeSameAs(Stack.Descriptor);
+        stack.SupportedLanguages.Select(l => l.LanguageIdentifier).Should().Equal("javascript", "typescript");
     }
 
     [Fact]
     public void Configure_NullBuilder_Throws()
     {
-        FluentActions.Invoking(() => new NodeWorkload().Configure(null!)).Should().ThrowExactly<ArgumentNullException>();
+        FluentActions.Invoking(() => new NodeWorkload(Stack.Descriptor).Configure(null!)).Should().ThrowExactly<ArgumentNullException>();
     }
 
     [Fact]
@@ -50,8 +40,27 @@ public class NodeWorkloadTests
         FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
         builder.Services.Returns(services);
 
-        new NodeWorkload().Configure(builder);
+        new NodeWorkload(Stack.Descriptor).Configure(builder);
 
-        builder.Received(1).AddProjectFactory(Arg.Any<NodeProjectFactory>());
+        builder.Received(1).AddProjectFactory<NodeProjectFactory>();
+    }
+
+    [Fact]
+    public void Configure_RegistersNpmRunnerAndRestoreProcessor()
+    {
+        ServiceCollection services = new();
+        FunctionsCliBuilder builder = Substitute.For<FunctionsCliBuilder>();
+        builder.Services.Returns(services);
+
+        new NodeWorkload(Stack.Descriptor).Configure(builder);
+
+        using ServiceProvider provider = services.BuildServiceProvider();
+        INpmCliRunner runner = provider.GetRequiredService<INpmCliRunner>();
+        runner.Should().BeOfType<NpmCliRunner>();
+        runner.Should().BeSameAs(provider.GetRequiredService<INpmCliRunner>());
+        ActivatorUtilities.CreateInstance<NodeRestorePostActionProcessor>(provider).CanProcess(new("node", "js"))
+            .Should().BeTrue();
+        ActivatorUtilities.CreateInstance<NodeProjectFactory>(provider).Should().NotBeNull();
+        builder.Received(1).AddTemplateComponent<NodeRestorePostActionProcessor>();
     }
 }

@@ -10,7 +10,7 @@ public class DotNetStartOptionContributorTests
 {
     private static (DotNetStartOptionContributor Contributor, RootCommand Root) CreateContributor()
     {
-        var contributor = new DotNetStartOptionContributor();
+        var contributor = new DotNetStartOptionContributor(DotNetWorkloadTests.Stack);
         RootCommand root = [];
         contributor.GetStartOptions(new StartOptionRegistry(root));
         return (contributor, root);
@@ -19,7 +19,7 @@ public class DotNetStartOptionContributorTests
     [Fact]
     public void Stack_IsDotNet()
     {
-        new DotNetStartOptionContributor().Stack.Should().Be("dotnet");
+        new DotNetStartOptionContributor(DotNetWorkloadTests.Stack).Stack.Descriptor.Identifier.Should().Be("dotnet");
     }
 
     [Fact]
@@ -54,7 +54,10 @@ public class DotNetStartOptionContributorTests
         (DotNetStartOptionContributor contributor, RootCommand root) = CreateContributor();
         ParseResult parseResult = root.Parse(string.Empty);
 
-        contributor.Configure(parseResult).Should().BeSameAs(StartHostConfiguration.Empty);
+        StartHostConfiguration configuration = contributor.Configure(parseResult);
+
+        configuration.EnvironmentVariables.Should().BeEmpty();
+        configuration.Items.Should().BeEmpty();
     }
 
     [Fact]

@@ -5,10 +5,15 @@ using System.CommandLine;
 using System.CommandLine.Invocation;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Setup;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
+using Azure.Functions.Cli.Tests.Templates;
+using Azure.Functions.Cli.Workloads.Catalog;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Spectre.Console.Rendering;
 
@@ -35,8 +40,8 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -49,11 +54,12 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Theory]
+    [InlineData("help")]
     [InlineData("setup")]
     [InlineData("update")]
     [InlineData("version")]
@@ -71,7 +77,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Theory]
@@ -85,43 +91,88 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Theory]
-    [InlineData("new", false)]
-    [InlineData("new --list", false)]
-    [InlineData("new --force", false)]
-    [InlineData("new --list --force", false)]
-    [InlineData("new", true)]
-    [InlineData("new --list", true)]
-    public async Task UnavailableNew_SkipsFirstRunAndReturnsFailure(string invocation, bool markerPresent)
+    [InlineData("templates install test.templates", false)]
+    [InlineData("templates uninstall test.templates", false)]
+    [InlineData("templates install test.templates", true)]
+    [InlineData("templates uninstall test.templates", true)]
+    public async Task Templates_SkipFirstRunStateSetupAndPrompts(string invocation, bool markerPresent)
+    {
+        _stateStore.GetStateAsync(Arg.Any<CancellationToken>())
+            .Returns(markerPresent ? FirstRunState.MarkerWithoutWorkloads : FirstRunState.NeverPrompted);
+        var root = TestParser.CreateRoot(_interaction);
+        ParseResult parseResult = root.Parse(invocation);
+        parseResult.Errors.Should().BeEmpty();
+        string commandName = CommandNameResolver.ResolveCommandName(parseResult, root);
+        commandName.Should().StartWith("templates ");
+        FirstRunCoordinator coordinator = CreateCoordinator();
+
+        int? result = await coordinator.EnsureFirstRunPromptedAsync(commandName, parseResult, TestContext.Current.CancellationToken);
+
+        result.Should().BeNull();
+        _interaction.ConfirmCalls.Should().Be(0);
+        _interaction.Lines.Should().BeEmpty();
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(false, "--list")]
+    [InlineData(false, "--force")]
+    [InlineData(false, "--list", "--force")]
+    [InlineData(true)]
+    [InlineData(true, "--list")]
+    public async Task New_UninitializedProject_FailsWithoutSetupOrWrites(bool markerPresent, params string[] args)
     {
         _stateStore.GetStateAsync(Arg.Any<CancellationToken>())
             .Returns(markerPresent ? FirstRunState.MarkerWithoutWorkloads : FirstRunState.NeverPrompted);
         _setupRunner.RunAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<CancellationToken>())
             .Returns(new SetupRunResult(0));
+        IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         var root = new FuncRootCommand();
-        root.Subcommands.Add(new NewCommand(_interaction));
-        ParseResult parseResult = root.Parse(invocation);
-        parseResult.Errors.Should().BeEmpty();
-        string commandName = CommandNameResolver.ResolveCommandName(parseResult, root);
-        commandName.Should().Be("new");
-        FirstRunCoordinator coordinator = CreateCoordinator();
+        root.Subcommands.Add(new NewCommand(
+            _interaction,
+            projectResolver,
+            TemplateFixtures.CreateEmptyTemplaterFactory(),
+            Substitute.For<IProjectStackConfiguration>()));
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("func-new-uninitialized-");
+        try
+        {
+            string file = Path.Combine(directory.FullName, "App.csproj");
+            File.WriteAllText(file, "<Project />");
+            ParseResult parseResult = root.Parse(["new", "--output", directory.FullName, .. args]);
+            parseResult.Errors.Should().BeEmpty();
+            string commandName = CommandNameResolver.ResolveCommandName(parseResult, root);
+            commandName.Should().Be("new");
+            FirstRunCoordinator coordinator = CreateCoordinator();
 
-        int? firstRunExitCode = await coordinator.EnsureFirstRunPromptedAsync(commandName, parseResult, CancellationToken.None);
-        int exitCode = firstRunExitCode ?? await parseResult.InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+            int? firstRunExitCode = await coordinator.EnsureFirstRunPromptedAsync(commandName, parseResult, CancellationToken.None);
+            int exitCode = firstRunExitCode ?? await parseResult.InvokeAsync(
+                new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+                TestContext.Current.CancellationToken);
 
-        exitCode.Should().Be(1);
-        _interaction.Lines.Should().Contain(line =>
-            line.StartsWith("ERROR:", StringComparison.Ordinal)
-            && line.Contains("temporarily unavailable"));
-        _interaction.Lines.Should().NotContain(line => line.Contains("`func setup`"));
-        _interaction.ConfirmCalls.Should().Be(0);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
-        await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(default);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+            exitCode.Should().Be(1);
+            _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
+                .And.Contain(args.Contains("--list") ? "temporarily unavailable" : "Run 'func init'");
+            Directory.GetFileSystemEntries(directory.FullName).Should().Equal(file);
+            File.ReadAllText(file).Should().Be("<Project />");
+            _interaction.ConfirmCalls.Should().Be(0);
+            await projectResolver.DidNotReceiveWithAnyArgs()
+                .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+            await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
+            await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
+            await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     [Theory]
@@ -137,7 +188,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -165,7 +216,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(0);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -197,7 +248,7 @@ public sealed class FirstRunCoordinatorTests
 
         result.Should().BeNull();
         _interaction.ConfirmCalls.Should().Be(1);
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
         await _stateStore.Received(1).MarkCompleteAsync(Arg.Any<CancellationToken>());
     }
 
@@ -237,7 +288,6 @@ public sealed class FirstRunCoordinatorTests
     [InlineData("init")]
     [InlineData("start")]
     [InlineData("run")]
-    [InlineData("quickstart")]
     public async Task ShortCircuitsWithReRunHint_AfterSuccessfulSetup(string commandName)
     {
         _interaction.ConfirmResponse = true;
@@ -281,7 +331,7 @@ public sealed class FirstRunCoordinatorTests
         int? result = await coordinator.EnsureFirstRunPromptedAsync("init", Parse("init"), CancellationToken.None);
 
         result.Should().BeNull();
-        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+        await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
         await _stateStore.Received(1).MarkCompleteAsync(Arg.Any<CancellationToken>());
     }
 
@@ -310,7 +360,7 @@ public sealed class FirstRunCoordinatorTests
         result.Should().BeNull();
         _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:", StringComparison.Ordinal) && l.Contains("`func setup`"));
         _interaction.ConfirmCalls.Should().Be(0);
-        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+        await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -338,7 +388,7 @@ public sealed class FirstRunCoordinatorTests
         _interaction.Lines.Should().NotContain(l => l.Contains("`func setup`"));
     }
 
-    private FirstRunCoordinator CreateCoordinator() => new(_interaction, _stateStore, _setupRunner);
+    private FirstRunCoordinator CreateCoordinator() => new(_interaction, _stateStore, _setupRunner, Options.Create(new WorkloadCatalogOptions()));
 
     private static ParseResult Parse(string args)
     {
@@ -352,7 +402,6 @@ public sealed class FirstRunCoordinatorTests
         root.Subcommands.Add(new Command("init"));
         root.Subcommands.Add(new Command("new"));
         root.Subcommands.Add(new Command("run"));
-        root.Subcommands.Add(new Command("quickstart"));
 
         return root.Parse(args);
     }
@@ -410,10 +459,10 @@ public sealed class FirstRunCoordinatorTests
         public Task<T> ShowStatusAsync<T>(string statusMessage, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
             => action(cancellationToken);
 
-        public Task StatusAsync(string statusMessage, Func<CancellationToken, Task> action, CancellationToken cancellationToken = default)
+        public Task StatusAsync(string statusMessage, Func<CancellationToken, Task> action, CancellationToken cancellationToken = default, bool writeCompletion = true)
             => action(cancellationToken);
 
-        public Task<T> RunWithProgressAsync<T>(string initialDescription, Func<IProgressContext, CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
+        public Task<T> RunWithProgressAsync<T>(string initialDescription, Func<IProgressContext, CancellationToken, Task<T>> action, CancellationToken cancellationToken = default, bool writeCompletion = true)
             => throw new NotSupportedException();
 
         public Task<bool> ConfirmAsync(string prompt, bool defaultValue = false, CancellationToken cancellationToken = default)
@@ -430,6 +479,9 @@ public sealed class FirstRunCoordinatorTests
                 ? ConfirmAsync(prompt, defaultValue, cancellationToken)
                 : Task.FromResult(whenInputUnavailable);
         }
+
+        public Task<T> PromptForSelectionAsync<T>(string title, IEnumerable<T> choices, Func<T, string> display, CancellationToken cancellationToken = default) where T : notnull
+            => throw new NotSupportedException();
 
         public Task<string> PromptForSelectionAsync(string title, IEnumerable<string> choices, CancellationToken cancellationToken = default)
             => Task.FromResult(string.Empty);

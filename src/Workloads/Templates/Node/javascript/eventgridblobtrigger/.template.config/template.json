@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Blob", "Event Grid" ],
+  "identity": "Azure.Functions.Cli.Node.EventGridBlobTrigger.JavaScript",
+  "groupIdentity": "Azure.Functions.Cli.EventGridBlobTrigger",
+  "name": "Azure Functions Blob trigger using Event Grid",
+  "description": "A Blob Storage trigger that uses Event Grid to receive blob events.",
+  "shortName": "eventgridblobtrigger",
+  "tags": {
+    "language": "JavaScript",
+    "stack": "node",
+    "type": "item"
+  },
+  "sourceName": "EventGridBlobFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "AzureWebJobsStorage",
+      "description": "The app setting that contains the storage connection.",
+      "replaces": "ConnectionValue"
+    },
+    "Path": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "samples-workitems",
+      "description": "The blob container to monitor.",
+      "replaces": "PathValue"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "src/functions/EventGridBlobFunction.js" }
+  ]
+}

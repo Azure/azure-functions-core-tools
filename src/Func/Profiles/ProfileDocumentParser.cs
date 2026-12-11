@@ -47,7 +47,7 @@ internal sealed class ProfileDocumentParser
             }
 
             string? schema = null;
-            Dictionary<string, ProfileDefinition> profiles = new(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, ProfileDefinition> profiles = [with(StringComparer.OrdinalIgnoreCase)];
             foreach (JsonProperty property in document.RootElement.EnumerateObject())
             {
                 if (property.NameEquals("$schema"))
@@ -100,7 +100,7 @@ internal sealed class ProfileDocumentParser
         Dictionary<string, ProfileDefinition> profiles,
         string displayName)
     {
-        Dictionary<string, ProfileDefinition> normalized = new(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, ProfileDefinition> normalized = [with(StringComparer.OrdinalIgnoreCase)];
         foreach ((string name, ProfileDefinition definition) in profiles)
         {
             AddProfile(normalized, name, definition, displayName);
@@ -194,7 +194,7 @@ internal sealed class ProfileDocumentParser
         if (!VersionRange.TryParse(range, out _))
         {
             throw new ProfileConfigurationException(
-                $"Profile '{profileName}' in '{displayName}' has invalid NuGet version range '{range}' for '{propertyName}'.");
+                $"Profile '{profileName}' in '{displayName}' has invalid version range '{range}' for '{propertyName}'.");
         }
     }
 

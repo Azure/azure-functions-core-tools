@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "HTTP" ],
+  "identity": "Azure.Functions.Cli.Python.HttpTrigger.Python",
+  "groupIdentity": "Azure.Functions.Cli.HttpTrigger",
+  "name": "Azure Functions HTTP trigger",
+  "description": "An HTTP trigger using the Python v2 programming model.",
+  "shortName": "httptrigger",
+  "defaultName": "http_trigger",
+  "tags": {
+    "language": "Python",
+    "stack": "python",
+    "type": "item"
+  },
+  "symbols": {
+    "FunctionName": {
+      "type": "derived",
+      "valueSource": "name",
+      "valueTransform": "functionName",
+      "replaces": "FunctionName",
+      "fileRename": "FunctionName"
+    },
+    "FunctionNameIsValid": {
+      "type": "generated",
+      "generator": "regexMatch",
+      "datatype": "bool",
+      "parameters": {
+        "source": "name",
+        "pattern": "^[a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$"
+      }
+    },
+    "AuthorizationLevel": {
+      "type": "parameter",
+      "datatype": "choice",
+      "description": "The HTTP authorization level.",
+      "defaultValue": "function",
+      "choices": [
+        { "choice": "anonymous", "description": "Allow anonymous requests." },
+        { "choice": "function", "description": "Require a function key." },
+        { "choice": "admin", "description": "Require the host master key." }
+      ]
+    },
+    "AuthorizationLevelCode": {
+      "type": "derived",
+      "valueSource": "AuthorizationLevel",
+      "valueTransform": "upperCaseInvariant",
+      "replaces": "FUNCTION"
+    }
+  },
+  "forms": {
+    "functionName": {
+      "identifier": "replace",
+      "pattern": "(?s)^(?![a-zA-Z][a-zA-Z0-9_]{0,126}[a-zA-Z0-9]$).*",
+      "replacement": "http_trigger"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "functions/function_FunctionName.py" }
+  ],
+  "postActions": [
+    {
+      "condition": "(!FunctionNameIsValid)",
+      "description": "Function Name is not valid.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "continueOnError": true,
+      "manualInstructions": [
+        { "text": "Using the default name 'http_trigger'. Names start with a letter, end with a letter or digit, and use 2-128 letters, digits, or underscores." }
+      ]
+    }
+  ]
+}

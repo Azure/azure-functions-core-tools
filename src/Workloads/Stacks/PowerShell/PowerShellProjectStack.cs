@@ -5,18 +5,26 @@ using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.PowerShell;
 
-internal sealed class PowerShellProjectStack : IProjectStack
+internal sealed class PowerShellProjectStack(StackDescriptor descriptor) : IProjectStack
 {
-    public string Stack => "powershell";
+    public StackDescriptor Descriptor { get; } = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
 
-    public string DisplayName => "PowerShell";
+    public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("powershell", "PowerShell", "pwsh", "ps")];
 
-    public IReadOnlyList<string> WorkerRuntimeAliases => [];
-
-    public IReadOnlyList<string> SupportedLanguages => [.. SupportedLanguageAliases.Keys];
-
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> SupportedLanguageAliases { get; } = new Dictionary<string, IReadOnlyList<string>>
+    public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
     {
-        { "PowerShell", ["pwsh", "ps"] }
-    };
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!SupportedLanguages.Contains(context.Language))
+        {
+            throw new ArgumentException("The selected language is not supported by this stack.", nameof(context));
+        }
+
+        return context.Operation switch
+        {
+            ProjectInitOperation.Create => new("Azure.Functions.Cli.PowerShell.Project"),
+            ProjectInitOperation.Adopt => new((string?)null),
+            _ => throw new ArgumentException("The init operation is not supported.", nameof(context)),
+        };
+    }
 }

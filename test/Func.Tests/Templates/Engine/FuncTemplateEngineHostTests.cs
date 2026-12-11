@@ -3,6 +3,8 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.Engine;
+using Microsoft.TemplateEngine.Abstractions;
+using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.Engine;
 
@@ -35,7 +37,7 @@ public class FuncTemplateEngineHostTests
     [Fact]
     public void TryGetHostParamDefault_WorkingDirectory_ReturnsCommandDirectory()
     {
-        using FuncTemplateEngineHost host = new(new TemplateEngineContext(_commandDirectory));
+        using FuncTemplateEngineHost host = CreateHost(new TemplateEngineContext(_commandDirectory), []);
 
         bool found = host.TryGetHostParamDefault("WorkingDirectory", out string? value);
 
@@ -51,7 +53,7 @@ public class FuncTemplateEngineHostTests
         TemplateEngineContext context = new(
             WorkingDirectory.FromExplicit(commandPath + Path.DirectorySeparatorChar),
             new TemplateEngineProjectContext(WorkingDirectory.FromExplicit(projectPath + Path.DirectorySeparatorChar), "node"));
-        using FuncTemplateEngineHost host = new(context);
+        using FuncTemplateEngineHost host = CreateHost(context, []);
 
         host.TryGetHostParamDefault("WorkingDirectory", out string? workingDirectory).Should().BeTrue();
         host.TryGetHostParamDefault(FuncTemplateEngineHostParameters.ProjectRoot, out string? projectRoot).Should().BeTrue();
@@ -68,7 +70,7 @@ public class FuncTemplateEngineHostTests
             _commandDirectory,
             new TemplateEngineProjectContext(_projectRoot, "node", "TypeScript"),
             new TemplateEngineBundleContext(BundleId, "4.35.0"));
-        using FuncTemplateEngineHost host = new(context);
+        using FuncTemplateEngineHost host = CreateHost(context, []);
 
         bool found = host.TryGetHostParamDefault(parameter, out string? value);
 
@@ -80,7 +82,7 @@ public class FuncTemplateEngineHostTests
     [MemberData(nameof(FuncParameters))]
     public void TryGetHostParamDefault_UnresolvedContext_ReportsParameterUnavailable(string parameter)
     {
-        using FuncTemplateEngineHost host = new(new TemplateEngineContext(_commandDirectory));
+        using FuncTemplateEngineHost host = CreateHost(new TemplateEngineContext(_commandDirectory), []);
 
         bool found = host.TryGetHostParamDefault(parameter, out string? value);
 
@@ -89,10 +91,21 @@ public class FuncTemplateEngineHostTests
     }
 
     [Fact]
+    public void TryGetHostParamDefault_ListingModeIsCommandScoped()
+    {
+        using FuncTemplateEngineHost listing = CreateHost(new(_commandDirectory, evaluateInstalledStacks: true), []);
+        using FuncTemplateEngineHost project = CreateHost(new(_commandDirectory), []);
+
+        listing.TryGetHostParamDefault(FuncTemplateEngineHostParameters.StackEvaluationMode, out string? mode).Should().BeTrue();
+        mode.Should().Be(FuncTemplateEngineHostParameters.InstalledStacksMode);
+        project.TryGetHostParamDefault(FuncTemplateEngineHostParameters.StackEvaluationMode, out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void TryGetHostParamDefault_ProjectWithoutLanguage_ReportsLanguageUnavailable()
     {
         TemplateEngineContext context = new(_commandDirectory, new TemplateEngineProjectContext(_projectRoot, "python"));
-        using FuncTemplateEngineHost host = new(context);
+        using FuncTemplateEngineHost host = CreateHost(context, []);
 
         bool found = host.TryGetHostParamDefault(FuncTemplateEngineHostParameters.Language, out string? value);
 
@@ -104,7 +117,7 @@ public class FuncTemplateEngineHostTests
     public void TryGetHostParamDefault_ProjectWithoutStack_ReportsOnlyStackUnavailable()
     {
         TemplateEngineContext context = new(_commandDirectory, new TemplateEngineProjectContext(_projectRoot, stack: null, "TypeScript"));
-        using FuncTemplateEngineHost host = new(context);
+        using FuncTemplateEngineHost host = CreateHost(context, []);
 
         bool found = host.TryGetHostParamDefault(FuncTemplateEngineHostParameters.Stack, out string? value);
 
@@ -116,10 +129,34 @@ public class FuncTemplateEngineHostTests
     }
 
     [Fact]
+    public void OnPotentiallyDestructiveChangesDetected_RefusesOverwrite()
+    {
+        using FuncTemplateEngineHost host = CreateHost(new TemplateEngineContext(_commandDirectory), []);
+        IFileChange change = Substitute.For<IFileChange>();
+        change.ChangeKind.Returns(ChangeKind.Overwrite);
+
+#pragma warning disable CS0618 // The engine still calls this obsolete member when creation runs without force.
+        bool approved = ((ITemplateEngineHost)host).OnPotentiallyDestructiveChangesDetected([change], [change]);
+#pragma warning restore CS0618
+
+        approved.Should().BeFalse();
+    }
+
+    [Fact]
     public void Constructor_NullContext_Throws()
     {
-        Action act = () => _ = new FuncTemplateEngineHost(null!);
-
+        Action act = () => _ = CreateHost(null!, []);
         act.Should().Throw<ArgumentNullException>().WithParameterName("context");
     }
+
+    [Fact]
+    public void Constructor_NullComponents_Throws()
+    {
+        Action act = () => _ = CreateHost(new TemplateEngineContext(_commandDirectory), null!);
+        act.Should().Throw<ArgumentNullException>().WithParameterName("components");
+    }
+
+    private static FuncTemplateEngineHost CreateHost(
+        TemplateEngineContext context, IReadOnlyList<ICoreTemplateComponent> components)
+        => new(context, components, new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
 }

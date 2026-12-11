@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Projects;
-using Azure.Functions.Cli.Workers;
 using static Azure.Functions.Cli.Projects.ProjectCreationResults;
 
 namespace Azure.Functions.Cli.Workloads.Python;
@@ -10,9 +9,13 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// <summary>
 /// Creates Python Functions projects from Python-specific fingerprints.
 /// </summary>
-internal sealed class PythonProjectFactory : IFunctionsProjectFactory
+internal sealed class PythonProjectFactory(
+    PythonProjectStack stack, UvLocator locator, PythonProcessRunner processes, PythonSupportedVersions versions) : IFunctionsProjectFactory
 {
-    private static readonly FunctionsWorkerId _workerId = new("python");
+    private readonly PythonProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
+    private readonly UvLocator _locator = locator ?? throw new ArgumentNullException(nameof(locator));
+    private readonly PythonProcessRunner _processes = processes ?? throw new ArgumentNullException(nameof(processes));
+    private readonly PythonSupportedVersions _versions = versions ?? throw new ArgumentNullException(nameof(versions));
 
     public Task<ProjectCreationResult> TryCreateProjectAsync(ProjectCreationContext context, CancellationToken cancellationToken)
     {
@@ -31,7 +34,7 @@ internal sealed class PythonProjectFactory : IFunctionsProjectFactory
             return Task.FromResult(NotCreated("no Python project fingerprint found"));
         }
 
-        FunctionsProject project = new PythonFunctionsProject(context.WorkingDirectory);
+        FunctionsProject project = new PythonFunctionsProject(context.WorkingDirectory, _stack, _locator, _processes, _versions);
         return Task.FromResult(Created(project, reason));
     }
 

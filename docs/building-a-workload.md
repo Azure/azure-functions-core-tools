@@ -2,7 +2,7 @@
 
 This guide walks through building a workload for the Azure Functions Core Tools v5 CLI. A workload is a NuGet package that the CLI loads at runtime to extend its behavior, most commonly to provide `func init` / `func new` support for a specific language stack (e.g. Node.js, Python, Java), but a workload can also contribute brand-new subcommands.
 
-> **Spec**: this guide is the authoring view. The on-disk and on-feed layout, the `workload.json` schema, the `kind` discriminator (`workload` / `content` / `meta` / `rid-pointer`), and the install pipeline are specified in [`./proposed/workload-package-layout.md`](./proposed/workload-package-layout.md). Consult that doc for the contract; this guide stays focused on the happy-path authoring experience for `kind: workload`.
+> For the underlying on-disk and on-feed layout and the `kind` discriminator, see the [package layout proposal](../proposed/workload-package-layout.md). This guide describes the current workload SDK and stack contracts.
 
 ## Architecture
 
@@ -19,7 +19,7 @@ This guide walks through building a workload for the Azure Functions Core Tools 
 │  NuGet package with the         │
 │  Workload base class,           │
 │  FunctionsCliBuilder,           │
-│  IProjectInitializer, …         │
+│  IProjectStack, …               │
 └──────────┬──────────────────────┘
            │ referenced by (compile-time)
            ▼
@@ -45,7 +45,7 @@ The CLI builds a `HostApplicationBuilder` at startup. Each installed workload is
      └── Call workload.Configure(builder)        ← workload registers services here
 3. CLI builds the root command tree from DI
      ├── Built-in commands resolve workload-contributed services they consume
-     │   (e.g. InitCommand consumes IEnumerable<IProjectInitializer>)
+     │   (e.g. InitCommand consumes installed IProjectStack registrations)
      └── Every command registered through builder.RegisterCommand(...) is
          added as a root subcommand, tagged with the workload that registered it
 4. Command dispatch
@@ -55,11 +55,11 @@ The shape mirrors WebJobs' `IWebJobsStartup`. `Configure(FunctionsCliBuilder)` i
 
 ## Quick Start
 
-1. Create a class library project under `src/Workloads/<kind>/<Name>/` that targets `net10.0` and packs as `PackageType=FuncCliWorkload`; omit `<kind>/` for workloads that do not belong to a grouping
+1. Create a class library project under `src/Workloads/<kind>/<Name>/` that targets `net11.0` and packs as `PackageType=FuncCliWorkload`; omit `<kind>/` for workloads that do not belong to a grouping
 2. Reference `Azure.Functions.Cli.Abstractions` (with `PrivateAssets=all` and `ExcludeAssets=runtime` so it isn't shipped inside your package)
-3. Subclass `Workload` and override `DisplayName`, `Description`, and `Configure`
-4. Inside `Configure`, register an `IProjectInitializer`, an `IProjectDetector` (so the resolver can claim directories owned by your workload), and/or top-level commands via `builder.RegisterCommand(...)` plus any supporting services
-5. Add a `workload.json` next to your csproj describing the entry-point assembly and type
+3. If this package provides a project stack, declare its `StackIdentifier`, `Title`, and `Description` in the project
+4. Subclass `Workload`, register its stack and capabilities in `Configure`, and mark the assembly with `[assembly: CliWorkload<YourWorkload>()]`
+5. Let the workload SDK generate `workload.json`. A workload that only contributes commands does not need a stack
 6. Add a `README.md` next to the csproj — `Release.props` auto-includes it as `<PackageReadmeFile>` so it surfaces on NuGet feeds and in `func workload list`
 7. Build, package, and explicitly install your unsigned development package with `func workload install <path-to-nupkg> --allow-untrusted`. See [workload publisher trust](workload-publisher-trust.md).
 
@@ -82,14 +82,12 @@ Create the `Workloads.Node.csproj`. The csproj is the single source of truth for
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <Title>Node.js</Title>
     <Description>Azure Functions CLI tooling for Node.js projects.</Description>
-    <PackageType>FuncCliWorkload</PackageType>
-    <PackageTags>kind:workload alias:node alias:javascript alias:typescript func-workload</PackageTags>
-    <IncludeBuildOutput>false</IncludeBuildOutput>
-    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
-    <NoWarn>$(NoWarn);NU5128;NU5100</NoWarn>
+    <StackIdentifier>node</StackIdentifier>
+    <PackAsWorkload>true</PackAsWorkload>
+    <WorkloadKind>workload</WorkloadKind>
   </PropertyGroup>
 
   <ItemGroup>
@@ -97,29 +95,19 @@ Create the `Workloads.Node.csproj`. The csproj is the single source of truth for
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="$(SrcRoot)Abstractions/Abstractions.csproj">
-      <PrivateAssets>all</PrivateAssets>
-      <ExcludeAssets>runtime</ExcludeAssets>
-    </ProjectReference>
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="workload.json" Pack="true" PackagePath="/" />
-    <None Include="$(OutputPath)$(AssemblyName).dll" Pack="true" PackagePath="tools/any/" Visible="false" />
+    <ProjectReference Include="$(SrcRoot)Abstractions/Abstractions.csproj" />
   </ItemGroup>
 
 </Project>
 ```
 
-What each piece does:
+`<StackIdentifier>` supplies `StackDescriptor.Identifier`, the stable spelling accepted by `func init --stack` and stored in `.func/config.json`. `WorkerRuntime` defaults to this ID. Override it when the host uses a different name: the Go workload declares `<StackIdentifier>go</StackIdentifier>` and `<WorkerRuntime>native</WorkerRuntime>`. `Title` is a human label, never an input alias.
 
-- `PackageType=FuncCliWorkload` is how the CLI's catalog discovers workload packages (see `docs/proposed/workload-package-layout.md` §5, §7).
-- `Title` is the display name surfaced by NuGet feed UIs; `Description` is the one-line summary. The `Workload` class's `DisplayName` / `Description` overrides serve the same purpose for `func workload list` (no duplication: feed metadata vs. running CLI).
-- `PackageTags` should include exactly one `kind:<workload|content|meta>` tag matching `workload.json`'s `kind`, plus one or more `alias:<name>` tags so `func workload install <alias>` resolves. `func-workload` is recommended for generic feed UI discoverability.
-- `IncludeBuildOutput=false` + the explicit `<None Include="$(OutputPath)$(AssemblyName).dll" ... PackagePath="tools/any/" />` puts the workload assembly under `tools/any/` instead of `lib/`, which is where the loader looks.
-- `<None Include="workload.json" ... PackagePath="/" />` ships the manifest at the package root.
-- `SuppressDependenciesWhenPacking=true` plus `PrivateAssets=all` / `ExcludeAssets=runtime` on the `Abstractions` reference keep the workload self-contained: the CLI provides Abstractions (and the other host-shared contract assemblies, see §9.2 of the layout spec) at runtime. The same `PrivateAssets=all` rule applies to **every** `<PackageReference>` you add later, not just `Abstractions`.
-- `NU5128`/`NU5100` are suppressed because we deliberately ship without `lib/` and place files under `tools/any/`.
+The SDK projects this declaration into NuGet (`stack:<id>`, `alias:<id>`, `worker-runtime:<runtime>`, title and description) and into the package's `workload.json`. The CLI associates it with the **evaluated NuGet package ID**, not a naming convention. For example, a project may declare `<StackIdentifier>comet</StackIdentifier>` and `<PackageId>Contoso.DevKit</PackageId>`. It appears in `func workload search --stack` and installs with `func workload install Contoso.DevKit --exact`. Declaring a stack does not create a `func setup` dependency recipe.
+
+Search uses the `FuncCliWorkload` package type, not the optional `func-workload` tag. For searches over 1,000 results, the feed needs to confirm the package type in its results. Otherwise the CLI reports an error rather than scanning the whole feed or returning a partial inventory. Narrow the search or install a known package ID with `--exact`.
+
+Search reads metadata for the exact version and source. Installation captures the actual package manifest in that version's registry entry. Help and project commands use the installed descriptor without querying the feed. A preview can change its title while an installed stable version continues to show its own title.
 
 ### Runtime-specific workload packages
 
@@ -140,7 +128,7 @@ Set `RuntimeIdentifiers` when a workload's payload differs by platform. The Work
 - Implementation payloads ship under `tools/<rid>/` rather than `tools/any/`; the CLI derives the content root from the manifest's `runtimeIdentifier`.
 - Publish the pointer and every implementation at the same exact version and to the same feed. The CLI resolves only the mapped package ID at the pointer's exact version from the source that supplied the pointer.
 
-Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `func workload list --json` exposes both logical and physical package IDs.
+Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `func workload list --format json` exposes both logical and physical package IDs.
 
 > **Pack scope.** The package must contain the publish output (workload `.dll`, `.deps.json`, optional `.pdb`, every transitive managed dependency, and any `runtimes/<rid>/` assets the dependencies ship). Use the Workload SDK's `PackAsWorkload` targets rather than manually copying only the primary assembly when a workload has a runtime dependency closure.
 
@@ -155,144 +143,160 @@ Add a sibling `Directory.Version.props` for the workload version:
 </Project>
 ```
 
-And a `release_notes.md`:
+Add a `release_notes.md` for the upcoming release only:
 
 ```markdown
-# Azure.Functions.Cli.Workloads.Node
+### Azure.Functions.Cli.Workloads.Node <version>
 
-## 1.0.0-preview.1
-
-- Initial scaffold of the Node.js workload (entry point + stub project initializer).
+- <entry>
 ```
 
-Add a `workload.json` that points at your entry-point type. `assemblyPath` is **relative to `tools/any/`**, conventionally a bare filename (no leading `/`, no `..`); `type` is the FQN of your `Workload` subclass.
+Replace `<version>` and `<entry>` when preparing the release. After publishing, reset the file to the blank template rather than keeping previous releases in it.
 
-```json
-{
-  "$schema": "https://aka.ms/func-workloads/package/v1/schema.json",
-  "kind": "workload",
-  "entryPoint": {
-    "assemblyPath": "Azure.Functions.Cli.Workloads.Node.dll",
-    "type": "Azure.Functions.Cli.Workloads.Node.NodeWorkload"
-  }
-}
-```
+The SDK generates the manifest and packages the workload's publish output. The generated `entryPoint` and the assembly's `CliWorkload` attribute identify the workload to activate. Do not maintain a second copy of the stack declaration in C# or hand-author SDK-generated tags.
+
+Runtime (`kind: workload`) manifests may also declare an optional single string
+`templateRoot`, such as `"content/templates"`, relative to the **physical package root**
+(not `tools/any/` or `tools/<rid>/`). Missing or null means no declared template root.
+The CLI validates this declaration and persists it in the installed workload registry.
+The declaration alone does not install a TemplateEngine package.
+Content, meta, and RID-pointer manifests cannot declare a non-null `templateRoot`.
+For SDK-generated manifests, set `<WorkloadTemplateRoot>content/templates</WorkloadTemplateRoot>`
+in the workload project. For multi-RID runtime workloads, the SDK omits the root
+from the generated pointer manifest and retains it in each implementation manifest;
+the authored property remains available for content layout.
+To bundle files from another project, add
+`Pack="true"` to its `ProjectReference`. The workload SDK packs that project's
+copy-to-output items, using each item's `TargetPath` as its package path. Add
+`TargetPathPrefix` to the same reference to place those items under a directory
+in both the build output and the package. The .NET stack workload references
+`Workloads.Templates.DotNet` with `TargetPathPrefix="$(WorkloadTemplateRoot)"`,
+so the template project stays layout-agnostic.
+
+Go, Java, Node.js, PowerShell, and Python use the same wiring with empty template
+projects under `src/Workloads/Templates/` and one skipped placeholder test per
+project under `test/Workloads/Templates/`. Until template files are added, each
+template project contains a `placeholder.txt` so the declared `content/templates`
+directory exists in the package. Remove it when adding templates.
+
+Paths must be relative according to the current platform's `Path.IsPathRooted`
+rules. The CLI normalizes both slash styles, combines the declaration with the
+package directory, and uses `Path.GetFullPath` to reject paths that resolve outside
+or to the package root itself. Containment is separator-bounded and compared
+case-insensitively on Windows, ordinally elsewhere. `.` and `..` segments and
+repeated separators are resolved; registry paths use `/` without trailing separators.
+This is lexical containment, not symbolic-link resolution or a guarantee that
+directory names are valid on every filesystem. Authors must choose names supported
+on their target platforms.
+
+The registry stores package identity, not an absolute installation path. When reading entries, the workload store hydrates the non-serialized `PackageRoot` from the configured workload home, package id, and version. Entries saved or returned by ownership changes are bound to that same store's paths.
 
 Add a `README.md` next to the csproj. `Release.props` auto-wires it as `<PackageReadmeFile>` (and the Functions icon as `<PackageIcon>`), so both surface on NuGet feeds without extra packing config. Use it to describe the workload's purpose, the language(s) it supports, and any prerequisites.
 
 ## Step 2: Subclass `Workload`
 
-`Workload` is an abstract class in `Azure.Functions.Cli.Abstractions` (under `Azure.Functions.Cli.Workloads`). The CLI loader instantiates the type named in `workload.json` and calls `Configure`. **It must have a parameterless constructor.**
+`Workload` is an abstract class in `Azure.Functions.Cli.Abstractions` (under `Azure.Functions.Cli.Workloads`). The CLI loader instantiates the type named in `workload.json`, then calls `Configure(builder)`. Command-only workloads use a public parameterless constructor. A stack workload opts in to its package's descriptor by declaring a public constructor that takes exactly one `StackDescriptor`. If that constructor exists, the loader always uses it and reports a missing stack declaration rather than passing `null`.
 
 ```csharp
 // NodeWorkload.cs
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Projects;
 using Microsoft.Extensions.DependencyInjection;
+
+[assembly: CliWorkload<Azure.Functions.Cli.Workloads.Node.NodeWorkload>()]
 
 namespace Azure.Functions.Cli.Workloads.Node;
 
 /// <summary>
-/// Entry-point for the Node.js workload. Registers the project initializer
+/// Entry-point for the Node.js workload. Registers the project stack
 /// and any Node-specific services.
 /// </summary>
-public sealed class NodeWorkload : Workloads.Workload
+public sealed class NodeWorkload(StackDescriptor descriptor) : Workload
 {
-    public override string DisplayName => "Node.js";
-
-    public override string Description => "Azure Functions CLI tooling for Node.js projects.";
+    private readonly NodeProjectStack _stack = new(descriptor);
 
     public override void Configure(FunctionsCliBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Services.AddSingleton<IProjectInitializer, NodeProjectInitializer>();
+        builder.Services.AddSingleton(_stack);
+        builder.Services.AddSingleton<IProjectStack>(_stack);
         // builder.RegisterCommand<NodeTopLevelCommand>();
         // …any other services your providers depend on
     }
 }
-```
 
-`DisplayName` and `Description` surface in `func workload list`. Package id and version aren't on the class: they come from the csproj/`Directory.Version.props` (single source of truth) and are persisted in the global registry at install time.
-
-## Step 3: Implement IProjectInitializer
-
-`IProjectInitializer` extends `func init`. Each registered initializer owns a stack, contributes any extra options it needs, and scaffolds the project.
-
-```csharp
-// NodeProjectInitializer.cs
-using System.CommandLine;
-using System.CommandLine.Parsing;
-using Azure.Functions.Cli.Workloads;
-
-namespace Azure.Functions.Cli.Workloads.Node;
-
-internal sealed class NodeProjectInitializer : IProjectInitializer
+internal sealed class NodeProjectStack(StackDescriptor descriptor) : IProjectStack
 {
-    public string Stack => "node";
+    public StackDescriptor Descriptor { get; } = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
+    public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } =
+        [new("javascript", "JavaScript", "js"), new("typescript", "TypeScript", "ts")];
 
-    public string DisplayName => "Node.js";
-
-    public IReadOnlyList<string> SupportedLanguages => ["JavaScript", "TypeScript"];
-
-    public bool CanHandle(string stack) =>
-        stack.Equals("node",       StringComparison.OrdinalIgnoreCase) ||
-        stack.Equals("javascript", StringComparison.OrdinalIgnoreCase) ||
-        stack.Equals("typescript", StringComparison.OrdinalIgnoreCase);
-
-    // Workload-specific options. Registered through the supplied IInitOptionRegistry,
-    // which is what lets options like `--no-bundles` that multiple stacks contribute
-    // appear once in --help and resolve to the same instance for every workload that
-    // reads them back. Stash the canonical instance returned by GetOrAdd and read
-    // values from it inside InitializeAsync.
-    public Option<string> PackageManagerOption { get; private set; } = default!;
-
-    public IReadOnlyList<Option> GetInitOptions(IInitOptionRegistry registry)
+    public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
     {
-        PackageManagerOption = registry.GetOrAdd(new Option<string>("--package-manager")
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!SupportedLanguages.Contains(context.Language))
         {
-            Description = "The package manager to use (npm, yarn, pnpm)",
-            DefaultValueFactory = _ => "npm"
-        });
+            throw new ArgumentException("Unsupported language.", nameof(context));
+        }
 
-        return [PackageManagerOption];
+        return context.Operation switch
+        {
+            ProjectInitOperation.Adopt => new((string?)null),
+            ProjectInitOperation.Create => new(context.Language.LanguageIdentifier == "javascript"
+                ? "Azure.Functions.Cli.Node.Project.JavaScript" : "Azure.Functions.Cli.Node.Project.TypeScript"),
+            _ => throw new ArgumentException("Unsupported init operation.", nameof(context)),
+        };
     }
-
-    public async Task InitializeAsync(
-        InitContext context,
-        ParseResult parseResult,
-        CancellationToken cancellationToken = default)
-    {
-        var packageManager = parseResult.GetValue(PackageManagerOption) ?? "npm";
-        var language       = context.Language ?? "JavaScript";
-        var projectPath    = context.WorkingDirectory.Info.FullName;
-
-        await File.WriteAllTextAsync(
-            Path.Combine(projectPath, "package.json"),
-            GeneratePackageJson(context.ProjectName ?? "my-functions-app"),
-            cancellationToken);
-
-        // …host.json, local.settings.json, tsconfig.json, etc.
-    }
-
-    // ... helper methods to generate file contents ...
 }
 ```
 
-### Contexts
+The loader passes the descriptor from this package version's registry entry directly to the entry-point constructor. Share the resulting stack with this workload's project factories and start option contributors. Lookups match CLI IDs case-insensitively, but an `IProjectStack` registration must preserve its package version's exact ID, runtime, display name, and description. A command-only package does not need to register a stack. Do not register an unkeyed `StackDescriptor` in the shared service collection: it cannot distinguish between installed owners.
 
-`func init` (and other built-in commands) pass the workload a context object. Common inputs live on the `WorkloadContext` base record; command-specific inputs live on the derived record.
+For a packaged worker, the first argument to `FunctionsWorkerReference.FromWorkload` identifies the **worker to install or resolve**, not the CLI stack. For example, a stack that uses the Go worker calls `FromWorkload("go", stack.Descriptor.WorkerRuntime)` even if its CLI identifier is `comet`. The host receives the runtime from the descriptor.
 
-| Type | Provides |
-|------|----------|
-| `WorkloadContext` (base) | `WorkingDirectory` — the directory (`DirectoryInfo` + `WasExplicit` flag) the command is operating from. The CLI guarantees `WorkingDirectory.Info` exists before invoking your initializer, so you don't need to call `Directory.CreateDirectory`. Stack-specific concepts like dotnet's `.csproj` are not modelled here; workloads add their own options for those. |
-| `InitContext` | `ProjectName`, `Language`, `Force` |
+Language descriptors are ordered. Give each a stable CLI ID, a display label, and explicit input aliases. `IsMatch` trims and matches the ID and aliases case-insensitively, not the label. For C#, declare `new("csharp", "C#", "c#")`; both `--language CSharp` and `--language c#` select the same descriptor. Commands emit `csharp`, not a lowercased display label. Shared languages are resolved within the selected stack.
 
-Workload-specific option values flow through the `ParseResult`, so the CLI never has to know about your options.
+## Step 3: Select init templates on IProjectStack
+
+Override `IProjectStack.ReadProjectAttributesAsync` to read attributes from the existing project files in the directory.
+Don't infer values from CLI options, defaults, or the selected language, and don't modify the directory.
+The CLI validates and snapshots them for constraints and bindings on every project template run, including
+explicit templates and adoption. The default returns no attributes. Omit uncertain facts, including those not
+yet established in an empty directory. Detection runs before forced cleanup, so templates can use facts from the
+current project when evaluating constraints.
+Throw `ProjectAttributeResolutionException` when the project's current state prevents detection (for example,
+an unreadable or malformed project file); the CLI shows its message and stops. The CLI never persists attributes in `.func/config.json`; prefer
+deriving facts from project files so manual project changes are reflected on the next run.
+
+Implement `GetInitTemplateAsync` as shown above. `ProjectInitContext` contains the operation
+(`Create` or `Adopt`), resolved language, target working directory, and optional project name.
+Missing-language completion uses `Adopt`; forced reinitialization uses `Create`.
+Selection must not modify the project. Return the exact `template.json` identity,
+not a short name; the CLI resolves it among installed project templates for the language.
+
+Creation requires an identity. Adoption may return null for configuration-only adoption,
+or an operation-specific identity to add missing files. Adoption templates cannot overwrite
+or delete existing files. Invalid identities, unavailable templates, and preflight conflicts
+fail before configuration changes or force cleanup.
+
+Project files, parameter definitions, aliases, and setup belong to templates and native
+post-actions. There is no stack option registry, handwritten scaffolding fallback, or
+post-creation stack callback. General init help lists only CLI-owned options.
+An explicit init template option is deferred; when introduced, it must bypass stack selection.
+
+The CLI owns `.func/config.json` persistence through `IProjectStackConfiguration`; workloads
+do not write it. When adopting, the CLI resolves `FUNCTIONS_WORKER_RUNTIME` against the
+stack's worker runtime before selection. This is a breaking workload contract change:
+rebuild workloads against the new abstractions. PowerShell currently has no shipped
+project template; creation fails with template-installation guidance until one is supplied.
 
 ## Step 4 (optional): Contribute New Commands
 
-For "feature" workloads that aren't tied to a stack — say a Durable Functions workload — register top-level commands through `builder.RegisterCommand(...)`. Workload commands derive from `FuncCommand` (in `Azure.Functions.Cli.Workloads`), which is parser-independent: you describe the command's name, description, options, arguments, and subcommands using lightweight descriptors, and read parsed values through a `FuncCommandInvocationContext` at execution time. The CLI tracks which workload each command came from for diagnostics and collision reporting.
+For workloads that aren't tied to a stack, such as a Durable Functions command, omit `StackIdentifier` and register top-level commands through `builder.RegisterCommand(...)`. Workload commands derive from `FuncCommand` (in `Azure.Functions.Cli.Commands`), which is parser-independent: you describe the command's name, description, options, arguments, and subcommands using lightweight descriptors, and read parsed values through a `FuncCommandInvocationContext` at execution time. The CLI tracks which workload each command came from for diagnostics and collision reporting.
 
 ```csharp
+using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Workloads;
 
 internal sealed class DurableCommand : FuncCommand
@@ -344,12 +348,8 @@ internal sealed class DurableCommand : FuncCommand
     }
 }
 
-public sealed class DurableWorkload : Workloads.Workload
+public sealed class DurableWorkload : Workload
 {
-    public override string DisplayName => "Durable Functions";
-
-    public override string Description => "Durable Functions management commands.";
-
     public override void Configure(FunctionsCliBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -367,17 +367,214 @@ This produces `func durable get-instances`, `func durable start-new`, and so on.
 
 > The host wraps your `FuncCommand` in an internal adapter that carries the owning `WorkloadInfo`, so `func` can identify the source workload in collision warnings and diagnostics. Don't register raw `System.CommandLine.Command` services through `builder.Services` — the parser only consumes commands registered through `RegisterCommand`.
 
-## Reading Workload-Specific Options
+## Template Post Actions
 
-Built-in commands collect options from every registered provider during command construction, so they appear in `--help` automatically. Inside `InitializeAsync` (or any other provider method), read your option values from the supplied `ParseResult`:
+Workloads can implement `Azure.Functions.Cli.Templates.PostActions.IPostActionProcessor`
+and register it during `Configure`:
 
 ```csharp
-var packageManager = parseResult.GetValue(PackageManagerOption);
+public override void Configure(FunctionsCliBuilder builder)
+{
+    builder.AddTemplateComponent<MyPostActionProcessor>();
+}
 ```
 
-This is how workloads read their own options without the CLI needing to know about them.
+`IPostActionProcessor` extends the CLI-owned `ITemplateComponent`. Its `Guid Id`
+matches a template's `postActions[].actionId`, and its
+`Task<bool> ProcessAsync(PostActionContext context, CancellationToken cancellationToken)`
+returns `true` on success or `false` when the action failed and manual instructions
+should be displayed. Forward cancellation to any asynchronous work. Unexpected
+exceptions propagate; they are not converted into successful actions.
 
-`func init` groups stack-specific options under `IProjectInitializer.DisplayName`; `func run` / `func start` uses the matching `IProjectStack.DisplayName`. Stack headings follow the general `Options` section in ordinal, case-insensitive alphabetical order; options within each group retain their registration order. Stack IDs are matched case-insensitively, with the contributor's stack ID used when no descriptor is registered. Return the canonical options from the registry so shared options remain in the general `Options` section without duplicates. Built-in and bundle options also stay in that general section.
+The context contains the action ID, read-only arguments, description, manual
+instructions, `ContinueOnError`, output directory, relative primary output paths,
+file-change metadata, a source-file matcher, and a `Reporter`. Collections are
+independent, immutable snapshots.
+Both primary outputs and file-change target paths use `/` directory separators
+on all platforms. File changes describe effects evaluated by the engine, not a
+filesystem audit.
+Workloads need only the `Abstractions` reference: no `Microsoft.TemplateEngine`
+types, engine settings, or engine service providers cross the boundary.
+
+When available, `context.FileMatcher.MatchTargetPaths(pattern)` applies template
+glob semantics to source-relative paths and returns the corresponding generated
+target paths. `FileMatcher` is null when source-path metadata is unavailable.
+
+`context.GetConfiguredFiles("files")` resolves the named argument's source
+patterns to absolute generated paths. It supports semicolon-delimited strings
+or JSON arrays and accepts an optional target-path predicate.
+`context.TryGetConfiguredFiles("files", out var paths)` returns false when the
+argument is absent or blank. It returns true with an empty list when no files
+match or source matching is unavailable.
+
+For the standard restore action, derive from `RestorePostAction`. It supplies
+the action ID, selects configured `files`, and attempts each unique target.
+Configured patterns that match no files fail without falling back. When `files`
+is absent or blank, `TryFindTargets` defaults to primary outputs; override it to
+choose different targets or report a discovery failure. Implement `CanProcess`
+for the supported template tags and `RestoreAsync` for one target; return false
+for expected restore failures.
+
+For the standard add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`),
+derive from `AddReferencePostAction<TReference>`, where `TReference` is the
+workload's `PostActionReference` subtype. It validates the required `reference` and
+`referenceType` arguments and the optional `version`, then selects targets from
+`targetFiles`. If that argument is absent or blank, it calls the virtual
+`TryFindTargets`, which finds nothing by default. If configured patterns match
+no generated files, processing fails rather than discovering a different
+target. Duplicate target paths are processed once. Targets are processed in
+order, stopping at the first failure. In the workload processor's constructor,
+declare supported reference types and their methods:
+
+```csharp
+RegisterReferenceHandlers(
+    ("package", AddPackageReferenceAsync),
+    ("project", AddProjectReferenceAsync));
+```
+
+Each method takes `(PostActionContext context, string targetPath,
+PostActionReference reference, CancellationToken cancellationToken)` and returns
+`Task<bool>`. Type names are matched case-insensitively; blank names, null
+handlers, and duplicate names are rejected. The base class defines no reference
+types. Unregistered types report an unsupported-reference error. Handlers own
+type-specific reporting and interpretation of reference properties, including
+any path resolution or template rename handling. The default `TryGetReference`
+implementation populates the subtype's properties from matching post-action
+arguments; override it when a workload needs custom creation or conversion.
+Subtypes can add properties for ecosystem-specific values such as registries
+or classifiers.
+`context.GetConfiguredPaths(name)` resolves an argument's paths against the
+output directory without source matching.
+
+Use `context.Reporter.ReportStatus(message)` for status and
+`context.Reporter.WriteLog(line, FunctionsReportSeverity.Info)` for subprocess
+output. `Warning` and `Error` severities are also available. This uses the same
+`IFunctionsReporter` contract and `FunctionsReportSeverity` enum as project
+host-run reporting. The CLI writes post-action status as a hint and log lines
+at Info, Warning, or Error severity; Info lines are written as plain text. When
+a processor returns `false`, the dispatcher still displays the template's
+manual instructions.
+
+The generic registration activates the processor through DI and retains it as a
+singleton. An already-registered implementation is reused and remains owned by
+DI. Otherwise the CLI creates and disposes it. The instance overload,
+`builder.AddTemplateComponent(processor)`, leaves disposal to its caller.
+The CLI currently bridges post-action processors to the engine. Other
+`ITemplateComponent` contracts can be registered but are ignored until the CLI
+supports them; arbitrary template-engine types are not exposed.
+
+The .NET stack workload registers the standard NuGet restore action
+(`210D431B-A78B-4D2F-B762-4ED3E3EA9025`) for `dotnet` templates tagged with
+`C#`, `csharp`, `F#`, or `fsharp` (case-insensitive). Its optional `files`
+argument accepts the same source-relative patterns as `dotnet new`, either as a
+semicolon-delimited string or a JSON array. When `files` is absent or blank, it
+restores primary outputs; no primary outputs is a success. Configured patterns
+that match no files fail.
+
+The Node workload registers the same action for `node` templates tagged with
+`JavaScript` or `TypeScript` (case-insensitive). It runs `npm install` in the
+directory containing each matched `package.json`. When `files` is absent
+or blank, it selects `package.json` primary outputs; no such output is a failure.
+Targets not named `package.json`, process-start failures, and non-zero exits are
+reported as restore failures so the template's manual instructions can be displayed.
+
+The Python workload supports this action for uv-managed `pyproject.toml`
+targets in Python templates. Set `files` to the generated `pyproject.toml`
+and provide manual `uv sync` instructions. It runs `uv sync` in the target
+directory, honoring uv configuration and `UV_PROJECT_ENVIRONMENT`. Missing uv
+and failed syncs report failure. Restore of `requirements.txt` is not
+implemented by this post-action.
+
+The Python project template gives an explicit `--package-manager uv` or
+`--package-manager pip` choice precedence. It preserves the package manager
+detected for an existing uv- or pip-managed project, and uses uv for a fresh
+project with no existing or explicit choice. `--python-version` controls the
+generated pin (3.14 by default; use 3.15 on Windows ARM64).
+These options and defaults belong entirely to the template, without an
+initializer or a shared template-defaults API.
+
+The .NET workload also registers the add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`)
+for the same templates, running `dotnet add <target> package <id> [--version <v>]`
+or `dotnet add <target> reference <project>`. When `targetFiles` is absent or
+blank, it follows `dotnet new`: it uses the single project file in the
+nearest directory at or above the output directory, filtered by the literal
+`projectFileExtensions` (compared ordinally). Project-file discovery uses the
+platform's file-name casing rules. Multiple projects in that
+directory are an error.
+Its project-reference handler resolves references to absolute paths, following
+template renames when the reference matches exactly one generated file.
+
+### Selecting a Processor
+
+Implement `bool CanProcess(PostActionSelectionContext context)` to declare
+applicability. The immutable context contains the selected template's `Stack` and
+`Language` tags, trimmed but otherwise unchanged. Missing or blank tags are
+represented by empty strings, so workloads can reject them in `CanProcess`.
+A runtime workload can contribute processors for any stack without registering
+an `IProjectStack`:
+
+```csharp
+public bool CanProcess(PostActionSelectionContext context)
+{
+    ArgumentNullException.ThrowIfNull(context);
+    return string.Equals(context.Stack, "node", StringComparison.OrdinalIgnoreCase)
+        && (string.Equals(context.Language, "TypeScript", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(context.Language, "ts", StringComparison.OrdinalIgnoreCase));
+}
+```
+
+Processors choose accepted values and aliases explicitly; the CLI does not
+resolve them through installed stacks. A workload that owns an `IProjectStack`
+can instead return `context.IsCompatibleWith(stack)`, which matches the stack ID
+and its supported languages or aliases case-insensitively. `CanProcess` must be synchronous and
+side-effect-free. For example, the predicate above accepts this template:
+
+```json
+{
+  "tags": {
+    "stack": "node",
+    "language": "TypeScript"
+  }
+}
+```
+
+Core CLI processors always win for their action IDs, without evaluating workload
+predicates. Otherwise the CLI evaluates every registered candidate's `CanProcess`
+for that action ID before executing any processor. Exactly one must accept the
+context. No eligible processor or multiple eligible
+registrations produce a diagnostic without executing a workload processor.
+Overlaps are detected for the selected template at dispatch, not at registration.
+Conflict diagnostics identify the contributing workloads and processor types.
+Repeated registration of the same eligible instance is also a conflict.
+
+There is no registration-order or first-success fallback, even when only one
+processor is installed. A `false` execution result is a failure, not permission
+to try another processor after possible side effects. Manual instructions and
+`continueOnError` apply as for other post-action failures. Predicate exceptions
+propagate just like unexpected execution exceptions.
+
+`func init` and `func new` dispatch post actions after successful template
+creation; registering a processor makes it available to both commands. Dry runs
+never evaluate predicates or execute processors. Script permission policy remains
+deferred.
+
+## Reading Workload-Specific Options
+
+For init, put workload-specific parameters and aliases in template metadata. The CLI
+binds them to the selected template; the stack selector never receives a `ParseResult`.
+
+`func run` / `func start` still groups contributed options under `Stack.Descriptor.DisplayName`.
+Stack headings follow the general `Options` section in ordinal, case-insensitive
+alphabetical order; options within each group retain their registration order.
+Return canonical options from the start registry so shared options remain general.
+
+In `IStartHostOptionContributor.Configure`, add values needed for project preparation to `StartHostConfiguration.Items`. The CLI copies only the matching stack's entries to `FunctionsProjectHostRunContext.Items` for `PrepareForHostRunAsync`; it does not add them to the host or worker environment. Only one start option contributor may register for a given stack ID.
+
+Use `Items.Add<IMyOptions>(value)` and `Items.Get<IMyOptions>()` when both sides share the same contract type. Otherwise, agree on a case-sensitive string key and a value both sides can read, for example `Items.Add("my-stack:sync-mode", "local")` and `Items.Get<string>("my-stack:sync-mode")`. Type keys and string keys are distinct. Adding a duplicate key throws rather than replacing the original value. Keep payloads free of `System.CommandLine` types.
+
+Preparation must honor `context.Offline`: use local resources for workload-managed preparation or fail with actionable guidance. User-controlled build scripts and plugins are not sandboxed. `context.SkipBuild` independently skips optional builds, not dependency installation, so workload-specific options that skip synchronization should be handled separately.
+
+`context.Worker` is the worker the CLI selected for this run, including any runtime override from the project's `FunctionsWorkerReference`. Use it to inspect the worker's ID, version, and `WorkerConfigPath`. The CLI sets `FUNCTIONS_WORKER_RUNTIME` in `context.EnvironmentVariables` from `context.Worker.WorkerRuntime` and points the host at that runtime's worker directory, so don't change it during preparation.
 
 ## Testing
 
@@ -385,26 +582,29 @@ The contract is plain DI, so tests don't need the host:
 
 ```csharp
 [Fact]
-public void Configure_RegistersInitializer()
+public void Configure_RegistersStack()
 {
     var services = new ServiceCollection();
-    var builder  = new TestBuilder(services);
+    var builder = Substitute.For<FunctionsCliBuilder>();
+    builder.Services.Returns(services);
+    var descriptor = new StackDescriptor("node", "node", "Node.js");
 
-    new NodeWorkload().Configure(builder);
+    new NodeWorkload(descriptor).Configure(builder);
 
     using var sp = services.BuildServiceProvider();
-    var initializers = sp.GetServices<IProjectInitializer>().ToList();
-    Assert.Single(initializers);
-    Assert.IsType<NodeProjectInitializer>(initializers[0]);
-}
-
-private sealed class TestBuilder(IServiceCollection services) : FunctionsCliBuilder
-{
-    public override IServiceCollection Services { get; } = services;
+    var stack = Assert.Single(sp.GetServices<IProjectStack>());
+    Assert.IsType<NodeProjectStack>(stack);
+    Assert.Same(descriptor, stack.Descriptor);
 }
 ```
 
-Initializers are themselves easy to unit-test: drive them with a temp directory and a synthetic `ParseResult`.
+Use NSubstitute to verify `AddTemplateComponent<T>()` or instance registrations
+without starting the host. Test processors directly with a `PostActionContext`
+and substitute their I/O dependencies. The CLI's integration tests cover
+predicate selection, overlap rejection, core precedence, and isolated assembly loading.
+
+Test template selection directly with a `ProjectInitContext`, including creation identities,
+null adoption, unsupported languages/operations, and cancellation. No project generation is needed.
 
 ## Debugging
 
@@ -414,7 +614,7 @@ in the install directory.
 
 The `DeployForDebug` MSBuild target (in `eng/build/WorkloadDebug.targets`,
 imported by every project) handles the build + copy. It's safe to invoke on
-any project; it no-ops for anything that isn't `PackageType=FuncCliWorkload`.
+any project; it skips projects that do not set `PackAsWorkload=true`.
 
 ```bash
 dotnet build src/Workloads/Stacks/Node/Workloads.Node.csproj -t:DeployForDebug \
@@ -423,23 +623,31 @@ dotnet build src/Workloads/Stacks/Node/Workloads.Node.csproj -t:DeployForDebug \
 
 The home is resolved as `$(FuncCliWorkloadsHome)` property, then
 `FUNC_CLI_WORKLOADS_HOME` env var, then `$(RepoRoot).debug-workloads`.
+For a multi-RID workload such as the Functions host, pass `-r <rid>` (for
+example, `-r win-x64`). Only the selected implementation is installed, not
+the outer pointer package.
 
 ### Two modes
 
 By default `DeployForDebug` is **deploy-only**: it errors if no install of
 `<id>@<version>` exists at the resolved home. This is intentional. The
 install state of the home is part of what you're debugging (e.g. "what does
-`func start` do when only the stack is installed and the worker is missing?"),
+`func run` do when only the stack is installed and the worker is missing?"),
 so the target won't silently mutate it.
 
 Pass `-p:FuncCliEnsureWorkloadInstalled=true` to opt into a one-time pack +
-`func workload install --force` when the install is missing. Subsequent runs
+`func workload install` when the install is missing. Subsequent runs
 detect the install and skip straight to the copy.
 
 Publisher verification also applies to that install step. For unsigned local
 builds, explicitly preinstall the package with
-`func workload install <path-to-nupkg> --allow-untrusted --force` in the same
+`func workload install <path-to-nupkg> --allow-untrusted` in the same
 `FUNC_CLI_WORKLOADS_HOME` first. The debug target does not bypass publisher trust.
+
+If the installed `workload.json` is missing or differs from the build, both
+modes stop without changing the installation. After changing a stack ID,
+worker runtime, title or description, use a new package version or point
+`FuncCliWorkloadsHome` at a fresh debug home.
 
 ### VS Code launch configs
 
@@ -464,14 +672,14 @@ loads.
 ### Bootstrapping richer scenarios
 
 The auto-install mode only installs the workload you picked. For end-to-end
-runs (`func start`) you also need a host and the matching language worker
+runs (`func run`) you also need a host and the matching language worker
 installed, since workload installs are not transitive today. Three recipes:
 
 - **Rebuild preinstalled workloads**: `eng/scripts/debug-workloads.ps1`
   drives `DeployForDebug` for workloads in the repo, using
   `.debug-workloads/` so VS Code F5 finds them. For unsigned local builds,
   first pack and explicitly install every workload you intend to deploy with
-  `func workload install <path-to-nupkg> --allow-untrusted --force`, using
+  `func workload install <path-to-nupkg> --allow-untrusted`, using
   `FUNC_CLI_WORKLOADS_HOME` set to that same directory. Use the file-based
   recipe below as a starting point.
   ```bash
@@ -549,10 +757,10 @@ Use the Python pipelines (`eng/ci/workloads/python/{public,official}-build.yml`)
 - [ ] New project `src/Workloads/<kind>/<Name>/Workloads.<Name>.csproj`, packs as `PackageType=FuncCliWorkload`, references `Abstractions` with `PrivateAssets=all` / `ExcludeAssets=runtime`
 - [ ] `Directory.Version.props` and `release_notes.md` next to the csproj
 - [ ] `README.md` next to the csproj (auto-packed by `Release.props` as `<PackageReadmeFile>`)
-- [ ] `workload.json` next to the csproj, listing the entry-point `assemblyPath` and `type`
-- [ ] Subclass of `Workload` with a parameterless constructor, overriding `DisplayName`, `Description`, and `Configure`
-- [ ] `Configure(FunctionsCliBuilder)` null-checks `builder` and registers an `IProjectInitializer` and/or top-level commands via `builder.RegisterCommand(...)`
-- [ ] `IProjectInitializer.GetInitOptions(IInitOptionRegistry registry)` registers any extra options the initializer needs via `registry.GetOrAdd(...)` and returns the canonical instances (return `[]` for stubs; only throw from `InitializeAsync`)
+- [ ] Generated `workload.json` in the package, and stack metadata declared in the project if it provides a stack
+- [ ] Subclass of `Workload` with a `CliWorkload` assembly attribute, a `Configure` implementation, and either a public parameterless constructor or a public `StackDescriptor` constructor for stack workloads
+- [ ] `Configure(FunctionsCliBuilder)` null-checks `builder` and registers an `IProjectStack` and/or top-level commands via `builder.RegisterCommand(...)`
+- [ ] `IProjectStack.GetInitTemplateAsync` selects an exact project template identity for creation and an optional identity for adoption, without mutating files
 - [ ] Test project `test/Workloads/<kind>/<Name>.Tests/Workloads.<Name>.Tests.csproj`, assembly name `Azure.Functions.Cli.Workloads.<Name>.Tests` (matches the workload's `InternalsVisibleTo`)
 - [ ] Both projects added to `Azure.Functions.Cli.slnx` under solution folders that mirror their source and test paths
 - [ ] `eng/ci/workloads/<name>/{public,official}-build.yml` extending `eng/ci/templates/jobs/build-workload.yml` with `WorkloadProjectName: <Name>`

@@ -6,7 +6,7 @@ namespace Azure.Functions.Cli.Projects;
 /// <summary>
 /// Result of resolving a Functions project for a command invocation.
 /// </summary>
-internal abstract record ProjectResolutionResult
+internal closed record ProjectResolutionResult
 {
     private ProjectResolutionResult()
     {
@@ -14,5 +14,5 @@ internal abstract record ProjectResolutionResult
 
     public sealed record Resolved(FunctionsProject Project, string Message) : ProjectResolutionResult;
 
-    public sealed record NotResolved(string Message, ProjectCreationFailure? Failure = null) : ProjectResolutionResult;
+    public sealed record NotResolved(string Message, ProjectCreationFailure? Failure = null, bool IsUnrecognized = false) : ProjectResolutionResult;
 }

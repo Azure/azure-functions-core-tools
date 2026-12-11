@@ -4,7 +4,6 @@
 using System.Text.Json;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Setup;
-using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Profiles;
@@ -12,10 +11,10 @@ using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using NuGet.Configuration;
 using NuGet.Versioning;
 
@@ -48,6 +47,7 @@ public sealed class SetupRunnerTests : IDisposable
                 Arg.Any<bool>(),
                 Arg.Any<bool>(),
                 Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+                requiredStack: Arg.Any<WorkloadStackRequirement?>(),
                 cancellationToken: Arg.Any<CancellationToken>())
             .Returns(callInfo =>
             {
@@ -104,10 +104,7 @@ public sealed class SetupRunnerTests : IDisposable
         FakeCatalog catalog = Catalog()
             .WithLatest(_hostPackageId, "4.1.0")
             .WithLatest(_dotNetStackPackageId, "1.0.0");
-        SetupRunner runner = CreateRunner(catalog, projectConfig: new Dictionary<string, string?>
-        {
-            [$"{CliConfigurationNames.StackSectionName}:{CliConfigurationNames.StackRuntimeKey}"] = configuredRuntime,
-        });
+        SetupRunner runner = configuredRuntime == "dotnet" ? CreateRunner(catalog, projectStack: configuredRuntime) : CreateRunner(catalog, workerRuntime: configuredRuntime);
 
         SetupRunResult result = await runner.RunAsync(Options(), CancellationToken.None);
 
@@ -130,6 +127,7 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Is(true),
             Arg.Is(false),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: new WorkloadStackRequirement("dotnet", "win-x64"),
             cancellationToken: Arg.Any<CancellationToken>());
 
         await _installer.DidNotReceive().InstallFromCatalogAsync(
@@ -166,10 +164,7 @@ public sealed class SetupRunnerTests : IDisposable
             .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
         SetupRunner runner = CreateRunner(
             catalog,
-            projectConfig: new Dictionary<string, string?>
-            {
-                [$"{CliConfigurationNames.StackSectionName}:{CliConfigurationNames.StackRuntimeKey}"] = "native",
-            },
+            workerRuntime: "native",
             profileCatalog: new ProfileCatalog([
                 new FakeProfileSource(new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "built-in"), [
                     new("go-profile", new ProfileDefinition
@@ -203,11 +198,7 @@ public sealed class SetupRunnerTests : IDisposable
             .WithLatest(goStack, "1.0.0")
             .WithLatest(WorkerPackage("go"), "1.0.0")
             .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
-        var projectConfig = new Dictionary<string, string?>
-        {
-            [$"{CliConfigurationNames.StackSectionName}:{CliConfigurationNames.StackRuntimeKey}"] = configuredRuntime,
-        };
-        SetupRunner runner = CreateRunner(catalog, projectConfig);
+        SetupRunner runner = configuredRuntime == "go" ? CreateRunner(catalog, projectStack: configuredRuntime) : CreateRunner(catalog, workerRuntime: configuredRuntime);
 
         SetupRunResult result = await runner.RunAsync(
             Options(features: explicitGoFeature ? ["go"] : [], outputMode: SetupOutputMode.Json),
@@ -262,10 +253,7 @@ public sealed class SetupRunnerTests : IDisposable
                 .WithLatest(goStack, "1.0.0")
                 .WithLatest(WorkerPackage("go"), "1.0.0")
                 .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0"),
-            projectConfig: new Dictionary<string, string?>
-            {
-                [$"{CliConfigurationNames.StackSectionName}:{CliConfigurationNames.StackRuntimeKey}"] = "native",
-            });
+            workerRuntime: "native");
 
         SetupRunResult result = await runner.RunAsync(
             Options(check: true, outputMode: json ? SetupOutputMode.Json : SetupOutputMode.Plain),
@@ -274,7 +262,7 @@ public sealed class SetupRunnerTests : IDisposable
         result.ExitCode.Should().Be(stackInstalled && workerInstalled ? 0 : 1);
         if (!stackInstalled)
         {
-            _interaction.Lines.Should().Contain(line => line.Contains("go stack 1.0.0 is not installed.", StringComparison.Ordinal));
+            _interaction.Lines.Should().Contain(line => line.Contains("Go stack 1.0.0 is not installed.", StringComparison.Ordinal));
         }
 
         if (!workerInstalled)
@@ -291,6 +279,7 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Any<bool>(),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
             allowUntrusted: Arg.Any<bool>(),
+            requiredStack: Arg.Any<WorkloadStackRequirement?>(),
             cancellationToken: Arg.Any<CancellationToken>());
     }
 
@@ -302,11 +291,9 @@ public sealed class SetupRunnerTests : IDisposable
         SetupRunner runner = CreateRunner(
             Catalog()
                 .WithLatest(_hostPackageId, "4.1.0")
+                .WithLatest("Azure.Functions.Cli.Workloads.Go", "1.0.0")
                 .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0"),
-            projectConfig: new Dictionary<string, string?>
-            {
-                [$"{CliConfigurationNames.StackSectionName}:{CliConfigurationNames.StackRuntimeKey}"] = "native",
-            },
+            workerRuntime: "native",
             profileCatalog: new ProfileCatalog([
                 new FakeProfileSource(new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "built-in"), [
                     new("no-go", new ProfileDefinition
@@ -346,6 +333,7 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Is(true),
             Arg.Is(false),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: new WorkloadStackRequirement("dotnet", "win-x64"),
             cancellationToken: Arg.Any<CancellationToken>());
         await _installer.DidNotReceive().InstallFromCatalogAsync(
             Arg.Is<string>(id => id.Contains(".Workers.", StringComparison.OrdinalIgnoreCase)),
@@ -392,7 +380,7 @@ public sealed class SetupRunnerTests : IDisposable
 
     [Theory]
     [InlineData("dotnet")]
-    [InlineData("dotnet-isolated")]
+    [InlineData("DOTNET")]
     public async Task RunAsync_JsonOutput_DotnetRuntimeUsesDotnetFeatureName(string requestedFeature)
     {
         SetupRunner runner = CreateRunner(
@@ -424,11 +412,11 @@ public sealed class SetupRunnerTests : IDisposable
 
     [Theory]
     [InlineData("dotnet")]
-    [InlineData("dotnet-isolated")]
+    [InlineData("DotNet")]
     public async Task RunAsync_DotnetRuntimeUnsupportedProfile_ReportsDotnetFeatureName(string requestedFeature)
     {
         SetupRunner runner = CreateRunner(
-            Catalog().WithLatest(_hostPackageId, "4.1.0"),
+            Catalog().WithLatest(_hostPackageId, "4.1.0").WithLatest(_dotNetStackPackageId, "1.0.0"),
             profileCatalog: new ProfileCatalog([
                 new FakeProfileSource(new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "built-in"), [
                     new("flex", new ProfileDefinition
@@ -450,7 +438,7 @@ public sealed class SetupRunnerTests : IDisposable
     public async Task RunAsync_JsonOutput_DotnetUnsupportedProfileReportsRuntimeDiagnostic()
     {
         SetupRunner runner = CreateRunner(
-            Catalog().WithLatest(_hostPackageId, "4.1.0"),
+            Catalog().WithLatest(_hostPackageId, "4.1.0").WithLatest(_dotNetStackPackageId, "1.0.0"),
             profileCatalog: new ProfileCatalog([
                 new FakeProfileSource(new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "built-in"), [
                     new("flex", new ProfileDefinition
@@ -642,7 +630,7 @@ public sealed class SetupRunnerTests : IDisposable
                 Entry(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.0.0", kind: WorkloadKind.Content),
             ]);
         SetupRunner runner = CreateRunner(
-            Catalog(),
+            Catalog().WithLatest("Azure.Functions.Cli.Workloads.Node", "1.0.0"),
             profileCatalog: new ProfileCatalog([
                 new FakeProfileSource(new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "built-in"), [
                     new("flex", new ProfileDefinition
@@ -689,6 +677,7 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Any<bool>(),
             Arg.Any<bool>(),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: new WorkloadStackRequirement("node", "win-x64"),
             cancellationToken: Arg.Any<CancellationToken>());
     }
 
@@ -715,6 +704,45 @@ public sealed class SetupRunnerTests : IDisposable
         await _installer.DidNotReceive().InstallFromCatalogAsync(
             Arg.Any<string>(),
             Arg.Is<NuGetVersion>(version => version.ToNormalizedString() == "4.20.0-preview.1"),
+            Arg.Any<string?>(),
+            Arg.Any<bool>(),
+            Arg.Any<bool>(),
+            Arg.Any<bool>(),
+            Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true, "4.39.1-ci.26610.1")]
+    [InlineData(false, null)]
+    public async Task RunAsync_StableProject_NightlyBundleBuild_RequiresIncludePrerelease(bool includePrerelease, string? expectedVersion)
+    {
+        FakeCatalog catalog = Catalog()
+            .WithLatest(_hostPackageId, "4.1.0")
+            .WithVersions(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.39.1-ci.26610.0", "4.39.1-ci.26610.1", "4.50.0-preview.1.ci.26610.1");
+        SetupRunner runner = CreateRunner(catalog);
+
+        SetupRunResult result = await runner.RunAsync(Options(includePrerelease: includePrerelease), CancellationToken.None);
+
+        if (expectedVersion is null)
+        {
+            result.ExitCode.Should().NotBe(0);
+            await _installer.DidNotReceive().InstallFromCatalogAsync(
+                Arg.Is<string>(id => string.Equals(id, IInstalledBundleWorkloads.BundleWorkloadPackageId, StringComparison.OrdinalIgnoreCase)),
+                Arg.Any<NuGetVersion?>(),
+                Arg.Any<string?>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<bool>(),
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+                cancellationToken: Arg.Any<CancellationToken>());
+            return;
+        }
+
+        result.ExitCode.Should().Be(0);
+        await _installer.Received(1).InstallFromCatalogAsync(
+            Arg.Is<string>(id => string.Equals(id, IInstalledBundleWorkloads.BundleWorkloadPackageId, StringComparison.OrdinalIgnoreCase)),
+            Arg.Is<NuGetVersion>(version => version.ToNormalizedString() == expectedVersion),
             Arg.Any<string?>(),
             Arg.Any<bool>(),
             Arg.Any<bool>(),
@@ -890,7 +918,7 @@ public sealed class SetupRunnerTests : IDisposable
 
         result.ExitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(line => line.Contains($"Skipped {runtime} worker", StringComparison.Ordinal));
-        _interaction.Lines.Should().Contain(line => line.Contains($"Installed {runtime} stack", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(line => line.Contains($"Installed {SetupTestInventory.Packages.Single(p => p.Stack!.Identifier == runtime).Title} stack", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -956,7 +984,195 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Any<bool>(),
             Arg.Any<bool>(),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: Arg.Any<WorkloadStackRequirement?>(),
             cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_RecipeLessStack_RejectsWholeRequestBeforeInstallingAnything(bool installed)
+    {
+        var claim = SetupTestInventory.Row("Contoso.DevKit", "comet", "native", "Comet");
+        FakeCatalog catalog = Catalog().WithLatest(_hostPackageId, "4.1.0").WithLatest(WorkerPackage("comet"), "1.0.0");
+        if (installed)
+        {
+            _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+                [new WorkloadEntry { PackageId = claim.PackageId, PackageVersion = "1.0.0", Stack = claim.Stack }]);
+        }
+        else
+        {
+            catalog.WithStack(claim);
+            _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([Entry(WorkerPackage("comet"), "1.0.0")]);
+        }
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["host", "CoMeT"]), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("No full setup recipe").And.Contain("func workload install Contoso.DevKit --exact");
+        _installer.ReceivedCalls().Should().BeEmpty();
+        if (installed)
+        {
+            catalog.SearchSources.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task RunAsync_InstalledStandaloneWorkerRemainsUsableWhenDiscoveryIsOffline()
+    {
+        var catalog = Substitute.For<IWorkloadCatalog>();
+        catalog.SearchVersionsAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new WorkloadCatalogException("feed offline"));
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([
+            Entry(WorkerPackage("custom"), "1.0.0"), Entry(_hostPackageId, "1.0.0"), Entry(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.0.0"),
+        ]);
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["custom"], installPolicy: SetupInstallPolicy.IfNeeded), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        _interaction.AllOutput.Should().Contain("discovery is unavailable").And.Contain("custom worker is already installed");
+        _installer.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("native")]
+    [InlineData("dotnet-isolated")]
+    [InlineData(".NET")]
+    [InlineData("dotnet-inprocess")]
+    public async Task RunAsync_ExplicitStackValues_RejectHostSpellingsAndLabels(string requested)
+    {
+        FakeCatalog catalog = Catalog().WithLatest(_hostPackageId, "4.1.0")
+            .WithLatest(_dotNetStackPackageId, "1.0.0").WithLatest("Azure.Functions.Cli.Workloads.Go", "1.0.0")
+            .WithLatest(WorkerPackage(requested), "1.0.0");
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: [requested]), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain($"'{requested}'").And.Contain("Use a stack ID");
+        _installer.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RunAsync_CompetingStackPackages_ReportsBothOwnersBeforeInstall()
+    {
+        FakeCatalog catalog = Catalog().WithStack(SetupTestInventory.Row("Contoso.DevKit", "comet", "worker-a", "Comet"))
+            .WithStack(SetupTestInventory.Row("Fabrikam.Tools", "COMET", "worker-b", "Comet II"));
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["comet"]), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("ambiguous").And.Contain("Contoso.DevKit").And.Contain("Fabrikam.Tools");
+        _installer.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RunAsync_RecipeStackWithUnrelatedPackageId_InstallsDeclaredOwner()
+    {
+        var node = SetupTestInventory.Row("Contoso.DevKit", "node", "unrelated-worker", "Custom node", "2.0.0");
+        FakeCatalog catalog = Catalog().WithLatest(_hostPackageId, "4.1.0")
+            .WithStack(node)
+            .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.0.0");
+        ReturnStackInstallation(node);
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["node"]), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        await _installer.Received(1).InstallFromCatalogAsync(
+            Arg.Is<string>(id => id.Equals("Contoso.DevKit", StringComparison.OrdinalIgnoreCase)),
+            Arg.Is<NuGetVersion>(version => version.ToNormalizedString() == "2.0.0"), Arg.Any<string?>(),
+            Arg.Any<bool?>(), true, false, Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: new WorkloadStackRequirement("node", "win-x64"), cancellationToken: Arg.Any<CancellationToken>());
+        _interaction.AllOutput.Should().Contain("Installed Custom node stack");
+    }
+
+    [Theory]
+    [InlineData("comet")]
+    [InlineData(null)]
+    public async Task RunAsync_InstalledStack_NewerVersionNoLongerDeclaresRequestedStack_KeepsUsableVersion(string? replacement)
+    {
+        var node = SetupTestInventory.Row("Contoso.DevKit", "node", "node", "Node");
+        var newer = SetupTestInventory.Row(node.PackageId, replacement ?? "node", "host-v2", "Changed", "2.0.0");
+        if (replacement is null)
+        {
+            newer = newer with { Stack = null };
+        }
+        SeedNodeDependencies(StackEntry(node));
+        var catalog = Catalog().WithStack(node).WithStack(newer);
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["node"]), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        _interaction.AllOutput.Should().Contain("Node stack 1.0.0 is already installed.");
+        _installer.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, false, "2.0.0")]
+    [InlineData(true, false, "2.0.0")]
+    [InlineData(false, true, "4.0.0-preview.1")]
+    public async Task RunAsync_InstalledStack_TargetsNewestMatchingOwnerStackAndRid(bool check, bool prerelease, string expected)
+    {
+        const string source = "https://example.test/other/index.json";
+        var node = SetupTestInventory.Row("Contoso.DevKit", "node", "node", "Node");
+        var stable = node with { LatestVersion = NuGetVersion.Parse("2.0.0") };
+        var preview = node with { LatestVersion = NuGetVersion.Parse("4.0.0-preview.1") };
+        SeedNodeDependencies(StackEntry(node));
+        FakeCatalog catalog = Catalog().WithStack(stable).WithStack(preview)
+            .WithStack(SetupTestInventory.Row(node.PackageId, "comet", "native", "Comet", "3.0.0"))
+            .WithStack(node with { LatestVersion = NuGetVersion.Parse("8.0.0"), Rid = "linux-arm64" })
+            .WithStack(SetupTestInventory.Row("Other.Tools", "node", "node", "Other Node", "9.0.0"));
+        ReturnStackInstallation(prerelease ? preview : stable);
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["node"], source: source, includePrerelease: prerelease, check: check), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(check ? 1 : 0);
+        catalog.SearchSources.Should().Equal(source);
+        if (check)
+        {
+            _interaction.AllOutput.Should().Contain($"Node stack {expected} is not installed.");
+            _installer.ReceivedCalls().Should().BeEmpty();
+        }
+        else
+        {
+            await _installer.Received(1).InstallFromCatalogAsync(Arg.Is<string>(id => id.Equals(node.PackageId, StringComparison.OrdinalIgnoreCase)), NuGetVersion.Parse(expected), source, prerelease,
+                exact: true, force: false, Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: new WorkloadStackRequirement("node", "win-x64"), cancellationToken: Arg.Any<CancellationToken>());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task RunAsync_InstalledStack_StaysUsableOffline(bool ifNeeded)
+    {
+        var node = SetupTestInventory.Row("Contoso.DevKit", "node", "node", "Node");
+        SeedNodeDependencies(StackEntry(node));
+        var catalog = Substitute.For<IWorkloadCatalog>();
+        catalog.SearchVersionsAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>()).ThrowsAsync(new WorkloadCatalogException("feed offline"));
+
+        SetupInstallPolicy policy = ifNeeded ? SetupInstallPolicy.IfNeeded : SetupInstallPolicy.LatestCompatible;
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["node"], installPolicy: policy), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        await catalog.Received(ifNeeded ? 0 : 1).SearchVersionsAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>());
+        if (!ifNeeded)
+        {
+            _interaction.AllOutput.Should().Contain("feed offline");
+        }
+        _installer.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RunAsync_InstalledStack_OlderMatchingVersionIsNotActive_DoesNotReportSuccess()
+    {
+        var node = SetupTestInventory.Row("Contoso.DevKit", "node", "node", "Node");
+        var newer = SetupTestInventory.Row(node.PackageId, "comet", "native", "Comet", "2.0.0");
+        SeedNodeDependencies(StackEntry(node), StackEntry(newer));
+        var catalog = Catalog().WithStack(node).WithStack(newer);
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["node"], installPolicy: SetupInstallPolicy.IfNeeded), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("would not activate stack 'node'").And.Contain("2.0.0 is active");
+        _installer.ReceivedCalls().Should().BeEmpty();
     }
 
     [Theory]
@@ -973,10 +1189,7 @@ public sealed class SetupRunnerTests : IDisposable
             .WithLatest(workerPackageId, "1.0.0")
             .WithLatest(stackPackageId, "1.0.0")
             .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
-        SetupRunner runner = CreateRunner(catalog, projectConfig: new Dictionary<string, string?>
-        {
-            [$"{CliConfigurationNames.StackSectionName}:{CliConfigurationNames.StackRuntimeKey}"] = runtime,
-        });
+        SetupRunner runner = CreateRunner(catalog, projectStack: runtime);
 
         SetupRunResult result = await runner.RunAsync(
             Options(features: explicitFeature ? [runtime] : [], installPolicy: SetupInstallPolicy.IfNeeded),
@@ -991,7 +1204,7 @@ public sealed class SetupRunnerTests : IDisposable
                 workerPackageId.ToLowerInvariant(),
                 stackPackageId.ToLowerInvariant(),
                 IInstalledBundleWorkloads.BundleWorkloadPackageId.ToLowerInvariant());
-        _interaction.Lines.Should().Contain(line => line.Contains($"Installed {runtime} stack", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(line => line.Contains($"Installed {packageSuffix} stack", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -1027,10 +1240,7 @@ public sealed class SetupRunnerTests : IDisposable
             catalog.WithLatest(stackPackageId, "1.0.0");
         }
 
-        SetupRunner runner = CreateRunner(catalog, projectConfig: new Dictionary<string, string?>
-        {
-            [$"{CliConfigurationNames.StackSectionName}:{CliConfigurationNames.StackRuntimeKey}"] = runtime,
-        });
+        SetupRunner runner = CreateRunner(catalog, projectStack: runtime);
 
         SetupRunResult result = await runner.RunAsync(
             Options(
@@ -1047,6 +1257,13 @@ public sealed class SetupRunnerTests : IDisposable
             using var document = JsonDocument.Parse(line);
             return document.RootElement.Clone();
         })];
+        if (stackState == "unpublished")
+        {
+            events.Should().ContainSingle().Which.GetProperty("type").GetString().Should().Be("setup.failed");
+            _installer.ReceivedCalls().Should().BeEmpty();
+            return;
+        }
+
         JsonElement stackResult = events.Should().ContainSingle(item =>
             item.GetProperty("type").GetString() == "dependency.result"
             && item.GetProperty("dependency_type").GetString() == "stack").Which;
@@ -1070,13 +1287,13 @@ public sealed class SetupRunnerTests : IDisposable
         InteractiveTestInteractionService interactive = new();
         SetupRunner runner = new(
             interactive,
-            new SetupFeatureResolver(interactive, _store, new FakeCliConfigurationProvider(new Dictionary<string, string?>())),
+            new SetupFeatureResolver(interactive, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration()),
             new SetupProfileScopeResolver(
                 _profileCatalog,
                 new TestOptionsMonitor<ProjectProfileOptions>(new ProjectProfileOptions()),
                 new TestOptionsMonitor<UserProfilePreferenceOptions>(new UserProfilePreferenceOptions())),
             new SetupDependencyPlanBuilder(_bundleReader),
-            new SetupDependencyInstaller(interactive, _store, catalog, _installer));
+            new SetupDependencyInstaller(interactive, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers()));
 
         SetupRunResult result = await runner.RunAsync(
             new SetupCommandOptions(
@@ -1102,6 +1319,7 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Any<bool>(),
             Arg.Any<bool>(),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: new WorkloadStackRequirement("node", "win-x64"),
             cancellationToken: Arg.Any<CancellationToken>());
     }
 
@@ -1125,6 +1343,7 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Any<bool>(),
             Arg.Any<bool>(),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: Arg.Any<WorkloadStackRequirement?>(),
             cancellationToken: Arg.Any<CancellationToken>());
     }
 
@@ -1143,13 +1362,13 @@ public sealed class SetupRunnerTests : IDisposable
         InteractiveTestInteractionService interactive = new();
         SetupRunner runner = new(
             interactive,
-            new SetupFeatureResolver(interactive, _store, new FakeCliConfigurationProvider(new Dictionary<string, string?>())),
+            new SetupFeatureResolver(interactive, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration()),
             new SetupProfileScopeResolver(
                 _profileCatalog,
                 new TestOptionsMonitor<ProjectProfileOptions>(new ProjectProfileOptions()),
                 new TestOptionsMonitor<UserProfilePreferenceOptions>(new UserProfilePreferenceOptions())),
             new SetupDependencyPlanBuilder(_bundleReader),
-            new SetupDependencyInstaller(interactive, _store, catalog, _installer));
+            new SetupDependencyInstaller(interactive, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers()));
 
         _ = await runner.RunAsync(
             new SetupCommandOptions(
@@ -1170,8 +1389,8 @@ public sealed class SetupRunnerTests : IDisposable
         // entirely so the user can't toggle them.
         interactive.Lines.Should().Contain(line => line.Contains("Already installed", StringComparison.Ordinal)
             && line.Contains("func workload uninstall", StringComparison.Ordinal));
-        interactive.Lines.Should().Contain(line => line.Contains("[✓] node", StringComparison.Ordinal));
-        interactive.Lines.Should().NotContain(line => line.StartsWith("MULTISELECT:", StringComparison.Ordinal) && line.Contains("node", StringComparison.Ordinal));
+        interactive.Lines.Should().Contain(line => line.Contains("[✓] node (Node.js)", StringComparison.Ordinal));
+        interactive.Lines.Should().NotContain(line => line.StartsWith("MULTISELECT:", StringComparison.Ordinal) && line.Contains("Node.js", StringComparison.Ordinal));
         interactive.MultiSelectionChoices.SelectMany(g => g).Should().NotContain(c => c.Value == "node");
     }
 
@@ -1184,13 +1403,13 @@ public sealed class SetupRunnerTests : IDisposable
             .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
         SetupRunner runner = new(
             _interaction,
-            new SetupFeatureResolver(_interaction, _store, new FakeCliConfigurationProvider(new Dictionary<string, string?>())),
+            new SetupFeatureResolver(_interaction, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration()),
             new SetupProfileScopeResolver(
                 _profileCatalog,
                 new TestOptionsMonitor<ProjectProfileOptions>(new ProjectProfileOptions()),
                 new TestOptionsMonitor<UserProfilePreferenceOptions>(new UserProfilePreferenceOptions())),
             new SetupDependencyPlanBuilder(_bundleReader),
-            new SetupDependencyInstaller(_interaction, _store, catalog, _installer),
+            new SetupDependencyInstaller(_interaction, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers()),
             firstRunStore);
 
         SetupRunResult result = await runner.RunAsync(Options(), CancellationToken.None);
@@ -1201,17 +1420,18 @@ public sealed class SetupRunnerTests : IDisposable
 
     private SetupRunner CreateRunner(
         IWorkloadCatalog catalog,
-        IReadOnlyDictionary<string, string?>? projectConfig = null,
+        string? projectStack = null,
+        string? workerRuntime = null,
         IProfileCatalog? profileCatalog = null)
         => new(
             _interaction,
-            new SetupFeatureResolver(_interaction, _store, new FakeCliConfigurationProvider(projectConfig ?? new Dictionary<string, string?>())),
+            new SetupFeatureResolver(_interaction, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration(projectStack, workerRuntime)),
             new SetupProfileScopeResolver(
                 profileCatalog ?? _profileCatalog,
                 new TestOptionsMonitor<ProjectProfileOptions>(new ProjectProfileOptions()),
                 new TestOptionsMonitor<UserProfilePreferenceOptions>(new UserProfilePreferenceOptions())),
             new SetupDependencyPlanBuilder(_bundleReader),
-            new SetupDependencyInstaller(_interaction, _store, catalog, _installer));
+            new SetupDependencyInstaller(_interaction, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers()));
 
     private SetupCommandOptions Options(
         IReadOnlyList<string>? features = null,
@@ -1235,6 +1455,17 @@ public sealed class SetupRunnerTests : IDisposable
 
     private static FakeCatalog Catalog() => new();
 
+    private void SeedNodeDependencies(params WorkloadEntry[] stacks) =>
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([Entry(_hostPackageId, "1.0.0"), Entry(WorkerPackage("node"), "1.0.0"),
+            Entry(IInstalledBundleWorkloads.BundleWorkloadPackageId, "1.0.0"), .. stacks]);
+
+    private static WorkloadEntry StackEntry(CatalogSearchResult row) => new() { PackageId = row.PackageId, PackageVersion = row.LatestVersion.ToNormalizedString(), Stack = row.Stack };
+
+    private void ReturnStackInstallation(CatalogSearchResult row) =>
+        _installer.InstallFromCatalogAsync(Arg.Is<string>(id => id.Equals(row.PackageId, StringComparison.OrdinalIgnoreCase)), row.LatestVersion, Arg.Any<string?>(), Arg.Any<bool?>(), true, false,
+            Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: new WorkloadStackRequirement(row.Stack!.Identifier, "win-x64"), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(StackEntry(row), AlreadyInstalled: false));
+
     private static string WorkerPackage(string runtime) => $"Azure.Functions.Cli.Workloads.Workers.{runtime}";
 
     private static WorkloadEntry Entry(
@@ -1247,6 +1478,7 @@ public sealed class SetupRunnerTests : IDisposable
             PackageId = packageId.ToLowerInvariant(),
             PackageVersion = version,
             Aliases = aliases ?? [],
+            Stack = SetupTestInventory.Packages.SingleOrDefault(p => p.PackageId.Equals(packageId, StringComparison.OrdinalIgnoreCase))?.Stack,
             Kind = kind,
         };
 
@@ -1268,9 +1500,10 @@ public sealed class SetupRunnerTests : IDisposable
     private sealed class FakeCatalog : IWorkloadCatalog
     {
         private readonly PackageSource _source = new("https://example.test/v3/index.json");
-        private readonly Dictionary<string, CatalogSearchResult> _aliases = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, NuGetVersion> _latest = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, List<NuGetVersion>> _versions = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, CatalogSearchResult> _aliases = [with(StringComparer.OrdinalIgnoreCase)];
+        private readonly Dictionary<string, NuGetVersion> _latest = [with(StringComparer.OrdinalIgnoreCase)];
+        private readonly Dictionary<string, List<NuGetVersion>> _versions = [with(StringComparer.OrdinalIgnoreCase)];
+        private readonly List<CatalogSearchResult> _stacks = [];
 
         public int ResolveLatestCallCount { get; private set; }
 
@@ -1304,6 +1537,12 @@ public sealed class SetupRunnerTests : IDisposable
             return this;
         }
 
+        public FakeCatalog WithStack(CatalogSearchResult package)
+        {
+            _stacks.Add(package);
+            return WithLatest(package.PackageId, package.LatestVersion.ToNormalizedString());
+        }
+
         public FakeCatalog WithVersions(string packageId, params string[] versions)
         {
             foreach (string version in versions)
@@ -1324,6 +1563,15 @@ public sealed class SetupRunnerTests : IDisposable
             }
 
             return Task.FromResult<IReadOnlyList<CatalogSearchResult>>([.. _aliases.Values]);
+        }
+
+        public Task<IReadOnlyList<CatalogSearchResult>> SearchVersionsAsync(CatalogSearchQuery query, CancellationToken cancellationToken = default)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SearchSources.Add(query.Source);
+            return Task.FromResult<IReadOnlyList<CatalogSearchResult>>([.. SetupTestInventory.Packages
+                .Where(p => _latest.ContainsKey(p.PackageId))
+                .Select(p => p with { LatestVersion = _latest[p.PackageId] }), .. _stacks]);
         }
 
         public Task<ResolvedPackage?> ResolveLatestVersionAsync(
@@ -1351,15 +1599,14 @@ public sealed class SetupRunnerTests : IDisposable
             ResolveLatestCallCount++;
             ResolveSources.Add(source);
             RangeResolutions.Add((packageId, versionRange));
-            NuGetVersion? version = _latest.TryGetValue(packageId, out NuGetVersion? candidate) && versionRange.Satisfies(candidate)
-                ? candidate
-                : null;
+            NuGetVersion? version = _versions.TryGetValue(packageId, out List<NuGetVersion>? versions)
+                ? versions.Where(v => (includePrerelease == true || !v.IsPrerelease) && versionRange.Satisfies(v)).Max() : null;
             return Task.FromResult(CreateResolved(packageId, version));
         }
 
         public Task<ResolvedPackage?> ResolveLatestVersionOnChannelAsync(
             string packageId,
-            string? prereleaseLabel,
+            Func<NuGetVersion, bool> matchesChannel,
             VersionRange? versionRange = null,
             string? source = null,
             CancellationToken cancellationToken = default)
@@ -1372,8 +1619,8 @@ public sealed class SetupRunnerTests : IDisposable
             if (_versions.TryGetValue(packageId, out List<NuGetVersion>? candidates))
             {
                 selected = candidates
-                    .Where(v => MatchesLabel(v, prereleaseLabel))
-                    .Where(v => versionRange is null || WorkloadVersionRanges.SatisfiesRange(versionRange, v, prereleaseLabel is not null))
+                    .Where(matchesChannel)
+                    .Where(v => versionRange is null || WorkloadVersionRanges.SatisfiesRange(versionRange, v, includePrerelease: true))
                     .OrderByDescending(v => v)
                     .FirstOrDefault();
             }
@@ -1401,11 +1648,6 @@ public sealed class SetupRunnerTests : IDisposable
                 _latest.TryGetValue(packageId, out NuGetVersion? version) ? [version] : []);
         }
 
-        private static bool MatchesLabel(NuGetVersion version, string? prereleaseLabel)
-            => prereleaseLabel is null
-                ? !version.IsPrerelease
-                : version.IsPrerelease && string.Equals(version.ReleaseLabels.FirstOrDefault(), prereleaseLabel, StringComparison.OrdinalIgnoreCase);
-
         private void AddVersion(string packageId, NuGetVersion version)
         {
             if (!_versions.TryGetValue(packageId, out List<NuGetVersion>? list))
@@ -1422,21 +1664,6 @@ public sealed class SetupRunnerTests : IDisposable
 
         private ResolvedPackage? CreateResolved(string packageId, NuGetVersion? version)
             => version is null ? null : new ResolvedPackage(packageId.ToLowerInvariant(), version, _source);
-    }
-
-    private sealed class FakeCliConfigurationProvider(IReadOnlyDictionary<string, string?> projectValues) : ICliConfigurationProvider
-    {
-        private readonly IConfiguration _projectConfiguration = new ConfigurationBuilder()
-            .AddInMemoryCollection(projectValues)
-            .Build();
-
-        private readonly IConfiguration _userConfiguration = new ConfigurationBuilder().Build();
-
-        public IConfiguration GetUserConfiguration() => _userConfiguration;
-
-        public IConfiguration GetProjectConfiguration(DirectoryInfo projectDirectory) => _projectConfiguration;
-
-        public IConfiguration GetEffectiveConfiguration(DirectoryInfo projectDirectory) => _projectConfiguration;
     }
 
     private sealed class TestOptionsMonitor<TOptions>(TOptions value) : IOptionsMonitor<TOptions>
@@ -1480,7 +1707,7 @@ public sealed class SetupRunnerTests : IDisposable
         public Task<ProfileSourceSnapshot> LoadAsync(ProfileSourceContext context, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            Dictionary<string, ProfileDefinition> definitions = new(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, ProfileDefinition> definitions = [with(StringComparer.OrdinalIgnoreCase)];
             foreach ((string name, ProfileDefinition definition) in profiles)
             {
                 definitions.Add(name, definition);

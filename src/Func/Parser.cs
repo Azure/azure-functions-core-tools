@@ -4,6 +4,7 @@
 using System.CommandLine;
 using System.CommandLine.Help;
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
@@ -29,6 +30,28 @@ namespace Azure.Functions.Cli;
 /// </summary>
 internal static class Parser
 {
+    /// <summary>
+    /// Parses CLI arguments and validates command-specific parse details.
+    /// </summary>
+    public static ParseResult Parse(RootCommand rootCommand, string[] arguments)
+    {
+        ArgumentNullException.ThrowIfNull(rootCommand);
+        ArgumentNullException.ThrowIfNull(arguments);
+
+        // Preserve inline values before System.CommandLine splits them.
+        List<string> originalTokens = [.. arguments];
+        // TODO: Validate inline Boolean options originating in response files.
+        ParserConfiguration configuration = new() { EnablePosixBundling = false };
+
+        ParseResult result = rootCommand.Parse(arguments, configuration);
+        if (result.CommandResult.Command is FuncCliCommand command && ReferenceEquals(result.Action, command.Action))
+        {
+            command.ValidateParseResult(result, originalTokens);
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Creates and configures the root CLI command, resolving all
     /// <see cref="FuncCliCommand"/> services from <paramref name="services"/>.

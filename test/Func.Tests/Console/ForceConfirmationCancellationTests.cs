@@ -4,12 +4,11 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Commands.Quickstart;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
-using Azure.Functions.Cli.Quickstart;
-using Azure.Functions.Cli.Tests.Commands.Quickstart;
+using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
 
@@ -18,101 +17,78 @@ namespace Azure.Functions.Cli.Tests.Console;
 public class ForceConfirmationCancellationTests
 {
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task Force_CancellationBeforeClearing_DoesNotModifyDirectory(bool quickstart, bool gitOnly)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Init_TemplateForceCancellationBeforeClearingPreservesDirectory(bool gitOnly)
     {
-        using var cancellation = new CancellationTokenSource();
+        using CancellationTokenSource cancellation = new();
         var interaction = Substitute.For<IInteractionService>();
         interaction.ConfirmAsync("Continue?", false, true, Arg.Any<CancellationToken>()).Returns(call =>
         {
-            CancellationToken forwardedToken = call.Arg<CancellationToken>();
-            forwardedToken.CanBeCanceled.Should().BeTrue();
-            // Model cancellation arriving as approval or the no-input fallback completes.
             cancellation.Cancel();
-            forwardedToken.IsCancellationRequested.Should().BeTrue();
+            call.Arg<CancellationToken>().IsCancellationRequested.Should().BeTrue();
             return Task.FromResult(true);
         });
-        interaction.ShowStatusAsync(Arg.Any<string>(), Arg.Any<Func<CancellationToken, Task<QuickstartManifest>>>(),
-                Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<Func<CancellationToken, Task<QuickstartManifest>>>()(call.Arg<CancellationToken>()));
-        interaction.StatusAsync(Arg.Any<string>(), Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
-            .Returns(call => call.Arg<Func<CancellationToken, Task>>()(call.Arg<CancellationToken>()));
 
-        bool scaffolded = false;
-        bool commandConstructed = false;
-        FuncCliCommand command;
-        if (quickstart)
+        var stack = Substitute.For<IProjectStack>();
+        stack.Descriptor.Returns(new StackDescriptor("python", "python", "Python"));
+        stack.SupportedLanguages.Returns([new LanguageDescriptor("python", "Python")]);
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>([]));
+        stack.GetInitTemplateAsync(Arg.Any<ProjectInitContext>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
-            var provider = QuickstartTestHelpers.CreateProvider();
-            var manifest = new QuickstartManifest([QuickstartTestHelpers.CreateEntry()]);
-            var resolver = Substitute.For<IQuickstartProviderResolver>();
-            resolver.SelectProviderAsync(Arg.Any<string?>(), Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(provider);
-            resolver.ResolveOrPromptLanguageAsync(Arg.Any<string?>(), provider, manifest, Arg.Any<CancellationToken>()).Returns(_ =>
+            if (gitOnly)
             {
-                if (gitOnly) cancellation.Cancel();
-                return Task.FromResult<(string?, int?)>(("Python", null));
-            });
-            var manifestService = Substitute.For<IQuickstartManifestService>();
-            manifestService.GetManifestAsync(Arg.Any<CancellationToken>()).Returns(manifest);
-            var scaffolder = Substitute.For<IQuickstartScaffolder>();
-            scaffolder.ScaffoldAsync(Arg.Any<QuickstartEntry>(), Arg.Any<string>(), Arg.Any<FetchMode>(), Arg.Any<CancellationToken>())
-                .Returns(_ => { scaffolded = true; return Task.CompletedTask; });
-            command = new QuickstartCommand(
-                new QuickstartListCommand(interaction, resolver, manifestService, [provider]),
-                new QuickstartInfoCommand(interaction, resolver, manifestService),
-                interaction, resolver, manifestService, scaffolder, [provider]);
-        }
-        else
-        {
-            var initializer = Substitute.For<IProjectInitializer>();
-            initializer.Stack.Returns("python");
-            initializer.DisplayName.Returns("Python");
-            initializer.SupportedLanguages.Returns(_ =>
-            {
-                if (gitOnly && commandConstructed) cancellation.Cancel();
-                return new[] { "python" };
-            });
-            initializer.GetInitOptions(Arg.Any<IInitOptionRegistry>()).Returns([]);
-            initializer.InitializeAsync(Arg.Any<InitContext>(), Arg.Any<ParseResult>(), Arg.Any<CancellationToken>())
-                .Returns(_ => { scaffolded = true; return Task.CompletedTask; });
-            var localSettings = Substitute.For<ILocalSettingsProvider>();
-            localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
-            var bundles = Substitute.For<IInstalledBundleWorkloads>();
-            bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
-            command = new InitCommand(interaction, Substitute.For<IWorkloadHintRenderer>(), localSettings,
-                Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
-                new InstalledBundleScanner(bundles), [initializer]);
-        }
-        commandConstructed = true;
+                cancellation.Cancel();
+            }
 
-        string directory = Path.Combine(Path.GetTempPath(), $"func-force-cancel-{Guid.NewGuid():N}");
-        string gitDirectory = Path.Combine(directory, ".git");
-        Directory.CreateDirectory(gitDirectory);
-        try
+            return new ValueTask<string?>(TemplateFixtures.InitProjectTemplateIdentity);
+        });
+        using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
+        string directory = Path.Combine(root.Path, "App");
+        string home = Path.Combine(root.Path, "home");
+        string git = Path.Combine(directory, ".git");
+        Directory.CreateDirectory(git);
+        string gitSentinel = Path.Combine(git, "keep.txt");
+        File.WriteAllText(gitSentinel, "git content");
+        string sentinel = Path.Combine(directory, "keep.txt");
+        if (!gitOnly)
         {
-            string gitSentinel = Path.Combine(gitDirectory, "keep.txt");
-            string sentinel = Path.Combine(directory, "keep.txt");
-            await File.WriteAllTextAsync(gitSentinel, "git content");
-            if (!gitOnly) await File.WriteAllTextAsync(sentinel, "original content");
-            ParseResult parsed = command.Parse([directory, "--stack", "python", "--language", "python", "--force"]);
-
-            await FluentActions.Awaiting(() => parsed.InvokeAsync(
-                    new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token))
-                .Should().ThrowAsync<OperationCanceledException>();
-
-            cancellation.IsCancellationRequested.Should().BeTrue();
-            scaffolded.Should().BeFalse();
-            Directory.GetFileSystemEntries(directory).Should().HaveCount(gitOnly ? 1 : 2);
-            (await File.ReadAllTextAsync(gitSentinel)).Should().Be("git content");
-            if (!gitOnly) (await File.ReadAllTextAsync(sentinel)).Should().Be("original content");
-            await interaction.Received(gitOnly ? 0 : 1).ConfirmAsync("Continue?", false, true, Arg.Any<CancellationToken>());
+            File.WriteAllText(sentinel, "original content");
         }
-        finally
+
+        string package = TemplateFixtures.WriteInitProjectPackage(root.Path);
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        var bundles = Substitute.For<IInstalledBundleWorkloads>();
+        bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
+        var localSettings = Substitute.For<ILocalSettingsProvider>();
+        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        InitCommand command = new(
+            interaction,
+            Substitute.For<IWorkloadHintRenderer>(),
+            new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
+            Substitute.For<IFunctionsProjectResolver>(),
+            Substitute.For<IHostJsonBundleSectionReader>(),
+            new InstalledBundleScanner(bundles),
+            new InstalledProjectStackCatalog([stack]),
+            TemplateFixtures.CreateTemplaterFactory(home),
+            [stack]);
+        ParseResult parsed = command.Parse(["--output", directory, "--stack", "python", "--language", "python", "--force"]);
+
+        await FluentActions.Awaiting(() => parsed.InvokeAsync(
+                new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+
+        cancellation.IsCancellationRequested.Should().BeTrue();
+        Directory.GetFileSystemEntries(directory).Should().HaveCount(gitOnly ? 1 : 2);
+        File.ReadAllText(gitSentinel).Should().Be("git content");
+        if (!gitOnly)
         {
-            Directory.Delete(directory, recursive: true);
+            File.ReadAllText(sentinel).Should().Be("original content");
         }
+
+        File.Exists(Path.Combine(directory, "Program.cs")).Should().BeFalse();
+        File.Exists(Path.Combine(directory, ".func", "config.json")).Should().BeFalse();
+        await interaction.Received(gitOnly ? 0 : 1).ConfirmAsync("Continue?", false, true, Arg.Any<CancellationToken>());
     }
 }

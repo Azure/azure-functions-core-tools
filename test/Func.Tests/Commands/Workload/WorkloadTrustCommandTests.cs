@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands.Workload;
+using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
@@ -31,9 +32,9 @@ public sealed class WorkloadTrustCommandTests
             Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(result);
         installer.InstallFromCatalogAsync(Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(),
             Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(),
-            Arg.Any<bool>(), Arg.Any<CancellationToken>()).Returns(result);
+            Arg.Any<bool>(), cancellationToken: Arg.Any<CancellationToken>()).Returns(result);
         WorkloadInstallCommand command = new(interaction, installer, store,
-            new WorkloadUpdateCommand(interaction, installer, store, options), options);
+            new WorkloadUpdateCommand(interaction, installer, store, options), options, new WorkloadRuntimeIdentifierProvider());
         List<string> args = [local ? "test.nupkg" : "test.workload"];
         if (allowUntrusted)
         {
@@ -51,7 +52,7 @@ public sealed class WorkloadTrustCommandTests
         else
         {
             await installer.Received(1).InstallFromCatalogAsync("test.workload", null, null, null, false, false,
-                Arg.Any<IProgress<WorkloadInstallProgress>?>(), allowUntrusted, Arg.Any<CancellationToken>());
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), allowUntrusted, cancellationToken: Arg.Any<CancellationToken>());
         }
     }
 
@@ -118,7 +119,7 @@ public sealed class WorkloadTrustCommandTests
             cancellationToken: Arg.Any<CancellationToken>(), allowUntrusted: allowUntrusted).Returns(new WorkloadUpdateResult(entry, "1.0.0", true));
         InteractiveInteraction interaction = new();
         WorkloadInstallCommand command = new(interaction, installer, store,
-            new WorkloadUpdateCommand(interaction, installer, store, options), options);
+            new WorkloadUpdateCommand(interaction, installer, store, options), options, new WorkloadRuntimeIdentifierProvider());
         List<string> args = ["test.workload"];
         if (allowUntrusted)
         {

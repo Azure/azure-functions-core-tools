@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
 
@@ -12,15 +13,16 @@ namespace Azure.Functions.Cli.Workloads.DotNet;
 /// A .NET Functions project detected from source (has a .csproj/.fsproj).
 /// Requires building before host startup.
 /// </summary>
-internal sealed class DotNetSourceProject(WorkingDirectory workingDirectory, string projectFilePath, IDotnetCliRunner dotnetCli) : DotNetProject(workingDirectory)
+internal sealed partial class DotNetSourceProject(WorkingDirectory workingDirectory, string projectFilePath, IDotnetCliRunner dotnetCli, DotNetProjectStack stack)
+    : DotNetProject(workingDirectory, stack)
 {
     private readonly IDotnetCliRunner _dotnetCli = dotnetCli ?? throw new ArgumentNullException(nameof(dotnetCli));
 
     public string ProjectFilePath { get; } = projectFilePath ?? throw new ArgumentNullException(nameof(projectFilePath));
 
-    public override string? Language => Path.GetExtension(ProjectFilePath).Equals(".fsproj", StringComparison.OrdinalIgnoreCase)
-        ? "F#"
-        : "C#";
+    public override LanguageDescriptor Language => Path.GetExtension(ProjectFilePath).Equals(".fsproj", StringComparison.OrdinalIgnoreCase)
+        ? DotNetProjectStack.FSharp
+        : DotNetProjectStack.CSharp;
 
     public override async Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
     {
@@ -40,15 +42,54 @@ internal sealed class DotNetSourceProject(WorkingDirectory workingDirectory, str
 
         context.Reporter.ReportStatus(context.SkipBuild ? "Resolving .NET build output" : "Running dotnet build");
 
-        context.StartupDirectory = await BuildAndGetOutputDirectoryAsync(projectDir, targetName, context.SkipBuild, context.Reporter, cancellationToken);
+        context.StartupDirectory = await BuildAndGetOutputDirectoryAsync(projectDir, targetName, context.SkipBuild, context.Offline, context.Reporter, cancellationToken);
     }
 
-    private async Task<DirectoryInfo> BuildAndGetOutputDirectoryAsync(string projectDir, string targetName, bool requireAssemblyExists, IFunctionsProjectHostRunReporter reporter, CancellationToken cancellationToken)
+    private async Task<DirectoryInfo> BuildAndGetOutputDirectoryAsync(string projectDir, string targetName, bool requireAssemblyExists, bool offline, IFunctionsReporter reporter, CancellationToken cancellationToken)
     {
         // Keep structured target results separate from console output so builds can stream diagnostics
         // while output-path lookups remain silent on success.
         string resultFile = Path.Combine(Path.GetTempPath(), $"func-dotnet-build-{Guid.NewGuid():N}.json");
         List<string> arguments = ["build", ProjectFilePath, $"--getTargetResult:{targetName}", $"--getResultOutputFile:{resultFile}"];
+
+        if (offline)
+        {
+            arguments.Add("--no-restore");
+        }
+
+        object diagnosticGate = new();
+        List<string> diagnostics = [];
+        HashSet<string> seenDiagnostics = [];
+        bool msbuildCrashed = false;
+
+        void WriteBuildLog(string line, FunctionsReportSeverity severity)
+        {
+            // stdout and stderr callbacks can run concurrently.
+            lock (diagnosticGate)
+            {
+                msbuildCrashed |= line.Contains("Unhandled exception", StringComparison.OrdinalIgnoreCase);
+
+                Match match = BuildErrorRegex().Match(line);
+                if (match.Success)
+                {
+                    string code = match.Groups["code"].Value;
+                    if (code.Equals("MSB1025", StringComparison.OrdinalIgnoreCase))
+                    {
+                        msbuildCrashed = true;
+                    }
+                    else
+                    {
+                        string diagnostic = line.Trim();
+                        if (seenDiagnostics.Add(diagnostic))
+                        {
+                            diagnostics.Add(diagnostic);
+                        }
+                    }
+                }
+            }
+
+            reporter.WriteLog(line, severity);
+        }
 
         try
         {
@@ -63,8 +104,8 @@ internal sealed class DotNetSourceProject(WorkingDirectory workingDirectory, str
                     await _dotnetCli.RunStreamingAsync(
                         arguments,
                         projectDir,
-                        line => reporter.WriteLog(line, FunctionsProjectReportSeverity.Info),
-                        line => reporter.WriteLog(line, FunctionsProjectReportSeverity.Error),
+                        line => WriteBuildLog(line, FunctionsReportSeverity.Info),
+                        line => WriteBuildLog(line, FunctionsReportSeverity.Error),
                         cancellationToken);
                 }
             }
@@ -77,9 +118,32 @@ internal sealed class DotNetSourceProject(WorkingDirectory workingDirectory, str
             }
             catch (DotnetCliException ex)
             {
-                // The build output has already been streamed live through the callbacks above, so point the
-                // user there instead of repeating it in the message.
-                throw new GracefulException($"'dotnet build' failed (exit {ex.ExitCode}).", ex, isUserError: true);
+                string message;
+                lock (diagnosticGate)
+                {
+                    if (diagnostics.Count > 0)
+                    {
+                        message = $"'dotnet build' failed: {diagnostics[0]}";
+                        if (diagnostics.Count > 1)
+                        {
+                            message += $" (+{diagnostics.Count - 1} more error(s)). Run 'dotnet build' in the project folder for details.";
+                        }
+                    }
+                    else
+                    {
+                        message = msbuildCrashed
+                            ? $"'dotnet build' failed (exit {ex.ExitCode}): MSBuild crashed before reporting a build result."
+                            : $"'dotnet build' failed (exit {ex.ExitCode}).";
+                        message += " Run 'dotnet build' in the project folder for details.";
+                    }
+                }
+
+                if (offline)
+                {
+                    message += " Restore the project dependencies before running with --offline, or remove --offline.";
+                }
+
+                throw new GracefulException(message, ex, isUserError: true);
             }
 
             string json = File.Exists(resultFile)
@@ -93,6 +157,9 @@ internal sealed class DotNetSourceProject(WorkingDirectory workingDirectory, str
             TryDeleteFile(resultFile);
         }
     }
+
+    [GeneratedRegex(@"(?:^|:)\s*error\s+(?:(?<code>[A-Za-z]+\d+)\s*)?:\s*(?<message>\S.*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex BuildErrorRegex();
 
     internal DirectoryInfo ParseTargetResult(string json, string targetName, bool requireAssemblyExists = false)
     {

@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
 
@@ -28,35 +29,48 @@ public class PromptCapabilityConsumerTests
         stderr.Enqueue(ConsoleKey.DownArrow);
         stderr.Enqueue(ConsoleKey.Enter);
         var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
-        var initializer = Substitute.For<IProjectInitializer>();
-        initializer.Stack.Returns("node");
-        initializer.DisplayName.Returns("Node.js");
-        initializer.SupportedLanguages.Returns(["javascript", "typescript"]);
-        initializer.GetInitOptions(Arg.Any<IInitOptionRegistry>()).Returns([]);
+        var stack = Substitute.For<IProjectStack>();
+        stack.Descriptor.Returns(new StackDescriptor("node", "node", "Node.js"));
+
+        stack.SupportedLanguages.Returns([new LanguageDescriptor("javascript", "JavaScript"), new LanguageDescriptor("typescript", "TypeScript")]);
+        stack.GetInitTemplateAsync(Arg.Any<ProjectInitContext>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<string?>(TemplateFixtures.InitProjectTemplateIdentity));
+        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>([]));
+        using TempDirectory templates = new PhysicalFileSystem().CreateTempDirectory();
+        string package = TemplateFixtures.WriteInitProjectPackage(templates.Path, language: "TypeScript");
+        string home = Path.Combine(templates.Path, "home");
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var localSettings = Substitute.For<ILocalSettingsProvider>();
         localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
         var installed = Substitute.For<IInstalledBundleWorkloads>();
         installed.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
-        var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), localSettings,
-            Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(), new InstalledBundleScanner(installed), [initializer]);
+        var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
+            Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
+            new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([stack]),
+            TemplateFixtures.CreateTemplaterFactory(home), [stack]);
         string directory = Path.Combine(Path.GetTempPath(), $"func-5511-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
 
         try
         {
-            int result = await command.Parse([directory, "--stack", "node"]).InvokeAsync();
+            int result = await command.Parse(["--output", directory, "--stack", "node"]).InvokeAsync(
+                cancellationToken: TestContext.Current.CancellationToken);
 
             if (input && stdoutAnsi && stderrAnsi)
             {
                 result.Should().Be(0);
-                await initializer.Received(1).InitializeAsync(Arg.Any<InitContext>(), Arg.Any<ParseResult>(), Arg.Any<CancellationToken>());
+                await stack.Received(1).GetInitTemplateAsync(
+                    Arg.Is<ProjectInitContext>(context => context.Language.LanguageIdentifier == "typescript"), Arg.Any<CancellationToken>());
                 stderr.Reads.Should().Be(2);
             }
             else
             {
                 result.Should().Be(1);
                 stderr.Output.Should().Contain("--language <javascript|typescript>");
-                await initializer.DidNotReceiveWithAnyArgs().InitializeAsync(default!, default!, default);
+                await stack.DidNotReceiveWithAnyArgs().GetInitTemplateAsync(
+                    default!,
+                    TestContext.Current.CancellationToken);
                 Directory.GetFileSystemEntries(directory).Should().BeEmpty();
                 stderr.Reads.Should().Be(0);
             }
@@ -79,11 +93,12 @@ public class PromptCapabilityConsumerTests
         var store = Substitute.For<IFirstRunStateStore>();
         store.GetStateAsync(Arg.Any<CancellationToken>()).Returns(FirstRunState.NeverPrompted);
         var setup = Substitute.For<ISetupRunner>();
-        var coordinator = new FirstRunCoordinator(service, store, setup);
+        var coordinator = new FirstRunCoordinator(service, store, setup,
+            Microsoft.Extensions.Options.Options.Create(new Azure.Functions.Cli.Workloads.Catalog.WorkloadCatalogOptions()));
 
         (await coordinator.EnsureFirstRunPromptedAsync("unknown", new RootCommand().Parse([]), CancellationToken.None)).Should().BeNull();
 
-        await setup.DidNotReceiveWithAnyArgs().RunAsync(default!, default);
+        await setup.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
         if (input && stdoutAnsi && stderrAnsi)
         {
             stdout.Reads.Should().Be(2);
@@ -93,8 +108,8 @@ public class PromptCapabilityConsumerTests
         {
             stdout.Reads.Should().Be(0);
             stdout.Output.Should().BeEmpty();
-            await store.DidNotReceiveWithAnyArgs().GetStateAsync(default);
-            await store.DidNotReceiveWithAnyArgs().MarkCompleteAsync(default);
+            await store.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
+            await store.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
         }
     }
 

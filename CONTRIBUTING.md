@@ -48,6 +48,21 @@ dotnet build
 
 The output will be in `out/bin/Func/debug/`.
 
+The default NuGet v3 feed for workload and template packages is
+`https://api.nuget.org/v3/index.json` (named `nuget.org`). To bake a different
+feed and optionally set its source name in a special build:
+
+```powershell
+dotnet publish .\src\Func\Func.csproj -c Release -r win-x64 -p:DefaultNugetSource=https://packages.example.com/v3/index.json -p:DefaultNugetSourceName=internal-feed
+```
+
+The values are embedded in the CLI assembly as an attribute and exposed through
+`Constants.DefaultNuGetSource`. `DefaultNugetSourceName` can be empty; the CLI
+passes it through as the NuGet source's display name.
+Runtime `--source` options and the `FUNC_CLI_WORKLOADS_SOURCE` /
+`FUNC_CLI_TEMPLATES_SOURCE` environment variables still take precedence.
+This property does not change the feeds used to restore or build the repository.
+
 ### Running the CLI
 
 **Running and debugging:**
@@ -107,11 +122,104 @@ Tests can be run using:
 - **VS Code** - Using the `.NET Core Test Explorer` extension to discover and run tests
 - **Command line** - Use `dotnet test` commands below
 
+The CLI end-to-end scaffold builds `func` through a project reference and runs its apphost in an isolated test directory. No separately installed or published CLI is needed:
+
+```powershell
+dotnet test --project .\test\EndToEnd.Tests\EndToEnd.Tests.csproj -c Release --explicit only --filter-trait Category=E2E
+```
+
+#### .NET end-to-end tests
+
+Both scenarios are explicit tests tagged `Category=E2E`. On Windows x64, the command above opts into the CLI version smoke test and a .NET install/init/run journey. When the .NET journey runs, shared fixtures pack the .NET stack and Host workloads once from the same checkout and install them once for the .NET test collection. The fixture opts out of publisher verification only for those private packages and checks their installed versions. The journey scaffolds a project in its own scratch directory, invokes an HTTP function, and verifies the listener closes. On other platforms, the .NET journey is skipped and the opted-in version smoke test still runs.
+
+The generated app requires .NET 10 and its ASP.NET Core runtime. Public CI points `DOTNET_ROOT` at the installation provisioned by the job so subprocesses use that installation instead of the agent's machine-wide SDK. For local runs with a non-default installation, set `DOTNET_ROOT` to a .NET installation with the SDK and runtimes needed by the CLI and the app. Package restore during `func init` and `func run` uses the repository's `upstream-public` NuGet feed by default; `FUNC_E2E_NUGET_SOURCE` can select an approved feed or absolute local feed path. Other stacks are deferred and do not appear in the results.
+
+The [public build pipeline](eng/ci/public-build.yml) runs both tests in its dedicated **CLI end-to-end tests (Windows x64)** job. The E2E project runs separately from the main solution so the general build job does not run it again. In Azure Pipelines, **Extensions → e2e-summary** shows the test runner command and each scenario's checks and outcome. When the runner produces a TRX, the **Tests** tab shows individual results, and the `e2e_dotnet_windows_x64` artifact retains the TRX, captured CLI output, and Markdown summary. If setup or build fails before a report is generated, check the failing step's logs. The official release pipeline does not run this job yet. The E2E job does not publish workload packages or deploy an app.
+
 #### Unit Tests
 
 ```bash
 dotnet test test/Func.Tests/Func.Tests.csproj
 ```
+
+#### Dashboard and terminal checks
+
+The dashboard model and interaction tests do not require a live terminal:
+
+```powershell
+dotnet test .\test\Func.Tests\Func.Tests.csproj --filter "FullyQualifiedName~Hosting.Dashboard|FullyQualifiedName~Console.Terminal|FullyQualifiedName~Console.Clipboard|FullyQualifiedName~ConsoleInterruptCoordinatorTests"
+```
+
+With the normal host/project workloads installed, use `func run --demo` from
+an initialized project in a real terminal to qualify mouse scrolling, selection,
+resize, and restoration. The demo replaces the event source, not startup
+prerequisites. Verify Ctrl+C copies selected text without terminating
+the host, then verify Ctrl+C stops it after selection is cleared. Check plain
+and JSON output independently, including redirection.
+
+String-writer tests cannot establish real terminal geometry or native mode
+restoration. Native terminal checks must run on the operating system being
+qualified; cross-publishing an RID is not a native execution test. Include
+Windows Terminal/VS Code, macOS Terminal/iTerm2, Linux terminals, and SSH/tmux
+where support is claimed.
+
+On Windows, opt into the isolated ConPTY qualification (also enabled in the
+public build's Windows terminal job):
+
+```powershell
+$env:FUNC_TERMINAL_NATIVE_TESTS = '1'
+dotnet test .\test\Func.Tests\Func.Tests.csproj --filter "FullyQualifiedName~ConPtySmokeTests"
+Remove-Item Env:\FUNC_TERMINAL_NATIVE_TESTS
+```
+
+The probe checks raw keyboard/mouse input, bracketed paste, Unicode, bottom-row
+painting, prompt handoff, and native mode restoration in a test-owned console.
+It does not operate on the developer's interactive terminal or clipboard.
+
+On Linux or macOS, use the pinned .NET SDK and Python 3 (standard library only):
+
+```sh
+python3 test/Func.Tests/Console/Terminal/Probe/run_unix_probe.py --build --report out/tui-native-results.json
+```
+
+The `Native macOS terminal tests` GitHub Actions workflow runs this command
+on both ARM64 and Intel hosted Macs, verifies the actual .NET process
+architecture, and preserves native JSON and test-result artifacts.
+
+This builds the candidate and runs it in a private PTY with a real foreground
+process group. It checks mouse input, Unicode, paste isolation, resize,
+suspend/resume, restored terminal attributes, and that Ctrl+C input does not
+signal either the probe or its child process. The JSON report identifies the
+OS, machine and .NET process architectures, runtime version, kernel, and probe
+binary hash. Check the process architecture when qualifying Apple Silicon;
+an x64 .NET SDK under Rosetta does not qualify the ARM64 adapter.
+Failure exits nonzero and
+retains diagnostic output. It never reads or overwrites the desktop clipboard.
+Darwin restoration checks exclude only `PENDIN`, the kernel's pending-input
+state set when canonical mode is restored; every configurable attribute is
+still compared, and pending input is never flushed to make the check pass.
+
+The same probe participates in the opt-in native test suite on Unix:
+
+```sh
+FUNC_TERMINAL_NATIVE_TESTS=1 dotnet test test/Func.Tests/Func.Tests.csproj --filter "FullyQualifiedName~UnixPtySmokeTests"
+```
+
+In addition, manually qualify the actual terminal emulator: select wrapped
+and Unicode log text, copy and paste it into an editor, resize during streaming,
+and verify the host remains running after copying. On macOS, check Terminal.app
+and iTerm2 when available. Automated PTY results do not prove desktop clipboard
+permissions or emulator rendering.
+
+Clipboard unit tests use substitutes. Do not write to a developer's real
+clipboard in unattended tests; use an isolated desktop or explicitly initiated
+manual checks. A successful OSC 52 write means the request was sent, not that
+the terminal accepted it.
+
+The separate `FUNC_CLIPBOARD_NATIVE_TESTS=1` opt-in enables real `pbcopy`/`pbpaste`
+round-trip tests on disposable macOS desktops. The macOS CI workflow enables it
+only on its hosted VMs. Unlike `FUNC_TERMINAL_NATIVE_TESTS`, this replaces the
+desktop clipboard and must not be enabled in ordinary developer test runs.
 
 #### CLI Process Smoke Tests
 
@@ -163,7 +271,7 @@ To opt in, supply the pre-provisioned archive and repeat the same contract:
 $env:FUNC_CLI_TEST_PREVIEW3_ARCHIVE = 'C:\preprovisioned\func-win-x64.zip'
 dotnet test .\test\Func.Tests\Func.Tests.csproj --no-build --no-restore `
   --filter "FullyQualifiedName~WorkloadProgramSmokeTests.WorkloadListJson_EmptyIsolatedHome_EmitsEmptyArray" `
-  --logger "console;verbosity=detailed"
+  --output Detailed
 ```
 
 The setting adds a separately reported Preview 3 baseline execution, with its release identity, archive path, expected and verified archive hashes,

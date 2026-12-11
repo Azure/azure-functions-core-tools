@@ -68,6 +68,7 @@ internal interface IWorkloadInstaller
     /// </param>
     /// <param name="force">Forwarded to <see cref="InstallFromPackageAsync"/>.</param>
     /// <param name="allowUntrusted">Explicitly bypass publisher trust checks for newly acquired archives only.</param>
+    /// <param name="requiredStack">Stack the package must provide before it can be deployed or reused.</param>
     /// <param name="cancellationToken">Token to cancel resolve, download, and install.</param>
     /// <exception cref="WorkloadPackageNotFoundException">
     /// No version matched on any configured source.
@@ -78,7 +79,22 @@ internal interface IWorkloadInstaller
     /// </exception>
     public Task<WorkloadInstallResult> InstallFromCatalogAsync(string packageId, NuGetVersion? version, string? source,
         bool? includePrerelease, bool exact, bool force, IProgress<WorkloadInstallProgress>? progress = null, bool allowUntrusted = false,
-        CancellationToken cancellationToken = default);
+        WorkloadStackRequirement? requiredStack = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Returns the latest catalog version of <paramref name="packageId"/> when it is newer than
+    /// <paramref name="version"/>, including later majors; <c>null</c> when none is newer or the catalog is unavailable.
+    /// </summary>
+    /// <param name="packageId">Resolved package id to look up.</param>
+    /// <param name="version">Version to compare against.</param>
+    /// <param name="source">Optional <c>--source</c> override forwarded to the catalog.</param>
+    /// <param name="includePrerelease">
+    /// <c>true</c> to allow prerelease versions; <c>false</c> to forbid them;
+    /// <c>null</c> to use the catalog's configured default.
+    /// </param>
+    /// <param name="cancellationToken">Token to cancel the lookup.</param>
+    public Task<string?> FindNewerVersionAsync(string packageId, NuGetVersion version, string? source,
+        bool? includePrerelease, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// In-place version swap for an installed workload (spec §6.4). Stages

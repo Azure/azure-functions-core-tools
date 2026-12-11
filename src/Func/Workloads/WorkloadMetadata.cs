@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json.Serialization;
+using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads;
 
@@ -25,6 +26,11 @@ internal sealed class WorkloadMetadata
     public WorkloadKind Kind { get; init; } = WorkloadKind.Workload;
 
     /// <summary>
+    /// Stack supplied by this package. Executable workloads need not provide a stack.
+    /// </summary>
+    public StackDescriptor? Stack { get; init; }
+
+    /// <summary>
     /// Entry-point assembly and type. Required for
     /// <see cref="WorkloadKind.Workload"/>; otherwise null.
     /// </summary>
@@ -40,6 +46,12 @@ internal sealed class WorkloadMetadata
     /// Runtime identifier of a RID-specific workload or content implementation.
     /// </summary>
     public string? RuntimeIdentifier { get; init; }
+
+    /// <summary>
+    /// Optional template directory relative to the physical package root.
+    /// Only runtime workloads may declare it.
+    /// </summary>
+    public string? TemplateRoot { get; set; }
 
     /// <summary>
     /// Human-readable name for inventory and list output.

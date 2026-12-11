@@ -51,7 +51,7 @@ public class PlainRendererTests
         console.Profile.Capabilities.Links = true;
 
         var state = new DashboardState();
-        await renderer.OnStartAsync(state, default);
+        await renderer.OnStartAsync(state, TestContext.Current.CancellationToken);
         await PumpHostReadyAsync(renderer, state);
 
         HostLogEntry entry = MakeEntry(new Dictionary<string, object?>
@@ -61,12 +61,64 @@ public class PlainRendererTests
             [HostLogAttributeKeys.FunctionTriggerType] = "queue",
             [HostLogAttributeKeys.FunctionRoute] = "my-queue",
         });
-        await renderer.OnEventAsync(entry, state.Observe(entry), default);
+        await renderer.OnEventAsync(entry, state.Observe(entry), TestContext.Current.CancellationToken);
 
         string output = writer.ToString();
         output.Should().Contain("QueueProcessor");
         output.Should().Contain("my-queue");
+        output.Should().Contain("[function discovered]");
+        output.Should().NotContain("[function loaded]");
         output.Should().NotContain("\u001b]8;");
+    }
+
+    [Fact]
+    public async Task LabeledLines_StartNamesAndMessagesInOneColumn()
+    {
+        (PlainRenderer renderer, StringWriter writer, _) = NewRenderer();
+        CancellationToken ct = TestContext.Current.CancellationToken;
+        DateTimeOffset ts = DateTimeOffset.UtcNow;
+        var queueFunction = new FunctionInfo("QueueFn", "queue", "my-queue", [], FunctionStatus.Ready, 0, 0, 0, null, null);
+        var error = new HostLogExceptionDetails("System.InvalidOperationException", "Listener failed.", null, null);
+        DashboardEvent[] events =
+        [
+            new HostStateChangedEvent(ts, HostLifecycleState.Starting, HostLifecycleState.Recycling, null, null, "host.json"),
+            new FunctionDiscoveredEvent(ts, queueFunction),
+            new FunctionRemovedEvent(ts, "OldFn"),
+            new InvocationStartedEvent(ts, "QueueFn", "11111111-1111", null, new Dictionary<string, object?>()),
+            new InvocationCompletedEvent(ts, "QueueFn", "11111111-1111", null, "failed", 12d, error),
+            new CliDiagnosticEvent(ts, "AZFUNC001", "Storage is not configured.", "Set AzureWebJobsStorage."),
+        ];
+        HostLogEntry eventEntry = MakeEntry(new Dictionary<string, object?>
+        {
+            [HostLogAttributeKeys.CliEventKind] = CliEventKinds.HostStateChanged,
+        });
+        await renderer.OnEventAsync(eventEntry, events, ct);
+
+        Dictionary<string, object?> logAttributes = new() { [HostLogAttributeKeys.CliEventKind] = CliEventKinds.Log };
+        await renderer.OnEventAsync(MakeEntry(logAttributes, message: "Information"), [], ct);
+        await renderer.OnEventAsync(MakeEntry(logAttributes, level: LogLevel.Warning, message: "Warning"), [], ct);
+        await renderer.OnEventAsync(MakeEntry(logAttributes, level: LogLevel.Error, message: "Error", exceptionDetails: error), [], ct);
+        await renderer.OnSummaryAsync(new SummaryEvent(ts, "ctrl_c", 5, 1, 1, 0, 1, 1), ct);
+
+        string[] lines = writer.ToString().Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries);
+        var labeled = lines
+            .Where(static line => line.Length > 10 && line[2] == ':' && line[5] == ':' && line[10] == '[')
+            .Select(static line =>
+            {
+                int labelEnd = line.IndexOf(']', StringComparison.Ordinal) + 1;
+                int contentColumn = labelEnd + (line.Length - labelEnd - line[labelEnd..].TrimStart().Length);
+                return (Label: line[10..labelEnd], ContentColumn: contentColumn);
+            })
+            .ToList();
+
+        labeled.Select(static l => l.Label).Should().BeEquivalentTo(
+            "[host]", "[function discovered]", "[function removed]", "[invocation start]", "[invocation end]",
+            "[diagnostic]", "[log]", "[warn]", "[error]", "[shutdown]");
+        int column = labeled.Select(static l => l.ContentColumn).Distinct().Should().ContainSingle().Which;
+
+        string[] continuations = [.. lines.Where(static line => line.StartsWith(' '))];
+        continuations.Should().HaveCount(3);
+        continuations.Should().AllSatisfy(line => (line.Length - line.TrimStart().Length).Should().Be(column + 4));
     }
 
     [Fact]
@@ -93,7 +145,7 @@ public class PlainRendererTests
             message: "Executed 'Functions.HttpTrigger1' (Failed, Id=11111111-1111-1111-1111-111111111111, Duration=10ms)",
             exceptionDetails: exceptionDetails);
 
-        await renderer.OnEventAsync(entry, state.Observe(entry), default);
+        await renderer.OnEventAsync(entry, state.Observe(entry), TestContext.Current.CancellationToken);
 
         string output = writer.ToString();
         output.Should().Contain("[invocation end]");
@@ -121,7 +173,7 @@ public class PlainRendererTests
             message: "Executed 'Functions.HttpTrigger1' (Failed, Id=11111111-1111-1111-1111-111111111111, Duration=10ms)",
             exceptionDetails: exceptionDetails);
 
-        await renderer.OnEventAsync(entry, state.Observe(entry), default);
+        await renderer.OnEventAsync(entry, state.Observe(entry), TestContext.Current.CancellationToken);
 
         string output = writer.ToString();
         output.Should().NotContain("Grpc");
@@ -141,7 +193,7 @@ public class PlainRendererTests
             message: string.Empty,
             exceptionDetails: new HostLogExceptionDetails("System.InvalidOperationException", "A connection string was not found.", null, null));
 
-        await renderer.OnEventAsync(entry, state.Observe(entry), default);
+        await renderer.OnEventAsync(entry, state.Observe(entry), TestContext.Current.CancellationToken);
 
         string output = writer.ToString();
         output.Should().NotContain("Grpc");

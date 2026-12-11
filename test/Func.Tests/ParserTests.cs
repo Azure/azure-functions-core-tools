@@ -40,6 +40,7 @@ public class ParserTests
 
         names.Should().Contain("version");
         names.Should().Contain("help");
+        names.Should().NotContain("quickstart");
     }
 
     [Fact]
@@ -71,6 +72,57 @@ public class ParserTests
         result.Errors.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("--force=invalid", "--force")]
+    [InlineData("--force:invalid", "--force")]
+    [InlineData("--force=", "--force")]
+    [InlineData("--verbose=invalid", "--verbose")]
+    public void Parse_InitRejectsInvalidInlineBooleanValue(string argument, string option)
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        Action parse = () => Parser.Parse(root, ["init", argument, "--output", "target"]);
+
+        parse.Should().ThrowExactly<CommandParsingException>()
+            .WithMessage($"Invalid value '*' for option '{option}'. Expected 'true' or 'false'.");
+    }
+
+    [Theory]
+    [InlineData("--force", true)]
+    [InlineData("--force=true", true)]
+    [InlineData("--force=false", false)]
+    public void Parse_InitAllowsForceBeforeTemplateName(string argument, bool force)
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+        InitCommand init = root.Subcommands.OfType<InitCommand>().Single();
+
+        ParseResult result = Parser.Parse(root, ["init", argument, "custom"]);
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(init.TemplateArgument).Should().Be("custom");
+        result.GetValue(init.ForceOption).Should().Be(force);
+    }
+
+    [Fact]
+    public void Parse_InitHelpStillShortCircuitsInvalidInlineBooleanValue()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, ["init", "--force=invalid", "--help"]);
+
+        result.Errors.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Parse_InitDoesNotValidateTemplateTokensAfterOptionTerminator()
+    {
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = Parser.Parse(root, ["init", "--force", "custom", "--", "--force=invalid"]);
+
+        result.Errors.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Parse_RootVerbose_SeparatesVersionAndBuild()
     {
@@ -82,7 +134,7 @@ public class ParserTests
         FuncRootCommand root = Parser.CreateCommand(services);
         ParseResult result = root.Parse(["--verbose"]);
 
-        int exit = await result.InvokeAsync();
+        int exit = await result.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         exit.Should().Be(0);
         _interaction.Lines.Should().Contain("  ROW: [Version, 5.0.0-preview.5]");
@@ -112,7 +164,7 @@ public class ParserTests
         FuncRootCommand root = Parser.CreateCommand(services);
         ParseResult result = root.Parse([command]);
 
-        int exit = await result.InvokeAsync();
+        int exit = await result.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         exit.Should().Be(0);
         stdout.Output.Should().Be(version + Environment.NewLine);
@@ -132,7 +184,7 @@ public class ParserTests
         FuncRootCommand root = Parser.CreateCommand(services);
         ParseResult result = root.Parse(args);
 
-        int exit = await result.InvokeAsync();
+        int exit = await result.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         exit.Should().Be(0);
         _interaction.Lines.Should().Equal("5.0.0-preview.5");
@@ -216,7 +268,7 @@ public class ParserTests
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
         ParseResult parseResult = root.Parse("workload");
 
-        int exit = await parseResult.InvokeAsync();
+        int exit = await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         exit.Should().Be(0);
         _interaction.Lines.Should().NotBeEmpty();

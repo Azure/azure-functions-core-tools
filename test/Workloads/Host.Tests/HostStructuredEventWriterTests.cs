@@ -5,6 +5,8 @@ using System.Globalization;
 using System.Text.Json;
 using Azure.Functions.Cli.Workloads.Host.Logging;
 using Microsoft.Azure.WebJobs.Script.Description;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 
 namespace Azure.Functions.Cli.Workloads.Host.Tests;
@@ -228,6 +230,30 @@ public sealed class HostStructuredEventWriterTests
     }
 
     [Fact]
+    public void HostStructuredLoggerProvider_EnrichesHostFailureAttributes()
+    {
+        using var stderr = new StringWriter(CultureInfo.InvariantCulture);
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+        {
+            builder.SetMinimumLevel(LogLevel.Trace);
+            builder.AddProvider(new HostStructuredLoggerProvider(TextWriter.Null, stderr));
+        });
+
+        ILogger logger = loggerFactory.CreateLogger("Microsoft.Azure.WebJobs.Script.Rpc.RpcFunctionInvocationDispatcher");
+        logger.LogError(
+            new EventId(422, "WorkerRestartRetriesExceeded"),
+            new InvalidOperationException("worker exited"),
+            "Exceeded language worker restart retry count for runtime:{runtime}.",
+            "python");
+
+        using var document = JsonDocument.Parse(stderr.ToString());
+        JsonElement attributes = document.RootElement.GetProperty("attributes");
+        attributes.GetProperty("cli.event_kind").GetString().Should().Be("host_failed");
+        attributes.GetProperty("worker.runtime").GetString().Should().Be("python");
+        document.RootElement.GetProperty("exception").GetProperty("message").GetString().Should().Be("worker exited");
+    }
+
+    [Fact]
     public void HostStructuredLoggerProvider_EnrichesHttpRequestAttributes()
     {
         using var stdout = new StringWriter(CultureInfo.InvariantCulture);
@@ -253,5 +279,71 @@ public sealed class HostStructuredEventWriterTests
         attributes.GetProperty("http.target").GetString().Should().Be("http://localhost/api/HttpTrigger1");
         attributes.GetProperty("http.status_code").GetInt32().Should().Be(200);
         attributes.GetProperty("duration_ms").GetDouble().Should().Be(42.25);
+    }
+
+    // Mirrors the WebJobs SDK's internal LogFunctionResult, which logs failed results with a formatter that returns null.
+    [Theory]
+    [InlineData("Functions.Boom", "This function was programmatically called via the host APIs.")]
+    [InlineData("Functions.QBoom", "New queue message detected on 'triage-q'.")]
+    public void HostStructuredLoggerProvider_WritesFailedFunctionResultWithNullMessage(string functionName, string triggerReason)
+    {
+        using var stderr = new StringWriter(CultureInfo.InvariantCulture);
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+        {
+            builder.SetMinimumLevel(LogLevel.Trace);
+            builder.AddProvider(new HostStructuredLoggerProvider(TextWriter.Null, stderr));
+        });
+
+        ILogger logger = loggerFactory.CreateLogger("Host.Results");
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["FullName"] = functionName,
+            ["TriggerReason"] = triggerReason,
+            ["Succeeded"] = false,
+        };
+
+        Action log = () => logger.Log(LogLevel.Error, new EventId(0), result, new InvalidOperationException("boom"), static (_, _) => null!);
+
+        log.Should().NotThrow();
+        using var document = JsonDocument.Parse(stderr.ToString());
+        document.RootElement.GetProperty("category").GetString().Should().Be("Host.Results");
+        document.RootElement.GetProperty("level").GetString().Should().Be("error");
+        document.RootElement.GetProperty("message").GetString().Should().BeEmpty();
+        document.RootElement.GetProperty("exception").GetProperty("message").GetString().Should().Be("boom");
+        document.RootElement.GetProperty("state").GetProperty("FullName").GetString().Should().Be(functionName);
+    }
+
+    [Fact]
+    public void AddHostStructuredLogging_WritesFailedFunctionOnceWithoutHostResultsRecord()
+    {
+        using var stderr = new StringWriter(CultureInfo.InvariantCulture);
+        using ILoggerFactory loggerFactory = LoggerFactory.Create(builder =>
+        {
+            builder.AddHostStructuredLogging();
+            builder.Services.RemoveAll<ILoggerProvider>();
+            builder.Services.AddSingleton<ILoggerProvider>(new HostStructuredLoggerProvider(TextWriter.Null, stderr));
+        });
+
+        var exception = new InvalidOperationException("boom");
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal) { ["FullName"] = "Functions.Boom", ["Succeeded"] = false };
+        loggerFactory.CreateLogger("Host.Results").Log(LogLevel.Error, new EventId(0), result, exception, static (_, _) => null!);
+        loggerFactory.CreateLogger("Function.Boom").LogError(exception, "Executed '{functionName}' (Failed, Id={invocationId}, Duration={executionDuration}ms)", "Functions.Boom", "ebc13634", 317);
+
+        string[] records = stderr.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        records.Should().ContainSingle();
+        using var document = JsonDocument.Parse(records[0]);
+        document.RootElement.GetProperty("category").GetString().Should().Be("Function.Boom");
+        document.RootElement.GetProperty("exception").GetProperty("message").GetString().Should().Be("boom");
+    }
+
+    [Fact]
+    public void HostLogSemanticEnricher_AcceptsNullMessage()
+    {
+        var state = new Dictionary<string, object?>(StringComparer.Ordinal) { ["functionName"] = "Boom" };
+
+        IReadOnlyDictionary<string, object?> attributes = HostLogSemanticEnricher.BuildAttributes("Host.Results", new EventId(0), null, state, []);
+
+        attributes.Should().ContainKey("function.name").WhoseValue.Should().Be("Boom");
+        attributes.Should().NotContainKey("cli.event_kind");
     }
 }

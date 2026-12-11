@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Console.Terminal;
 using Azure.Functions.Cli.Console.Theme;
 using Spectre.Console;
 using Spectre.Console.Rendering;
@@ -16,6 +17,8 @@ internal class SpectreInteractionService : IInteractionService
     private readonly IAnsiConsole _stdout;
     private readonly IAnsiConsole _stderr;
     private readonly ITheme _theme;
+    private IAnsiConsole _textOutput;
+    private IAnsiConsole? _managedInputConsole;
 
     public SpectreInteractionService(ITheme theme, IAnsiConsole? stdout = null, IAnsiConsole? stderr = null)
     {
@@ -26,7 +29,16 @@ internal class SpectreInteractionService : IInteractionService
         {
             Out = new AnsiConsoleOutput(System.Console.Error)
         });
+        _textOutput = _stdout;
     }
+
+    internal void RedirectTextToStandardError()
+    {
+        _textOutput = _stderr;
+        IsStandardOutputReserved = true;
+    }
+
+    public bool IsStandardOutputReserved { get; private set; }
 
     public ITheme Theme => _theme;
 
@@ -37,38 +49,74 @@ internal class SpectreInteractionService : IInteractionService
 
     private bool CanSelect => _stderr.Profile.Capabilities.Interactive && _stderr.Profile.Capabilities.Ansi;
 
-    public void WriteLine(string text) => _stdout.WriteLine(text);
+    public bool CanUseFullScreen(ITerminalSessionFactory factory)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        return IsInteractive
+            && (_managedInputConsole is null || factory is ITerminalInputHandoff { CanHandoffManagedInput: true })
+            && factory.IsSupported(_stdout);
+    }
+
+    public ITerminalSession OpenFullScreen(ITerminalSessionFactory factory, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        cancellationToken.ThrowIfCancellationRequested();
+        List<TerminalInputEvent> pending = [];
+        if (_managedInputConsole is { } inputConsole)
+        {
+            if (factory is not ITerminalInputHandoff { CanHandoffManagedInput: true } handoff)
+            {
+                throw new PlatformNotSupportedException("Buffered prompt input cannot be transferred safely. Use --format=plain.");
+            }
+
+            foreach (TerminalInputEvent input in handoff.DrainManagedInput(inputConsole, cancellationToken))
+            {
+                if (pending.Count == 4096)
+                {
+                    throw new IOException("Too much pending keyboard input to enter full-screen mode safely. Re-run with --format=plain.");
+                }
+
+                pending.Add(input);
+            }
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        ITerminalSession session = factory.Open(_stdout);
+        return pending.Count == 0 ? session : new PrefixedTerminalSession(session, pending);
+    }
+
+    public void WriteLine(string text) => _textOutput.WriteLine(text);
 
     public void WriteRawLine(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        _stdout.Profile.Out.Writer.WriteLine(text);
+        _textOutput.Profile.Out.Writer.WriteLine(text);
     }
 
-    public void WriteBlankLine() => _stdout.WriteLine();
+    public void WriteBlankLine() => _textOutput.WriteLine();
 
     public void WriteLine(Action<InlineLine> build)
     {
         var line = new InlineLine(_theme);
         build(line);
-        _stdout.Write(line.ToRenderable());
-        _stdout.WriteLine();
+        _textOutput.Write(line.ToRenderable());
+        _textOutput.WriteLine();
     }
 
-    public void Write(IRenderable renderable) => _stdout.Write(renderable);
+    public void Write(IRenderable renderable) => _textOutput.Write(renderable);
 
     public void WriteTitle(string text) =>
-        _stdout.Write(new Paragraph(text, _theme.Title).Append(Environment.NewLine));
+        _textOutput.Write(new Paragraph(text, _theme.Title).Append(Environment.NewLine));
 
     public void WriteSectionHeader(string title) =>
-        _stdout.Write(new Paragraph(title, _theme.Heading).Append(Environment.NewLine));
+        _textOutput.Write(new Paragraph(title, _theme.Heading).Append(Environment.NewLine));
 
     public void WriteHint(string message) =>
-        _stdout.Write(new Paragraph(message, _theme.Muted).Append(Environment.NewLine));
+        _textOutput.Write(new Paragraph(message, _theme.Muted).Append(Environment.NewLine));
 
     public void WriteSuccess(string message)
     {
-        _stdout.Write(new Paragraph()
+        _textOutput.Write(new Paragraph()
             .Append("✓ ", _theme.Success)
             .Append(message, _theme.Success)
             .Append(Environment.NewLine));
@@ -103,7 +151,7 @@ internal class SpectreInteractionService : IInteractionService
                 new Text(item.Description, _theme.Muted));
         }
 
-        _stdout.Write(grid);
+        _textOutput.Write(grid);
     }
 
     public void WriteTable(string[] columns, IEnumerable<string[]> rows)
@@ -122,7 +170,7 @@ internal class SpectreInteractionService : IInteractionService
             table.AddRow(row.Select(cell => (IRenderable)new Text(cell)).ToArray());
         }
 
-        _stdout.Write(table);
+        _textOutput.Write(table);
     }
 
     public void WriteJson(object value)
@@ -130,7 +178,7 @@ internal class SpectreInteractionService : IInteractionService
         ArgumentNullException.ThrowIfNull(value);
 
         // Bypass _stdout (which would re-render via Spectre) and write the
-        // raw JSON directly so consumers piping `--json` get clean output.
+        // raw JSON directly so consumers piping `--format json` get clean output.
         string json = System.Text.Json.JsonSerializer.Serialize(value, _jsonOptions);
         System.Console.Out.WriteLine(json);
     }
@@ -142,41 +190,27 @@ internal class SpectreInteractionService : IInteractionService
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public async Task<T> ShowStatusAsync<T>(string statusMessage, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
+    public Task<T> ShowStatusAsync<T>(string statusMessage, Func<CancellationToken, Task<T>> action, CancellationToken cancellationToken = default)
+        => RunWithProgressAsync(statusMessage, (_, ct) => action(ct), cancellationToken);
+
+    public async Task StatusAsync(string statusMessage, Func<CancellationToken, Task> action, CancellationToken cancellationToken = default, bool writeCompletion = true)
     {
-        if (!IsInteractive)
-        {
-            _stderr.Write(new Paragraph($"{statusMessage}...", _theme.Muted).Append(Environment.NewLine));
-            return await action(cancellationToken);
-        }
-
-        T result = default!;
-        await _stderr.Status()
-            .Spinner(Spinner.Known.Dots)
-            .StartAsync(statusMessage, async _ =>
-            {
-                result = await action(cancellationToken);
-            });
-
-        return result;
-    }
-
-    public async Task StatusAsync(string statusMessage, Func<CancellationToken, Task> action, CancellationToken cancellationToken = default)
-    {
-        await ShowStatusAsync(statusMessage, async ct =>
+        await RunWithProgressAsync(statusMessage, async (_, ct) =>
         {
             await action(ct);
             return 0;
-        }, cancellationToken);
+        }, cancellationToken, writeCompletion);
     }
 
     public async Task<T> RunWithProgressAsync<T>(
         string initialDescription,
         Func<IProgressContext, CancellationToken, Task<T>> action,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool writeCompletion = true)
     {
         ArgumentNullException.ThrowIfNull(initialDescription);
         ArgumentNullException.ThrowIfNull(action);
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (!IsInteractive)
         {
@@ -188,51 +222,57 @@ internal class SpectreInteractionService : IInteractionService
             return await action(logging, cancellationToken);
         }
 
-        T result = default!;
-        await _stderr.Progress()
-            .AutoRefresh(true)
-            .AutoClear(true)
-            .HideCompleted(true)
-            .Columns(
-                new TaskDescriptionColumn { Alignment = Justify.Left },
-                new ProgressBarColumn { Width = 30 },
-                new SpinnerColumn(Spinner.Known.Dots))
-            .StartAsync(async ctx =>
+        var task = new ProgressTask(0, Markup.Escape(initialDescription), maxValue: 1d, autoStart: false)
+        {
+            IsIndeterminate = true,
+        };
+        var display = new OperationProgressDisplay(initialDescription, task, _theme, _stderr.Profile.Capabilities.Unicode);
+        bool succeeded = false;
+        try
+        {
+            T result = default!;
+            // Live avoids the padding that Spectre's Progress renderer adds above and below each task.
+            await _stderr.Live(display)
+                .AutoClear(true)
+                .StartAsync(async ctx =>
+                {
+                    task.StartTask();
+                    ctx.Refresh();
+                    var live = new SpectreProgressContext(task, ctx.Refresh);
+                    Task<T> operation = action(live, cancellationToken);
+                    while (!operation.IsCompleted)
+                    {
+                        await Task.WhenAny(operation, Task.Delay(100));
+                        ctx.Refresh();
+                    }
+
+                    result = await operation;
+                });
+            succeeded = true;
+            return result;
+        }
+        finally
+        {
+            if (task.IsStarted)
             {
-                ProgressTask task = ctx.AddTask(initialDescription, autoStart: true, maxValue: 1d);
-                task.IsIndeterminate = true;
-
-                var live = new SpectreProgressContext(task);
-                result = await action(live, cancellationToken);
-
-                // Snap to 100% on success so the bar doesn't linger as a
-                // half-filled fragment when the action finishes without
-                // having called Report.
-                if (task.IsIndeterminate)
-                {
-                    task.IsIndeterminate = false;
-                    task.MaxValue = 1d;
-                    task.Value = 1d;
-                }
-                else if (task.MaxValue > 0)
-                {
-                    task.Value = task.MaxValue;
-                }
-
                 task.StopTask();
-            });
-
-        return result;
+                if (!succeeded || writeCompletion)
+                {
+                    _stderr.Write(display.BuildResult(succeeded));
+                }
+            }
+        }
     }
 
-    private sealed class SpectreProgressContext(ProgressTask task) : IProgressContext
+    private sealed class SpectreProgressContext(ProgressTask task, Action refresh) : IProgressContext
     {
         private readonly ProgressTask _task = task;
 
         public void SetDescription(string description)
         {
             ArgumentNullException.ThrowIfNull(description);
-            _task.Description = description;
+            _task.Description = Markup.Escape(description);
+            refresh();
         }
 
         public void SetTotal(double? total)
@@ -314,6 +354,7 @@ internal class SpectreInteractionService : IInteractionService
             return whenInputUnavailable;
         }
 
+        _managedInputConsole = _stdout;
         return await new ConfirmationPrompt(prompt) { DefaultValue = defaultValue }
             .ShowAsync(_stdout, cancellationToken);
     }
@@ -327,10 +368,35 @@ internal class SpectreInteractionService : IInteractionService
             return choiceList.FirstOrDefault() ?? string.Empty;
         }
 
+        _managedInputConsole = _stderr;
         return await new SelectionPrompt<string>()
             .Title(title)
             .EnableSearch()
             .AddChoices(choiceList)
+            .ShowAsync(_stderr, cancellationToken);
+    }
+
+    public async Task<T> PromptForSelectionAsync<T>(string title, IEnumerable<T> choices, Func<T, string> display, CancellationToken cancellationToken = default) where T : notnull
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(display);
+        List<T> values = [.. choices];
+        if (values.Count == 0)
+        {
+            throw new ArgumentException("At least one choice is required.", nameof(choices));
+        }
+
+        if (!CanSelect)
+        {
+            return values[0];
+        }
+
+        _managedInputConsole = _stderr;
+        return await new SelectionPrompt<T>()
+            .Title(title)
+            .EnableSearch()
+            .UseConverter(value => Markup.Escape(display(value)))
+            .AddChoices(values)
             .ShowAsync(_stderr, cancellationToken);
     }
 
@@ -348,6 +414,7 @@ internal class SpectreInteractionService : IInteractionService
 
         // The prompt requires at least one selection; users cancel with CTRL+C
         // (which surfaces as OperationCanceledException up the call stack).
+        _managedInputConsole = _stderr;
         List<MultiSelectionChoice> selected = await new MultiSelectionPrompt<MultiSelectionChoice>()
             .Title(title)
             .Required()
@@ -367,6 +434,7 @@ internal class SpectreInteractionService : IInteractionService
             return defaultValue ?? string.Empty;
         }
 
+        _managedInputConsole = _stderr;
         TextPrompt<string> textPrompt = new TextPrompt<string>(prompt).AllowEmpty();
         if (defaultValue is not null)
         {

@@ -60,7 +60,7 @@
 #### `func workload list`
 
 ```
-func workload list [--all-versions|-a] [--json]
+func workload list [--all-versions|-a] [--format default|json]
 ```
 
 Lists installed workloads with id, version, kind (`workload`,
@@ -72,14 +72,15 @@ Lists installed workloads with id, version, kind (`workload`,
   - Lists every installed version of every workload. Default: only the
     loaded version per workload is shown (the highest installed semver,
     see §6.2).
-- `--json`
-  - Emits machine-readable JSON output instead of the default
-    human-readable table. Required for scripting.
+- `--format default|json`
+  - Selects the output mode. `default` (the default) is the command's
+    human-readable table; `json` emits machine-readable JSON. Use `json`
+    for scripting.
 
 #### `func workload search`
 
 ```
-func workload search [<query>] [--source <path>] [--include-prereleases] [--json]
+func workload search [<query>] [--source <path>] [--include-prereleases] [--format default|json]
 ```
 
 Searches the configured workload catalog (NuGet feed by default) and
@@ -98,8 +99,9 @@ returns id, latest version, and description for matching packages.
     configured default catalog.
 - `--include-prereleases`
   - Includes pre-release versions in the results. Default: stable only.
-- `--json`
-  - Emits machine-readable JSON output.
+- `--format default|json`
+  - Selects the output mode. `default` (the default) is the command's
+    human-readable cards; `json` emits machine-readable JSON.
 
 #### `func workload install`
 
@@ -113,8 +115,17 @@ If any version of `<package>` is already installed, the CLI prompts:
 `<package> is already installed at <existing>. Run 'func workload
 update <package>' instead?` Pass `--force` to skip the prompt and add
 the new version side-by-side anyway. In non-interactive contexts (no
-TTY, `--json` upstream), the prompt is treated as decline and the CLI
+TTY, `--format json` upstream), the prompt is treated as decline and the CLI
 exits non-zero with the same hint.
+
+If `--version` requests a version older than the installed one, the CLI
+does not offer `update`. Without `--force`, it exits non-zero and tells the
+user to uninstall the newer versions before installing the requested version.
+Use `--force` on the retry if other versions remain installed.
+With `--force`, it installs side-by-side and prints the version-specific
+uninstall commands. The CLI won't load the older runtime workload while a
+newer compatible version is installed. If no newer version is installed but
+the catalog has one, the CLI prints a hint naming the available version.
 
 ##### Arguments
 
@@ -277,7 +288,7 @@ have left old versions on disk.
   If no stack can be resolved, `func new` lists templates from every
   installed workload and prompts the user (or errors in non-interactive
   mode) to disambiguate via `--stack`.
-- `func new --template <name> --name <fn>` materializes the template
+- `func new <name> --name <fn>` materializes the template
   identified by name. If multiple workloads expose the same template name,
   the Func CLI disambiguates by `--stack` or via an error listing the
   conflicts.
@@ -552,8 +563,9 @@ The metadata the CLI needs is split between two sources:
      `"content"`, or `"meta"`. Determines whether the loader
      activates the package.
    - `entryPoint.assemblyPath` → path to the assembly relative to
-     `tools/any/`. Must not be absolute or contain `..` segments;
-     the install pipeline rejects either. **Required** for
+     the package root, with a legacy `tools/any/` fallback. Must not
+     be absolute or contain `..` segments; the install pipeline
+     rejects either. **Required** for
      `kind: workload`; **forbidden** for `kind: content` and
      `kind: meta` (the install pipeline rejects packages that
      declare an `entryPoint` for a non-workload kind).
@@ -571,21 +583,30 @@ The metadata the CLI needs is split between two sources:
    ```
    <package-root>/
      workload.json              ← required, at the package root
-     tools/any/
-       <Workload>.dll           ← entryPoint.assemblyPath is resolved
-       <dependencies>.dll          relative to tools/any/
+     tools/<rid-or-any>/        ← conventional payload location
+       <Workload>.dll
+       <dependencies>.dll
        ...
    ```
 
-   `tools/any/` is the content directory the install pipeline extracts
-   and from which `entryPoint.assemblyPath` is resolved. The `tools/`
-   prefix mirrors the .NET CLI's `dotnet tool` package convention
-   (which uses `tools/<TFM>/any/`); workloads use a single `any`
-   subdirectory because the CLI loads them in-process via
-   `AssemblyLoadContext` rather than launching a separate runtime.
+   Placing assemblies under `tools/<rid>/` or `tools/any/` is a
+   convention, not a requirement. It follows the `dotnet tool`
+   convention of placing tool payloads under `tools/`.
+
+   The loader resolves `entryPoint.assemblyPath` relative to the
+   package root first, then falls back to `tools/any/` if the file
+   is absent. It does **not** currently try `tools/<rid>/`
+   automatically, even when `runtimeIdentifier` is supplied.
+   For that layout, use a package-relative path such as
+   `tools/win-x64/Example.dll`.
+
+   The install pipeline extracts the entire package payload,
+   preserving package-relative paths except for NuGet bookkeeping,
+   as specified in
+   [Workload Package Layout §5.2](workload-package-layout.md#52-install-time-payload-resolution).
 
    `content` packages follow the same package layout but have no
-   `entryPoint` constraint on `tools/any/`. The author lays out
+   `entryPoint` constraint. The author lays out
    whatever files the consuming command expects; the install
    pipeline extracts them verbatim. The host workload, for example,
    ships its runtime binaries under `tools/any/` and `func start`
@@ -615,7 +636,8 @@ install` / `uninstall`.
    `--version`.
 1. **Existence check.** If any other version of `packageId` is already
    installed (registry contains at least one row for that `packageId`)
-   and `--force|-f` was not passed, prompt:
+   and `--force|-f` was not passed, reject requests for older versions
+   with version-specific uninstall guidance. For other requests, prompt:
    `'<packageId>' is already installed at <listed versions>. Install
    <new version> side-by-side? [y/N]:` Default: no.
    - **No** (or non-interactive context, e.g. no TTY) → exit non-zero

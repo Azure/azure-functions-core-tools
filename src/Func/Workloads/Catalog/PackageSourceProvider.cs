@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Microsoft.Extensions.Options;
 using PackageSource = NuGet.Configuration.PackageSource;
 
@@ -8,16 +9,11 @@ namespace Azure.Functions.Cli.Workloads.Catalog;
 
 /// <summary>
 /// Default <see cref="IPackageSourceProvider"/>. Precedence: <c>--source</c> override,
-/// then <see cref="WorkloadCatalogOptions.Source"/>, then nuget.org as a fallback.
+/// then <see cref="WorkloadCatalogOptions.Source"/>, then the build-time default as a fallback.
 /// </summary>
 internal sealed class PackageSourceProvider(IOptions<WorkloadCatalogOptions> options) : IPackageSourceProvider
 {
-    /// <summary>
-    /// Public nuget.org v3 service index, used when no source is configured.
-    /// </summary>
-    public const string DefaultSourceUrl = "https://api.nuget.org/v3/index.json";
-
-    private const string DefaultSourceName = "nuget.org";
+    private const string WorkloadPackageKind = "Workload";
 
     private readonly WorkloadCatalogOptions _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
 
@@ -34,10 +30,10 @@ internal sealed class PackageSourceProvider(IOptions<WorkloadCatalogOptions> opt
             return Build(_options.Source.Trim());
         }
 
-        return new PackageSource(DefaultSourceUrl, DefaultSourceName);
+        return new PackageSource(Constants.DefaultNuGetSource.Url, Constants.DefaultNuGetSource.Name);
     }
 
-    private static PackageSource Build(string value)
+    internal static PackageSource Build(string value, string packageKind = WorkloadPackageKind)
     {
         // Only http(s) V3 NuGet feeds are supported as workload sources.
         // To install from a local .nupkg, pass the file path positionally to
@@ -49,7 +45,7 @@ internal sealed class PackageSourceProvider(IOptions<WorkloadCatalogOptions> opt
         }
 
         throw new ArgumentException(
-            $"Source '{value}' is not a supported NuGet feed. Workload sources must be an absolute http(s) URL pointing at a V3 service index.",
+            $"Source '{value}' is not a supported NuGet feed. {packageKind} sources must be an absolute http(s) URL pointing at a V3 service index.",
             nameof(value));
     }
 }

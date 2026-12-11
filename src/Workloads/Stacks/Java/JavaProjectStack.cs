@@ -5,18 +5,26 @@ using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.Java;
 
-internal sealed class JavaProjectStack : IProjectStack
+internal sealed class JavaProjectStack(StackDescriptor descriptor) : IProjectStack
 {
-    public string Stack => "java";
+    public StackDescriptor Descriptor { get; } = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
 
-    public string DisplayName => "Java";
+    public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("java", "Java")];
 
-    public IReadOnlyList<string> WorkerRuntimeAliases => [];
-
-    public IReadOnlyList<string> SupportedLanguages => [.. SupportedLanguageAliases.Keys];
-
-    public IReadOnlyDictionary<string, IReadOnlyList<string>> SupportedLanguageAliases { get; } = new Dictionary<string, IReadOnlyList<string>>
+    public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
     {
-        { "Java", [] }
-    };
+        ArgumentNullException.ThrowIfNull(context);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!SupportedLanguages.Contains(context.Language))
+        {
+            throw new ArgumentException("The selected language is not supported by this stack.", nameof(context));
+        }
+
+        return context.Operation switch
+        {
+            ProjectInitOperation.Create => new("Azure.Functions.Cli.Java.Project"),
+            ProjectInitOperation.Adopt => new((string?)null),
+            _ => throw new ArgumentException("The init operation is not supported.", nameof(context)),
+        };
+    }
 }

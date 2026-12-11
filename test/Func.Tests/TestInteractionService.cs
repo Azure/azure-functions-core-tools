@@ -22,6 +22,7 @@ internal class TestInteractionService : IInteractionService
     public IReadOnlyList<string> Lines => _lines;
     public string AllOutput => string.Join(Environment.NewLine, _lines);
     public virtual bool IsInteractive => false;
+    public bool IsStandardOutputReserved { get; set; }
     public ITheme Theme { get; } = new DefaultTheme();
 
     // --- Plain output ---
@@ -96,7 +97,7 @@ internal class TestInteractionService : IInteractionService
         return await action(cancellationToken);
     }
 
-    public async Task StatusAsync(string statusMessage, Func<CancellationToken, Task> action, CancellationToken cancellationToken = default)
+    public async Task StatusAsync(string statusMessage, Func<CancellationToken, Task> action, CancellationToken cancellationToken = default, bool writeCompletion = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         _lines.Add($"STATUS: {statusMessage}");
@@ -106,7 +107,8 @@ internal class TestInteractionService : IInteractionService
     public async Task<T> RunWithProgressAsync<T>(
         string initialDescription,
         Func<IProgressContext, CancellationToken, Task<T>> action,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool writeCompletion = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         _lines.Add($"PROGRESS: {initialDescription}");
@@ -137,12 +139,21 @@ internal class TestInteractionService : IInteractionService
         return Task.FromResult(IsInteractive ? defaultValue : whenInputUnavailable);
     }
 
-    public Task<string> PromptForSelectionAsync(string title, IEnumerable<string> choices, CancellationToken cancellationToken = default)
+    public virtual Task<string> PromptForSelectionAsync(
+        string title, IEnumerable<string> choices, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var choiceList = choices.ToList();
         _lines.Add($"SELECT: {title} [{string.Join(", ", choiceList)}]");
         return Task.FromResult(choiceList.FirstOrDefault() ?? string.Empty);
+    }
+
+    public Task<T> PromptForSelectionAsync<T>(string title, IEnumerable<T> choices, Func<T, string> display, CancellationToken cancellationToken = default) where T : notnull
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        List<T> values = [.. choices];
+        _lines.Add($"SELECT: {title} [{string.Join(", ", values.Select(display))}]");
+        return Task.FromResult(values.First());
     }
 
     public virtual Task<IReadOnlyList<string>> PromptForMultiSelectionAsync(string title, IEnumerable<string> choices, CancellationToken cancellationToken = default)
@@ -165,7 +176,8 @@ internal class TestInteractionService : IInteractionService
 
     public List<IReadOnlyList<MultiSelectionChoice>> MultiSelectionChoices { get; } = [];
 
-    public Task<string> PromptForInputAsync(string prompt, string? defaultValue = null, CancellationToken cancellationToken = default)
+    public virtual Task<string> PromptForInputAsync(
+        string prompt, string? defaultValue = null, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         _lines.Add($"INPUT: {prompt} (default: {defaultValue})");

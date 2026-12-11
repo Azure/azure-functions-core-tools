@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests;
@@ -49,10 +50,46 @@ public class DotNetSourceProjectTests : IDisposable
         DotNetSourceProject project = CreateProject(projectFile);
         FunctionsProjectHostRunContext context = CreateHostRunContext();
 
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         string expectedDir = Path.GetDirectoryName(assemblyPath)!;
         context.StartupDirectory.FullName.TrimEnd(Path.DirectorySeparatorChar).Should().Be(expectedDir);
+    }
+
+    [Fact]
+    public async Task Offline_build_disables_implicit_restore()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        File.WriteAllText(projectFile, "<Project></Project>");
+        string assemblyPath = Path.Combine(_projectDir.FullName, "bin", "MyApp.dll");
+        SetupStreamingBuild("--getTargetResult:Build", BuildTargetResultJson(assemblyPath, "Build"));
+
+        await CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(offline: true), TestContext.Current.CancellationToken);
+
+        await _dotnetCli.Received(1).RunStreamingAsync(
+            Arg.Is<IReadOnlyList<string>>(args => args.Contains("--no-restore")),
+            _projectDir.FullName,
+            Arg.Any<Action<string>?>(),
+            Arg.Any<Action<string>?>(),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Offline_skip_build_resolves_existing_output_without_restore()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        File.WriteAllText(projectFile, "<Project></Project>");
+        string assemblyPath = Path.Combine(_projectDir.FullName, "bin", "MyApp.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(assemblyPath)!);
+        File.WriteAllText(assemblyPath, string.Empty);
+        SetupTargetPathResult(BuildTargetResultJson(assemblyPath, "GetTargetPath"));
+
+        await CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(skipBuild: true, offline: true), TestContext.Current.CancellationToken);
+
+        await _dotnetCli.Received(1).RunAsync(
+            Arg.Is<IReadOnlyList<string>>(args => args.Contains("--getTargetResult:GetTargetPath") && args.Contains("--no-restore")),
+            _projectDir.FullName,
+            Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -75,10 +112,10 @@ public class DotNetSourceProjectTests : IDisposable
         FunctionsProjectHostRunContext context = CreateHostRunContext();
         context.Reporter = reporter;
 
-        await project.PrepareForHostRunAsync(context, default);
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        reporter.Logs.Should().Contain(entry => entry.Severity == FunctionsProjectReportSeverity.Info && entry.Line == "Build succeeded.");
-        reporter.Logs.Should().Contain(entry => entry.Severity == FunctionsProjectReportSeverity.Error && entry.Line == "warning XYZ: heads up");
+        reporter.Logs.Should().Contain(entry => entry.Severity == FunctionsReportSeverity.Info && entry.Line == "Build succeeded.");
+        reporter.Logs.Should().Contain(entry => entry.Severity == FunctionsReportSeverity.Error && entry.Line == "warning XYZ: heads up");
         await _dotnetCli.Received(1).RunStreamingAsync(
             Arg.Is<IReadOnlyList<string>>(args => args.Contains("--getTargetResult:Build")),
             _projectDir.FullName,
@@ -213,7 +250,127 @@ public class DotNetSourceProjectTests : IDisposable
 
         ex.Message.Should().Contain("dotnet build");
         ex.Message.Should().Contain("exit 1");
+        ex.Message.Should().Contain("Run 'dotnet build' in the project folder for details.");
+        ex.Message.Should().NotContain("MSBuild crashed");
         ex.IsUserError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task PrepareForHostRunAsync_surfaces_deduplicated_diagnostic_before_crash()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        string diagnostic = $"{projectFile}(166,5): error NETSDK1045: The current .NET SDK does not support targeting .NET 10.0. [MyApp.csproj]";
+        string[] outputLines = [diagnostic, diagnostic];
+        string[] errorLines =
+        [
+            "MSBUILD : error MSB1025: An internal failure occurred while running MSBuild.",
+            "Unhandled exception: System.Collections.Generic.KeyNotFoundException: The given key 'Build' was not present in the dictionary.",
+            "   at Microsoft.Build.CommandLine.MSBuildApp.Execute(String[] commandLine)"
+        ];
+        SetupStreamingFailure("--getTargetResult:Build", new DotnetCliException(-532462766, "", "", "build MyApp.csproj"),
+            outputLines, errorLines);
+        var reporter = new CapturingReporter();
+        FunctionsProjectHostRunContext context = CreateHostRunContext();
+        context.Reporter = reporter;
+
+        GracefulException ex = (await FluentActions.Awaiting(() => CreateProject(projectFile).PrepareForHostRunAsync(context, default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be($"'dotnet build' failed: {diagnostic}");
+        ex.Message.Should().NotContain("KeyNotFoundException");
+        ex.Message.Should().NotContain("more error");
+        reporter.Logs.Should().Equal(
+            outputLines.Select(line => (line, FunctionsReportSeverity.Info))
+                .Concat(errorLines.Select(line => (line, FunctionsReportSeverity.Error))));
+    }
+
+    [Theory]
+    [InlineData("Unhandled exception: System.Collections.Generic.KeyNotFoundException: The given key 'Build' was not present in the dictionary.")]
+    [InlineData("MSBUILD : error MSB1025: An internal failure occurred while running MSBuild.")]
+    public async Task PrepareForHostRunAsync_reports_msbuild_crash_without_actionable_diagnostics(string line)
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        SetupStreamingFailure("--getTargetResult:Build", new DotnetCliException(-532462766, "", "", "build MyApp.csproj"),
+            outputLines: [line]);
+
+        GracefulException ex = (await FluentActions.Awaiting(() => CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(), default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be("'dotnet build' failed (exit -532462766): MSBuild crashed before reporting a build result. Run 'dotnet build' in the project folder for details.");
+    }
+
+    [Fact]
+    public async Task PrepareForHostRunAsync_surfaces_first_of_multiple_diagnostics()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        SetupStreamingFailure("--getTargetResult:Build", new DotnetCliException(1, "", "", "build MyApp.csproj"),
+            outputLines: ["Program.cs(1,1): error CS1002: ; expected", "Program.cs(2,1): error CS0103: The name 'missing' does not exist in the current context"]);
+
+        GracefulException ex = (await FluentActions.Awaiting(() => CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(), default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be("'dotnet build' failed: Program.cs(1,1): error CS1002: ; expected (+1 more error(s)). Run 'dotnet build' in the project folder for details.");
+        ex.Message.Should().NotContain("see build output above");
+    }
+
+    [Fact]
+    public async Task PrepareForHostRunAsync_keeps_same_diagnostic_at_different_locations_distinct()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        SetupStreamingFailure("--getTargetResult:Build", new DotnetCliException(1, "", "", "build MyApp.csproj"),
+            outputLines: ["Program.cs(1,1): error CS1002: ; expected", "Program.cs(2,1): error CS1002: ; expected", "Program.cs(2,1): error CS1002: ; expected"]);
+
+        GracefulException ex = (await FluentActions.Awaiting(() => CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(), default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be("'dotnet build' failed: Program.cs(1,1): error CS1002: ; expected (+1 more error(s)). Run 'dotnet build' in the project folder for details.");
+    }
+
+    [Theory]
+    [InlineData("MyApp.csproj : error NU1301: Unable to load the service index for source.")]
+    [InlineData("error CS1002: ; expected")]
+    public async Task PrepareForHostRunAsync_surfaces_stderr_diagnostic(string line)
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        SetupStreamingFailure("--getTargetResult:Build", new DotnetCliException(1, "", "", "build MyApp.csproj"),
+            errorLines: [line]);
+
+        GracefulException ex = (await FluentActions.Awaiting(() => CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(), default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be($"'dotnet build' failed: {line}");
+    }
+
+    [Theory]
+    [InlineData("MyApp.csproj(1,1): error : A required build input is missing.")]
+    [InlineData("error : A required build input is missing.")]
+    [InlineData("  error : A required build input is missing.")]
+    public async Task PrepareForHostRunAsync_surfaces_uncoded_diagnostic(string line)
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        SetupStreamingFailure("--getTargetResult:Build", new DotnetCliException(1, "", "", "build MyApp.csproj"),
+            outputLines: [line]);
+
+        GracefulException ex = (await FluentActions.Awaiting(() => CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(), default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be($"'dotnet build' failed: {line.Trim()}");
+    }
+
+    [Fact]
+    public async Task PrepareForHostRunAsync_deduplicates_concurrent_stdout_and_stderr_diagnostics()
+    {
+        string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
+        string[] repeatedDiagnostics = [.. Enumerable.Repeat("error CS1002: ; expected", 100)];
+        SetupStreamingFailure("--getTargetResult:Build", new DotnetCliException(1, "", "", "build MyApp.csproj"),
+            outputLines: [.. repeatedDiagnostics, "error CS0103: Unknown name"],
+            errorLines: [.. repeatedDiagnostics, "error NU1301: Unable to load the service index"],
+            concurrentOutput: true);
+
+        GracefulException ex = (await FluentActions.Awaiting(() => CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(), default))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be("'dotnet build' failed: error CS1002: ; expected (+2 more error(s)). Run 'dotnet build' in the project folder for details.");
     }
 
     [Fact]
@@ -289,14 +446,18 @@ public class DotNetSourceProjectTests : IDisposable
         string projectFile = Path.Combine(_projectDir.FullName, projectFileName);
         DotNetSourceProject project = CreateProject(projectFile);
 
-        project.Language.Should().Be(expectedLanguage);
+        project.Language!.DisplayName.Should().Be(expectedLanguage);
     }
 
     private DotNetSourceProject CreateProject(string projectFile)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), projectFile, _dotnetCli);
+        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), projectFile, _dotnetCli, DotNetWorkloadTests.Stack);
 
-    private FunctionsProjectHostRunContext CreateHostRunContext(bool skipBuild = false)
-        => new(_projectDir, "dotnet", new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild);
+    private FunctionsProjectHostRunContext CreateHostRunContext(bool skipBuild = false, bool offline = false)
+    {
+        IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
+        worker.WorkerRuntime.Returns("dotnet");
+        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+    }
 
     private void SetupTargetPathResult(string json)
     {
@@ -339,16 +500,42 @@ public class DotNetSourceProjectTests : IDisposable
             });
     }
 
-    private void SetupStreamingFailure(string targetResultArg, Exception exception)
+    private void SetupStreamingFailure(string targetResultArg, Exception exception, string[]? outputLines = null, string[]? errorLines = null, bool concurrentOutput = false)
     {
         _dotnetCli
-            .When(x => x.RunStreamingAsync(
+            .RunStreamingAsync(
                 Arg.Is<IReadOnlyList<string>>(args => args.Contains(targetResultArg)),
                 Arg.Any<string?>(),
                 Arg.Any<Action<string>?>(),
                 Arg.Any<Action<string>?>(),
-                Arg.Any<CancellationToken>()))
-            .Do(_ => throw exception);
+                Arg.Any<CancellationToken>())
+            .Returns(async callInfo =>
+            {
+                Action<string>? onOutput = callInfo.ArgAt<Action<string>?>(2);
+                Action<string>? onError = callInfo.ArgAt<Action<string>?>(3);
+
+                if (concurrentOutput)
+                {
+                    await Task.WhenAll(
+                        Task.Run(() => WriteLines(onOutput, outputLines)),
+                        Task.Run(() => WriteLines(onError, errorLines)));
+                }
+                else
+                {
+                    WriteLines(onOutput, outputLines);
+                    WriteLines(onError, errorLines);
+                }
+
+                throw exception;
+            });
+
+        static void WriteLines(Action<string>? callback, string[]? lines)
+        {
+            foreach (string line in lines ?? [])
+            {
+                callback?.Invoke(line);
+            }
+        }
     }
 
     private static string GetResultFilePath(IReadOnlyList<string> args)
@@ -358,12 +545,12 @@ public class DotNetSourceProjectTests : IDisposable
         return arg[prefix.Length..];
     }
 
-    private sealed class CapturingReporter : IFunctionsProjectHostRunReporter
+    private sealed class CapturingReporter : IFunctionsReporter
     {
-        private readonly List<(string Line, FunctionsProjectReportSeverity Severity)> _logs = [];
+        private readonly List<(string Line, FunctionsReportSeverity Severity)> _logs = [];
         private readonly object _gate = new();
 
-        public IReadOnlyList<(string Line, FunctionsProjectReportSeverity Severity)> Logs
+        public IReadOnlyList<(string Line, FunctionsReportSeverity Severity)> Logs
         {
             get
             {
@@ -378,7 +565,7 @@ public class DotNetSourceProjectTests : IDisposable
         {
         }
 
-        public void WriteLog(string line, FunctionsProjectReportSeverity severity = FunctionsProjectReportSeverity.Info)
+        public void WriteLog(string line, FunctionsReportSeverity severity = FunctionsReportSeverity.Info)
         {
             lock (_gate)
             {

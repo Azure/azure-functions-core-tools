@@ -20,7 +20,7 @@ Program.cs
   │       └── For each installed workload: workload.Configure(workloadBuilder)
   │           (workloadBuilder is scoped to the WorkloadInfo so RegisterCommand
   │            calls tag commands with the owning workload; the builder also
-  │            registers IProjectInitializer and any supporting services)
+  │            registers IProjectStack and any supporting services)
   │
   ├── host.StartAsync()    ← OTel listeners subscribed before any tracing
   │
@@ -57,17 +57,14 @@ Program.cs
 
 ```
 func
-├── init [path]           Initialize a new Functions project
-├── new [path]            Create a new function from a template
+├── init [template-name]  Initialize a new Functions project
+├── new [template]        Create a new function from a template
 ├── start [path]          Start the Functions host (placeholder)
 ├── update                Update in-place installations; show owner guidance for externally managed installations
 ├── profile
 │   ├── list [path]       List available profiles
 │   ├── show <name> [path]  Show profile details
 │   └── set <name> [path]   Set the project default profile
-├── quickstart [path]     Scaffold a project from a CDN-hosted template
-│   ├── list [path]       List available quickstart templates
-│   └── info <id> [path]  Show details for a quickstart template
 ├── workload
 │   └── list              List installed workloads
 ├── version (hidden)      Print version info
@@ -81,6 +78,52 @@ Workloads can add their own subcommands by calling `builder.RegisterCommand(...)
 `func help` shows general help. Supply a command path, such as `func help workload install`,
 to show the same command help as `func workload install --help` without executing the command.
 Paths can include nested subcommands and aliases; an unknown path reports an error and exits with code 1.
+
+### Template package commands
+
+[Template package management](templates/package-management.md)
+adds a top-level group separate from function generation:
+
+```text
+func templates
+├── details <template> [--format <table|default|json>]  Show a template's details and providing package
+├── install <package-id>  Install a template NuGet package
+├── list [filter] [--format <table|default|json>]  List installed templates
+├── uninstall <package-id>  Uninstall a managed template package
+└── update [<package-id>]  Update one or all managed template packages
+```
+
+Like workload commands, install uses one feed: `--source`, then
+`FUNC_CLI_TEMPLATES_SOURCE`, then nuget.org. It does not read `NuGet.Config`.
+Search instead reads a CDN-hosted JSON manifest produced by scanning NuGet
+packages and indexing individual templates, mapping matches to the package ID
+to install. It does not query NuGet search or use the install feed configuration.
+The CDN client is currently an explicit unavailable stub; its manifest and
+result contracts belong to the separate search/index workstream.
+Install delegates package storage and registration to the engine's managed
+provider through a source-aware installer that verifies archive integrity,
+package identity/version, and the `FuncTemplate` package type, without a
+template pre-scan. Replacement follows the engine's managed-provider semantics:
+the previous version is removed first and is not restored if the replacement
+fails. The engine records the package ID, version, and feed; matching ID/version
+is a no-op regardless of feed. List discovers individual visible templates from
+managed packages and active workloads, optionally filtering by name or short
+name, without contacting template package feeds. `--format json` emits an array
+(empty when no templates match), while `table` and its `default` alias select table
+output. The normal CLI version advisory is separate and may contact GitHub for table output when its
+cache is absent or expired; JSON output suppresses it to keep standard output
+machine-readable. Details resolves a template by identity (including hidden
+templates) or by visible name or short name and shows its metadata, options, and the
+template package or workload that provides it.
+Update checks each managed NuGet package against
+its recorded feed and uses the managed provider's update path, reporting
+per-package results and continuing after failures. Stable packages select
+stable updates; installed prerelease packages include prereleases. Workload
+template roots are not updated. Install, uninstall, list, details, and update do not require an initialized Functions
+project and skip first-run workload setup. The NuGet acquisition, package
+lifecycle, and CLI integration layers are shipped. The future
+`func templates search [query]` command remains disabled until the CDN search
+implementation is available.
 
 ## In-place CLI updates
 
@@ -99,7 +142,7 @@ All commands extend `FuncCliCommand` → `System.CommandLine.Command`.
 
 Provides shared infrastructure:
 - **`SetAction`** wiring — connects `ExecuteAsync` to the command
-- **`[path]` argument** — optional via `AddPathArgument()`. Read the resolved value with `parseResult.GetValue(PathArgument!)`, which returns a `WorkingDirectory` the command must thread through its work explicitly. The CLI never mutates `Directory.SetCurrentDirectory`.
+- **`[path]` argument** — available to commands that use `AddPathArgument()`. Read the resolved value with `parseResult.GetValue(PathArgument!)`, which returns a `WorkingDirectory` the command must thread through its work explicitly. `func init` and `func new` use `--output` instead. The CLI never mutates `Directory.SetCurrentDirectory`.
 - **Parse result access** — commands read option values via `parseResult.GetValue(MyOption)`
 
 ### Command Lifecycle
@@ -144,10 +187,10 @@ AddPathArgument(); // adds optional [path] argument
 
 ## Stacks
 
-A "stack" describes a language/runtime target (`dotnet`, `node`, `python`, `java`, `powershell`, `custom`). The `Stacks` registry in `Common/Stacks.cs` is the single source of truth for stack identifiers and the languages each one supports.
+A stack is a workload-owned project target. Its manifest supplies the descriptor's `Identifier`, `WorkerRuntime`, and `DisplayName`; its `IProjectStack` supplies the ordered language descriptors.
 
-- `--stack` / `-s` is the user-facing option on `func init`.
-- `IProjectDetector` (registered by a workload through `FunctionsCliBuilder.RegisterDetector`) declares the project markers (e.g. `*.csproj`, `package.json`) and worker-runtime ids the workload claims, and returns a confidence verdict for a given directory. `IWorkloadResolver` runs the spec §5.2 algorithm (selector → `FUNCTIONS_WORKER_RUNTIME` lookup → detector pass) against those contributions to pick the workload that owns a directory.
+- `--stack` / `-s` on `func init` selects a stack by CLI ID. `FUNCTIONS_WORKER_RUNTIME` in `local.settings.json` identifies a stack only by its host runtime.
+- Each workload's project factory recognizes its own project markers. The CLI project resolver applies the persisted stack choice, or the local host runtime when no CLI config exists, before probing the eligible factories.
 
 ## Console / UI Layer
 
@@ -207,7 +250,7 @@ interaction.WriteLine(l => l
 
 `RunWithProgressAsync` exposes an `IProgressContext` to the action, which long-running operations can use to update the description, set/report numeric progress, or increment. The Spectre implementation renders a live progress bar; in non-interactive mode each description change is written as a separate line so logs remain readable.
 
-Confirmation prompts use stdout input and do not require ANSI or stderr capabilities. Init and quickstart use an interactive default of No and an unavailable-input fallback of Yes only for explicit `--force` operations. Cancellation and input errors propagate rather than approving the operation.
+Confirmation prompts use stdout input and do not require ANSI or stderr capabilities. Init uses an interactive default of No and an unavailable-input fallback of Yes only for explicit `--force` operations. Cancellation and input errors propagate rather than approving the operation.
 
 ### `IsInteractive` Property
 
@@ -239,11 +282,10 @@ The abstractions library exposes the surface workload authors program against:
 
 | Type | Role |
 |------|------|
-| `IWorkload` | Entry point. Identity (`PackageId`, `PackageVersion`, `DisplayName`, `Description`) plus `Configure(FunctionsCliBuilder)`. |
-| `FunctionsCliBuilder` | The DI seam handed to a workload. Exposes `Services` for plain DI registrations and `RegisterCommand(...)` overloads (instance / type / factory) for contributing top-level commands. Abstract base so we can grow the surface without breaking workloads. |
-| `IProjectInitializer` | Owns `func init` for a stack. Declares `Stack`, `DisplayName`, `SupportedLanguages`, registers init options via `IInitOptionRegistry`, and runs `InitializeAsync(InitContext, ParseResult, CancellationToken)`. |
-| `IInitOptionRegistry` / `CommonInitOptions` | The registry de-dupes options that multiple workloads contribute (e.g. `--no-bundles`) so each option appears once in `--help` and every workload reads the same parsed value. `CommonInitOptions` is a small factory of the shared options themselves (`NoBundle`, `BundlesChannel`). |
-| `WorkloadContext` / `InitContext` | Records carrying common + command-specific inputs to providers. |
+| `Workload` | The entry point. Its `Configure(FunctionsCliBuilder)` method registers capabilities. Stack entry points opt in to their installed package's `StackDescriptor` through a constructor parameter; other entry points use a parameterless constructor. |
+| `FunctionsCliBuilder` | Supplies `Services` and methods to register commands and project factories. |
+| `IProjectStack` | Describes the stack and selects an exact project-template identity for init, without generating or configuring project files. |
+| `ProjectInitContext` / `ProjectInitOperation` | Supplies Create or Adopt, resolved language, working directory, and optional project name. Adoption includes missing-language completion and may select no template. |
 | `FuncCommand` | Parser-independent base for workload-contributed top-level commands. Describes `Name`, `Description`, `Options`, `Arguments`, `Subcommands`, and an `ExecuteAsync(FuncCommandInvocationContext, CancellationToken)`. |
 | `FuncCommandOption` / `FuncCommandArgument` | Typed descriptors used by `FuncCommand`. Identity matters — pass the same descriptor instance to `context.GetValue(...)` to read parsed values. |
 | `FuncCommandInvocationContext` | Read parsed option / argument values without depending on `System.CommandLine`. |
@@ -261,7 +303,7 @@ Configure (CLI startup):
         ├── Activate each IWorkload type
         └── workload.Configure(workloadBuilder)        ← per-workload, scoped
                                                         to a WorkloadInfo
-            └── builder.Services.AddSingleton<IProjectInitializer, …>()
+            └── builder.Services.AddSingleton<IProjectStack>(stack)
                 builder.RegisterCommand(new MyTopLevelCommand())     // optional
                 builder.RegisterCommand<MyDiCommand>()               // optional
                 builder.RegisterCommand(typeof(MyByTypeCommand))     // optional
@@ -273,15 +315,14 @@ Build commands (Parser.CreateCommand):
   ├── Built-in collisions throw (CLI bug); workload commands that collide with
   │   built-ins or with each other are skipped with a warning that names the
   │   workload(s)
-  ├── InitCommand sees IEnumerable<IProjectInitializer>, drives each one through an
-  │   IInitOptionRegistry to register init options (shared names — like --no-bundles —
-  │   collapse to a single canonical Option instance)
+  ├── InitCommand uses installed IProjectStack registrations for stack/language selection
   ├── WorkloadListCommand depends on IWorkloadProvider
   └── HelpCommand built last with a back-reference to the constructed root
 
 Invoke (when the user runs a command):
-  └── func init resolves the right IProjectInitializer (by --stack / single-installed / prompt)
-      and calls InitializeAsync.
+  └── func init resolves a named project template or IProjectStack (by --stack / project signals /
+      single-installed / prompt), then executes the exact installed template identity.
+      Adoption may instead select no template and only persist CLI configuration.
 ```
 
 ### Empty State (Today)
@@ -290,7 +331,7 @@ Until any workload SDK lands, no `workloads.json` exists in `~/.azure-functions/
 
 - `func workload list` prints `No workloads installed.`
 - `func init` prints "No stacks installed." and a hint to install one (exit code 1).
-- `func new` continues to work the same way it does on `vnext`.
+- In an uninitialized directory, `func new` exits 1 with `Missing '.func\config.json'. Run 'func init' in the project directory first.`
 
 ## Error Handling
 
@@ -329,11 +370,12 @@ The telemetry instrumentation key is injected at build time via `eng/build/Telem
 
 ## CLI Home Directory
 
-The CLI persists configuration, profiles, caches, the version-check stamp, the quickstart manifest cache, workloads, and the dotnet template hive under a single "func home" root. By default this is `~/.azure-functions/`.
+The CLI persists configuration, profiles, caches, the version-check stamp, workloads, and the template engine hive under a single "func home" root. By default this is `~/.azure-functions/`.
 
 - **Override**: set `FUNC_CLI_HOME` to an absolute path to relocate the entire home (handy for sandboxed CI, devcontainers, or per-user installs that can't write the user profile).
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
-- Subsystems that need their own override on top of the home still honor it: `FUNC_CLI_WORKLOADS_HOME` (workloads root) and `FUNC_CLI_DOTNET_TEMPLATE_HIVE` (dotnet template hive) take precedence over `FUNC_CLI_HOME` when set.
+- `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
+- **Build-time**: `-p:FuncHomeBesideBinary=true` changes the default to the `func` executable's own directory (the .NET tool already installs each version into an isolated folder). Nightly builds use this so each installed version keeps isolated workloads and state, and `dotnet tool update` / `uninstall` removes them with the old version.
 
 ## Version Upgrade Check
 
@@ -351,82 +393,77 @@ If a newer version is found, a notice is printed after the command completes.
 
 `HttpClientDefaults.AddCliHttpDefaults()` applies a `User-Agent` header (`AzureFunctionsCli/{version} ({os})`) to every `IHttpClientFactory` client. Individual features configure their own timeouts per-client.
 
-## Quickstart Manifest
-
-`func quickstart` scaffolds a project from a CDN-hosted template manifest.
-
-```text
-1. IQuickstartManifestService.GetManifestAsync()
-   ├── Fresh cache (< 24h) → return cached manifest, skip network
-   ├── CDN fetch with ETag/If-None-Match → 200 (cache + return) or 304 (return cached)
-   └── Network failure → stale cache fallback (any age), or error if no cache
-2. QuickstartManifest.Filter(language, resource, iac, search) → filtered entries
-3. Command scaffolds selected template
-```
-
-- **Cache**: `~/.azure-functions/quickstart/` (manifest JSON + ETag metadata), 24h TTL
-- **Validation**: only `v`-prefixed gitRef entries; HTTPS URLs on `github.com` from trusted orgs
-- **Override**: `FUNC_CLI_QUICKSTART_MANIFEST_URL` env var replaces CDN URL
-
 ## Init and New Command Flow
 
 ### `func init`
 
 ```
-1. Determine stack (--stack or, when multiple initializers are installed, prompt)
-2. Resolve the matching IProjectInitializer via CanHandle(stack)
-   ├── No initializers installed  → "No language workloads installed." (exit 1)
-   └── No matching initializer    → "No installed workload supports stack '<x>'." (exit 1)
-3. Detect existing project state:
-   ├── .func/config.json present  → fully initialized; refuse without --force
-   ├── host.json only             → adopt mode (see below); skip scaffolding
-   └── empty                      → scaffold via IProjectInitializer.InitializeAsync
-4. Build InitContext (WorkingDirectory, ProjectName, Language, Force)
-5. Delegate to IProjectInitializer.InitializeAsync(context, parseResult) (skipped in adopt mode)
+1. Read project identity and an optional template short name.
+2. Resolve a stack ID and one of its declared languages using installed stack descriptors and template tags.
+   The picker lists installed stacks. Duplicate display labels do not merge choices.
+3. If all selectors and project signals agree:
+   ├── .func/config.json present → complete a missing language on a multi-language stack; otherwise refuse
+   ├── host.json only            → adopt; optional adoption template
+   └── new project              → require a creation template
+4. Without a template name, ask GetInitTemplateAsync before writes; completion maps to Adopt, forced reinitialization to Create.
+5. Resolve the exact template identity and preflight its arguments/effects, then persist CLI config and generate.
+   A null adoption selection skips the engine and only creates/completes CLI config.
 ```
 
 **Adopt mode** (host.json present, no `.func/config.json`):
 
-1. Resolve `project_runtime` from `local.settings.json`'s `FUNCTIONS_WORKER_RUNTIME`. The process env var is intentionally ignored: adoption is about the on-disk project shape.
-2. Apply:
+`--stack` accepts `StackDescriptor.Identifier`, never a display label or an alternate host spelling.
+`FUNCTIONS_WORKER_RUNTIME` in `local.settings.json`, on the other hand, matches only the descriptor's `WorkerRuntime`.
+For example `native` matches Go; the config stores `"runtime": "go"`. If several stacks share a worker runtime, specify the matching `--stack` ID. An unknown or conflicting value is an error, not a fallback. With no signal, select a stack interactively or supply `--stack`.
 
-   | `project_runtime` → | `--stack` omitted | `--stack X` (installed) agrees | `--stack X` conflicts |
-   |---|---|---|---|
-   | null | interactive: prompt "Adopting an existing project. Which stack is it?". Non-interactive: refuse with "Couldn't detect the project's stack". | adopt with `X` | n/a |
-   | installed | adopt + snap | adopt with `X` | refuse (use `--force`) |
-   | uninstalled | refuse with `func setup --features <stack>` hint | refuse (same hint) | refuse |
+The CLI compares the selected stack and language with the detected project's descriptors before writing. Language inputs match a language ID or explicit alias in that stack; the file records the canonical `LanguageIdentifier` only for a multi-language stack. Once `.func/config.json` exists it is authoritative: project resolution does not reinterpret local settings as a CLI ID, implicitly adopt the directory, or rewrite its configuration. `--force` explicitly requests a new scaffold rather than adoption.
 
-   Any candidate stack (from `--stack` or `local.settings.json`) that doesn't match an installed initializer (by canonical `Stack` id or by one of its `WorkerRuntimeAliases`) is refused. Aliases let runtime values like `dotnet-isolated` resolve to the `dotnet` stack and `native` to `go`. The hint uses a literal `<stack>` placeholder rather than the raw runtime value, because the value itself may not be a valid feature id (e.g. typos).
+If a multi-language project has no language fingerprint, adoption prompts for the language before creating `.func/config.json`. In a noninteractive session, pass `--language <id>`; without it, init reports the supported IDs and leaves the project untouched. A single-language stack needs no prompt.
 
-3. Write `.func/config.json` with the resolved stack. Skip scaffolding so user source is untouched. `--force` always bypasses adopt mode and takes the full scaffold path.
+Template metadata owns init parameters and aliases; there is no stack option registry or handwritten fallback. Use `func init [template-name] [--output <path>] [options]`; the name must precede template-specific options, while built-in options can appear on either side. An omitted output defaults to the current directory. A positional value selects a template rather than a directory; use `func init --output my-app` instead of `func init my-app` to target that directory. Named templates bypass the stack's default selector and cannot be used for adoption or repair without `--force`. Unnamed adoption templates can add files but cannot replace existing content. See [Templates Architecture](templates/architecture.md#func-init).
 
-Each registered initializer also contributes options to `func init` via `GetInitOptions(IInitOptionRegistry)`; values are read back inside `InitializeAsync` via the `ParseResult`. The registry collapses same-named contributions across workloads so shared options (e.g. `--no-bundles`) show up once in `--help` and every contributing workload reads the canonical instance.
-
-Help groups stack-specific options under the initializer's `DisplayName` (for example, `.NET` or `Node.js`). Built-in options, bundle options, and options contributed by multiple stacks stay in the general `Options` section, followed by stack headings sorted alphabetically using an ordinal, case-insensitive comparison. Options within each group retain their registration order. `func run` (alias `start`) follows the same grouping using the matching `IProjectStack.DisplayName`, falling back to the contributor's stack ID when no descriptor is registered. Stack IDs are matched case-insensitively. Empty groups and hidden options are omitted.
+Init help lists CLI-owned options, not legacy stack options. `func run` (alias `start`) still groups its contributed options by the owning descriptor's `DisplayName`; built-in/shared options remain general. Stack IDs are matched case-insensitively.
 
 ### `func setup`
 
-Runtime features without a built-in stack mapping are resolved through their worker
-workload, allowing custom runtimes. If neither an installed compatible worker nor
-a matching catalog version is available, setup reports a feature-resolution error
-and exits nonzero, including with `--check`. Missing worker packages remain optional
-for features with a stack mapping; setup still requires their stack workload.
+Use `--features host` for the Functions host, `--features runtime` for the host
+and extension bundle, or a stack's CLI identifier for its setup recipe. Installed
+manifests and the selected workload source supply the stack-to-package association;
+display names, install aliases, and package naming conventions do not.
 
-#### Go projects
+For an installed stack, the default `latest-compatible` policy upgrades only to
+a version of its owning package that still declares that stack for the current
+platform and prerelease policy. `--check` uses the same target without installing
+it. `--install-policy if-needed` keeps a usable installed stack without querying
+the feed for it; if discovery is offline, `latest-compatible` can also keep that
+stack and reports why. Before installing a selected version or attaching a RID
+implementation to its owner, setup verifies the stack against the package
+manifest. A catalog declaration alone cannot replace the active stack.
 
-When inferring setup features from project configuration, `func setup` maps the Go
-worker runtime `native` to the `go` feature, even before the Go stack is installed.
-It reconciles the Go stack and worker using the profile's `go` runtime constraints,
-just like explicit `--features go`. `--check` reports missing Go dependencies without
-installing them. This setup-only mapping does not change `FUNCTIONS_WORKER_RUNTIME`:
-the Functions host still receives `native`.
+If a stack has no setup recipe, setup fails before installing any dependencies and
+suggests `func workload install <package-id> --exact`. Use `func workload search
+--stack` to list packages that declare a stack. Standalone worker features remain
+supported; they require a matching worker workload. A missing worker remains
+optional for recipes that install a stack.
+
+Setup reads `.func/config.json`'s `stack.runtime` as a CLI identifier. Without that
+file, it resolves `FUNCTIONS_WORKER_RUNTIME` from `local.settings.json` against the
+declared host runtime. For example, Go declares host runtime `native`, but explicit
+selection is `--features go`, and the profile worker key remains `go`.
 
 ### `func new`
 
 ```
-1. Resolve the owning workload from the directory (IWorkloadResolver: --stack → FUNCTIONS_WORKER_RUNTIME → IProjectDetector pass)
-2. If no project detected, run func init first (interactive flow)
-3. Select template (--template or prompt)
-4. Get function name (--name or prompt with editable default)
-5. Scaffold the function
+1. Resolve the existing Functions project and its effective language.
+2. Filter installed item templates by language and item type, then select the positional template reference by
+   identity, then short name, or by interactive prompt.
+3. Bind template-owned options and require a nonblank function name.
+4. Run native dry-run preflight and create only the selected item's files.
+5. Dispatch merged post actions and report plain or JSON output, retaining created files if an action fails.
 ```
+
+`--list` reports unavailable before checking initialization. JSON writes one document with `success`, `exit_code`,
+`error` on failure, template/name/language/output-path metadata, `files`, and one overall `post_action_status`
+(`success`, `failure`, or `cancelled`; snake_case keys and lowercase status values, matching `func setup`). A post
+action that throws keeps the created files and exits 1. In JSON mode, dispatcher diagnostics and workload reporter
+output go to stderr, leaving stdout for [the JSON result](templates/architecture.md#func-new-json).

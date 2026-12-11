@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Timer" ],
+  "identity": "Azure.Functions.Cli.DotNet.TimerTrigger.FSharp",
+  "groupIdentity": "Azure.Functions.Cli.TimerTrigger",
+  "name": "Azure Functions timer trigger",
+  "description": "A timer trigger that runs every five minutes.",
+  "shortName": "timertrigger",
+  "tags": {
+    "language": "F#",
+    "stack": "dotnet",
+    "type": "item"
+  },
+  "sourceName": "TimerFunction",
+  "symbols": {
+    "namespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "Company.Function",
+      "description": "The namespace for the function."
+    },
+    "FunctionNamespace": {
+      "type": "derived",
+      "valueSource": "namespace",
+      "valueTransform": "fsharpNamespace",
+      "replaces": "TemplateNamespace"
+    }
+  },
+  "forms": {
+    "fsharpNamespace": {
+      "identifier": "chain",
+      "steps": [ "safe_namespace", "collapseNamespaceDots", "escapeNamespaceSegments" ]
+    },
+    "collapseNamespaceDots": {
+      "identifier": "replace",
+      "pattern": "\\.{2,}",
+      "replacement": "."
+    },
+    "escapeNamespaceSegments": {
+      "identifier": "replace",
+      "pattern": "[^.]+",
+      "replacement": "``$&``"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "TimerFunction.fs" }
+  ],
+  "postActions": [
+    {
+      "description": "Add the generated F# file to the project compile order.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "applyFileRenamesToManualInstructions": true,
+      "manualInstructions": [
+        { "text": "Add <Compile Include=\"TimerFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs)." }
+      ]
+    },
+    {
+      "description": "Add the timer extension package.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.Timer",
+        "version": "4.3.1",
+        "projectFileExtensions": ".fsproj"
+      },
+      "manualInstructions": [
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.Timer version 4.3.1 to your .fsproj. Configure AzureWebJobsStorage for the timer schedule monitor." }
+      ]
+    }
+  ]
+}

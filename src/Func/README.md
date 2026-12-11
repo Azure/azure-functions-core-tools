@@ -28,14 +28,6 @@ func <command> [options]
 | `setup` | Prepare local CLI dependencies (host, worker, stack, templates, extension bundle). |
 | `version` | Display the current CLI version. |
 
-### Quickstart
-
-| Command | Description |
-|---------|-------------|
-| `quickstart` | Browse and scaffold complete function apps from the template catalog. |
-| `quickstart list` | List available templates from the catalog. |
-| `quickstart info` | Show detailed information about a template. |
-
 ### Workload Management
 
 | Command | Description |
@@ -62,16 +54,10 @@ func <command> [options]
 func init --stack dotnet
 
 # Create a new function
-func new --template HttpTrigger --name MyFunction
+func new httptrigger --name MyFunction
 
 # Run the Functions host
 func run
-
-# Browse quickstart templates
-func quickstart list
-
-# Scaffold a quickstart template
-func quickstart --language python
 
 # Install a workload
 func workload install dotnet
@@ -82,6 +68,21 @@ func workload list
 # Set up all dependencies for the current project
 func setup
 ```
+
+### Offline project preparation
+
+`func run --offline` (also available as `func start --offline`) uses installed
+workloads and prevents CLI-managed dependency downloads during preparation.
+.NET builds use existing restore assets, Go uses local modules and toolchains,
+and Maven runs offline. A Maven wrapper is not run offline because it can
+download Maven; build first and use `--no-build`. Node.js requires
+`node_modules` to exist. Python projects with `requirements.txt` currently
+cannot synchronize dependencies offline and must be run without `--offline`.
+
+Offline mode does not sandbox project-controlled build scripts, MSBuild targets
+or Maven plugins. Such code can still access the network. `--no-build` skips
+optional builds, not dependency installation, and combines independently with
+workload-specific preparation options.
 
 ## Additional documentation
 

@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Projects;
-using Azure.Functions.Cli.Quickstart;
 using Azure.Functions.Cli.Workloads;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,22 +10,20 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Azure.Functions.Cli.Workloads.Node;
 
 /// <summary>
-/// Entry-point for the Node workload. Registers Node-specific
-/// services (project initializer today; project factory / commands later).
+/// Entry-point for the Node workload. Registers Node-specific project,
+/// template selection and template restore services.
 /// </summary>
-public sealed class NodeWorkload : Workload
+public sealed class NodeWorkload(StackDescriptor descriptor) : Workload
 {
-    public override string DisplayName => "Node.js Stack";
-
-    public override string Description => "Azure Functions CLI tooling for Node.js projects.";
+    private readonly StackDescriptor _descriptor = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
 
     public override void Configure(FunctionsCliBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Services.AddSingleton<NodeProjectStack>();
-        builder.Services.AddSingleton<IProjectStack>(sp => sp.GetRequiredService<NodeProjectStack>());
-        builder.Services.AddSingleton<IProjectInitializer, NodeProjectInitializer>();
-        builder.Services.AddSingleton<IQuickstartProvider, NodeQuickstartProvider>();
-        builder.AddProjectFactory(new NodeProjectFactory());
+        builder.Services.AddSingleton(new NodeProjectStack(_descriptor));
+        builder.Services.AddSingleton<IProjectStack>(services => services.GetRequiredService<NodeProjectStack>());
+        builder.Services.AddSingleton<INpmCliRunner, NpmCliRunner>();
+        builder.AddProjectFactory<NodeProjectFactory>();
+        builder.AddTemplateComponent<NodeRestorePostActionProcessor>();
     }
 }

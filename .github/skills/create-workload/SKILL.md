@@ -31,12 +31,12 @@ Create the following files:
   <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-      <TargetFramework>net10.0</TargetFramework>
-      <Title><Name> Stack</Title>
+      <TargetFramework>net11.0</TargetFramework>
+      <Title><Name></Title>
       <Description>Azure Functions CLI tooling for <Name> projects.</Description>
       <PackAsWorkload>true</PackAsWorkload>
       <WorkloadKind>workload</WorkloadKind>
-      <WorkloadAlias><name></WorkloadAlias>
+      <StackIdentifier><name></StackIdentifier>
     </PropertyGroup>
 
     <ItemGroup>
@@ -49,10 +49,10 @@ Create the following files:
 
   </Project>
   ```
-  - `PackAsWorkload=true` triggers the SDK build targets in `eng/build/Workloads/` that handle packaging, `workload.json` generation, dependency filtering, and pack layout. Do **not** manually set `PackageType`, `PackageTags`, `IncludeBuildOutput`, or `SuppressDependenciesWhenPacking` — the SDK targets set all of these from `WorkloadKind` and `WorkloadAlias`.
+  - `PackAsWorkload=true` triggers the SDK build targets in `eng/build/Workloads/` that handle packaging, `workload.json` generation, dependency filtering, and pack layout. Do **not** manually set `PackageType`, `PackageTags`, `IncludeBuildOutput`, or `SuppressDependenciesWhenPacking`: the SDK derives these from workload project metadata.
   - `WorkloadKind` must be one of: `workload`, `content`, `meta`, `rid-pointer`. Stack workloads use `workload`.
-  - `WorkloadAlias` is the short name users pass to `func workload install <alias>`.
-  - `Title` is the feed-UI display name; `Description` is the one-line summary.
+  - `StackIdentifier` supplies the stable CLI ID, the install alias and the explicit stack marker. Set `WorkerRuntime` only when the host uses a different value. Neither field is inferred from the package ID.
+  - `Title` and `Description` supply presentation in the feed and the installed descriptor. Do not duplicate them in code.
   - The Abstractions reference does **not** need `PrivateAssets`/`ExcludeAssets` — the SDK targets (`Workload.Pack.targets`) automatically exclude unified CLI assemblies from the package via the `ResolveWorkloadCopyLocal` task.
   - If the workload embeds template files, add `<EmbeddedResource Include="Templates/**" />`.
   - Csproj/assembly name is `Azure.Functions.Cli.Workloads.<Name>` (derived from the project filename by `eng/build/Engineering.props`).
@@ -71,7 +71,7 @@ Create the following files:
 
   ## 1.0.0-preview.1
 
-  - Initial scaffold of the <Name> workload (entry point + stub project initializer).
+  - Initial scaffold of the <Name> workload (entry point + project stack).
   ```
 - [ ] `README.md` next to the csproj. `Release.props` auto-includes it as `<PackageReadmeFile>` (and the Functions icon as `<PackageIcon>`), so both surface on NuGet feeds. Describe the workload's purpose, supported languages, and any prerequisites.
 - [ ] `<Name>Workload.cs`, the workload entry-point class. The file **must** include the assembly-level `CliWorkload<T>` attribute that the SDK uses to discover the entry point during packaging:
@@ -90,70 +90,58 @@ Create the following files:
   /// <summary>
   /// Entry-point for the <Name> workload.
   /// </summary>
-  public sealed class <Name>Workload : Workload
+  public sealed class <Name>Workload(StackDescriptor descriptor) : Workload
   {
-      public override string DisplayName => "<Name> Stack";
-
-      public override string Description => "Azure Functions CLI tooling for <Name> projects.";
+      private readonly <Name>ProjectStack _stack = new(descriptor);
 
       public override void Configure(FunctionsCliBuilder builder)
       {
           ArgumentNullException.ThrowIfNull(builder);
-          builder.Services.AddSingleton<IProjectInitializer, <Name>ProjectInitializer>();
+          builder.Services.AddSingleton(_stack);
+          builder.Services.AddSingleton<IProjectStack>(_stack);
       }
   }
   ```
-  - Must be `public sealed` with a parameterless constructor (the loader activates it by reflection).
+  - Use a public constructor taking just `StackDescriptor` for a stack entry point. Command-only workloads use a public parameterless constructor and the same `Configure(builder)` method.
   - The `[assembly: CliWorkload<T>()]` attribute is **required** — the `ResolveWorkloadEntry` MSBuild task scans the compiled assembly for this attribute to auto-generate `workload.json`. Do **not** create a manual `workload.json` file.
-  - Use expression-bodied `=>` overrides; do not redeclare package id or version on the class.
-  - Register additional services in `Configure` as needed: `IQuickstartProvider` for post-init guidance, `IFunctionsProjectFactory` via `builder.AddProjectFactory(...)` for project detection, custom commands via `builder.RegisterCommand<T>()`.
-- [ ] At least one provider, typically `<Name>ProjectInitializer.cs` implementing `IProjectInitializer`:
+  - Pass the same per-workload stack to each capability. Do not redeclare package id, version, or stack identity on the class.
+  - Register additional services in `Configure` as needed: `IFunctionsProjectFactory` via `builder.AddProjectFactory(...)` for project detection, custom commands via `builder.RegisterCommand<T>()`.
+- [ ] A `<Name>ProjectStack.cs` implementing `IProjectStack` for a stack workload:
   ```csharp
   // Copyright (c) .NET Foundation. All rights reserved.
   // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-  using System.CommandLine;
-  using Azure.Functions.Cli.Commands;
   using Azure.Functions.Cli.Projects;
 
   namespace Azure.Functions.Cli.Workloads.<Name>;
 
-  /// <summary>
-  /// Scaffolds a <Name> Functions project.
-  /// </summary>
-  internal sealed class <Name>ProjectInitializer : IProjectInitializer
+  internal sealed class <Name>ProjectStack(StackDescriptor descriptor) : IProjectStack
   {
-      public string Stack => "<name>";
+      public StackDescriptor Descriptor { get; } = descriptor ?? throw new ArgumentNullException(nameof(descriptor));
+      public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("<language-id>", "<Language>")];
 
-      public string DisplayName => "<Name>";
-
-      public IReadOnlyList<string> SupportedLanguages => [.. SupportedLanguageAliases.Keys];
-
-      public IReadOnlyDictionary<string, IReadOnlyList<string>> SupportedLanguageAliases { get; } =
-          new Dictionary<string, IReadOnlyList<string>>()
+      public ValueTask<string?> GetInitTemplateAsync(ProjectInitContext context, CancellationToken cancellationToken = default)
+      {
+          ArgumentNullException.ThrowIfNull(context);
+          cancellationToken.ThrowIfCancellationRequested();
+          if (!SupportedLanguages.Contains(context.Language))
           {
-              { "<Language>", [] }
+              throw new ArgumentException("Unsupported language.", nameof(context));
+          }
+
+          return context.Operation switch
+          {
+              ProjectInitOperation.Create => new("Azure.Functions.Cli.<Name>.Project"),
+              ProjectInitOperation.Adopt => new((string?)null),
+              _ => throw new ArgumentException("Unsupported init operation.", nameof(context)),
           };
-
-      public IReadOnlyList<Option> GetInitOptions(IInitOptionRegistry registry)
-      {
-          ArgumentNullException.ThrowIfNull(registry);
-          return [];
-      }
-
-      public Task InitializeAsync(
-          InitContext context,
-          ParseResult parseResult,
-          CancellationToken cancellationToken = default)
-      {
-          throw new NotImplementedException(
-              "<Name> project initialization is not implemented yet.");
       }
   }
   ```
-  - Initializer must be `internal sealed` (per repo convention; tests reach it via `InternalsVisibleTo`).
-  - For stubs, return `[]` from `GetInitOptions(IInitOptionRegistry)` and only throw from `InitializeAsync`. Throwing from `GetInitOptions` breaks any code path that enumerates options across workloads.
-  - For shared options that other stacks also contribute (`--no-bundles`, `--bundles-channel`), use the factories in `Azure.Functions.Cli.Projects.CommonInitOptions` so wording stays consistent. Register every option via `registry.GetOrAdd(...)` and stash the returned canonical instance for reads inside `InitializeAsync`.
+  - Keep the stack `internal sealed`; tests use `InternalsVisibleTo`.
+  - Return an exact installed project-template identity for `Create`; `Adopt` includes missing-language completion and may return null.
+  - Keep selection read-only. The CLI owns configuration, preflight, and execution; adoption templates may add files but not overwrite existing ones.
+  - Put files, parameters, aliases, and setup in template packages and post-actions, not stack callbacks or option registries.
 
 ### 2. Test project
 
@@ -166,7 +154,7 @@ Mirror the source path under `test/Workloads/`: grouped workloads use
   <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-      <TargetFramework>net10.0</TargetFramework>
+      <TargetFramework>net11.0</TargetFramework>
     </PropertyGroup>
 
     <ItemGroup>
@@ -180,8 +168,8 @@ Mirror the source path under `test/Workloads/`: grouped workloads use
   - Omit the `<kind>/` segment in the `ProjectReference` for ungrouped workloads.
   - The `Abstractions` and `Microsoft.Extensions.DependencyInjection` references are needed for DI-based contract tests that verify `Configure(FunctionsCliBuilder)` registrations.
   - Common test dependencies (xUnit, NSubstitute, AwesomeAssertions) are pulled in by `test/Directory.Build.props` — do not redeclare them.
-- [ ] `<Name>WorkloadTests.cs`, contract tests for the workload (initializer is registered via `Configure`, `DisplayName` / `Description` are set).
-- [ ] `<Name>ProjectInitializerTests.cs`, unit tests for the initializer (`Stack`, `SupportedLanguages`, `InitializeAsync` throws `NotImplementedException` for stubs).
+- [ ] `<Name>WorkloadTests.cs`, contract tests that pass a descriptor to the workload constructor and assert that each registered capability references its owner.
+- [ ] `<Name>ProjectInitializerTests.cs`, unit tests for supported languages and project initialization.
 
 ### 3. Solution file, `Azure.Functions.Cli.slnx`
 
