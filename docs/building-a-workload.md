@@ -588,8 +588,16 @@ propagate just like unexpected execution exceptions.
 
 `func init` and `func new` dispatch post actions after successful template
 creation; registering a processor makes it available to both commands. Dry runs
-never evaluate predicates or execute processors. Script permission policy remains
-deferred.
+never evaluate predicates or execute processors.
+
+Both commands take `--allow-scripts yes|no|prompt` for 'Run script' post actions:
+`yes` runs them without asking, `no` skips them, and `prompt` asks before each
+script. Without the option, the CLI prompts on interactive consoles and skips
+otherwise; `func new` also skips with `--non-interactive` or `--format json`. A
+skipped script shows its manual instructions and command, keeps the created files,
+and fails neither command. The CLI applies this policy whichever processor handles
+the action; it is consent, not a sandbox, so an allowed script runs with the
+user's permissions.
 
 ## Reading Workload-Specific Options
 

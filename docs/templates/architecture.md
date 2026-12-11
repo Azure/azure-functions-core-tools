@@ -404,9 +404,11 @@ Diagnose readable malformed CLI configuration without force. Explicit force may 
 `func new` skips first-run setup. It resolves the target as an initialized Functions project and fails without
 initializing or modifying an unrecognized project. `--list` remains temporarily unavailable.
 
-The implemented `func new` path adds a function to an existing, initialized Functions project. It uses
-`project.Language`, or the stack's language when the project language is null and that stack declares exactly one
-supported language. If no effective language is known, it fails without selecting a template.
+The implemented `func new` path adds a function to an existing, initialized Functions project. It resolves the
+project language in this order: the language detected from the project (`project.Language`), then `stack.language` in
+`.func/config.json`, then the stack's only supported language when the stack declares exactly one. A configured
+language that the stack doesn't support, or matches ambiguously, fails instead of falling back. If no language is
+resolved, it fails without selecting a template.
 
 The command surface is `func new [template]` with `--output`/`-o`, `--name`, `--force`, `--non-interactive`,
 `--allow-scripts`, `--list`, and `--format`; it has no `--template`/`-t`, `--path`, positional path, or public dry-run.
@@ -442,9 +444,10 @@ Creation proceeds as follows:
    Without `--force`, any existing item-template output blocks
    creation. With `--force`, only files the item template changes may be overwritten; the project directory is never
    cleared.
-6. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed,
-   unsupported, or throwing action leaves those files intact and returns exit code 1 in either output mode; cancellation
-   still stops the command.
+6. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed
+   or unsupported action leaves those files intact and returns exit code 1 in either output mode. As in `func init`, a
+   declined script alone does not fail the command, and unexpected exceptions and cancellation propagate; the created
+   files stay in place.
 
 An exact-identity failure cannot fall back to a sibling. Malformed template host metadata is reported as a discovery
 failure. `func new` does not write `func init` configuration or acquire packages during discovery.
@@ -456,9 +459,12 @@ failure. `func new` does not write `func init` configuration or acquire packages
 `func setup` and `func start` JSON. After file creation it contains `success`, `exit_code`, `error` (failures only),
 `template` (identity), `name`, `language`, `output_path`, `files` (template-relative paths), and `post_action_status`.
 `post_action_status` is a single value: `success` when every action succeeds or there are none; `failure` when any
-action fails, is unsupported, or throws, even if others were declined; otherwise `cancelled`. Any status other than
-`success` produces `success: false`, exit code 1, `error`, and the created-file list. A failure before creation instead
-returns only `success: false`, `exit_code`, and `error`. `error` is the one-line diagnostic also written to stderr.
+action fails or is unsupported, even if others were declined; otherwise `cancelled`. `failure` produces
+`success: false`, exit code 1, `error`, and the created-file list. A declined script alone reports `cancelled` but
+succeeds with exit code 0, as in `func init`. If the command is cancelled after creation, the result still lists the
+created files, with `success: false`, exit code 130, and a cancellation message in `error`. A failure before creation,
+or an unexpected exception, instead returns only `success: false`, `exit_code`, and `error`. When a diagnostic is
+written to stderr, `error` contains its one-line message.
 
 In JSON mode, dispatcher progress, descriptions, manual instructions, and diagnostics go to stderr. Workload
 post-actions write through the CLI reporter, so their messages and any subprocess output they report also go to stderr.
