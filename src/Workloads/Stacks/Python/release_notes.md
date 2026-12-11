@@ -1,7 +1,8 @@
-### Azure.Functions.Cli.Workloads.Python <version>
+### Azure.Functions.Cli.Workloads.Python 1.0.0-rc.2
 
 - Fix the Python 3.15 worker failing to start on Windows with a missing `python315.dll` error when the base Python folder, such as one managed by uv, is not on `PATH`. `func run` now adds the selected environment's base Python folder to the host's `PATH`. (#6196)
 - Fix the Python 3.15 worker ignoring packages installed in the app's virtual environment. `func run` now adds the environment's `site-packages` folder to the host's `PYTHONPATH`, keeping any `PYTHONPATH` you set.
 - On Windows, `func run` now stops before starting the host when the installed Python worker is in a folder too deep to load, instead of the worker failing repeatedly with a misleading import error. The error suggests a shorter `FUNC_CLI_WORKLOADS_HOME`.
 - Raise the minimum supported Python version to 3.11. `func run` now rejects Python 3.10 even when the installed worker includes it, and new projects declare `requires-python = ">=3.11"`.
 - Python templates can declare a package in `requirements.txt` or a uv-managed `pyproject.toml` through the add-reference post action without installing it. (#6069)
+- **Compatibility:** Adapt project contexts to the `IDirectory` filesystem abstraction; requires Azure Functions CLI and Abstractions 5.0.0-rc.2. (#6178)
