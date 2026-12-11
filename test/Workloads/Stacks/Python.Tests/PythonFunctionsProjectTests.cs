@@ -246,7 +246,7 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Theory]
-    [InlineData("3.10")]
+    [InlineData("3.11")]
     [InlineData("3.12")]
     [InlineData("3.15")]
     public async Task PrepareForHostRun_sets_worker_executable_path_and_runtime_version(string pythonVersion)
@@ -293,7 +293,7 @@ public class PythonFunctionsProjectTests : IDisposable
                 pipInvoked = true;
                 return Task.FromResult(0);
             },
-            ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.9"),
+            ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.10"),
             ReadEnvironmentVariable = _ => null,
         };
         FunctionsProjectHostRunContext context = CreateContext();
@@ -302,9 +302,26 @@ public class PythonFunctionsProjectTests : IDisposable
             .Should().ThrowAsync<GracefulException>()).Which;
 
         exception.IsUserError.Should().BeTrue();
-        exception.Message.Should().Contain("Python 3.9 is not supported");
-        exception.Message.Should().Contain("Python 3.10 or later");
+        exception.Message.Should().Contain("Python 3.10 is not supported");
+        exception.Message.Should().Contain("Python 3.11 or later");
         pipInvoked.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_rejects_python_below_minimum_even_when_worker_payload_ships_it()
+    {
+        CreateUvProjectFiles();
+        CreateInterpreter(DefaultEnvPath);
+        string workerDir = CreateWorkerPayload(DefaultRid, "3.10", "3.13");
+        PythonFunctionsProject project = CreateUvProject();
+        project.ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.10");
+        FunctionsProjectHostRunContext context = CreateContext();
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerDirectoryEnvVar] = workerDir;
+
+        GracefulException ex = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Contain("Python 3.10 is not supported").And.Contain("(supported: 3.13)");
     }
 
     [Fact]
@@ -1556,18 +1573,69 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Fact]
-    public async Task PrepareForHostRun_leaves_path_unchanged_when_python315_base_folder_is_already_listed()
+    public async Task PrepareForHostRun_leaves_path_unchanged_when_python315_base_folder_is_already_first()
     {
         string baseRuntime = CreateBaseRuntime();
         PythonFunctionsProject project = CreatePipProject();
         ConfigureNativeWorker(project, "win-x64", (_, _) => Task.FromResult<string?>(baseRuntime));
         project.ReadEnvironmentVariable = name =>
-            name == PythonFunctionsProject.PathEnvVar ? @"C:\Other;" + baseRuntime.ToUpperInvariant() + Path.DirectorySeparatorChar : null;
+            name == PythonFunctionsProject.PathEnvVar ? baseRuntime.ToUpperInvariant() + Path.DirectorySeparatorChar + @";C:\Other" : null;
         FunctionsProjectHostRunContext context = CreateContext();
 
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.PathEnvVar);
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_moves_python315_base_folder_to_front_when_listed_later()
+    {
+        string baseRuntime = CreateBaseRuntime();
+        PythonFunctionsProject project = CreatePipProject();
+        ConfigureNativeWorker(project, "win-x64", (_, _) => Task.FromResult<string?>(baseRuntime));
+        project.ReadEnvironmentVariable = name => name == PythonFunctionsProject.PathEnvVar
+            ? @"C:\OtherPython315;" + baseRuntime.ToUpperInvariant() + Path.DirectorySeparatorChar + @";C:\Windows;""" + baseRuntime + @""""
+            : null;
+        FunctionsProjectHostRunContext context = CreateContext();
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables[PythonFunctionsProject.PathEnvVar].Should().Be(baseRuntime + @";C:\OtherPython315;C:\Windows");
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_warns_without_changing_paths_when_python315_probe_output_is_malformed()
+    {
+        PythonProcessRunner processes = Substitute.For<PythonProcessRunner>();
+        processes.RunCapturingAsync(default!, default!, default!, default!, TestContext.Current.CancellationToken)
+            .ReturnsForAnyArgs(Task.FromResult((0, "sitecustomize says hello\n")));
+        PythonFunctionsProject project = CreatePipProject(processes);
+        project.GetRuntimeIdentifier = () => "win-x64";
+        FunctionsProjectHostRunContext context = CreateContext();
+        var reporter = new CapturingReporter();
+        context.Reporter = reporter;
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.PathEnvVar)
+            .And.NotContainKey(PythonFunctionsProject.PythonPathEnvVar);
+        reporter.Logs.Where(log => log.Severity == FunctionsReportSeverity.Warning).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_propagates_unexpected_python315_probe_failures()
+    {
+        var failure = new InvalidOperationException("Unexpected runner failure");
+        PythonProcessRunner processes = Substitute.For<PythonProcessRunner>();
+        processes.RunCapturingAsync(default!, default!, default!, default!, TestContext.Current.CancellationToken)
+            .ReturnsForAnyArgs(Task.FromException<(int, string)>(failure));
+        PythonFunctionsProject project = CreatePipProject(processes);
+
+        InvalidOperationException error = (await FluentActions.Awaiting(
+            () => project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken))
+            .Should().ThrowAsync<InvalidOperationException>()).Which;
+
+        error.Should().BeSameAs(failure);
     }
 
     [Theory]
@@ -1611,19 +1679,229 @@ public class PythonFunctionsProjectTests : IDisposable
     [Theory]
     [InlineData("win-x64", "3.13")]
     [InlineData("win-x64", null)]
-    [InlineData("linux-x64", "3.15")]
-    [InlineData("osx-arm64", "3.15")]
-    public async Task PrepareForHostRun_does_not_probe_or_change_path_for_unaffected_runs(string rid, string? version)
+    [InlineData("linux-x64", "3.13")]
+    public async Task PrepareForHostRun_does_not_probe_or_change_paths_for_unaffected_runs(string rid, string? version)
     {
         PythonFunctionsProject project = CreatePipProject();
-        ConfigureNativeWorker(project, rid, (_, _) => throw new InvalidOperationException("The base folder must not be probed"));
+        ConfigureNativeWorker(project, rid, (_, _) => throw new InvalidOperationException("The interpreter must not be probed"));
         project.ReadPythonVersion = (_, _) => Task.FromResult(version);
         FunctionsProjectHostRunContext context = CreateContext();
 
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.PathEnvVar);
+        context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.PathEnvVar)
+            .And.NotContainKey(PythonFunctionsProject.PythonPathEnvVar);
     }
+
+    [Theory]
+    [InlineData(true, "win-x64")]
+    [InlineData(false, "win-x64")]
+    [InlineData(true, "linux-x64")]
+    [InlineData(false, "osx-arm64")]
+    public async Task PrepareForHostRun_prepends_python315_venv_site_packages_to_pythonpath(bool uv, string rid)
+    {
+        string sitePackages = CreateSitePackages();
+        string? probed = null;
+        PythonFunctionsProject project = uv ? CreateUvProject() : CreatePipProject();
+        if (uv)
+        {
+            CreateUvProjectFiles();
+            CreateInterpreter(DefaultEnvPath);
+        }
+
+        ConfigurePythonPaths(project, rid, (python, _) =>
+        {
+            probed = python;
+            return Task.FromResult<PythonInterpreterPaths?>(new(CreateBaseRuntime(), [sitePackages]));
+        });
+        FunctionsProjectHostRunContext context = CreateContext();
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        probed.Should().Be(PythonFunctionsProject.GetVenvExecutablePath(DefaultEnvPath, "python"));
+        context.EnvironmentVariables[PythonFunctionsProject.PythonPathEnvVar].Should().Be(sitePackages);
+        if (!rid.StartsWith("win-", StringComparison.Ordinal))
+        {
+            context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.PathEnvVar);
+        }
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_prepends_python315_venv_site_packages_to_local_settings_pythonpath()
+    {
+        string sitePackages = CreateSitePackages();
+        string user = Path.Combine(_projectDir.FullName, "user");
+        PythonFunctionsProject project = CreatePipProject();
+        ConfigurePythonPaths(project, DefaultRid, (_, _) => Task.FromResult<PythonInterpreterPaths?>(new(string.Empty, [sitePackages])));
+        project.ReadEnvironmentVariable = name => name == PythonFunctionsProject.PythonPathEnvVar ? "inherited" : null;
+        FunctionsProjectHostRunContext context = CreateContext();
+        context.EnvironmentVariables[PythonFunctionsProject.PythonPathEnvVar] = user;
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables[PythonFunctionsProject.PythonPathEnvVar].Should().Be(sitePackages + Path.PathSeparator + user);
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_prepends_each_python315_venv_site_packages_folder_to_inherited_pythonpath()
+    {
+        string sitePackages = CreateSitePackages();
+        string platformSitePackages = CreateSitePackages(Path.Combine("lib64", "site-packages"));
+        string inherited = "first" + Path.PathSeparator + "second";
+        PythonFunctionsProject project = CreatePipProject();
+        ConfigurePythonPaths(project, DefaultRid,
+            (_, _) => Task.FromResult<PythonInterpreterPaths?>(new(string.Empty, [sitePackages, platformSitePackages])));
+        project.ReadEnvironmentVariable = name => name == PythonFunctionsProject.PythonPathEnvVar ? inherited : null;
+        FunctionsProjectHostRunContext context = CreateContext();
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables[PythonFunctionsProject.PythonPathEnvVar]
+            .Should().Be(string.Join(Path.PathSeparator, sitePackages, platformSitePackages, "first", "second"));
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_leaves_pythonpath_unchanged_when_python315_venv_site_packages_is_already_listed()
+    {
+        string sitePackages = CreateSitePackages();
+        string configured = "other" + Path.PathSeparator + sitePackages + Path.DirectorySeparatorChar;
+        PythonFunctionsProject project = CreatePipProject();
+        ConfigurePythonPaths(project, DefaultRid, (_, _) => Task.FromResult<PythonInterpreterPaths?>(new(string.Empty, [sitePackages])));
+        FunctionsProjectHostRunContext context = CreateContext();
+        context.EnvironmentVariables[PythonFunctionsProject.PythonPathEnvVar] = configured;
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables[PythonFunctionsProject.PythonPathEnvVar].Should().Be(configured);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("none")]
+    [InlineData("relative")]
+    [InlineData("missing")]
+    [InlineData("separator")]
+    public async Task PrepareForHostRun_warns_without_changing_pythonpath_when_python315_site_packages_is_unusable(string? result)
+    {
+        IReadOnlyList<string>? sitePackages = result switch
+        {
+            "none" => [],
+            "relative" => ["site-packages"],
+            "missing" => [Path.Combine(_projectDir.FullName, "missing", "site-packages")],
+            "separator" => [CreateSitePackages("a" + Path.PathSeparator + "site-packages")],
+            _ => null,
+        };
+        PythonFunctionsProject project = CreatePipProject();
+        ConfigurePythonPaths(project, DefaultRid, (_, _) => Task.FromResult(
+            sitePackages is null ? null : new PythonInterpreterPaths(string.Empty, sitePackages)));
+        FunctionsProjectHostRunContext context = CreateContext();
+        var reporter = new CapturingReporter();
+        context.Reporter = reporter;
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.PythonPathEnvVar);
+        reporter.Logs.Should().ContainSingle(log => log.Severity == FunctionsReportSeverity.Warning
+            && log.Line.Contains("site-packages") && log.Line.Contains(DefaultEnvPath));
+    }
+
+    [Theory]
+    [InlineData("3.15", ".py", 260, true, true)]
+    [InlineData("3.15", ".PYD", 261, true, true)]
+    [InlineData("3.15", ".dll", 260, true, true)]
+    [InlineData("3.15", ".py", 259, true, false)]
+    [InlineData("3.15", ".proto", 300, false, false)]
+    [InlineData("3.13", ".py", 300, true, false)]
+    [InlineData("3.13", ".py", 260, false, true)]
+    [InlineData("3.13", ".py", 259, false, false)]
+    [InlineData("3.13", ".pyc", 300, false, false)]
+    [InlineData("3.13", ".pyd", 260, true, true)]
+    [InlineData("3.13", ".pyd", 259, true, false)]
+    public async Task PrepareForHostRun_checks_windows_worker_payload_path_lengths_before_install(
+        string version, string extension, int length, bool longPathsEnabled, bool fails)
+    {
+        string workerDir = CreateWorkerPayload("win-x64", version);
+        (string os, string architecture) = PythonSupportedVersions.GetWorkerPlatform("win-x64");
+        string payload = Path.Combine(workerDir, version, os, architecture);
+        string longFile = payload + Path.DirectorySeparatorChar;
+        longFile += new string('a', length - longFile.Length - extension.Length) + extension;
+        string? enumerated = null;
+        bool installed = false;
+        PythonFunctionsProject project = CreatePipProject();
+        ConfigurePythonPaths(project, "win-x64", (_, _) => Task.FromResult<PythonInterpreterPaths?>(null));
+        project.ReadPythonVersion = (_, _) => Task.FromResult<string?>(version);
+        project.IsLongPathSupportEnabled = () => longPathsEnabled;
+        project.RunPipInstall = (_, _, _, _, _, _) =>
+        {
+            installed = true;
+            return Task.FromResult(0);
+        };
+        project.EnumerateWorkerPayloadFiles = directory =>
+        {
+            enumerated = directory;
+            return [Path.Combine(payload, "worker.py"), longFile];
+        };
+        FunctionsProjectHostRunContext context = CreateContext();
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerDirectoryEnvVar] = workerDir;
+
+        Func<Task> run = () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        if (fails)
+        {
+            GracefulException error = (await run.Should().ThrowAsync<GracefulException>()).Which;
+            error.IsUserError.Should().BeTrue();
+            error.Message.Should().Contain($"Python {version} worker").And.Contain(longFile)
+                .And.Contain($"{length} characters").And.Contain("limit is 259").And.Contain("FUNC_CLI_WORKLOADS_HOME");
+            installed.Should().BeFalse();
+        }
+        else
+        {
+            await run.Should().NotThrowAsync();
+            installed.Should().BeTrue();
+        }
+
+        enumerated.Should().Be(payload);
+    }
+
+    [Theory]
+    [InlineData("linux-x64", false)]
+    [InlineData("win-x64", true)]
+    public async Task PrepareForHostRun_skips_worker_payload_path_check_off_windows_or_without_payload(string rid, bool withoutPayload)
+    {
+        PythonFunctionsProject project = CreatePipProject();
+        ConfigurePythonPaths(project, rid, (_, _) => Task.FromResult<PythonInterpreterPaths?>(null));
+        project.EnumerateWorkerPayloadFiles = _ => throw new InvalidOperationException("The payload must not be scanned");
+        FunctionsProjectHostRunContext context = CreateContext();
+        if (!withoutPayload)
+        {
+            context.EnvironmentVariables[PythonFunctionsProject.WorkerDirectoryEnvVar] = CreateWorkerPayload(rid, "3.15");
+        }
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerRuntimeVersionEnvVar].Should().Be("3.15");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PrepareForHostRun_skips_worker_payload_path_check_when_enumeration_fails(bool accessDenied)
+    {
+        PythonFunctionsProject project = CreatePipProject();
+        ConfigurePythonPaths(project, "win-x64", (_, _) => Task.FromResult<PythonInterpreterPaths?>(null));
+        project.EnumerateWorkerPayloadFiles = _ => accessDenied
+            ? throw new UnauthorizedAccessException("Cannot read the payload")
+            : throw new IOException("Cannot read the payload");
+        FunctionsProjectHostRunContext context = CreateContext();
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerDirectoryEnvVar] = CreateWorkerPayload("win-x64", "3.15");
+
+        await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
+
+        context.EnvironmentVariables[PythonFunctionsProject.WorkerRuntimeVersionEnvVar].Should().Be("3.15");
+    }
+
+    private string CreateSitePackages(string? relativePath = null)
+        => Directory.CreateDirectory(Path.Combine(DefaultEnvPath, relativePath ?? Path.Combine("Lib", "site-packages"))).FullName;
 
     private string CreateBaseRuntime(string name = "python base")
     {
@@ -1632,11 +1910,11 @@ public class PythonFunctionsProjectTests : IDisposable
         return directory;
     }
 
-    private PythonFunctionsProject CreatePipProject()
+    private PythonFunctionsProject CreatePipProject(PythonProcessRunner? processes = null)
     {
         File.WriteAllText(RequirementsPath, "azure-functions");
         Directory.CreateDirectory(DefaultEnvPath);
-        return new(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        return new(WorkingDirectory.FromExplicit(_projectDir.FullName), PythonWorkloadTests.Stack, new(), processes ?? new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, _, _, _, _) => throw new InvalidOperationException("The existing venv must not be recreated"),
@@ -1646,12 +1924,19 @@ public class PythonFunctionsProjectTests : IDisposable
         };
     }
 
-    private static void ConfigureNativeWorker(
+    private void ConfigureNativeWorker(
         PythonFunctionsProject project, string rid, Func<string, CancellationToken, Task<string?>> readBasePrefix)
+        => ConfigurePythonPaths(project, rid, async (python, cancellationToken) =>
+            await readBasePrefix(python, cancellationToken) is string basePrefix
+                ? new PythonInterpreterPaths(basePrefix, [CreateSitePackages()])
+                : null);
+
+    private static void ConfigurePythonPaths(
+        PythonFunctionsProject project, string rid, Func<string, CancellationToken, Task<PythonInterpreterPaths?>> readPaths)
     {
         project.GetRuntimeIdentifier = () => rid;
         project.ReadPythonVersion = (_, _) => Task.FromResult<string?>(PythonFunctionsProject.NativeWorkerPythonVersion);
-        project.ReadPythonBasePrefix = readBasePrefix;
+        project.ReadPythonPaths = readPaths;
     }
 
     private FunctionsProjectHostRunContext CreateContext(DirectoryInfo? directory = null, bool offline = false, bool skipBuild = false)
