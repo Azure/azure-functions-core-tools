@@ -775,9 +775,10 @@ public class InitCommandTests : IAsyncLifetime
                     File.Exists(Path.Combine(output, "App.txt")).Should().BeTrue();
                     AssertConfigJsonHasShape(output, expectedStack: "python", expectedLanguage: null);
                     context.Template.Identity.Should().Be(TemplateFixtures.InitProjectTemplateIdentity);
-                    context.OutputBasePath.Should().Be(output);
-                    context.CreationResult.PostActions.Should().Contain(context.Action);
-                    context.CreationEffects.FileChanges.Should().Contain(change => Path.GetFileName(change.TargetRelativePath) == "App.txt");
+                    context.CreationResult.OutputBaseDirectory.Should().Be(output);
+                    context.CreationResult.CreationResult!.PostActions.Should().Contain(context.Action);
+                    context.CreationResult.CreationEffects!.FileChanges.Should()
+                        .Contain(change => Path.GetFileName(change.TargetRelativePath) == "App.txt");
                     call.Arg<CancellationToken>().CanBeCanceled.Should().BeTrue();
                     _interaction.AllOutput.Should().NotContain("Project initialized for");
                     return true;

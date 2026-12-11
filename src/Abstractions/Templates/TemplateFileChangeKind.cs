@@ -1,12 +1,12 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-namespace Azure.Functions.Cli.Templates.PostActions;
+namespace Azure.Functions.Cli.Templates;
 
 /// <summary>
 /// Identifies the kind of file change evaluated during template creation.
 /// </summary>
-public enum PostActionFileChangeKind
+public enum TemplateFileChangeKind
 {
     /// <summary>
     /// Creates a file.

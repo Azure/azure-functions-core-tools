@@ -1,7 +1,7 @@
 # Template Package Management
 
 **Status:** Search, install, uninstall, list, and update are implemented in CLI v5. Search
-needs an explicitly configured index URL until the Functions template index is
+uses a temporary repository-hosted index until the Functions template index is
 published. Acceptance criteria describe behavior to validate, not a claim of
 release qualification on every platform.
 
@@ -56,7 +56,7 @@ contact or resolve a feed.
 
 ## Search
 
-`func templates search` downloads a JSON index published to a CDN. A separate
+`func templates search` reads a remotely hosted JSON index. A separate
 producer scans NuGet template packages and indexes the individual templates
 inside them. Users search individual templates; each result names the owning
 NuGet package ID and indexed version so users know what to install.
@@ -68,11 +68,23 @@ validates the acquired package rather than trusting search metadata.
 
 ### Index endpoint
 
-There is no built-in index URL yet. Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
-to an absolute HTTP(S) URL; this variable is independent of the install feed.
-Without it, search fails with configuration guidance instead of returning an
-empty result. URLs with userinfo or a fragment are rejected without echoing the
-value. Query strings, such as SAS tokens, are sent but omitted from messages.
+Until the Functions template index is published to the CDN, search defaults to a
+temporary index checked into this repository,
+`https://raw.githubusercontent.com/Azure/azure-functions-core-tools/vnext/eng/templates/search-index.json`.
+Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` to an absolute HTTP(S) URL to use a
+different index; this variable is independent of the install feed. A blank
+value uses the default. URLs with userinfo or a fragment are rejected without
+echoing the value. Query strings, such as SAS tokens, are sent but omitted from
+messages.
+
+The temporary index is a copy of the manifest produced by the CDN index
+producer; replace it with their latest output rather than editing it by hand.
+It lists the FuncTemplate packages on the public pre-release feed,
+`https://pkgs.dev.azure.com/azfunc/public/_packaging/pre-release/nuget/v3/index.json`,
+which is not the default install feed. Install them with
+`--source <feed>` or `FUNC_CLI_TEMPLATES_SOURCE`. The producer fills `Stacks`
+from each template's `tags.stack`, because search does not read stacks from tags.
+
 The CLI stores the original UTF-8 index bytes and `ETag` and/or `Last-Modified`
 validators under the CLI home directory. It hashes URLs so query credentials
 are not written to disk. Redirects are followed by the HTTP handler, which keeps

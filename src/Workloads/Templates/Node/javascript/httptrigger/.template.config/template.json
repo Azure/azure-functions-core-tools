@@ -37,6 +37,15 @@
     }
   },
   "sourceName": "HttpFunction",
+  "constraints": {
+    "stack": {
+      "type": "func-stack",
+      "args": {
+        "name": "node",
+        "attributes": { "programmingModel": "v4" }
+      }
+    }
+  },
   "primaryOutputs": [
     { "path": "src/functions/HttpFunction.js" }
   ]

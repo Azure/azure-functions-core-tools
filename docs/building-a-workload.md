@@ -387,19 +387,52 @@ returns `true` on success or `false` when the action failed and manual instructi
 should be displayed. Forward cancellation to any asynchronous work. Unexpected
 exceptions propagate; they are not converted into successful actions.
 
-The context contains the action ID, read-only arguments, description, manual
-instructions, `ContinueOnError`, output directory, relative primary output paths,
-file-change metadata, a source-file matcher, and a `Reporter`. Collections are
-independent, immutable snapshots.
+`context.Action` is a CLI-owned `PostAction` record with the engine's action
+metadata: `ActionId`, `Args`, `Description`, `ManualInstructions`, and
+`ContinueOnError`. The CLI supplies a `PostAction` using the action's
+argument dictionary directly; key comparison follows that dictionary's comparer.
+`context.Outputs` is a `PostActionOutputs` containing `BasePath`,
+`PrimaryOutputs`, and `FileChanges`; output collections are independent,
+immutable snapshots. Each `TemplateFileChange` carries the template's
+`SourceRelativePath`, generated `TargetRelativePath`, and `Kind`.
 Both primary outputs and file-change target paths use `/` directory separators
 on all platforms. File changes describe effects evaluated by the engine, not a
 filesystem audit.
 Workloads need only the `Abstractions` reference: no `Microsoft.TemplateEngine`
 types, engine settings, or engine service providers cross the boundary.
 
-When available, `context.FileMatcher.MatchTargetPaths(pattern)` applies template
-glob semantics to source-relative paths and returns the corresponding generated
-target paths. `FileMatcher` is null when source-path metadata is unavailable.
+`PostActionContext` inherits `TemplateContext`, which provides `Configuration`,
+`Reporter`, and `TryGetHostParamDefault(name, out value)`. Read environment
+configuration with `context.Configuration["MySetting"]` or
+`context.Configuration.GetSection("MySection")["Child"]`. Configuration is a
+per-action snapshot of the engine environment, including its overrides; keys
+are case-insensitive and `MySection__Child` maps to `MySection:Child`. If keys
+normalize to the same name, the last enumerated value wins. Changing this
+configuration does not modify the engine environment or another action's snapshot.
+It is not the generated project's configuration.
+
+Host defaults are separate: use
+`context.TryGetHostParamDefault("WorkingDirectory", out string? directory)` or
+`context.TryGetHostParamDefault("func:stack", out string? stack)`. The bool result
+distinguishes an unavailable parameter from a supplied null value. Lookups
+delegate to the current host; do not retain the context beyond post-action execution.
+
+When constructing `PostActionContext` in tests, pass a `PostAction` (for example,
+`new PostAction(actionId, arguments)`), a `PostActionOutputs`, and the required
+`IConfiguration`, followed by the optional reporter. The old flat
+properties and constructors have been removed; use `context.Action.Args`
+instead of `context.Arguments`, and `context.Outputs.BasePath` instead of
+`context.OutputBasePath`.
+A directly constructed context returns false for host-default lookups; derive
+a test context and override `TryGetHostParamDefault` when needed. Reporter
+defaults to a no-op sink. The CLI and SDK share configuration abstractions and
+change-token contracts with workloads; do not ship private copies of them.
+
+`context.Outputs.FileChanges` is an `ITemplateFileChangeList`.
+`context.Outputs.FileChanges.MatchSourcePattern(pattern)` applies template
+glob semantics to source-relative paths and returns the matching
+`TemplateFileChange` items. Use each item's `TargetRelativePath` to resolve its
+generated path. In tests, substitute `ITemplateFileChangeList` to control matches.
 
 `context.GetConfiguredFiles("files")` resolves the named argument's source
 patterns to absolute generated paths. It supports semicolon-delimited strings

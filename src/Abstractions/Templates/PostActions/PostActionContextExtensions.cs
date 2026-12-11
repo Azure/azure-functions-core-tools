@@ -26,19 +26,18 @@ public static class PostActionContextExtensions
         {
             ArgumentNullException.ThrowIfNull(context);
             ArgumentException.ThrowIfNullOrWhiteSpace(argumentName);
-            if (context.FileMatcher is not { } matcher
-                || !context.Arguments.TryGetValue(argumentName, out string? files)
+            if (!context.Action.Args.TryGetValue(argumentName, out string? files)
                 || string.IsNullOrWhiteSpace(files))
             {
                 return [];
             }
 
             List<string> results = [];
-            string outputDirectory = Path.GetFullPath(context.OutputBasePath);
+            string outputDirectory = Path.GetFullPath(context.Outputs.BasePath);
             foreach (string pattern in ParsePaths(files))
             {
-                string[] targetPaths = [.. matcher.MatchTargetPaths(pattern)
-                    .Select(path => Path.GetFullPathWithinDirectory(path, outputDirectory))];
+                string[] targetPaths = [.. context.Outputs.FileChanges.MatchSourcePattern(pattern)
+                    .Select(change => Path.GetFullPathWithinDirectory(change.TargetRelativePath, outputDirectory))];
                 foreach (string path in targetPaths)
                 {
                     if (matchCriteria is null || matchCriteria(path))
@@ -65,7 +64,7 @@ public static class PostActionContextExtensions
         {
             ArgumentNullException.ThrowIfNull(context);
             ArgumentException.ThrowIfNullOrWhiteSpace(argumentName);
-            if (!context.Arguments.TryGetValue(argumentName, out string? files) || string.IsNullOrWhiteSpace(files))
+            if (!context.Action.Args.TryGetValue(argumentName, out string? files) || string.IsNullOrWhiteSpace(files))
             {
                 paths = [];
                 return false;
@@ -86,12 +85,12 @@ public static class PostActionContextExtensions
         {
             ArgumentNullException.ThrowIfNull(context);
             ArgumentException.ThrowIfNullOrWhiteSpace(argumentName);
-            if (!context.Arguments.TryGetValue(argumentName, out string? files) || string.IsNullOrWhiteSpace(files))
+            if (!context.Action.Args.TryGetValue(argumentName, out string? files) || string.IsNullOrWhiteSpace(files))
             {
                 return [];
             }
 
-            string outputDirectory = Path.GetFullPath(context.OutputBasePath);
+            string outputDirectory = Path.GetFullPath(context.Outputs.BasePath);
             return [.. ParsePaths(files, treatEmptyJsonArrayAsEmpty: true)
                 .Select(path => Path.GetFullPath(path, outputDirectory))];
         }

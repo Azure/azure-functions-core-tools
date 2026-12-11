@@ -1,21 +1,26 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 
 public sealed class RestorePostActionTests
 {
+    private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
+        => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
+
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func-restore-base");
 
     [Fact]
     public async Task ProcessAsync_ConfiguredFiles_RestoresUniqueTargetsAndAggregatesFailure()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("*.project").Returns(["renamed/App.project", "other/Lib.project", "renamed/App.project"]);
-        PostActionContext context = Context(["ignored.project"], new Dictionary<string, string> { ["files"] = "*.project" }, matcher);
+        PostActionOutputs outputs = Outputs("ignored.project");
+        outputs.FileChanges.MatchSourcePattern("*.project").Returns(Changes("renamed/App.project", "other/Lib.project", "renamed/App.project"));
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = "*.project" });
         using CancellationTokenSource cancellation = new();
         List<string> targets = [];
         var action = new RecordingRestoreAction((receivedContext, path, token) =>
@@ -38,9 +43,9 @@ public sealed class RestorePostActionTests
     [Fact]
     public async Task ProcessAsync_ConfiguredFileOutsideOutputDirectory_ThrowsBeforeRestoringAnyTarget()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("*.project").Returns(["inside.project", "../outside.project"]);
-        PostActionContext context = Context([], new Dictionary<string, string> { ["files"] = "*.project" }, matcher);
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern("*.project").Returns(Changes("inside.project", "../outside.project"));
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = "*.project" });
         int calls = 0;
         var action = new RecordingRestoreAction((_, _, _) =>
         {
@@ -69,9 +74,9 @@ public sealed class RestorePostActionTests
     [Fact]
     public async Task ProcessAsync_RootedConfiguredFileOutsideOutputDirectory_ThrowsBeforeRestoring()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("*.project").Returns([Path.Combine(_outputDirectory, "..", "outside.project")]);
-        PostActionContext context = Context([], new Dictionary<string, string> { ["files"] = "*.project" }, matcher);
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern("*.project").Returns(Changes(Path.Combine(_outputDirectory, "..", "outside.project")));
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = "*.project" });
         var action = new RecordingRestoreAction((_, _, _) => throw new InvalidOperationException("Unexpected restore."));
 
         Func<Task> act = () => action.ProcessAsync(context, TestContext.Current.CancellationToken);
@@ -83,10 +88,9 @@ public sealed class RestorePostActionTests
     [Fact]
     public async Task ProcessAsync_NoConfiguredMatches_FailsWithoutFallingBack()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("missing.project").Returns([]);
-        PostActionContext context = Context(["first.project", "second.project"],
-            new Dictionary<string, string> { ["files"] = "missing.project" }, matcher);
+        PostActionOutputs outputs = Outputs("first.project", "second.project");
+        outputs.FileChanges.MatchSourcePattern("missing.project").Returns(Changes());
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = "missing.project" });
         List<string> targets = [];
         var action = new RecordingRestoreAction((_, path, _) =>
         {
@@ -105,9 +109,9 @@ public sealed class RestorePostActionTests
     [InlineData("[42, null]")]
     public async Task ProcessAsync_ArrayWithoutStrings_FailsWithoutFallingBack(string files)
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths(files).Returns([]);
-        PostActionContext context = Context(["primary.project"], new Dictionary<string, string> { ["files"] = files }, matcher);
+        PostActionOutputs outputs = Outputs("primary.project");
+        outputs.FileChanges.MatchSourcePattern(files).Returns(Changes());
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = files });
         List<string> targets = [];
         var action = new RecordingRestoreAction((_, path, _) =>
         {
@@ -119,7 +123,7 @@ public sealed class RestorePostActionTests
 
         result.Should().BeFalse();
         targets.Should().BeEmpty();
-        matcher.Received(1).MatchTargetPaths(files);
+        outputs.FileChanges.Received(1).MatchSourcePattern(files);
     }
 
     [Fact]
@@ -193,12 +197,14 @@ public sealed class RestorePostActionTests
         await act.Should().ThrowAsync<OperationCanceledException>();
     }
 
-    private PostActionContext Context(
-        IReadOnlyList<string> outputs,
-        IReadOnlyDictionary<string, string>? arguments = null,
-        IPostActionFileMatcher? matcher = null)
-        => new(Guid.Empty, arguments ?? new Dictionary<string, string>(), null, null, false, _outputDirectory, outputs, [],
-            fileMatcher: matcher);
+    private PostActionContext Context(IReadOnlyList<string> outputs, IReadOnlyDictionary<string, string>? arguments = null)
+        => Context(new PostActionOutputs(_outputDirectory, outputs, Substitute.For<ITemplateFileChangeList>()), arguments);
+
+    private PostActionContext Context(PostActionOutputs outputs, IReadOnlyDictionary<string, string>? arguments = null)
+        => new(new PostAction(Guid.Empty, arguments ?? new Dictionary<string, string>()), outputs, Substitute.For<IConfiguration>());
+
+    private PostActionOutputs Outputs(params string[] primaryOutputs)
+        => new(_outputDirectory, primaryOutputs, Substitute.For<ITemplateFileChangeList>());
 
     private sealed class RecordingRestoreAction(
         Func<PostActionContext, string, CancellationToken, Task<bool>> restore, IReadOnlyList<string>? fallback = null) : RestorePostAction
