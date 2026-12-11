@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Configuration;
@@ -11,11 +10,11 @@ namespace Azure.Functions.Cli.Configuration;
 /// </summary>
 internal interface IProjectStackConfiguration
 {
-    public ProjectStackSettings Read(IDirectory projectDirectory);
+    public ProjectStackSettings Read(DirectoryInfo projectDirectory);
 
-    public Task CreateAsync(IDirectory projectDirectory, IProjectStack stack, LanguageDescriptor? language, CancellationToken cancellationToken);
+    public Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language, CancellationToken cancellationToken);
 
-    public Task AddMissingLanguageAsync(IDirectory projectDirectory, IProjectStack stack,
+    public Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
         LanguageDescriptor language, CancellationToken cancellationToken);
 }
 

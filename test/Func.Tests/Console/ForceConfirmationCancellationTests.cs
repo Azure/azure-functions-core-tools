@@ -64,11 +64,11 @@ public class ForceConfirmationCancellationTests
         var bundles = Substitute.For<IInstalledBundleWorkloads>();
         bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
         var localSettings = Substitute.For<ILocalSettingsProvider>();
-        localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
+        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
         InitCommand command = new(
             interaction,
             Substitute.For<IWorkloadHintRenderer>(),
-            new ProjectStackConfiguration(localSettings),
+            new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
             Substitute.For<IFunctionsProjectResolver>(),
             Substitute.For<IHostJsonBundleSectionReader>(),
             new InstalledBundleScanner(bundles),

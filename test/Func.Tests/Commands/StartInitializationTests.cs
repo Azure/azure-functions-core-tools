@@ -1314,7 +1314,7 @@ public class StartInitializationTests : IDisposable
             .Returns(true);
         hostProcessRunner ??= CreateSuccessfulHostProcessRunner();
         IExtensionBundleResolver bundleResolver = Substitute.For<IExtensionBundleResolver>();
-        var bundleSectionReader = new HostJsonBundleSectionReader();
+        var bundleSectionReader = new HostJsonBundleSectionReader(new SystemFileSystem());
 
         return new DemoStartInitializationRunner(
             projectResolver,
@@ -1326,7 +1326,7 @@ public class StartInitializationTests : IDisposable
             workerInstaller,
             workloadInstaller,
             interaction,
-            new LocalSettingsProvider(),
+            new LocalSettingsProvider(new SystemFileSystem()),
             hostProcessRunner,
             new ProcessEnvironment(),
             CreateDisabledAzuriteOrchestrator(),

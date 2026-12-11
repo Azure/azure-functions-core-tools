@@ -4,11 +4,10 @@
 using System.Text.Json;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Setup;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.FirstRun;
-using Azure.Functions.Cli.IO;
-using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
 
@@ -59,7 +58,7 @@ public sealed class SetupDefaultHintTests
         fixture.Hints.Should().BeEmpty();
         if (feature is not null)
         {
-            fixture.Configuration.DidNotReceive().Read(Arg.Any<IDirectory>());
+            fixture.Configuration.DidNotReceive().Read(Arg.Any<DirectoryInfo>());
         }
     }
 
@@ -149,20 +148,31 @@ public sealed class SetupDefaultHintTests
     [InlineData("powershell")]
     public async Task RunAsync_LocalSettingsRuntimeProjection_DoesNotSuggestFallback(string runtime)
     {
-        Fixture fixture = new(configuration: new ProjectStackConfiguration(new LocalSettingsProvider()));
-        SetupCommandOptions options = Options();
-        IDirectory project = fixture.FileSystem.GetDirectory(options.WorkingDirectory.FullName);
-        project.Create();
-        await project.GetFile(CliConfigurationNames.LocalSettingsFileName).WriteAllTextAsync(
-            $$$"""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"{{{runtime}}}"}}""", TestContext.Current.CancellationToken);
+        DirectoryInfo directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), $"setup-hint-{Guid.NewGuid():N}"));
+        try
+        {
+            var localSettings = Substitute.For<ILocalSettingsProvider>();
+            localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(new LocalSettingsSnapshot
+            {
+                Values = new Dictionary<string, string> { [CliConfigurationNames.WorkerRuntimeSettingName] = runtime },
+            });
+            ProjectStackConfiguration configuration = new(Substitute.For<IFileSystem>(), localSettings);
+            Fixture fixture = new(configuration: configuration);
 
-        SetupRunResult result = await fixture.Runner.RunAsync(options, TestContext.Current.CancellationToken);
+            SetupRunResult result = await fixture.Runner.RunAsync(
+                Options() with { WorkingDirectory = directory }, CancellationToken.None);
 
-        result.ExitCode.Should().Be(0);
-        fixture.Hints.Should().BeEmpty();
-        fixture.Dependencies.Should().Equal(runtime == "dotnet-isolated"
-            ? [SetupDependencyKind.Host, SetupDependencyKind.Stack]
-            : [SetupDependencyKind.Host, SetupDependencyKind.Worker, SetupDependencyKind.Stack, SetupDependencyKind.ExtensionBundle]);
+            result.ExitCode.Should().Be(0);
+            fixture.Hints.Should().BeEmpty();
+            fixture.Dependencies.Should().Equal(runtime == "dotnet-isolated"
+                ? [SetupDependencyKind.Host, SetupDependencyKind.Stack]
+                : [SetupDependencyKind.Host, SetupDependencyKind.Worker, SetupDependencyKind.Stack, SetupDependencyKind.ExtensionBundle]);
+            localSettings.Received(1).Get(Arg.Is<DirectoryInfo>(path => path.FullName == directory.FullName));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
     }
 
     private static SetupCommandOptions Options(IReadOnlyList<string>? features = null, bool check = false)
@@ -173,7 +183,6 @@ public sealed class SetupDefaultHintTests
     private sealed class Fixture
     {
         public IInteractionService Interaction { get; } = Substitute.For<IInteractionService>();
-        public InMemoryFileSystem FileSystem { get; } = new();
         public IProjectStackConfiguration Configuration { get; }
         public IWorkloadStore Store { get; } = Substitute.For<IWorkloadStore>();
         public ISetupProfileScopeResolver Profiles { get; } = Substitute.For<ISetupProfileScopeResolver>();
@@ -195,7 +204,7 @@ public sealed class SetupDefaultHintTests
             Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);
             Profiles.ResolveProfileScopesAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupRenderer>(), Arg.Any<CancellationToken>())
                 .Returns([SetupProfileScope.Unconstrained]);
-            BundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>()).Returns((HostJsonBundleSection?)null);
+            BundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns((HostJsonBundleSection?)null);
             Installer.EnsureDependencyAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupDependency>(), Arg.Any<CancellationToken>())
                 .Returns(call =>
                 {
@@ -204,9 +213,8 @@ public sealed class SetupDefaultHintTests
                     return SetupDependencyResult.Satisfied(dependency, dependency.PackageId, "1.0.0", "Already installed.");
                 });
             FirstRun.MarkCompleteAsync(Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
-            SetupFeatureResolver features = new(
-                Interaction, SetupTestInventory.StackPackages(Store, SetupTestInventory.Catalog(SetupTestInventory.Packages)), Configuration, FileSystem);
-            Runner = new SetupRunner(Interaction, features, Profiles, new SetupDependencyPlanBuilder(BundleReader, FileSystem), Installer, FirstRun);
+            SetupFeatureResolver features = new(Interaction, SetupTestInventory.StackPackages(Store, SetupTestInventory.Catalog(SetupTestInventory.Packages)), Configuration);
+            Runner = new SetupRunner(Interaction, features, Profiles, new SetupDependencyPlanBuilder(BundleReader), Installer, FirstRun);
         }
     }
 }

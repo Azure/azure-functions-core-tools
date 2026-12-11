@@ -6,10 +6,7 @@ using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.FirstRun;
-using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
-using Azure.Functions.Cli.Projects;
-using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Install;
@@ -29,7 +26,6 @@ public sealed class SetupRunnerTests : IDisposable
     private static readonly string _dotNetStackPackageId = "Azure.Functions.Cli.Workloads.DotNet";
 
     private readonly string _tempDir;
-    private readonly InMemoryFileSystem _fileSystem = new();
     private readonly TestInteractionService _interaction = new();
     private readonly IWorkloadStore _store = Substitute.For<IWorkloadStore>();
     private readonly IWorkloadInstaller _installer = Substitute.For<IWorkloadInstaller>();
@@ -41,7 +37,7 @@ public sealed class SetupRunnerTests : IDisposable
         _tempDir = Path.Combine(Path.GetTempPath(), $"func-setup-runner-{Guid.NewGuid():N}");
         Directory.CreateDirectory(_tempDir);
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
             .Returns((HostJsonBundleSection?)null);
         _installer.InstallFromCatalogAsync(
                 Arg.Any<string>(),
@@ -717,29 +713,10 @@ public sealed class SetupRunnerTests : IDisposable
     }
 
     [Fact]
-    public async Task BuildDependencyPlanAsync_ReadsHostJsonFromInjectedFileSystem()
-    {
-        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
-        SetupCommandOptions options = Options();
-        IDirectory project = _fileSystem.GetDirectory(options.WorkingDirectory.FullName);
-        project.Create();
-        await project.GetFile("host.json").WriteAllTextAsync(
-            $$$"""{"extensionBundle":{"id":"{{{BundleHelpers.PreviewBundleId}}}","version":"[4.0.0, 5.0.0)"}}""", cancellationToken);
-        var planner = new SetupDependencyPlanBuilder(new HostJsonBundleSectionReader(), _fileSystem);
-        var features = new SetupFeaturePlan(["runtime"], [], [], IncludeExtensionBundle: true);
-
-        SetupDependencyPlan plan = await planner.BuildDependencyPlanAsync(
-            options.WorkingDirectory, features, SetupProfileScope.Unconstrained, cancellationToken);
-
-        plan.Dependencies.Should().ContainSingle(dependency => dependency.Kind == SetupDependencyKind.ExtensionBundle)
-            .Which.Channel.Should().Be(BundleChannel.Preview);
-    }
-
-    [Fact]
     public async Task RunAsync_HostJsonPreviewBundle_InstallsPreviewBundle()
     {
         const string nodeStack = "Azure.Functions.Cli.Workloads.Node";
-        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
             .Returns(new HostJsonBundleSection(BundleHelpers.PreviewBundleId, "[4.0.0, 5.0.0)"));
         FakeCatalog catalog = Catalog()
             .WithLatest(_hostPackageId, "4.1.0")
@@ -765,7 +742,7 @@ public sealed class SetupRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_HostJsonPreviewBundle_NoPreviewPublished_FallsBackToStableWithWarning()
     {
-        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
             .Returns(new HostJsonBundleSection(BundleHelpers.PreviewBundleId, "[4.0.0, 5.0.0)"));
         FakeCatalog catalog = Catalog()
             .WithLatest(_hostPackageId, "4.1.0")
@@ -790,7 +767,7 @@ public sealed class SetupRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_HostJsonExperimentalBundle_InstallsExperimentalBundle()
     {
-        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
             .Returns(new HostJsonBundleSection(BundleHelpers.ExperimentalBundleId, "[4.0.0, 5.0.0)"));
         FakeCatalog catalog = Catalog()
             .WithLatest(_hostPackageId, "4.1.0")
@@ -814,7 +791,7 @@ public sealed class SetupRunnerTests : IDisposable
     [Fact]
     public async Task RunAsync_PreviewBundleFallbackAlreadyInstalled_CheckPasses()
     {
-        _bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
+        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
             .Returns(new HostJsonBundleSection(BundleHelpers.PreviewBundleId, "[4.0.0, 5.0.0)"));
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>())
             .Returns([
@@ -1271,12 +1248,12 @@ public sealed class SetupRunnerTests : IDisposable
         InteractiveTestInteractionService interactive = new();
         SetupRunner runner = new(
             interactive,
-            new SetupFeatureResolver(interactive, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration(), _fileSystem),
+            new SetupFeatureResolver(interactive, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration()),
             new SetupProfileScopeResolver(
                 _profileCatalog,
                 new TestOptionsMonitor<ProjectProfileOptions>(new ProjectProfileOptions()),
                 new TestOptionsMonitor<UserProfilePreferenceOptions>(new UserProfilePreferenceOptions())),
-            new SetupDependencyPlanBuilder(_bundleReader, _fileSystem),
+            new SetupDependencyPlanBuilder(_bundleReader),
             new SetupDependencyInstaller(interactive, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers()));
 
         SetupRunResult result = await runner.RunAsync(
@@ -1346,12 +1323,12 @@ public sealed class SetupRunnerTests : IDisposable
         InteractiveTestInteractionService interactive = new();
         SetupRunner runner = new(
             interactive,
-            new SetupFeatureResolver(interactive, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration(), _fileSystem),
+            new SetupFeatureResolver(interactive, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration()),
             new SetupProfileScopeResolver(
                 _profileCatalog,
                 new TestOptionsMonitor<ProjectProfileOptions>(new ProjectProfileOptions()),
                 new TestOptionsMonitor<UserProfilePreferenceOptions>(new UserProfilePreferenceOptions())),
-            new SetupDependencyPlanBuilder(_bundleReader, _fileSystem),
+            new SetupDependencyPlanBuilder(_bundleReader),
             new SetupDependencyInstaller(interactive, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers()));
 
         _ = await runner.RunAsync(
@@ -1387,12 +1364,12 @@ public sealed class SetupRunnerTests : IDisposable
             .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
         SetupRunner runner = new(
             _interaction,
-            new SetupFeatureResolver(_interaction, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration(), _fileSystem),
+            new SetupFeatureResolver(_interaction, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration()),
             new SetupProfileScopeResolver(
                 _profileCatalog,
                 new TestOptionsMonitor<ProjectProfileOptions>(new ProjectProfileOptions()),
                 new TestOptionsMonitor<UserProfilePreferenceOptions>(new UserProfilePreferenceOptions())),
-            new SetupDependencyPlanBuilder(_bundleReader, _fileSystem),
+            new SetupDependencyPlanBuilder(_bundleReader),
             new SetupDependencyInstaller(_interaction, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers()),
             firstRunStore);
 
@@ -1409,13 +1386,12 @@ public sealed class SetupRunnerTests : IDisposable
         IProfileCatalog? profileCatalog = null)
         => new(
             _interaction,
-            new SetupFeatureResolver(
-                _interaction, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration(projectStack, workerRuntime), _fileSystem),
+            new SetupFeatureResolver(_interaction, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration(projectStack, workerRuntime)),
             new SetupProfileScopeResolver(
                 profileCatalog ?? _profileCatalog,
                 new TestOptionsMonitor<ProjectProfileOptions>(new ProjectProfileOptions()),
                 new TestOptionsMonitor<UserProfilePreferenceOptions>(new UserProfilePreferenceOptions())),
-            new SetupDependencyPlanBuilder(_bundleReader, _fileSystem),
+            new SetupDependencyPlanBuilder(_bundleReader),
             new SetupDependencyInstaller(_interaction, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers()));
 
     private SetupCommandOptions Options(

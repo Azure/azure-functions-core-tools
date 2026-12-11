@@ -4,27 +4,29 @@
 using System.Collections.Concurrent;
 using Azure.Functions.Cli.Common;
 using Microsoft.Extensions.Configuration;
-using IFileSystem = Azure.Functions.Cli.IO.IFileSystem;
 
 namespace Azure.Functions.Cli.Configuration;
 
 /// <summary>
 /// Builds and caches scoped CLI configuration roots.
 /// </summary>
-internal sealed class CliConfigurationProvider(
-    ILocalSettingsProvider localSettingsProvider, CliConfigurationPathsOptions configurationPaths, IFileSystem fileSystem)
+internal sealed class CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider, CliConfigurationPathsOptions configurationPaths)
     : ICliConfigurationProvider
 {
     private readonly ILocalSettingsProvider _localSettingsProvider = localSettingsProvider ?? throw new ArgumentNullException(nameof(localSettingsProvider));
     private readonly CliConfigurationPathsOptions _configurationPaths = configurationPaths ?? throw new ArgumentNullException(nameof(configurationPaths));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly ConcurrentDictionary<string, IConfigurationRoot> _projectConfigurations = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, IConfigurationRoot> _effectiveConfigurations = new(StringComparer.OrdinalIgnoreCase);
     private IConfigurationRoot? _userConfiguration;
     private readonly Lock _userConfigurationLock = new();
 
-    internal CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider, DirectoryInfo userConfigurationDirectory, IFileSystem fileSystem)
-        : this(localSettingsProvider, CreateConfigurationPaths(userConfigurationDirectory), fileSystem)
+    public CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider)
+        : this(localSettingsProvider, new CliConfigurationPathsOptions())
+    {
+    }
+
+    internal CliConfigurationProvider(ILocalSettingsProvider localSettingsProvider, DirectoryInfo userConfigurationDirectory)
+        : this(localSettingsProvider, CreateConfigurationPaths(userConfigurationDirectory))
     {
     }
 
@@ -77,7 +79,7 @@ internal sealed class CliConfigurationProvider(
     private IConfigurationRoot BuildProjectConfiguration(DirectoryInfo projectDirectory)
     {
         var builder = new ConfigurationBuilder();
-        builder.Add(new LocalSettingsConfigurationSource(_fileSystem.GetDirectory(projectDirectory.FullName), _localSettingsProvider));
+        builder.Add(new LocalSettingsConfigurationSource(projectDirectory, _localSettingsProvider));
         builder.AddJsonFile(CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory), optional: true, reloadOnChange: false);
 
         return builder.Build();

@@ -54,7 +54,7 @@ public class InitCommandTests : IAsyncLifetime
         _interaction = new TestInteractionService();
         _hintRenderer = new RecordingWorkloadHintRenderer();
         _localSettings = Substitute.For<ILocalSettingsProvider>();
-        _localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
+        _localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
         _projectResolver = Substitute.For<IFunctionsProjectResolver>();
         _projectResolver
             .ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
@@ -118,7 +118,7 @@ public class InitCommandTests : IAsyncLifetime
         return new(
             interaction ?? _interaction,
             _hintRenderer,
-            configuration ?? new ProjectStackConfiguration(localSettings ?? _localSettings),
+            configuration ?? new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings ?? _localSettings),
             projectResolver ?? _projectResolver,
             _bundleReader,
             new InstalledBundleScanner(_installedBundles),
@@ -1659,7 +1659,7 @@ public class InitCommandTests : IAsyncLifetime
         // Today the CLI's startup configuration loader rejects invalid JSON before init runs, so even
         // func init --force can't recover it: https://github.com/Azure/azure-functions-core-tools/issues/6024
         Action loadStartupConfiguration = () => new CliConfigurationProvider(
-            new LocalSettingsProvider(), new DirectoryInfo(Path.Combine(directory.Path, "user")), new SystemFileSystem())
+            new LocalSettingsProvider(new SystemFileSystem()), new DirectoryInfo(Path.Combine(directory.Path, "user")))
             .GetProjectConfiguration(projectDirectory);
         if (isValidJson)
         {
@@ -1788,10 +1788,10 @@ public class InitCommandTests : IAsyncLifetime
             Directory.CreateDirectory(project);
             File.WriteAllText(Path.Combine(project, "keep.txt"), "old");
             IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
-            configuration.Read(Arg.Any<IDirectory>()).Returns(new ProjectStackSettings());
+            configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings());
             configuration
                 .CreateAsync(
-                    Arg.Any<IDirectory>(),
+                    Arg.Any<DirectoryInfo>(),
                     Arg.Any<IProjectStack>(),
                     Arg.Any<LanguageDescriptor?>(),
                     Arg.Any<CancellationToken>())
@@ -1934,7 +1934,7 @@ public class InitCommandTests : IAsyncLifetime
             }
 
             IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
-            configuration.Read(Arg.Any<IDirectory>()).Returns(settings);
+            configuration.Read(Arg.Any<DirectoryInfo>()).Returns(settings);
             FakeProjectStack selectedStack = new("python", [_python, _typescript]);
             RootCommand rootCommand =
                 [CreateCommand([selectedStack], templaterFactory: templaterFactory, configuration: configuration)];
@@ -1946,12 +1946,12 @@ public class InitCommandTests : IAsyncLifetime
             exitCode.Should().Be(0, string.Join(Environment.NewLine, _interaction.Lines));
             int creates = route == "complete" ? 0 : 1;
             await configuration.Received(creates).CreateAsync(
-                Arg.Is<IDirectory>(directory => directory.FullName == Path.GetFullPath(project)),
+                Arg.Is<DirectoryInfo>(directory => directory.FullName == Path.GetFullPath(project)),
                 selectedStack,
                 _python,
                 Arg.Any<CancellationToken>());
             await configuration.Received(1 - creates).AddMissingLanguageAsync(
-                Arg.Any<IDirectory>(), selectedStack, _python, Arg.Any<CancellationToken>());
+                Arg.Any<DirectoryInfo>(), selectedStack, _python, Arg.Any<CancellationToken>());
             Directory.Exists(Path.Combine(project, ".func")).Should().BeFalse();
         }
         finally
@@ -2804,7 +2804,7 @@ public class InitCommandTests : IAsyncLifetime
                 ["FUNCTIONS_WORKER_RUNTIME"] = runtime,
             },
         };
-        _localSettings.Get(Arg.Any<IDirectory>()).Returns(snapshot);
+        _localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(snapshot);
     }
 
     private static void AssertConfigJsonHasShape(string directory, string? expectedStack, string? expectedLanguage)
@@ -3207,8 +3207,8 @@ public class InitCommandTests : IAsyncLifetime
         factory.TryCreateProjectAsync(Arg.Any<ProjectCreationContext>(), Arg.Any<CancellationToken>()).Returns(ProjectCreationResults.Created(project, "Go project"));
         var owner = TestWorkloads.CreateInfo("Contoso.DevKit") with { Stack = go.Descriptor };
         var catalog = new InstalledProjectStackCatalog([other, go], [owner]);
-        var local = new LocalSettingsProvider();
-        var resolver = new FunctionsProjectResolver([new(owner, factory)], catalog, new ProjectStackConfiguration(local), new SystemFileSystem());
+        var local = new LocalSettingsProvider(new SystemFileSystem());
+        var resolver = new FunctionsProjectResolver([new(owner, factory)], catalog, new ProjectStackConfiguration(new PhysicalFileSystem(), local), new SystemFileSystem());
         var root = new RootCommand { CreateCommand([other, go], localSettings: local, projectResolver: resolver) };
 
         int adopted = await root.Parse(["init", "--output", directory.Path]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
@@ -3219,7 +3219,7 @@ public class InitCommandTests : IAsyncLifetime
         byte[] original = File.ReadAllBytes(configPath);
         File.WriteAllText(settings, """{"Values":{"FUNCTIONS_WORKER_RUNTIME":"other-host"}}""");
         ProjectResolutionResult subsequentResolution = await resolver.ResolveProjectAsync(new(WorkingDirectory.FromExplicit(directory.Path)), TestContext.Current.CancellationToken);
-        var subsequent = new RootCommand { CreateCommand([other, go], localSettings: new LocalSettingsProvider()) };
+        var subsequent = new RootCommand { CreateCommand([other, go], localSettings: new LocalSettingsProvider(new SystemFileSystem())) };
         int conflict = await subsequent.Parse(["init", "--output", directory.Path, "--stack", "native"]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         subsequentResolution.Should().BeOfType<ProjectResolutionResult.Resolved>().Which.Project.Should().BeSameAs(project);
@@ -3807,7 +3807,7 @@ public class InitCommandTests : IAsyncLifetime
     {
         FakeProjectStack stack = new("python", [_python]) { Selector = (_, _) => new(string.Empty) };
         IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
-        configuration.Read(Arg.Any<IDirectory>()).Returns(new ProjectStackSettings());
+        configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings());
         RootCommand root = [CreateCommand([stack], configuration: configuration)];
 
         int exitCode = await root.Parse(["init", "--stack", "python"])
@@ -4582,7 +4582,7 @@ public class InitCommandTests : IAsyncLifetime
         string home = Path.Combine(directory.Path, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
-        configuration.Read(Arg.Any<IDirectory>()).Returns(new ProjectStackSettings(WorkerRuntime: "node"));
+        configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(WorkerRuntime: "node"));
         FakeProjectStack python = new("python", [_python]);
         FakeProjectStack node = new("node", [_typescript]);
         RootCommand root = [CreateCommand([python, node], configuration: configuration,

@@ -3,7 +3,6 @@
 
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
-using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads.Catalog;
 
 namespace Azure.Functions.Cli.Commands.Setup;
@@ -18,13 +17,11 @@ internal interface ISetupFeatureResolver
 }
 
 internal sealed class SetupFeatureResolver(
-    IInteractionService interaction, StackPackageCatalog packages, IProjectStackConfiguration configuration, IFileSystem fileSystem)
-    : ISetupFeatureResolver
+    IInteractionService interaction, StackPackageCatalog packages, IProjectStackConfiguration configuration) : ISetupFeatureResolver
 {
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
     private readonly StackPackageCatalog _packages = packages ?? throw new ArgumentNullException(nameof(packages));
     private readonly IProjectStackConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<SetupFeaturePlan?> ResolveFeaturesAsync(SetupCommandOptions options, CancellationToken cancellationToken)
     {
@@ -38,7 +35,7 @@ internal sealed class SetupFeatureResolver(
             return await BuildPlanAsync(requested, packages, options, allowWorkerOnly: true, workerRuntime: null, cancellationToken);
         }
 
-        ProjectStackSettings settings = _configuration.Read(_fileSystem.GetDirectory(options.WorkingDirectory.FullName));
+        ProjectStackSettings settings = _configuration.Read(options.WorkingDirectory);
         string? configured = SetupRuntimes.NullIfWhiteSpace(settings.StackIdentifier);
         string? hostRuntime = settings.HasProjectConfig ? null : SetupRuntimes.NullIfWhiteSpace(settings.WorkerRuntime);
         if ((configured ?? hostRuntime) is { } value)

@@ -16,5 +16,8 @@ internal interface IHostJsonBundleSectionReader
     /// <exception cref="ExtensionBundleConfigurationException">
     /// The host.json file could not be read or contains an invalid extension bundle declaration.
     /// </exception>
+    public Task<HostJsonBundleSection?> ReadAsync(DirectoryInfo projectDirectory, CancellationToken cancellationToken);
+
+    /// <inheritdoc cref="ReadAsync(DirectoryInfo, CancellationToken)" />
     public Task<HostJsonBundleSection?> ReadAsync(IDirectory projectDirectory, CancellationToken cancellationToken);
 }

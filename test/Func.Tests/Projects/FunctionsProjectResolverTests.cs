@@ -7,7 +7,6 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
-using IDirectory = Azure.Functions.Cli.IO.IDirectory;
 using InMemoryFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Projects;
@@ -112,8 +111,7 @@ public sealed class FunctionsProjectResolverTests
 
     private FunctionsProjectResolver Create(ProjectStackSettings settings, params (IProjectStack Stack, WorkloadProjectFactoryRegistration Registration)[] factories)
     {
-        _config.Read(Arg.Is<IDirectory>(directory => directory.FullName == _directory.Info.FullName && directory.FileSystem == _fileSystem))
-            .Returns(settings);
+        _config.Read(_directory.Info).Returns(settings);
         return new(factories.Select(f => f.Registration), new(factories.Select(f => f.Stack)), _config, _fileSystem);
     }
 

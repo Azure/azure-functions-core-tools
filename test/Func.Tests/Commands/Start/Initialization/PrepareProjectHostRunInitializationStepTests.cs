@@ -388,7 +388,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     {
         string path = Path.Combine(_projectDir, CliConfigurationNames.LocalSettingsFileName);
         File.WriteAllText(path, JsonSerializer.Serialize(new { IsEncrypted = true, Values = values }));
-        LocalSettingsSnapshot snapshot = new LocalSettingsProvider().Get(new SystemFileSystem().GetDirectory(_projectDir));
+        LocalSettingsSnapshot snapshot = new LocalSettingsProvider(new SystemFileSystem()).Get(new DirectoryInfo(_projectDir));
         _localSettings.Get(Arg.Any<IDirectory>()).Returns(snapshot);
         return path;
     }
