@@ -58,6 +58,21 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
+    public void CreateBuilder_RegistersPublicFileSystemWithoutReplacingInternalFileSystem()
+    {
+        var interaction = new TestInteractionService();
+        HostApplicationBuilder builder = CliHostFactory.CreateBuilder(interaction);
+        using ServiceProvider provider = builder.Services.BuildServiceProvider();
+
+        var fileSystem = provider.GetRequiredService<Azure.Functions.Cli.IO.IFileSystem>();
+
+        fileSystem.Should().BeOfType<Azure.Functions.Cli.IO.SystemFileSystem>();
+        provider.GetRequiredService<Azure.Functions.Cli.IO.IFileSystem>().Should().BeSameAs(fileSystem);
+        provider.GetRequiredService<Azure.Functions.Cli.Common.IFileSystem>()
+            .Should().BeOfType<Azure.Functions.Cli.Common.PhysicalFileSystem>();
+    }
+
+    [Fact]
     public void CreateBuilder_RegistersInstalledProjectStackCatalog()
     {
         var interaction = new TestInteractionService();

@@ -77,6 +77,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
     internal string? FailureMessage { get; private set; }
 
+    internal override bool WritesJsonOutput(ParseResult parseResult) => UsesJsonFormat(parseResult, FormatOption);
+
     public NewCommand(
         IInteractionService interaction,
         IFunctionsProjectResolver projectResolver,
@@ -257,6 +259,14 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         string outputPath = project.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
             name, outputPath, parameters, force, dryRun: true, cancellationToken);
+
+        // Output must stay in the project folder and out of .func/ for any template and name, even with --force.
+        if (TemplateOutputGuard.DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
+        {
+            WriteError($"Cannot create function '{name}': template '{template.Identity}' would write {disallowedOutput}.");
+            return 1;
+        }
+
         if ((preflight.Status != CreationResultStatus.Success
                 && !(force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
             || (!force && HasExistingFileChanges(preflight)))

@@ -86,6 +86,7 @@ adds a top-level group separate from function generation:
 
 ```text
 func templates
+├── search <name> [--force-refresh]  Search templates and show the package that provides each one
 ├── details <template> [--format <table|default|json>]  Show a template's details and providing package
 ├── install <package-id>  Install a template NuGet package
 ├── list [filter] [--format <table|default|json>]  List installed templates
@@ -95,11 +96,14 @@ func templates
 
 Like workload commands, install uses one feed: `--source`, then
 `FUNC_CLI_TEMPLATES_SOURCE`, then nuget.org. It does not read `NuGet.Config`.
-Search instead reads a CDN-hosted JSON manifest produced by scanning NuGet
-packages and indexing individual templates, mapping matches to the package ID
-to install. It does not query NuGet search or use the install feed configuration.
-The CDN client is currently an explicit unavailable stub; its manifest and
-result contracts belong to the separate search/index workstream.
+Search instead downloads a JSON index produced by scanning NuGet packages and
+indexing individual templates, and maps results to the package ID to install. A required
+name matches template names or short names, ignoring case; additional filters
+are deferred. It does not query NuGet search or use the
+install feed configuration. Until a Functions index is published, search
+defaults to a temporary index checked into this repository
+(`eng/templates/search-index.json`); `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
+overrides it.
 Install delegates package storage and registration to the engine's managed
 provider through a source-aware installer that verifies archive integrity,
 package identity/version, and the `FuncTemplate` package type, without a
@@ -110,20 +114,18 @@ is a no-op regardless of feed. List discovers individual visible templates from
 managed packages and active workloads, optionally filtering by name or short
 name, without contacting template package feeds. `--format json` emits an array
 (empty when no templates match), while `table` and its `default` alias select table
-output. The normal CLI version advisory is separate and may contact GitHub for table output when its
-cache is absent or expired; JSON output suppresses it to keep standard output
-machine-readable. Details resolves a template by identity (including hidden
+output. The normal CLI version advisory may contact GitHub for table output when its
+cache is absent or expired. Search, list, and details suppress the advisory in JSON
+mode. Details resolves a template by identity (including hidden
 templates) or by visible name or short name and shows its metadata, options, and the
 template package or workload that provides it.
 Update checks each managed NuGet package against
 its recorded feed and uses the managed provider's update path, reporting
 per-package results and continuing after failures. Stable packages select
 stable updates; installed prerelease packages include prereleases. Workload
-template roots are not updated. Install, uninstall, list, details, and update do not require an initialized Functions
+template roots are not updated. Search, install, uninstall, list, details, and update do not require an initialized Functions
 project and skip first-run workload setup. The NuGet acquisition, package
-lifecycle, and CLI integration layers are shipped. The future
-`func templates search [query]` command remains disabled until the CDN search
-implementation is available.
+lifecycle, search, and CLI integration layers are implemented.
 
 ## In-place CLI updates
 
@@ -458,7 +460,8 @@ selection is `--features go`, and the profile worker key remains `go`.
 2. Filter installed item templates by language and item type, then select the positional template reference by
    identity, then short name, or by interactive prompt.
 3. Bind template-owned options and require a nonblank function name.
-4. Run native dry-run preflight and create only the selected item's files.
+4. Run native dry-run preflight, refuse planned output outside the project folder or under `.func/`, and create only
+   the selected item's files.
 5. Dispatch merged post actions and report plain or JSON output, retaining created files if an action fails.
 ```
 

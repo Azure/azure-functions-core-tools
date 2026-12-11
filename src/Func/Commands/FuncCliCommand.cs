@@ -51,6 +51,16 @@ internal abstract class FuncCliCommand : Command
     {
     }
 
+    internal virtual bool WritesJsonOutput(ParseResult parseResult) => false;
+
+    internal virtual bool ReservesStandardOutput(ParseResult parseResult) => WritesJsonOutput(parseResult);
+
+    internal virtual bool SuppressAdvisories(ParseResult parseResult)
+    {
+        ArgumentNullException.ThrowIfNull(parseResult);
+        return WritesJsonOutput(parseResult);
+    }
+
     /// <summary>
     /// Returns the options help documents for this command. Defaults to <see cref="Command.Options"/>; commands that
     /// parse some options only on a selected route add them here so they stay documented.
