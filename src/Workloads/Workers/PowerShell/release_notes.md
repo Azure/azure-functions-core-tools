@@ -1,5 +1,9 @@
 # Azure.Functions.Cli.Workloads.Workers.PowerShell
 
+## 4.0.5489-rc.2
+
+- Release alongside Azure Functions CLI 5.0.0-rc.2; the PowerShell worker payloads are unchanged.
+
 ## 4.0.5489-preview.1
 
 - Retarget the workload assembly to `net11.0` for the .NET 11-based Azure Functions CLI; the PowerShell worker payloads are unchanged.

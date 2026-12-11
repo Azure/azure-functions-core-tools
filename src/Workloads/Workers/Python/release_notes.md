@@ -1,5 +1,9 @@
 # Azure.Functions.Cli.Workloads.Workers.Python
 
+## 4.47.0-rc.2
+
+- Release alongside Azure Functions CLI 5.0.0-rc.2; the Python worker payload is unchanged.
+
 ## 4.47.0-preview
 
 - Updated the Python worker payload to 4.47.0, removing Python 3.9 builds.
