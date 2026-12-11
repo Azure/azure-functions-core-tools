@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Invocation;
 using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -83,6 +84,10 @@ internal static class WorkloadRegistration
         var store = new WorkloadStore(paths);
         var runtimeIdentifierProvider = new WorkloadRuntimeIdentifierProvider();
         var loader = new WorkloadLoader(runtimeIdentifierProvider);
+
+        // Startup doesn't wait for another process's workload change; that process or a later run finishes recovery.
+        await new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths, TimeSpan.Zero, TimeSpan.Zero))
+            .RecoverInterruptedAsync(cancellationToken);
 
         IReadOnlyList<WorkloadEntry> allEntries = await store.GetWorkloadsAsync(cancellationToken);
         IReadOnlyList<WorkloadEntry> compatibleEntries = SelectRuntimeCompatibleEntries(
