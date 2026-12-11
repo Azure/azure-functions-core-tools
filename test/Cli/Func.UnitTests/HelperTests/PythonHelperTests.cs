@@ -200,6 +200,34 @@ namespace Azure.Functions.Cli.UnitTests.HelperTests
             // Verify expected format
             Assert.Matches(@"^4-python\d+-buildenv$", dockerfileName);
         }
+
+        [SkippableFact]
+        public async Task VerifyVersion_KeepsEveryLine_WhenStdoutAndStderrAreWrittenTogether()
+        {
+            Skip.If(RuntimeInformation.IsOSPlatform(OSPlatform.Windows), reason: "The fake interpreter is a shell script.");
+
+            const int linesPerStream = 20000;
+            string fakePython = Path.Combine(Path.GetTempPath(), $"fake-python-{Guid.NewGuid():N}.sh");
+            File.WriteAllText(fakePython, $"#!/bin/sh\nyes out 2>/dev/null | head -n {linesPerStream} &\nyes err 2>/dev/null | head -n {linesPerStream} >&2\nwait\n");
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(fakePython, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            try
+            {
+                string output = await PythonHelpers.VerifyVersion(fakePython);
+
+                string[] lines = output.Split(Environment.NewLine);
+                Assert.Equal(linesPerStream, lines.Count(l => l == "out"));
+                Assert.Equal(linesPerStream, lines.Count(l => l == "err"));
+                Assert.Equal(linesPerStream * 2, lines.Length);
+            }
+            finally
+            {
+                File.Delete(fakePython);
+            }
+        }
     }
 
     public sealed class SkipIfPythonNonExistFact : FactAttribute
