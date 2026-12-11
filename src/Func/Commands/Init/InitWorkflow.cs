@@ -234,6 +234,31 @@ internal sealed class InitWorkflow(
         return new InitResolution(stack, language, InitMode.Create, selected.Identity);
     }
 
+    /// <summary>
+    /// Resolves named-template help without inspecting or changing the destination project, or prompting.
+    /// </summary>
+    internal async Task<FuncTemplateInfo?> GetHelpTemplateAsync(InitRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.TemplateName);
+        IReadOnlyList<NamedTemplateCandidate>? candidates = await FindNamedTemplateCandidatesAsync(
+            request, request.TemplateName, cancellationToken);
+        if (candidates is null)
+        {
+            return null;
+        }
+
+        if (candidates is [var only])
+        {
+            return only.Template;
+        }
+
+        _interaction.WriteError(
+            $"Multiple project templates named '{request.TemplateName}' match: " +
+            $"{string.Join("; ", candidates.Select(DescribeCandidate))}. Specify --stack and/or --language.");
+        return null;
+    }
+
     private async Task<IReadOnlyList<NamedTemplateCandidate>?> FindNamedTemplateCandidatesAsync(
         InitRequest request, string name, CancellationToken cancellationToken)
     {
@@ -292,7 +317,7 @@ internal sealed class InitWorkflow(
             IEnumerable<IProjectStack> matchingStacks = matchingStack is null ? installed : [matchingStack];
             if (matchingStacks.Any(stack => SupportsTemplateLanguage(stack, languageTag, request.Language)))
             {
-                candidates.Add(new(template.Identity, template.Name, taggedStack, stackTag, languageTag));
+                candidates.Add(new(template.Identity, template.Name, taggedStack, stackTag, languageTag, template));
             }
         }
 
@@ -323,7 +348,7 @@ internal sealed class InitWorkflow(
         => $"{candidate.Name} ({candidate.Identity}, stack: {candidate.StackTag ?? "unspecified"}, language: {candidate.LanguageTag})";
 
     private sealed record NamedTemplateCandidate(
-        string Identity, string Name, IProjectStack? TaggedStack, string? StackTag, string LanguageTag);
+        string Identity, string Name, IProjectStack? TaggedStack, string? StackTag, string LanguageTag, FuncTemplateInfo Template);
 
     /// <summary>
     /// Creates the project folder and, with <c>--force</c>, clears it after confirmation.

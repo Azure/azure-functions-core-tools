@@ -57,6 +57,15 @@ internal abstract class FuncCliCommand : Command
     /// </summary>
     internal virtual IEnumerable<Option> GetHelpOptions() => Options;
 
+    /// <summary>
+    /// Renders help, allowing commands to resolve additional metadata asynchronously.
+    /// </summary>
+    internal virtual Task<int> ShowHelpAsync(ParseResult parseResult, HelpCommand help, CancellationToken cancellationToken)
+    {
+        help.RenderCommandHelp(this);
+        return Task.FromResult(0);
+    }
+
     internal static bool UsesJsonFormat(ParseResult parseResult, Option<string?> formatOption)
         => parseResult.GetResult(formatOption) is { } format && CanReadValue(format)
             && string.Equals(format.GetValueOrDefault<string?>()?.Trim(), "json", StringComparison.OrdinalIgnoreCase);
@@ -112,6 +121,11 @@ internal abstract class FuncCliCommand : Command
         while (current is not null)
         {
             HelpOption? helpOption = current.Options.OfType<HelpOption>().FirstOrDefault();
+            if (helpOption?.Action is AsynchronousCommandLineAction asyncAction)
+            {
+                return asyncAction.InvokeAsync(parseResult, cancellationToken);
+            }
+
             if (helpOption?.Action is SynchronousCommandLineAction sync)
             {
                 return Task.FromResult(sync.Invoke(parseResult));
@@ -124,6 +138,11 @@ internal abstract class FuncCliCommand : Command
         // result. In practice this is the same lookup, but it's defensive
         // against constructed-but-unparented commands.
         HelpOption? rootHelp = parseResult.RootCommandResult.Command.Options.OfType<HelpOption>().FirstOrDefault();
+        if (rootHelp?.Action is AsynchronousCommandLineAction rootAsync)
+        {
+            return rootAsync.InvokeAsync(parseResult, cancellationToken);
+        }
+
         if (rootHelp?.Action is SynchronousCommandLineAction rootSync)
         {
             return Task.FromResult(rootSync.Invoke(parseResult));

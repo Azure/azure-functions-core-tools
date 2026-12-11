@@ -7,6 +7,7 @@ using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Engine;
 
 namespace Azure.Functions.Cli.Commands;
 
@@ -164,6 +165,35 @@ internal class HelpCommand : FuncCliCommand
     }
 
     /// <summary>
+    /// Renders selected template metadata alongside the command's general options.
+    /// </summary>
+    internal void RenderTemplateHelp(Command command, FuncTemplateInfo template, string reference,
+        IEnumerable<Option> generalOptions, IEnumerable<Option> templateOptions)
+    {
+        string commandPath = $"{BuildCommandPath(command)} {reference}";
+        WriteHeader(command, commandPath, template.Description ?? template.Name);
+        WriteUsageSection(command, commandPath, includeArguments: false);
+        WriteOptionsSection("Options", generalOptions.Where(option => !option.Hidden && option is not HelpOption));
+        Option[] visibleOptions = [.. templateOptions.Where(option => !option.Hidden)];
+        if (visibleOptions.Length > 0)
+        {
+            WriteOptionsSection("Template Options", visibleOptions);
+        }
+
+        if (template.HostData.UsageExamples.Count > 0)
+        {
+            _interaction.WriteSectionHeader("Examples");
+            _interaction.WriteBlankLine();
+            foreach (string example in template.HostData.UsageExamples)
+            {
+                _interaction.WriteLine(line => line.Command(example));
+            }
+
+            _interaction.WriteBlankLine();
+        }
+    }
+
+    /// <summary>
     /// Writes the command title and (when present) description block.
     /// Exposed so custom help actions can compose their own output using
     /// the same header style as the default renderer.
@@ -194,11 +224,11 @@ internal class HelpCommand : FuncCliCommand
     /// for reuse by custom help actions that need the same layout but a
     /// different options section.
     /// </summary>
-    internal void WriteUsageSection(Command command, string commandPath)
+    internal void WriteUsageSection(Command command, string commandPath, bool includeArguments = true)
     {
         _interaction.WriteSectionHeader("Usage");
         _interaction.WriteBlankLine();
-        WriteUsageLine(command, commandPath);
+        WriteUsageLine(command, commandPath, includeArguments);
         _interaction.WriteBlankLine();
     }
 
@@ -263,13 +293,13 @@ internal class HelpCommand : FuncCliCommand
     /// Writes the usage line for a command, composing each token with its
     /// semantic style (command, placeholder, optional arg, options hint).
     /// </summary>
-    private void WriteUsageLine(Command command, string commandPath)
+    private void WriteUsageLine(Command command, string commandPath, bool includeArguments)
     {
         _interaction.WriteLine(line =>
         {
             line.Plain("  ").Command(commandPath);
 
-            foreach (Argument? arg in command.Arguments.Where(a => !a.Hidden))
+            foreach (Argument? arg in command.Arguments.Where(a => includeArguments && !a.Hidden))
             {
                 line.Plain(" ");
                 if (arg.Arity.MinimumNumberOfValues > 0)

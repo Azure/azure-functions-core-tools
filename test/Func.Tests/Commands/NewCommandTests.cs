@@ -4,6 +4,7 @@
 using System.CommandLine;
 using System.CommandLine.Invocation;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
@@ -111,6 +112,83 @@ public sealed class NewCommandTests : IDisposable
         await _projectResolver.DidNotReceiveWithAnyArgs()
             .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         Directory.EnumerateFileSystemEntries(_project).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("-?", "http")]
+    [InlineData("-h", CSharpHttp)]
+    [InlineData("--help", "HTTP")]
+    public async Task TemplateHelp_ShowsMetadataWithoutCreatingFunctionOrRunningPostActions(string helpOption, string reference)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#",
+            authLevelChoices: ["Anonymous", "Function"], postActionId: _postActionId,
+            constraints: """{"unknown":{"type":"unavailable"}}""",
+            hostJson: """
+                {
+                  "symbolInfo": { "AuthLevel": { "longName": "auth-level", "shortName": "a" } },
+                  "usageExamples": [ "func new http --auth-level Anonymous --name Orders" ]
+                }
+                """);
+        string configPath = Path.Combine(_packages, CSharpHttp, ".template.config", "template.json");
+        JsonNode template = JsonNode.Parse(File.ReadAllText(configPath))!;
+        template["description"] = "Create an HTTP endpoint.";
+        template["symbols"]!["AuthLevel"]!["description"] = "Authorization for this endpoint.";
+        File.WriteAllText(configPath, template.ToJsonString());
+        await InstallAsync();
+        ResolveProject();
+        NewCommand command = CreateCommand();
+
+        int exitCode = await InvokeHelpAsync(command, reference, helpOption);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        _interaction.AllOutput.Should().Contain($"TITLE: func new {reference}")
+            .And.Contain("Create an HTTP endpoint.").And.Contain("--name, -n")
+            .And.Contain("--output, -o").And.Contain("--verbose")
+            .And.Contain("Template Options").And.Contain("--auth-level, -a")
+            .And.Contain("Authorization for this endpoint.")
+            .And.Contain("Choices: Anonymous, Function.").And.Contain("Default: Function.")
+            .And.Contain("Examples").And.Contain("func new http --auth-level Anonymous --name Orders");
+        _interaction.AllOutput.Should().NotContain("SELECT:").And.NotContain("INPUT:");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData("missing", false, "No function item template")]
+    [InlineData("http", true, "Multiple function item templates")]
+    public async Task TemplateHelp_UnresolvableReference_FailsWithoutPrompting(
+        string reference, bool ambiguous, string expectedError)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        if (ambiguous)
+        {
+            TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp + ".Other", "C#");
+        }
+
+        await InstallAsync();
+        ResolveProject();
+
+        ScriptedInteractionService interaction = new();
+        int exitCode = await InvokeHelpAsync(CreateCommand(interaction), reference, "-?", interaction);
+
+        exitCode.Should().Be(1);
+        interaction.AllOutput.Should().Contain(expectedError).And.NotContain("TITLE:");
+        interaction.AllOutput.Should().NotContain("SELECT:").And.NotContain("INPUT:");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task TemplateHelp_ConflictingAlias_ReportsErrorInsteadOfMisleadingHelp()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#",
+            hostJson: """{"symbolInfo":{"AuthLevel":{"longName":"verbose"}}}""");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await InvokeHelpAsync(CreateCommand(), "http", "-?");
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("conflicts with a built-in option").And.NotContain("TITLE:");
+        AssertOnlyProjectConfig();
     }
 
     [Theory]
@@ -1326,6 +1404,15 @@ public sealed class NewCommandTests : IDisposable
 
     private Task<int> RunAsync(NewCommand command, params string[] args)
         => InvokeAsync(command, ["--output", _project, .. args]);
+
+    private Task<int> InvokeHelpAsync(NewCommand command, string reference, string helpOption, TestInteractionService? interaction = null)
+    {
+        FuncRootCommand root = TestParser.CreateRoot(interaction ?? _interaction);
+        root.Subcommands.Remove(root.Subcommands.Single(c => c.Name == "new"));
+        root.Subcommands.Add(command);
+        return Parser.Parse(root, ["new", reference, "--output", _project, helpOption])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+    }
 
     private Task<int> RunTemplateAsync(NewCommand command, string template, params string[] args)
         => InvokeAsync(command, [template, "--output", _project, .. args]);

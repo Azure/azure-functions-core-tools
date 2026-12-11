@@ -92,6 +92,19 @@ public class HelpCommandTests
     }
 
     [Theory]
+    [InlineData("init")]
+    [InlineData("new")]
+    public async Task Help_WithoutTemplate_ShowsGeneralCommandHelp(string command)
+    {
+        int exitCode = await _rootCommand.Parse($"{command} -?").InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        _interaction.AllOutput.Should().Contain($"TITLE: func {command}").And.Contain("--output")
+            .And.NotContain("Template Options");
+    }
+
+    [Theory]
     [InlineData("version")]
     [InlineData("workload")]
     [InlineData("workload install")]

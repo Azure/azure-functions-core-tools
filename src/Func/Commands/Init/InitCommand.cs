@@ -100,6 +100,18 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         "Specify the template name before template options: `func init [template-name] [template options]`. " +
         "Looking for more stacks? Run `func workload search --stack` to list installable stack workloads.";
 
+    internal override async Task<int> ShowHelpAsync(ParseResult parseResult, HelpCommand help, CancellationToken cancellationToken)
+    {
+        if (parseResult.GetValue(TemplateArgument) is not { } reference)
+        {
+            help.RenderCommandHelp(this);
+            return 0;
+        }
+
+        FuncTemplateInfo? template = await _workflow.GetHelpTemplateAsync(CreateRequest(parseResult), cancellationToken);
+        return template is null ? 1 : RenderTemplateHelp(help, template, reference, _workflow.Interaction);
+    }
+
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         InitRequest request = CreateRequest(parseResult);
