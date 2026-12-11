@@ -92,7 +92,19 @@ if [ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ]; then
 fi
 
 cli_home="${DOTNET_CLI_HOME:-$HOME}"
-shim="${cli_home}/.dotnet/tools/func"
+shim_name="func"
+on_windows=""
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # Git Bash and similar shells run the Windows dotnet, whose shim is func.cmd; DOTNET_CLI_HOME may be a Windows path.
+        on_windows="yes"
+        shim_name="func.cmd"
+        if command -v cygpath >/dev/null 2>&1; then
+            cli_home="$(cygpath -u "$cli_home")"
+        fi
+        ;;
+esac
+shim="${cli_home}/.dotnet/tools/${shim_name}"
 
 if [ -z "$profile_path" ]; then
     case "$(basename "${SHELL:-bash}")" in
@@ -141,6 +153,15 @@ else
     echo "  ${shim}"
     echo "or add this line to your shell profile (${profile_path}):"
     echo "  ${alias_line}"
+fi
+
+if [ -n "$on_windows" ]; then
+    if [ -n "${DOTNET_CLI_HOME:-}" ] && command -v cygpath >/dev/null 2>&1; then
+        cmd_tools_dir="$(cygpath -w "$cli_home")\\.dotnet\\tools"
+    else
+        cmd_tools_dir='%USERPROFILE%\.dotnet\tools'
+    fi
+    echo "cmd.exe doesn't use the alias: run ${cmd_tools_dir}\\func.cmd, or put ${cmd_tools_dir} first on PATH."
 fi
 
 echo
