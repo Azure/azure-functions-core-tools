@@ -193,7 +193,7 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
     {
         T? resource = await _repository.GetResourceAsync<T>(cancellationToken);
         return resource ?? throw new NuGetResourceUnavailableException(
-            $"Source '{Source.Source}' does not provide the NuGet resource '{typeof(T).Name}'.");
+            $"Source '{Source.Source}' does not provide the required package resource '{typeof(T).Name}'.");
     }
 
     /// <summary>

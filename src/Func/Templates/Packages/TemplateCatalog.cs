@@ -1,11 +1,12 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.Text.RegularExpressions;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 using NuGet.Protocol.Core.Types;
 using NuGet.Versioning;
+using static Azure.Functions.Cli.Templates.Packages.UrlRedaction;
 using PackageSource = NuGet.Configuration.PackageSource;
 
 namespace Azure.Functions.Cli.Templates.Packages;
@@ -59,7 +60,7 @@ internal class TemplateCatalog(
 
             if (!NuGetVersion.TryParse(version, out NuGetVersion? exact))
             {
-                throw new TemplatePackageException($"'{version}' is not an exact NuGet version.");
+                throw new TemplatePackageException($"'{version}' is not an exact version.");
             }
 
             return exact;
@@ -70,7 +71,7 @@ internal class TemplateCatalog(
 
         return versions.Where(v => prerelease || !v.IsPrerelease).Max()
             ?? throw new TemplatePackageException(
-                $"No matching version of '{packageId}' was found on '{RedactUrls(feed.Source)}'. Check --source or use --prerelease.");
+                $"No matching version of '{packageId}' was found on the {DescribeSource(feed.Source)}. Check --source or use --prerelease.");
     }
 
     /// <summary>
@@ -102,13 +103,13 @@ internal class TemplateCatalog(
         catch (WorkloadPackageNotFoundException ex)
         {
             throw new TemplatePackageException(
-                $"Template package '{packageId}' {version} was not found on '{RedactUrls(feed.Source)}'. Check --source and --version.",
+                $"Template package '{packageId}' {version} was not found on the {DescribeSource(feed.Source)}. Check --source and --version.",
                 RedactException(ex));
         }
     }
 
     /// <summary>
-    /// Resolves the command source, then the template environment source, then nuget.org.
+    /// Resolves the command source, then the template environment source, then the build-time default.
     /// </summary>
     /// <exception cref="ArgumentException">The source is not an HTTP(S) feed URI.</exception>
     public virtual PackageSource GetSource(string? source)
@@ -116,7 +117,7 @@ internal class TemplateCatalog(
         string? selected = source ?? _options.Source;
         if (string.IsNullOrWhiteSpace(selected) && source is null)
         {
-            return new PackageSource(PackageSourceProvider.DefaultSourceUrl);
+            return new PackageSource(Constants.DefaultNuGetSource.Url, Constants.DefaultNuGetSource.Name);
         }
 
         try
@@ -133,14 +134,14 @@ internal class TemplateCatalog(
     {
         if (string.IsNullOrWhiteSpace(packageId) || !NuGet.Packaging.PackageIdValidator.IsValidPackageId(packageId))
         {
-            throw new TemplatePackageException("Supply a remote NuGet package ID, not a template name, directory, or archive path.");
+            throw new TemplatePackageException("Supply a remote package ID, not a template name, directory, or archive path.");
         }
     }
 
     private async Task<T> FromSourceAsync<T>(Func<Task<T>> operation, string source, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        string safeSource = RedactUrls(source);
+        string sourceLabel = DescribeSource(source);
         try
         {
             return await operation();
@@ -148,64 +149,30 @@ internal class TemplateCatalog(
         catch (FatalProtocolException ex)
         {
             throw new TemplatePackageException(
-                $"Cannot read template feed '{safeSource}'. Check --source, connectivity, and feed credentials.", RedactException(ex));
+                $"Cannot read the {sourceLabel}. Check --source, connectivity, and source credentials.", RedactException(ex));
         }
         catch (InvalidDataException ex)
         {
-            throw new TemplatePackageException($"Template feed '{safeSource}' returned an invalid response. Check --source.", RedactException(ex));
+            throw new TemplatePackageException($"The {sourceLabel} returned an invalid response. Check --source.", RedactException(ex));
         }
         catch (Newtonsoft.Json.JsonException ex)
         {
-            throw new TemplatePackageException($"Template feed '{safeSource}' returned malformed JSON. Check --source.", RedactException(ex));
+            throw new TemplatePackageException($"The {sourceLabel} returned malformed JSON. Check --source.", RedactException(ex));
         }
         catch (HttpRequestException ex)
         {
-            throw new TemplatePackageException($"Cannot reach template feed '{safeSource}'. Check --source and connectivity.", RedactException(ex));
+            throw new TemplatePackageException($"Cannot reach the {sourceLabel}. Check --source and connectivity.", RedactException(ex));
         }
         catch (NuGetResourceUnavailableException ex)
         {
             throw new TemplatePackageException(
-                $"Template feed '{safeSource}' does not provide the required V3 service. Check --source.", RedactException(ex));
+                $"The {sourceLabel} does not provide the required V3 service. Check --source.", RedactException(ex));
         }
     }
 
-    private static string RedactUrls(string value)
-        => Regex.Replace(value, """[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+""", match =>
-        {
-            string candidate = match.Value;
-            int end = candidate.Length;
-            while (end > 0 && candidate[end - 1] is '.' or ',' or ';' or ':' or ')' or ']' or '}')
-            {
-                end--;
-            }
-
-            string url = candidate[..end];
-            int queryOrFragment = url.IndexOfAny(['?', '#']);
-            if (queryOrFragment >= 0)
-            {
-                url = url[..queryOrFragment];
-            }
-
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
-            {
-                return url;
-            }
-
-            var builder = new UriBuilder(uri)
-            {
-                UserName = string.Empty,
-                Password = string.Empty,
-                Query = string.Empty,
-                Fragment = string.Empty,
-            };
-            return builder.Uri.GetLeftPart(UriPartial.Path) + (queryOrFragment < 0 ? candidate[end..] : string.Empty);
-        });
-
-    private static Exception RedactException(Exception exception)
-    {
-        string details = RedactUrls(exception.ToString());
-        return details == exception.ToString() ? exception : new RedactedException(details);
-    }
-
-    private sealed class RedactedException(string message) : Exception(message);
+    // Hides the default source's provider-specific URL; explicit sources stay visible (redacted) for troubleshooting.
+    private static string DescribeSource(string source)
+        => string.Equals(source, Constants.DefaultNuGetSource.Url, StringComparison.OrdinalIgnoreCase)
+            ? "default template source"
+            : $"template source '{RedactUrls(source)}'";
 }

@@ -214,7 +214,7 @@ internal sealed class SetupDependencyInstaller(
         {
             if (dependency.Channel is { } channel)
             {
-                return await ResolveChannelFromCatalogAsync(dependency, channel, source, cancellationToken);
+                return await ResolveChannelFromCatalogAsync(dependency, channel, source, includePrerelease, cancellationToken);
             }
 
             ResolvedPackage? package = dependency.VersionRange is null
@@ -258,15 +258,17 @@ internal sealed class SetupDependencyInstaller(
     // Resolves a bundle dependency on its declared channel. When the
     // requested channel has nothing published we fall back to the stable channel
     // (with a warning) so setup still provisions a working workload rather than failing.
+    // includePrerelease admits prerelease builds of the stable channel (e.g. nightly '-ci' builds).
     private async Task<CatalogResolution> ResolveChannelFromCatalogAsync(
         SetupDependency dependency,
         BundleChannel channel,
         string? source,
+        bool includePrerelease,
         CancellationToken cancellationToken)
     {
         ResolvedPackage? package = await _workloadCatalog.ResolveLatestVersionOnChannelAsync(
             dependency.PackageId,
-            channel.ToPrereleaseLabel(),
+            version => BundleHelpers.MatchesChannel(version, channel, includePrerelease),
             dependency.VersionRange,
             source,
             cancellationToken);
@@ -280,7 +282,7 @@ internal sealed class SetupDependencyInstaller(
         {
             ResolvedPackage? stable = await _workloadCatalog.ResolveLatestVersionOnChannelAsync(
                 dependency.PackageId,
-                BundleChannel.Stable.ToPrereleaseLabel(),
+                version => BundleHelpers.MatchesChannel(version, BundleChannel.Stable, includePrerelease),
                 dependency.VersionRange,
                 source,
                 cancellationToken);
@@ -323,10 +325,10 @@ internal sealed class SetupDependencyInstaller(
             }
 
             // A channeled dependency only counts an installed version that belongs
-            // to the same channel; otherwise fall back to the prerelease toggle.
+            // to the same channel; the prerelease toggle governs prerelease builds within it.
             if (dependency.Channel is { } channel)
             {
-                if (!BundleHelpers.MatchesChannel(version, channel))
+                if (!BundleHelpers.MatchesChannel(version, channel, includePrerelease))
                 {
                     continue;
                 }

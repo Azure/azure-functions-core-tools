@@ -64,6 +64,25 @@ public sealed class InMemoryFileSystemTests
     }
 
     [Fact]
+    public void TempDirectory_ExistsAndSupportsFileCreation()
+    {
+        InMemoryFileSystem fileSystem = new();
+        IDirectory tempDirectory = fileSystem.TempDirectory;
+        IFile file = tempDirectory.GetFile("content.txt");
+
+        tempDirectory.Exists.Should().BeTrue();
+        Path.IsPathFullyQualified(tempDirectory.FullName).Should().BeTrue();
+        using (Stream stream = file.Create())
+        {
+            stream.Write("contents"u8);
+        }
+
+        file.Exists.Should().BeTrue();
+        file.Length.Should().Be(8);
+        File.Exists(file.FullName).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task CopyAndMove_ReturnNewHandlesAndKeepOriginalPathBindings()
     {
         InMemoryFileSystem fileSystem = new();

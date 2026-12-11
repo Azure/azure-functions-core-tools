@@ -24,7 +24,7 @@ acquired automatically the first time you run `func run`.
 ## Bundled templates
 
 The workload includes TemplateEngine templates for a Maven project
-(`func-java`) and these triggers: `blobtrigger`, `cosmosdbtrigger`,
+(`func-proj` or `java`) and these triggers: `blobtrigger`, `cosmosdbtrigger`,
 `eventgridblobtrigger`, `eventgridtrigger`, `eventhubtrigger`, `httptrigger`,
 `queuetrigger`, `servicebusqueuetrigger`, `servicebustopictrigger`, and
 `timertrigger`. The project name is normalized for the Maven

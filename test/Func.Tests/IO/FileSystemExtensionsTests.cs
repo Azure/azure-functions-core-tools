@@ -113,6 +113,31 @@ public sealed class FileSystemExtensionsTests : IDisposable
     }
 
     [Fact]
+    public async Task WriteAllTextAsync_ConvenienceOverloads_ForwardDefaultsAndSpecifiedArguments()
+    {
+        var file = Substitute.For<IFile>();
+        var cancellationToken = TestContext.Current.CancellationToken;
+        Func<string, Task> writeWithDefaults = file.WriteAllTextAsync;
+
+        await writeWithDefaults("defaults");
+        await file.WriteAllTextAsync("no overwrite", overwrite: false);
+        await file.WriteAllTextAsync("with cancellation", cancellationToken);
+
+        await file.Received(1).WriteAllTextAsync("defaults", overwrite: true, CancellationToken.None);
+        await file.Received(1).WriteAllTextAsync("no overwrite", overwrite: false, CancellationToken.None);
+        await file.Received(1).WriteAllTextAsync("with cancellation", overwrite: true, cancellationToken);
+    }
+
+    [Fact]
+    public void WriteAllTextAsync_ConvenienceOverloads_RejectNullFile()
+    {
+        IFile file = null!;
+
+        Assert.Throws<ArgumentNullException>("file", () => { _ = file.WriteAllTextAsync("contents", overwrite: false); });
+        Assert.Throws<ArgumentNullException>("file", () => { _ = file.WriteAllTextAsync("contents", TestContext.Current.CancellationToken); });
+    }
+
+    [Fact]
     public async Task WriteAsync_CopiesStreamAndRespectsOverwrite()
     {
         IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "a.txt"));
@@ -127,6 +152,21 @@ public sealed class FileSystemExtensionsTests : IDisposable
         second.Position = 0;
         await file.WriteAsync(second, TestContext.Current.CancellationToken);
         File.ReadAllText(file.FullName).Should().Be("2");
+    }
+
+    [Fact]
+    public async Task WriteAsync_PreCancelledToken_PreservesExistingFile()
+    {
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "a.txt"));
+        File.WriteAllText(file.FullName, "existing");
+        using CancellationTokenSource cancellation = new();
+        cancellation.Cancel();
+        using MemoryStream content = new(Encoding.UTF8.GetBytes("replacement"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => file.WriteAsync(content, overwrite: true, cancellation.Token));
+
+        File.ReadAllText(file.FullName).Should().Be("existing");
     }
 
     [Fact]
@@ -157,41 +197,6 @@ public sealed class FileSystemExtensionsTests : IDisposable
         IFile missingFile = _fileSystem.GetFile(Path.Combine(_root.FullName, "missing.txt"));
         await Assert.ThrowsAsync<FileNotFoundException>(
             () => missingFile.GetHashAsync(TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public void DirectoryCopyTo_CopiesRecursivelyAndRespectsOverwrite()
-    {
-        IDirectory source = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "source"));
-        source.GetDirectory(Path.Combine("x", "y")).Create();
-        File.WriteAllText(source.GetFile("a.txt").FullName, "a");
-        File.WriteAllText(source.GetFile(Path.Combine("x", "y", "b.txt")).FullName, "b");
-        string destinationPath = Path.Combine(_root.FullName, "destination");
-
-        IDirectory copy = source.CopyTo(destinationPath);
-        File.WriteAllText(source.GetFile("a.txt").FullName, "changed");
-
-        File.ReadAllText(copy.GetFile("a.txt").FullName).Should().Be("a");
-        File.ReadAllText(copy.GetFile(Path.Combine("x", "y", "b.txt")).FullName).Should().Be("b");
-        source.Exists.Should().BeTrue();
-        copy.FileSystem.Should().BeSameAs(_fileSystem);
-        ((Action)(() => source.CopyTo(destinationPath))).Should().Throw<IOException>();
-        source.CopyTo(destinationPath, overwrite: true);
-        File.ReadAllText(copy.GetFile("a.txt").FullName).Should().Be("changed");
-    }
-
-    [Fact]
-    public void DirectoryCopyTo_RejectsMissingSourceAndSelfNesting()
-    {
-        IDirectory source = _fileSystem.GetDirectory(Path.Combine(_root.FullName, "source"));
-        string missingDestination = Path.Combine(_root.FullName, "destination");
-
-        ((Action)(() => source.CopyTo(missingDestination))).Should().Throw<DirectoryNotFoundException>();
-        source.Create();
-        ((Action)(() => source.CopyTo(source.FullName))).Should().Throw<IOException>();
-        ((Action)(() => source.CopyTo(Path.Combine(source.FullName, "child")))).Should().Throw<IOException>();
-        source.EnumerateDirectories().Should().BeEmpty();
-        _fileSystem.GetDirectory(missingDestination).Exists.Should().BeFalse();
     }
 
     [Fact]

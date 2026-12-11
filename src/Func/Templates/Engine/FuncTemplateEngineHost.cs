@@ -72,6 +72,11 @@ internal class FuncTemplateEngineHost(
         // Attribute names are case-insensitive, so these defaults match parameter names ignoring case.
         Dictionary<string, string> defaults = [with(StringComparer.OrdinalIgnoreCase)];
 
+        if (context.EvaluateInstalledStacks)
+        {
+            defaults[FuncTemplateEngineHostParameters.StackEvaluationMode] = FuncTemplateEngineHostParameters.InstalledStacksMode;
+        }
+
         if (context.Project is { } project)
         {
             defaults[FuncTemplateEngineHostParameters.ProjectRoot] = DirectoryValue(project.RootDirectory);

@@ -9,7 +9,7 @@ namespace Azure.Functions.Cli.Tests.IO;
 public sealed class SystemFileSystemTests : IDisposable
 {
     private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("func-system-filesystem-");
-    private readonly IFileSystem _fileSystem = new SystemFileSystem();
+    private readonly SystemFileSystem _fileSystem = new();
 
     public void Dispose() => _root.Delete(recursive: true);
 
@@ -179,21 +179,48 @@ public sealed class SystemFileSystemTests : IDisposable
     {
         IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "a.txt"));
         File.WriteAllText(file.FullName, "a much longer original value");
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(
-                file.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
 
         await file.WriteAllTextAsync("new", TestContext.Current.CancellationToken);
 
         File.ReadAllText(file.FullName).Should().Be("new");
         Directory.GetFiles(_root.FullName).Should().Equal(file.FullName);
-        if (!OperatingSystem.IsWindows())
+    }
+
+    [Fact]
+    public async Task WriteAllTextAsync_LongValidFileName_DoesNotExceedTemporaryNameLimit()
+    {
+        IFile file = _fileSystem.GetDirectory(_root.FullName).GetFile(new string('a', 240));
+
+        await file.WriteAllTextAsync("content", TestContext.Current.CancellationToken);
+
+        File.ReadAllText(file.FullName).Should().Be("content");
+        Directory.GetFiles(_root.FullName).Should().Equal(file.FullName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [UnsupportedOSPlatform("windows")]
+    public async Task WriteAllTextAsync_UsesDefaultUnixMode(bool overwrite)
+    {
+        if (OperatingSystem.IsWindows())
         {
-            File.GetUnixFileMode(file.FullName).Should().Be(
-                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Assert.Skip("Unix file modes are not supported on Windows.");
         }
+
+        string expectedPath = Path.Combine(_root.FullName, "expected.txt");
+        File.WriteAllText(expectedPath, string.Empty);
+        UnixFileMode expectedMode = File.GetUnixFileMode(expectedPath);
+        IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "actual.txt"));
+        if (overwrite)
+        {
+            File.WriteAllText(file.FullName, "old");
+            File.SetUnixFileMode(file.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        await file.WriteAllTextAsync("content", overwrite, TestContext.Current.CancellationToken);
+
+        File.GetUnixFileMode(file.FullName).Should().Be(expectedMode);
     }
 
     [Fact]

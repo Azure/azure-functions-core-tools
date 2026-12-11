@@ -65,7 +65,7 @@ internal sealed class DefaultHostWorkloadResolver(
         if (!NuGetVersion.TryParse(context.RequestedHostVersion, out NuGetVersion? requestedVersion))
         {
             throw new HostWorkloadResolutionException(
-                $"--host-version must be a valid NuGet version. Got '{context.RequestedHostVersion}'.");
+                $"--host-version must be a valid version. Got '{context.RequestedHostVersion}'.");
         }
 
         if (context.ProfileHostVersionRange is { } range && !range.Satisfies(requestedVersion))

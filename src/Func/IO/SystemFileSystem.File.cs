@@ -71,38 +71,31 @@ internal sealed partial class SystemFileSystem
             File.ReadAllTextAsync(FullName, cancellationToken);
 
         /// <inheritdoc />
-        public Task WriteAllTextAsync(string contents) =>
-            WriteAllTextAsync(contents, overwrite: true, CancellationToken.None);
-
-        /// <inheritdoc />
-        public Task WriteAllTextAsync(string contents, CancellationToken cancellationToken) =>
-            WriteAllTextAsync(contents, overwrite: true, cancellationToken);
-
-        /// <inheritdoc />
-        public Task WriteAllTextAsync(string contents, bool overwrite) =>
-            WriteAllTextAsync(contents, overwrite, CancellationToken.None);
-
-        /// <inheritdoc />
-        public async Task WriteAllTextAsync(
-            string contents, bool overwrite, CancellationToken cancellationToken = default)
+        public async Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(contents);
 
-            // The temp file must share the target's directory so the final rename stays on one volume.
-            string tempPath = Path.Combine(Path.GetDirectoryName(FullName)!, $".{Name}.{Path.GetRandomFileName()}.tmp");
+            // Keep the temp beside the destination for atomic rename, with a name short enough for long valid filenames.
+            string tempPath = Path.Combine(Path.GetDirectoryName(FullName)!, $".{Path.GetRandomFileName()}.tmp");
+            bool tempFileCreated = false;
             try
             {
-                await File.WriteAllTextAsync(tempPath, contents, cancellationToken);
-                if (overwrite && !OperatingSystem.IsWindows() && File.Exists(FullName))
+                await using (FileStream stream = new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
-                    File.SetUnixFileMode(tempPath, File.GetUnixFileMode(FullName));
+                    tempFileCreated = true;
+                    await using StreamWriter writer = new(stream, leaveOpen: true);
+                    await writer.WriteAsync(contents.AsMemory(), cancellationToken);
                 }
 
                 File.Move(tempPath, FullName, overwrite);
             }
             catch
             {
-                DeleteTempFile(tempPath);
+                if (tempFileCreated)
+                {
+                    DeleteTempFile(tempPath);
+                }
+
                 throw;
             }
         }

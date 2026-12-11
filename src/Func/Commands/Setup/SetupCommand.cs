@@ -40,7 +40,7 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
 
     public Option<string?> SourceOption { get; } = new("--source")
     {
-        Description = "NuGet package source to use for workload resolution and installation.",
+        Description = "Package source URL to use for workload resolution and installation.",
     };
 
     public Option<bool?> PrereleaseOption { get; } = new("--prerelease")
@@ -94,18 +94,23 @@ internal sealed class SetupCommand : FuncCliCommand, IBuiltInCommand
         Options.Add(FormatOption);
     }
 
-    internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
+    internal override bool WritesJsonOutput(ParseResult parseResult) => UsesJsonFormat(parseResult, FormatOption);
+
+    internal override bool ReservesStandardOutput(ParseResult parseResult) => false;
+
+    internal override bool SuppressAdvisories(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
 
-        if (parseResult.CommandResult.Command is not SetupCommand setup)
-        {
-            return false;
-        }
-
-        OptionResult? check = parseResult.GetResult(setup.CheckOption);
+        OptionResult? check = parseResult.GetResult(CheckOption);
         return (check is not null && CanReadValue(check) && check.GetValueOrDefault<bool>())
-            || UsesJsonFormat(parseResult, setup.FormatOption);
+            || WritesJsonOutput(parseResult);
+    }
+
+    internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
+    {
+        ArgumentNullException.ThrowIfNull(parseResult);
+        return parseResult.CommandResult.Command is SetupCommand command && command.SuppressAdvisories(parseResult);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)

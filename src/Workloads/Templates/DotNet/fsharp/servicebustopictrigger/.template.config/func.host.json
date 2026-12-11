@@ -1,0 +1,7 @@
+{
+  "symbolInfo": {
+    "Connection": { "longName": "connection" },
+    "TopicName": { "longName": "topic-name" },
+    "SubscriptionName": { "longName": "subscription-name" }
+  }
+}

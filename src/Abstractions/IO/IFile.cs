@@ -55,47 +55,14 @@ public interface IFile : IFileSystemEntry
     public Task<string> ReadAllTextAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Atomically writes <paramref name="contents"/> to the file, replacing any existing content.
-    /// </summary>
-    /// <remarks>
-    /// Readers see either the previous or the new content, never a partial write. The file is replaced rather than
-    /// updated in place, so links to the original file are broken and Windows ACLs are not preserved.
-    /// </remarks>
-    /// <param name="contents">The text to write.</param>
-    /// <returns>A task that completes when the file is written.</returns>
-    /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
-    public Task WriteAllTextAsync(string contents);
-
-    /// <summary>
-    /// Atomically writes <paramref name="contents"/> to the file, replacing any existing content.
-    /// </summary>
-    /// <remarks>
-    /// Readers see either the previous or the new content, never a partial write. The file is replaced rather than
-    /// updated in place, so links to the original file are broken and Windows ACLs are not preserved.
-    /// </remarks>
-    /// <param name="contents">The text to write.</param>
-    /// <param name="cancellationToken">A token to observe while writing.</param>
-    /// <returns>A task that completes when the file is written.</returns>
-    /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
-    public Task WriteAllTextAsync(string contents, CancellationToken cancellationToken);
-
-    /// <summary>
     /// Atomically writes <paramref name="contents"/> to the file, replacing an existing file only when
     /// <paramref name="overwrite"/> is <see langword="true"/>.
     /// </summary>
-    /// <param name="contents">The text to write.</param>
-    /// <param name="overwrite">Whether to replace an existing file.</param>
-    /// <returns>A task that completes when the file is written.</returns>
-    /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
-    /// <exception cref="IOException">
-    /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
-    /// </exception>
-    public Task WriteAllTextAsync(string contents, bool overwrite);
-
-    /// <summary>
-    /// Atomically writes <paramref name="contents"/> to the file, replacing an existing file only when
-    /// <paramref name="overwrite"/> is <see langword="true"/>.
-    /// </summary>
+    /// <remarks>
+    /// Readers see either the previous or the new content, never a partial write. The file is replaced rather than
+    /// updated in place, so links to the original file are broken and the replacement gets the directory's
+    /// default file permissions.
+    /// </remarks>
     /// <param name="contents">The text to write.</param>
     /// <param name="overwrite">Whether to replace an existing file.</param>
     /// <param name="cancellationToken">A token to observe while writing.</param>
@@ -104,7 +71,7 @@ public interface IFile : IFileSystemEntry
     /// <exception cref="IOException">
     /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
     /// </exception>
-    public Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken = default);
+    public Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken);
 
     /// <summary>
     /// Copies the file to <paramref name="destinationPath"/>.

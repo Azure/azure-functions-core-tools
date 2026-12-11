@@ -832,6 +832,44 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("../escape", false)]
+    [InlineData("../escape", true)]
+    [InlineData(@"..\escape", true)]
+    [InlineData("sub/../../escape", false)]
+    public async Task NameWritingOutsideProject_FailsWithoutWritingFiles(string name, bool force)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string outside = Path.Combine(_root, "escape.cs");
+        File.WriteAllText(outside, "existing");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", force ? ["--name", name, "--force"] : ["--name", name]);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal($"ERROR: Cannot create function '{name}': template '{CSharpHttp}' would write './{name}.cs' outside the project folder.");
+        File.ReadAllText(outside).Should().Be("existing");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(".func/config", true)]
+    [InlineData(@"x\..\.FUNC\new", false)]
+    public async Task NameWritingUnderCliFolder_FailsWithoutWritingFiles(string name, bool force)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", force ? ["--name", name, "--force"] : ["--name", name]);
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("under .func/, which the CLI owns.");
+        AssertOnlyProjectConfig();
+        File.ReadAllText(Path.Combine(_project, ".func", "config.json")).Should().Be("{}");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task JsonFormat_PostActions_ReportsOverallResultAndCreatedFiles(bool succeeds)
@@ -1304,7 +1342,7 @@ public sealed class NewCommandTests : IDisposable
 
     private NewCommand CreateConstraintCommand(IInteractionService? interaction = null)
         => CreateCommand(interaction, TemplateFixtures.CreateTemplaterFactory(_home,
-            [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory())]));
+            [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))))]));
 
     private NewCommand CreateCommand(IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
         => new(
