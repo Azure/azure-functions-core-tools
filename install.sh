@@ -138,8 +138,10 @@ if [ -z "$profile_path" ]; then
     esac
 fi
 
-# Escape single quotes so a path like /home/o'neil stays one quoted word.
-shim_quoted="$(printf '%s' "$shim" | sed "s/'/'\\\\''/g")"
+# Bash re-parses an alias value when it expands, so quote the path as a shell word (spaces, quotes), then escape
+# single quotes for the single-quoted alias line.
+shim_word="$(printf '%q' "$shim")"
+shim_quoted="$(printf '%s' "$shim_word" | sed "s/'/'\\\\''/g")"
 alias_line="alias func='${shim_quoted}'"
 
 # When piped from curl, stdin is the script, so ask on the terminal instead.
