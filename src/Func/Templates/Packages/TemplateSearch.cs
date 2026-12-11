@@ -134,11 +134,11 @@ internal class TemplateSearch(
 
     private Uri GetIndexUri()
     {
-        const string variable = TemplateSearchOptionsSetup.IndexUrlEnvironmentVariable;
+        const string indexUrlEnvironmentVariable = TemplateSearchOptionsSetup.IndexUrlEnvironmentVariable;
         if (string.IsNullOrWhiteSpace(_options.IndexUrl))
         {
             throw new TemplateSearchException(
-                $"Template search is not configured. Set {variable} to the URL of a template search index, " +
+                $"Template search is not configured. Set {indexUrlEnvironmentVariable} to the URL of a template search index, " +
                 "or install a known package with 'func templates install <package-id>'.");
         }
 
@@ -148,7 +148,7 @@ internal class TemplateSearch(
             || !string.IsNullOrEmpty(uri.UserInfo)
             || !string.IsNullOrEmpty(uri.Fragment))
         {
-            throw new TemplateSearchException($"{variable} must be an absolute HTTP(S) URL without user information or a fragment.");
+            throw new TemplateSearchException($"{indexUrlEnvironmentVariable} must be an absolute HTTP(S) URL without user information or a fragment.");
         }
 
         return uri;

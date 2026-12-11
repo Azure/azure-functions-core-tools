@@ -34,14 +34,8 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
-        NameArgument.Validators.Add(result =>
-        {
-            if (string.IsNullOrWhiteSpace(result.GetValue(NameArgument)))
-            {
-                result.AddError("A template name or short name is required.");
-            }
-        });
-        TemplatesCommand.RequireNamedValues(FormatOption);
+        NameArgument.RequireNotEmpty("A template name or short name is required.");
+        FormatOption.AcceptStringsOnly();
         Arguments.Add(NameArgument);
         Options.Add(FormatOption);
         Options.Add(ForceRefreshOption);
@@ -50,7 +44,10 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
     internal override bool WritesJsonOutput(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
-        return TemplatesCommand.IsJsonFormat(parseResult.GetResult(FormatOption));
+        // --version can clear validation errors, so check the name before reading the enum.
+        return parseResult.GetResult(FormatOption) is { } format && CanReadValue(format) && format.Tokens.Count == 1
+            && Enum.GetNames<TemplatesSearchFormat>().Contains(format.Tokens[0].Value, StringComparer.OrdinalIgnoreCase)
+            && format.GetValueOrDefault<TemplatesSearchFormat>() == TemplatesSearchFormat.Json;
     }
 
     internal static bool ShouldSuppressAdvisories(ParseResult parseResult)

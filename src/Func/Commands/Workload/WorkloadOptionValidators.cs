@@ -36,18 +36,7 @@ internal static class WorkloadOptionValidators
     /// Rejects a required workload-id argument that is null or whitespace.
     /// </summary>
     public static void AddRequiredIdValidator(this Argument<string> argument)
-    {
-        ArgumentNullException.ThrowIfNull(argument);
-
-        argument.Validators.Add(result =>
-        {
-            string? value = result.GetValue(argument);
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                result.AddError("A workload id is required.");
-            }
-        });
-    }
+        => argument.RequireNotEmpty("A workload id is required.");
 
     /// <summary>
     /// Rejects an optional workload-id argument that was supplied but is
