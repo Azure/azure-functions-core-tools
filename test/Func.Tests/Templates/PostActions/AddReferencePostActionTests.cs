@@ -91,6 +91,24 @@ public sealed class AddReferencePostActionTests
     }
 
     [Fact]
+    public async Task ProcessAsync_TargetOutsideOutput_ReportsFailureWithoutCallingHandler()
+    {
+        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
+        matcher.MatchTargetPaths("Pkg.proj").Returns([Path.Combine("..", "Pkg.proj")]);
+        RecordingAction action = new();
+
+        bool result = await action.ProcessAsync(
+            Context(Package("Pkg", extra: ("targetFiles", "Pkg.proj")), matcher), TestContext.Current.CancellationToken);
+
+        result.Should().BeFalse();
+        action.DiscoveryCalls.Should().Be(0);
+        action.Calls.Should().BeEmpty();
+        _reporter.Received(1).WriteLog(
+            Arg.Is<string>(message => message.Contains("targetFiles") && message.Contains("outside")),
+            FunctionsReportSeverity.Error);
+    }
+
+    [Fact]
     public async Task ProcessAsync_DiscoveryFindsNothing_ReportsMissingTarget()
     {
         RecordingAction action = new();

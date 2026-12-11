@@ -504,6 +504,89 @@ directory are an error.
 Its project-reference handler resolves references to absolute paths, following
 template renames when the reference matches exactly one generated file.
 
+### Declaring a Python package
+
+Python project and item templates can use the standard add-reference action
+(`B17581D1-C5C9-4489-8F0A-004BE667B814`) to declare one ordinary package.
+
+| Argument | Python support |
+|----------|----------------|
+| `referenceType` | `package` only. |
+| `reference` | A bare distribution name such as `httpx`. Use ASCII letters, digits, `.`, `_`, and `-`, starting and ending with a letter or digit. |
+| `version` | Optional. Omit it or leave it blank for an unconstrained dependency (`httpx`). A bare public PEP 440 version such as `0.28.1` becomes an exact pin (`httpx==0.28.1`). A constraint such as `>=0.27,<1` declares `httpx>=0.27,<1` without resolving versions. |
+| `targetFiles` | Optional. A template source-relative glob, a semicolon-delimited list of globs, or a JSON array of globs. |
+
+Constraints are comma-separated clauses using `==`, `!=`, `~=`, `>=`, `<=`,
+`>`, or `<` with public PEP 440 versions, including pre-, post-, and dev
+releases. `~=` requires at least two release segments. Wildcards in versions,
+local versions (such as `1.0+local`), and `===` are not supported. Use
+single-line values: spaces and tabs may surround values, but newlines and
+other control characters are rejected.
+Don't request extras, environment markers, URLs, paths, source overrides, or
+dependency groups (including dev groups).
+
+Use `targetFiles` when the template **generates** the manifest. The pattern
+matches its **source** path, and the action edits the corresponding **output**
+path after any rename. Each match must be the active manifest in its output
+directory. If the configured patterns match no generated files, the action
+fails without falling back to discovery. If multiple files match, earlier
+successful edits are not rolled back when a later target fails.
+
+For example, this `template.json` maps `pyproject.template.toml` from the
+template root to `pyproject.toml` in the output root. The source file should
+contain a conventional `[project]` table and a `[tool.uv]` table so the output
+is recognized as uv-managed. The `HostIdentifier` condition limits the
+post action to the Azure Functions CLI.
+
+```json
+{
+  "identity": "Example.Python.UvProject",
+  "name": "Example Python uv project",
+  "shortName": "example-python-uv",
+  "tags": { "language": "Python", "stack": "python", "type": "project" },
+  "symbols": {
+    "HostIdentifier": { "type": "bind", "binding": "host:HostIdentifier" }
+  },
+  "sources": [
+    {
+      "source": "./",
+      "target": "./",
+      "rename": { "pyproject.template.toml": "pyproject.toml" }
+    }
+  ],
+  "postActions": [
+    {
+      "condition": "(HostIdentifier == \"func\")",
+      "description": "Declare httpx in the Python project.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "httpx",
+        "version": ">=0.27,<1",
+        "targetFiles": [ "pyproject.template.toml" ]
+      },
+      "manualInstructions": [
+        { "text": "Add or reconcile \"httpx>=0.27,<1\" in the [project] dependencies array in the generated pyproject.toml." }
+      ]
+    }
+  ]
+}
+```
+
+For an item template that adds files to an existing app, omit `targetFiles`
+(or leave it blank). Python discovers only the active manifest at the template
+output root: `requirements.txt` for pip or `pyproject.toml` for uv. It does
+not create a missing manifest or look in parent or child directories for a
+file to edit. It never edits a uv-generated `requirements.txt` export.
+
+This action declares a package; it does not install it. Provide manual
+instructions that identify the declaration and manifest to edit on failure.
+Don't tell users to overwrite the manifest: they may need to review newer
+changes before retrying or recover from a reported backup. If the template
+also requests uv restore, put the separate restore action after add-reference.
+See [Python manifest support and recovery](../src/Workloads/Stacks/Python/README.md#template-package-references).
+
 ### Selecting a Processor
 
 Implement `bool CanProcess(PostActionSelectionContext context)` to declare
@@ -638,6 +721,13 @@ so the target won't silently mutate it.
 Pass `-p:FuncCliEnsureWorkloadInstalled=true` to opt into a one-time pack +
 `func workload install` when the install is missing. Subsequent runs
 detect the install and skip straight to the copy.
+
+If a development workload adds a dependency without changing its package
+version (for example, Python adding Tomlyn), install the freshly packed
+workload in a fresh debug workload home or remove the old install first.
+The debug overlay copies only the workload DLL and any PDB, not new
+dependencies or the updated `.deps.json`. Auto-install skips a package ID
+and version that are already installed.
 
 Publisher verification also applies to that install step. For unsigned local
 builds, explicitly preinstall the package with
