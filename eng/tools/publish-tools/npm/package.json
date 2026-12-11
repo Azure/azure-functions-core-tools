@@ -5,7 +5,8 @@
   "consolidatedBuildId": "226050",
   "scripts": {
     "postinstall": "node lib/install.js",
-    "prepack": "node lib/copy-metadata.js"
+    "prepack": "node lib/copy-metadata.js",
+    "test": "node --test"
   },
   "author": "Microsoft",
   "license": "MIT",
