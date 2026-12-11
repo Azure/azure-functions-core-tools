@@ -6,7 +6,7 @@ body:
 - type: markdown
   attributes:
     value: |
-      Thanks for testing Azure Functions CLI v5. Before you file, check the [bug bash page](https://github.com/Azure/azure-functions-core-tools/wiki/Azure-Functions-CLI-(v5)-Bug-Bash) for known issues. If your problem matches one but behaves differently, file it and mention the known issue.
+      Thanks for testing Azure Functions CLI v5. Before you file, search the [open issues with the v5 label](https://github.com/Azure/azure-functions-core-tools/issues?q=is%3Aissue+is%3Aopen+label%3Av5). During a bug bash, the [bug bash page](https://github.com/Azure/azure-functions-core-tools/wiki/Azure-Functions-CLI-(v5)-Bug-Bash) also lists known issues. If your problem matches an existing issue but behaves differently, file it and mention that issue.
 
       Remove keys, connection strings, tokens and customer data from everything you paste.
 - id: version
@@ -23,7 +23,7 @@ body:
     label: Where did you find this?
     options:
     - Bug bash
-    - Release candidate testing
+    - Pre-release testing (release candidate or nightly)
     - A real project
     - Other
   validations:
@@ -79,6 +79,7 @@ body:
     - Service Bus queue
     - Service Bus topic
     - Cosmos DB
+    - Other
 - id: connection
   type: dropdown
   attributes:
@@ -111,10 +112,15 @@ body:
   validations:
     required: true
 - id: environment
-  type: input
+  type: textarea
   attributes:
-    label: Shell and tool versions
-    placeholder: PowerShell 7.5, Node.js 22.12, Python 3.12, .NET SDK 10.0.100, uv 0.9
+    label: Shell, tool and workload versions
+    description: Your shell and tool versions, and the complete output of `func workload list`.
+    placeholder: |
+      PowerShell 7.5, Node.js 22.12, Python 3.12, .NET SDK 10.0.100, uv 0.9
+
+      Paste the output of func workload list here.
+    render: text
 - id: scenario
   type: input
   attributes:
@@ -159,7 +165,7 @@ body:
   attributes:
     label: Checks
     options:
-    - label: I checked the known issues on the bug bash page.
+    - label: I searched [open issues with the v5 label](https://github.com/Azure/azure-functions-core-tools/issues?q=is%3Aissue+is%3Aopen+label%3Av5).
       required: true
     - label: I removed keys, connection strings, tokens and customer data.
       required: true
