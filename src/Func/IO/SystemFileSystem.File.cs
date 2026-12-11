@@ -77,30 +77,14 @@ internal sealed partial class SystemFileSystem
 
             // Keep the temp beside the destination for atomic rename, with a name short enough for long valid filenames.
             string tempPath = Path.Combine(Path.GetDirectoryName(FullName)!, $".{Path.GetRandomFileName()}.tmp");
-            UnixFileMode? newFileMode = null;
             bool tempFileCreated = false;
             try
             {
                 await using (FileStream stream = new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
                     tempFileCreated = true;
-                    if (!OperatingSystem.IsWindows())
-                    {
-                        newFileMode = File.GetUnixFileMode(tempPath);
-                        // The default mode can expose partially written contents to other users.
-                        File.SetUnixFileMode(tempPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                    }
-
                     await using StreamWriter writer = new(stream, leaveOpen: true);
                     await writer.WriteAsync(contents.AsMemory(), cancellationToken);
-                }
-
-                if (!OperatingSystem.IsWindows() && newFileMode is {} defaultMode)
-                {
-                    // Keep the destination's mode on replacement and the normal creation mode for new files.
-                    UnixFileMode mode = overwrite && File.Exists(FullName)
-                        ? File.GetUnixFileMode(FullName) : defaultMode;
-                    File.SetUnixFileMode(tempPath, mode);
                 }
 
                 File.Move(tempPath, FullName, overwrite);

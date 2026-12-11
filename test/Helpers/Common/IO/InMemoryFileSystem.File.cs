@@ -66,11 +66,6 @@ public sealed partial class InMemoryFileSystem
             try
             {
                 await _fileSystem._inner.File.WriteAllTextAsync(tempPath, contents, cancellationToken);
-                if (overwrite && !OperatingSystem.IsWindows() && Exists)
-                {
-                    _fileSystem._inner.File.SetUnixFileMode(tempPath, UnixFileMode);
-                }
-
                 _fileSystem._inner.File.Move(tempPath, FullName, overwrite);
             }
             finally

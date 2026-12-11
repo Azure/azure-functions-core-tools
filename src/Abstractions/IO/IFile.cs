@@ -60,7 +60,8 @@ public interface IFile : IFileSystemEntry
     /// </summary>
     /// <remarks>
     /// Readers see either the previous or the new content, never a partial write. The file is replaced rather than
-    /// updated in place, so links to the original file are broken and Windows ACLs are not preserved.
+    /// updated in place, so links to the original file are broken and the replacement gets the directory's
+    /// default file permissions.
     /// </remarks>
     /// <param name="contents">The text to write.</param>
     /// <param name="overwrite">Whether to replace an existing file.</param>
