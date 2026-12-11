@@ -98,12 +98,14 @@ Python versions remain on 3.15:
 
 On Windows, the Python worker can't load its files from a path longer than 259
 characters. Before starting the host, func checks the installed worker for the
-selected Python version: Python, extension module, and DLL files for 3.15, and
-extension modules and DLLs for earlier versions. If one is too long, func stops
-with an error naming the file and its length. Set `FUNC_CLI_WORKLOADS_HOME` to
-a shorter folder, such as `C:\fwh`, reinstall the workloads there, and try
-again. Deep project or virtual environment folders can hit the same limit and
-aren't checked.
+selected Python version: Python, extension module, and DLL files for 3.15.
+Earlier versions can open long Python file paths only when Windows long paths
+are enabled (`LongPathsEnabled`, off by default), so func checks their Python
+files only when it's off, and always checks extension modules and DLLs. If one
+is too long, func stops with an error naming the file and its length. Set
+`FUNC_CLI_WORKLOADS_HOME` to a shorter folder, such as `C:\fwh`, reinstall the
+workloads there, and try again. Deep project or virtual environment folders can
+hit the same limit and aren't checked.
 
 The stack's `IProjectStack.ReadProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
 when project manifests or lock files establish the manager, `uvWorkspace` as

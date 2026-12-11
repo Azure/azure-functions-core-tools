@@ -1806,17 +1806,19 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     [Theory]
-    [InlineData("3.15", ".py", 260, true)]
-    [InlineData("3.15", ".PYD", 261, true)]
-    [InlineData("3.15", ".dll", 260, true)]
-    [InlineData("3.15", ".py", 259, false)]
-    [InlineData("3.15", ".proto", 300, false)]
-    [InlineData("3.13", ".py", 300, false)]
-    [InlineData("3.13", ".pyc", 300, false)]
-    [InlineData("3.13", ".pyd", 260, true)]
-    [InlineData("3.13", ".pyd", 259, false)]
+    [InlineData("3.15", ".py", 260, true, true)]
+    [InlineData("3.15", ".PYD", 261, true, true)]
+    [InlineData("3.15", ".dll", 260, true, true)]
+    [InlineData("3.15", ".py", 259, true, false)]
+    [InlineData("3.15", ".proto", 300, false, false)]
+    [InlineData("3.13", ".py", 300, true, false)]
+    [InlineData("3.13", ".py", 260, false, true)]
+    [InlineData("3.13", ".py", 259, false, false)]
+    [InlineData("3.13", ".pyc", 300, false, false)]
+    [InlineData("3.13", ".pyd", 260, true, true)]
+    [InlineData("3.13", ".pyd", 259, true, false)]
     public async Task PrepareForHostRun_checks_windows_worker_payload_path_lengths_before_install(
-        string version, string extension, int length, bool fails)
+        string version, string extension, int length, bool longPathsEnabled, bool fails)
     {
         string workerDir = CreateWorkerPayload("win-x64", version);
         (string os, string architecture) = PythonSupportedVersions.GetWorkerPlatform("win-x64");
@@ -1828,6 +1830,7 @@ public class PythonFunctionsProjectTests : IDisposable
         PythonFunctionsProject project = CreatePipProject();
         ConfigurePythonPaths(project, "win-x64", (_, _) => Task.FromResult<PythonInterpreterPaths?>(null));
         project.ReadPythonVersion = (_, _) => Task.FromResult<string?>(version);
+        project.IsLongPathSupportEnabled = () => longPathsEnabled;
         project.RunPipInstall = (_, _, _, _, _, _) =>
         {
             installed = true;

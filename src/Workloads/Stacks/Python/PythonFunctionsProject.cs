@@ -3,11 +3,13 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Security;
 using System.Text;
 using System.Text.RegularExpressions;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
+using Microsoft.Win32;
 
 namespace Azure.Functions.Cli.Workloads.Python;
 
@@ -63,8 +65,9 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         """;
 
     // Files each worker version can't load from a path longer than MAX_PATH. The 3.15 worker executable isn't
-    // long-path aware, so it can't open its own Python modules either; earlier workers run under python.exe,
-    // which is, but Windows still can't load native modules from long paths.
+    // long-path aware, so it can't open its own Python modules either. Earlier workers run under python.exe, which
+    // opens long .py paths only when Windows long paths are enabled; native modules never load from long paths.
+    // Payload .pyc files sit in __pycache__, which Python skips when it can't read them, so they aren't checked.
     private static readonly string[] _nativeWorkerLoadableExtensions = [".py", ".pyd", ".dll"];
     private static readonly string[] _nativeModuleExtensions = [".pyd", ".dll"];
 
@@ -121,6 +124,8 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
     internal Func<string, IEnumerable<string>> EnumerateWorkerPayloadFiles { get; set; }
         = directory => Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories);
+
+    internal Func<bool> IsLongPathSupportEnabled { get; set; } = ReadLongPathSupportEnabled;
 
     // (projectRoot, uvPath, onOutputLine, onErrorLine, ct) -> exit code.
     internal Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> RunUvSync { get; set; }
@@ -579,7 +584,9 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     {
         (string os, string architecture) = PythonSupportedVersions.GetWorkerPlatform(rid);
         string payload = Path.Combine(workerDirectory, version, os, architecture);
-        string[] extensions = version == NativeWorkerPythonVersion ? _nativeWorkerLoadableExtensions : _nativeModuleExtensions;
+        string[] extensions = version == NativeWorkerPythonVersion || !IsLongPathSupportEnabled()
+            ? _nativeWorkerLoadableExtensions
+            : _nativeModuleExtensions;
         string? longest = null;
         try
         {
@@ -744,6 +751,24 @@ internal sealed class PythonFunctionsProject : FunctionsProject
 
     private static bool IsSupportedPythonVersion(string majorMinor)
         => Version.TryParse(majorMinor, out Version? version) && version.Major == 3 && version >= PythonSupportedVersions.MinimumVersion;
+
+    // Treat an unreadable setting as disabled, the Windows default, so the path check covers more files rather than fewer.
+    private static bool ReadLongPathSupportEnabled()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return false;
+        }
+
+        try
+        {
+            return Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\FileSystem", "LongPathsEnabled", 0) is 1;
+        }
+        catch (Exception ex) when (ex is SecurityException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
 
     // Pick the venv to use, in priority order:
     //   1. $VIRTUAL_ENV (set by the `activate` script) so an explicitly-activated
