@@ -406,9 +406,9 @@ failing.
    compatible workload version. The original exception stays in `--verbose`
    output. This covers v1 workloads that declare nothing.
 5. **`func workload list` shows it.** Skipped workloads appear in the default
-   and `--all-versions` views marked as incompatible with the reason, and the
-   JSON output adds an `incompatibleReason` field. Incompatible rows are never
-   reported as loaded.
+   and `--all-versions` views marked `(incompatible)`; the startup warning
+   above gives the reason, and the JSON output adds an `incompatibleReason`
+   field. Incompatible rows are never reported as loaded.
 
 ### Waits until after GA
 
