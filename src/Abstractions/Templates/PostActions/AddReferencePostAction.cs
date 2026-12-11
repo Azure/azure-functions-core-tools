@@ -56,8 +56,20 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
             return false;
         }
 
-        bool hasConfiguredTargetFiles = context.TryGetConfiguredFiles(
-            "targetFiles", out IReadOnlyList<string> targets);
+        bool hasConfiguredTargetFiles;
+        IReadOnlyList<string> targets;
+        try
+        {
+            hasConfiguredTargetFiles = context.TryGetConfiguredFiles("targetFiles", out targets);
+        }
+        catch (InvalidOperationException ex)
+        {
+            context.Reporter.WriteLog(
+                $"The add-reference post action has an invalid 'targetFiles' target. {ex.Message}",
+                FunctionsReportSeverity.Error);
+            return false;
+        }
+
         if (!hasConfiguredTargetFiles && !TryFindTargets(context, out targets))
         {
             return false;

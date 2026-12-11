@@ -121,6 +121,72 @@ the template-facing attribute pairs through `IProjectStack`.
 `func init --offline` controls workload resolution, not uv networking.
 Full pip template restore is tracked in [#6074](https://github.com/Azure/azure-functions-core-tools/issues/6074).
 
+## Template package references
+
+A Python project or item template can opt into the standard add-reference
+post action to declare an ordinary package without installing it. The action
+does not add extras or dependency groups, including dev groups. See the
+[template-authoring example](../../../../docs/building-a-workload.md#declaring-a-python-package)
+for arguments and target selection.
+
+- **pip — `requirements.txt`:** The action appends to an existing file,
+  which can be empty. It preserves comments, line endings, and supported
+  standalone pip settings such as index options. It won't edit a file with
+  includes (`-r`), constraint files (`-c`), hash checking (including
+  `--require-hashes` or hashed entries), unsupported pip options (including
+  abbreviated inline options), or opaque entries such as bare URLs or local
+  paths. Use UTF-8 and standard line endings.
+- **uv — `pyproject.toml`:** The action edits the static `dependencies`
+  string array in a conventional `[project]` table. It supports single-line,
+  multiline, and empty arrays, and adds the array if the table exists and
+  does not declare dependencies dynamically. It leaves comments, optional
+  dependencies, groups, and unrelated settings alone. Malformed TOML,
+  duplicate keys, dynamic dependencies, non-array values or non-string
+  entries, and unsupported structures such as an inline `project` table
+  require manual editing.
+
+The action won't create a missing manifest or edit an inactive one. It won't
+edit a uv-generated `requirements.txt` export, even when it is explicitly
+targeted. If both manifests exist in a uv project, use `pyproject.toml`.
+Targets must be regular files with the exact active manifest filename.
+Targets outside the output tree or reached through a symlink or junction
+below the output root, non-root uv workspace members, and manifests with
+text encodings the action can't preserve are not supported. On Unix,
+`pyproject.toml` files consulted to detect uv must also be regular files.
+
+**Already declared?** Names are compared case-insensitively, with any run of
+`.`, `_`, and `-` treated as a single `-`. If the package has exactly one
+ordinary, unconditional declaration, a request with no version or the same
+constraint text (ignoring insignificant whitespace) succeeds without an edit.
+For example, a request to add `httpx>=0.27,<1` leaves an existing
+`HTTPX>=0.27, <1` alone, but an existing unpinned `httpx` needs manual
+reconciliation. Existing extras on an ordinary declaration are preserved.
+An unversioned request also leaves valid existing wildcard, local-version,
+and arbitrary-equality constraints unchanged, even though templates can't
+request those constraints. Malformed constraints require a manual fix.
+Different constraints, duplicate declarations, conditional entries, direct
+references, or a matching uv source override also require manual reconciliation.
+The action leaves the affected file unchanged: it does not upgrade an existing
+declaration, reorder clauses, or decide whether a different range would
+satisfy the request.
+
+**If an edit fails:** On Unix, the action leaves the manifest unchanged if
+it can't preserve its owner, group, or access metadata, such as a custom ACL.
+On Windows, a failed replacement may report the path to a backup retained
+when automatic recovery couldn't restore the original. Check the current
+manifest and keep the backup until you've recovered what you need. If another
+process is updating the manifest, wait for it to finish before retrying. If
+the action detects that the manifest has changed since it was read, it won't
+overwrite the newer contents. Review the latest manifest before retrying.
+
+**Restore separately.** If you need to edit the manifest manually, follow the
+template's instructions to add or reconcile the declaration. The declaration
+action never resolves or installs packages and doesn't change lockfiles,
+environments, or generated exports. A later uv restore (or a
+manual `uv sync` from the project directory) owns lockfile and environment
+updates; the existing run workflow owns export generation. For pip, install
+from the updated `requirements.txt` using your normal pip workflow.
+
 ## Links
 
 - [Azure Functions CLI](https://github.com/Azure/azure-functions-core-tools)
