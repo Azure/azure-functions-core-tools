@@ -805,6 +805,31 @@ public sealed class SetupRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_NoCompatibleHostCandidate_ReportsRequirementAndFails()
+    {
+        FakeCatalog catalog = Catalog()
+            .WithLatest(_hostPackageId, "4.1.0")
+            .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
+        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        _installer.InstallFromCatalogAsync(
+                Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        _installer.InstallOlderCompatibleAsync(Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), NuGetVersion.Parse("4.1.0"), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure, Arg.Any<string?>(), Arg.Any<bool?>(), false,
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        SetupRunner runner = CreateRunner(catalog);
+
+        SetupRunResult result = await runner.RunAsync(Options(), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(1);
+        await _installer.Received(1).InstallOlderCompatibleAsync(
+            Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), NuGetVersion.Parse("4.1.0"), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure,
+            Arg.Any<string?>(), Arg.Any<bool?>(), false, Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>());
+        _interaction.Lines.Should().Contain(line => line.Contains(newestFailure.Message, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task RunAsync_NewestBundleNeedsNewerCli_FallbackOnlyConsidersVersionsInHostJsonRange()
     {
         _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
