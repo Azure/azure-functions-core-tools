@@ -11,13 +11,25 @@ using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Workloads.Install;
 
-internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadStore store, IWorkloadMetadataReader metadataReader)
-    : IWorkloadDeploymentService
+/// <summary>
+/// Installs, replaces, and removes workload payloads and records them in the registry.
+/// </summary>
+/// <remarks>
+/// Every change runs under the registry lock. A replacement renames the existing install directory aside, which works on
+/// Windows even while a process has its assemblies loaded, moves the new payload into the same path, and then writes the
+/// registry; a failure before the write puts the old directory back. Directories the registry no longer references are
+/// renamed aside under the lock and deleted after it is released, so a file another process holds open never leaves a
+/// partly deleted install behind.
+/// </remarks>
+internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadStore store, IWorkloadMetadataReader metadataReader,
+    IWorkloadRegistryLock registryLock, WorkloadDirectoryReplacer replacer) : IWorkloadDeploymentService
 {
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IWorkloadStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly IWorkloadMetadataReader _metadataReader =
         metadataReader ?? throw new ArgumentNullException(nameof(metadataReader));
+    private readonly IWorkloadRegistryLock _registryLock = registryLock ?? throw new ArgumentNullException(nameof(registryLock));
+    private readonly WorkloadDirectoryReplacer _replacer = replacer ?? throw new ArgumentNullException(nameof(replacer));
 
     public async Task<WorkloadEntry> GetUpdateTargetAsync(string packageId, NuGetVersion? targetInstalledVersion,
         WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default)
@@ -93,20 +105,18 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         string packageId = package.Identity.PackageId;
         string version = package.Identity.Version;
         string installPath = _paths.GetInstallDirectory(packageId, version);
-        IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
-        WorkloadEntry? existing = installed.FirstOrDefault(entry =>
-            string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(entry.PackageVersion, version, StringComparison.Ordinal));
-        WorkloadEntry? currentLogicalOwner = ResolveCurrentLogicalOwner(installed, ownership, logicalPackage);
-        bool logicalOwnerMoves = LogicalOwnerMoves(currentLogicalOwner, packageId, version);
 
-        if (!force && existing is not null && IsExistingInstallationValid(existing, package.Metadata))
+        if (!force)
         {
-            return await AttachOwnershipAsync(existing, ownership, logicalPackage, currentLogicalOwner, cancellationToken);
+            WorkloadInstallResult? reused = await MutateAsync(
+                leftovers => TryAttachValidInstallAsync(package, ownership, logicalPackage, leftovers, cancellationToken), cancellationToken);
+            if (reused is not null)
+            {
+                return reused;
+            }
         }
 
-        string stagingPath = installPath + ".staging-" + Guid.NewGuid().ToString("N");
-        bool movedToFinal = false;
+        string stagingPath = installPath + WorkloadDirectoryReplacer.StagingSeparator + Guid.NewGuid().ToString("N");
         try
         {
             progress?.Report(new WorkloadInstallProgress(
@@ -122,42 +132,46 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             EnsureMetadataMatchesInspection(package.Metadata, metadata, packageId);
             EnsureHostExecutableBit(stagingPath, packageId, metadata.RuntimeIdentifier);
             WorkloadEntry incoming = CreateEntry(package, source, ownership, logicalPackage);
-            WorkloadEntry entry = existing is null
-                ? incoming
-                : MergeForReinstall(existing, incoming, ownership);
-
-            DeleteInstallDirectory(installPath);
-
-            MoveDirectory(stagingPath, installPath);
-            movedToFinal = true;
             progress?.Report(new WorkloadInstallProgress(
                 WorkloadInstallPhase.Registering,
                 $"Registering workload '{packageId}' {version}"));
 
-            if (logicalOwnerMoves)
+            return await MutateAsync( async leftovers =>
             {
-                WorkloadOwnershipMoveResult moved =
-                    await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, entry, cancellationToken);
-                if (moved.PreviousEntryRemoved)
+                // Another process may have installed this version while the package was extracted.
+                if (!force
+                    && await TryAttachValidInstallAsync(package, ownership, logicalPackage, leftovers, cancellationToken) is { } attached)
                 {
-                    TryDeleteDirectory(GetPackageRoot(currentLogicalOwner));
+                    return attached;
                 }
 
-                return new WorkloadInstallResult(moved.Entry, false);
-            }
+                IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
+                WorkloadEntry? existing = FindEntry(installed, packageId, version);
+                WorkloadEntry? currentLogicalOwner = ResolveCurrentLogicalOwner(installed, ownership, logicalPackage);
+                WorkloadEntry entry = existing is null ? incoming : MergeForReinstall(existing, incoming, ownership);
 
-            await _store.SaveWorkloadAsync(entry, cancellationToken);
-            return new WorkloadInstallResult(entry, false);
+                return await ReplaceAsync(stagingPath, installPath, leftovers, async () =>
+                {
+                    if (LogicalOwnerMoves(currentLogicalOwner, packageId, version))
+                    {
+                        WorkloadOwnershipMoveResult moved = await _store.MoveLogicalOwnershipAsync(
+                            currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, entry, cancellationToken);
+                        if (moved.PreviousEntryRemoved)
+                        {
+                            DiscardDirectory(GetPackageRoot(currentLogicalOwner), leftovers);
+                        }
+
+                        return new WorkloadInstallResult(moved.Entry, false);
+                    }
+
+                    await _store.SaveWorkloadAsync(entry, cancellationToken);
+                    return new WorkloadInstallResult(entry, false);
+                }, cancellationToken);
+            }, cancellationToken);
         }
-        catch
+        finally
         {
             TryDeleteDirectory(stagingPath);
-            if (movedToFinal && existing is null)
-            {
-                TryDeleteDirectory(installPath);
-            }
-
-            throw;
         }
     }
 
@@ -176,7 +190,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
 
         string finalPath = _paths.GetInstallDirectory(package.Identity.PackageId, package.Identity.Version);
-        string stagingPath = finalPath + ".staging-" + Guid.NewGuid().ToString("N");
+        string stagingPath = finalPath + WorkloadDirectoryReplacer.StagingSeparator + Guid.NewGuid().ToString("N");
         try
         {
             Directory.CreateDirectory(stagingPath);
@@ -190,78 +204,82 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             EnsureHostExecutableBit(stagingPath, package.Identity.PackageId, metadata.RuntimeIdentifier);
             WorkloadEntry incoming = CreateEntry(package, source, ownership, logicalPackage);
 
-            DeleteInstallDirectory(finalPath);
-
-            MoveDirectory(stagingPath, finalPath);
-            WorkloadOwnershipMoveResult moved = ownership == WorkloadOwnershipKind.Logical
-                ? await _store.MoveLogicalOwnershipAsync(currentEntry.PackageId, currentEntry.PackageVersion, incoming, cancellationToken)
-                : await _store.MoveExplicitOwnershipAsync(currentEntry.PackageId, currentEntry.PackageVersion, incoming, cancellationToken);
-
-            if (moved.PreviousEntryRemoved)
-            {
-                string oldPath = GetPackageRoot(currentEntry);
-                if (!string.Equals(oldPath, finalPath, StringComparison.Ordinal))
+            return await MutateAsync(leftovers =>
+                ReplaceAsync(stagingPath, finalPath, leftovers, async () =>
                 {
-                    TryDeleteDirectory(oldPath);
-                }
-            }
+                    // The store revalidates that the current ownership still exists before committing.
+                    WorkloadOwnershipMoveResult moved = ownership == WorkloadOwnershipKind.Logical
+                        ? await _store.MoveLogicalOwnershipAsync(currentEntry.PackageId, currentEntry.PackageVersion, incoming, cancellationToken)
+                        : await _store.MoveExplicitOwnershipAsync(currentEntry.PackageId, currentEntry.PackageVersion, incoming, cancellationToken);
 
-            return moved.Entry;
+                    if (moved.PreviousEntryRemoved)
+                    {
+                        string oldPath = GetPackageRoot(currentEntry);
+                        if (!string.Equals(oldPath, finalPath, StringComparison.Ordinal))
+                        {
+                            DiscardDirectory(oldPath, leftovers);
+                        }
+                    }
+
+                    return moved.Entry;
+                }, cancellationToken), cancellationToken);
         }
-        catch
+        finally
         {
             TryDeleteDirectory(stagingPath);
-            throw;
         }
     }
 
-    public async Task<bool> UninstallAsync(string packageId, string version,
+    public Task<bool> UninstallAsync(string packageId, string version,
         WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
 
-        string physicalPackageId = packageId;
-        string physicalVersion = version;
-        if (ownership == WorkloadOwnershipKind.Logical)
+        return MutateAsync(async leftovers =>
         {
-            IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
-            WorkloadEntry[] logicalMatches = [.. installed.Where(entry =>
-                entry.LogicalPackage is not null
-                && string.Equals(entry.LogicalPackage.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(entry.LogicalPackage.PackageVersion, version, StringComparison.Ordinal))];
-            if (logicalMatches.Length == 0)
+            string physicalPackageId = packageId;
+            string physicalVersion = version;
+            if (ownership == WorkloadOwnershipKind.Logical)
+            {
+                IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
+                WorkloadEntry[] logicalMatches = [.. installed.Where(entry =>
+                    entry.LogicalPackage is not null
+                    && string.Equals(entry.LogicalPackage.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(entry.LogicalPackage.PackageVersion, version, StringComparison.Ordinal))];
+                if (logicalMatches.Length == 0)
+                {
+                    return false;
+                }
+
+                if (logicalMatches.Length > 1)
+                {
+                    throw new InvalidOperationException(
+                        $"Logical workload '{packageId}' version '{version}' is attached to multiple physical packages.");
+                }
+
+                physicalPackageId = logicalMatches[0].PackageId;
+                physicalVersion = logicalMatches[0].PackageVersion;
+            }
+
+            WorkloadOwnershipRemovalResult result = await _store.RemoveOwnershipAsync(physicalPackageId, physicalVersion, ownership, cancellationToken);
+            if (!result.OwnershipRemoved)
             {
                 return false;
             }
 
-            if (logicalMatches.Length > 1)
+            if (result.EntryRemoved)
             {
-                throw new InvalidOperationException(
-                    $"Logical workload '{packageId}' version '{version}' is attached to multiple physical packages.");
+                WorkloadEntry removedEntry = result.Entry
+                    ?? throw new InvalidOperationException("The workload store did not return the removed entry.");
+                DiscardDirectory(GetPackageRoot(removedEntry), leftovers);
             }
 
-            physicalPackageId = logicalMatches[0].PackageId;
-            physicalVersion = logicalMatches[0].PackageVersion;
-        }
-
-        WorkloadOwnershipRemovalResult result = await _store.RemoveOwnershipAsync(physicalPackageId, physicalVersion, ownership, cancellationToken);
-        if (!result.OwnershipRemoved)
-        {
-            return false;
-        }
-
-        if (result.EntryRemoved)
-        {
-            WorkloadEntry removedEntry = result.Entry
-                ?? throw new InvalidOperationException("The workload store did not return the removed entry.");
-            TryDeleteDirectory(GetPackageRoot(removedEntry));
-        }
-
-        return true;
+            return true;
+        }, cancellationToken);
     }
 
-    private async Task<WorkloadInstallResult?> TryReuseImplementationCoreAsync(string packageId, string version, string runtimeIdentifier,
+    private Task<WorkloadInstallResult?> TryReuseImplementationCoreAsync(string packageId, string version, string runtimeIdentifier,
         LogicalPackage logicalPackage, WorkloadEntry? currentLogicalOwner, WorkloadStackRequirement? requiredStack, CancellationToken cancellationToken)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
@@ -269,19 +287,39 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeIdentifier);
         ArgumentNullException.ThrowIfNull(logicalPackage);
 
+        return MutateAsync<WorkloadInstallResult?>(async leftovers =>
+        {
+            IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
+            WorkloadEntry? existing = FindReusableImplementation(installed, packageId, version, runtimeIdentifier, requiredStack);
+            if (existing is null)
+            {
+                return null;
+            }
+
+            // The caller read currentLogicalOwner before taking the lock; use the registry's current row for it.
+            WorkloadEntry? logicalOwner = currentLogicalOwner is null
+                ? ResolveCurrentLogicalOwner(installed, WorkloadOwnershipKind.Logical, logicalPackage)
+                : FindEntry(installed, currentLogicalOwner.PackageId, currentLogicalOwner.PackageVersion) ?? currentLogicalOwner;
+            return await AttachOwnershipAsync(existing, WorkloadOwnershipKind.Logical, logicalPackage, logicalOwner, leftovers, cancellationToken);
+        }, cancellationToken);
+    }
+
+    private async Task<WorkloadInstallResult?> TryAttachValidInstallAsync(InspectedWorkloadPackage package, WorkloadOwnershipKind ownership,
+        LogicalPackage? logicalPackage, List<string> leftovers, CancellationToken cancellationToken)
+    {
         IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
-        WorkloadEntry? existing = FindReusableImplementation(installed, packageId, version, runtimeIdentifier, requiredStack);
-        if (existing is null)
+        WorkloadEntry? existing = FindEntry(installed, package.Identity.PackageId, package.Identity.Version);
+        if (existing is null || !IsExistingInstallationValid(existing, package.Metadata))
         {
             return null;
         }
 
-        currentLogicalOwner ??= ResolveCurrentLogicalOwner(installed, WorkloadOwnershipKind.Logical, logicalPackage);
-        return await AttachOwnershipAsync(existing, WorkloadOwnershipKind.Logical, logicalPackage, currentLogicalOwner, cancellationToken);
+        WorkloadEntry? currentLogicalOwner = ResolveCurrentLogicalOwner(installed, ownership, logicalPackage);
+        return await AttachOwnershipAsync(existing, ownership, logicalPackage, currentLogicalOwner, leftovers, cancellationToken);
     }
 
     private async Task<WorkloadInstallResult> AttachOwnershipAsync(WorkloadEntry existing, WorkloadOwnershipKind ownership,
-        LogicalPackage? logicalPackage, WorkloadEntry? currentLogicalOwner, CancellationToken cancellationToken)
+        LogicalPackage? logicalPackage, WorkloadEntry? currentLogicalOwner, List<string> leftovers, CancellationToken cancellationToken)
     {
         if (LogicalOwnerMoves(currentLogicalOwner, existing.PackageId, existing.PackageVersion))
         {
@@ -290,7 +328,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 await _store.MoveLogicalOwnershipAsync(currentLogicalOwner!.PackageId, currentLogicalOwner.PackageVersion, incoming, cancellationToken);
             if (moved.PreviousEntryRemoved)
             {
-                TryDeleteDirectory(GetPackageRoot(currentLogicalOwner));
+                DiscardDirectory(GetPackageRoot(currentLogicalOwner), leftovers);
             }
 
             return new WorkloadInstallResult(moved.Entry, false);
@@ -305,6 +343,85 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             await _store.AddOwnershipAsync(CopyForOwnership(existing, ownership, logicalPackage), ownership, cancellationToken);
         return new WorkloadInstallResult(attached, false);
     }
+
+    /// <summary>
+    /// Runs a registry change under the registry lock, after recovering interrupted replacements in every package, then
+    /// deletes the directories it left behind once the lock is released.
+    /// </summary>
+    private async Task<T> MutateAsync<T>(Func<List<string>, Task<T>> mutation, CancellationToken cancellationToken)
+    {
+        List<string> leftovers = [];
+        try
+        {
+            return await _registryLock.RunAsync(async () =>
+            {
+                leftovers.AddRange(_replacer.RecoverAll());
+                return await mutation(leftovers);
+            }, cancellationToken);
+        }
+        finally
+        {
+            // Leftovers are unregistered whether or not the change succeeded.
+            foreach (string leftover in leftovers.Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                TryDeleteDirectory(leftover);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Moves a validated staging directory into <paramref name="installPath"/>, renaming any existing directory aside,
+    /// and runs <paramref name="commit"/> to record it. Restores the previous directory if anything fails before the
+    /// registry changes.
+    /// </summary>
+    private async Task<T> ReplaceAsync<T>(string stagingPath, string installPath, List<string> leftovers, Func<Task<T>> commit,
+        CancellationToken cancellationToken)
+    {
+        string? asidePath = _replacer.MoveAside(installPath);
+        bool placed = false;
+        T result;
+        try
+        {
+            await _replacer.MoveIntoPlaceAsync(stagingPath, installPath, cancellationToken);
+            placed = true;
+            result = await commit();
+        }
+        catch
+        {
+            if (asidePath is not null)
+            {
+                leftovers.AddRange(_replacer.Restore(installPath, asidePath));
+            }
+            else if (placed)
+            {
+                // Nothing was registered at this path, so the new payload is removed rather than left half-registered.
+                DiscardDirectory(installPath, leftovers);
+            }
+
+            throw;
+        }
+
+        if (asidePath is not null)
+        {
+            _replacer.Complete(installPath);
+            leftovers.Add(asidePath);
+        }
+
+        return result;
+    }
+
+    private void DiscardDirectory(string directory, List<string> leftovers)
+    {
+        if (_replacer.Discard(directory) is { } discarded)
+        {
+            leftovers.Add(discarded);
+        }
+    }
+
+    private static WorkloadEntry? FindEntry(IReadOnlyList<WorkloadEntry> installed, string packageId, string version)
+        => installed.FirstOrDefault(entry =>
+            string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(entry.PackageVersion, version, StringComparison.Ordinal));
 
     private static WorkloadEntry? ResolveCurrentLogicalOwner(IReadOnlyList<WorkloadEntry> installed, WorkloadOwnershipKind ownership,
         LogicalPackage? logicalPackage)
@@ -654,47 +771,6 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         catch
         {
             // Best-effort cleanup leaves registry ownership intact.
-        }
-    }
-
-    private static void DeleteInstallDirectory(string path)
-    {
-        if (!Directory.Exists(path))
-        {
-            return;
-        }
-
-        Directory.Delete(path, recursive: true);
-
-        // Windows can report a successful delete while the directory lingers until the last handle closes.
-        if (Directory.Exists(path))
-        {
-            throw new IOException($"Failed to remove the existing install directory '{path}'.");
-        }
-    }
-
-    private static void MoveDirectory(string source, string destination)
-    {
-        try
-        {
-            Directory.Move(source, destination);
-        }
-        catch (IOException)
-        {
-            Directory.CreateDirectory(destination);
-            foreach (string directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-            {
-                Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
-            }
-
-            foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-            {
-                string target = Path.Combine(destination, Path.GetRelativePath(source, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Move(file, target, overwrite: true);
-            }
-
-            Directory.Delete(source, recursive: true);
         }
     }
 }

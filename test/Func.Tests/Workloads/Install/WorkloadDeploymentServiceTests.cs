@@ -1,7 +1,10 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
 using System.Text.Json;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
@@ -26,10 +29,16 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     {
         _paths = new WorkloadPathsOptions(Path.Combine(_root, ".azure-functions"));
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);
-        _deploymentService = new WorkloadDeploymentService(_paths, _store, _metadataReader);
+        _deploymentService = NewDeployment(_store, _metadataReader);
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private WorkloadDeploymentService NewDeployment(IWorkloadStore store, IWorkloadMetadataReader metadataReader)
+    {
+        FileWorkloadRegistryLock registryLock = new(_paths);
+        return new(_paths, store, metadataReader, registryLock, new WorkloadDirectoryReplacer(_paths, registryLock));
+    }
 
     [Fact]
     public async Task TryReuseExplicitAsync_InstalledPayload_ReturnsExistingEntry()
@@ -203,7 +212,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_ReplacementExtractsAllPayloadExceptNuGetBookkeeping(bool update)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
         WorkloadInstallResult installed = await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata(null)),
             _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -270,7 +279,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_PersistsTemplateRootOnInstallAndReplacement(bool reinstall, string? initialRoot, string? newRoot)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
         WorkloadMetadata initialMetadata = TemplateMetadata(initialRoot);
         InspectedWorkloadPackage initial = Package("1.0.0", initialMetadata, includeTemplates: true);
         WorkloadInstallResult installed = await deployment.InstallAsync(
@@ -328,7 +337,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_PackageEntryEscapesStaging_LeavesExistingInstallIntact(bool update, string entryPath)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
         WorkloadInstallResult installed = await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true),
             _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -354,7 +363,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         string initialPath = _paths.GetInstallDirectory(installed.Entry.PackageId, installed.Entry.PackageVersion);
         File.ReadAllText(Path.Combine(initialPath, "templates", "template.txt")).Should().Be("1.0.0");
         Directory.EnumerateFiles(_paths.WorkloadsRoot, "escaped.txt", SearchOption.AllDirectories).Should().BeEmpty();
-        Directory.EnumerateDirectories(Path.GetDirectoryName(initialPath)!, "*.staging-*").Should().BeEmpty();
+        Directory.EnumerateDirectories(Path.GetDirectoryName(initialPath)!, "*" + WorkloadDirectoryReplacer.StagingSeparator + "*").Should().BeEmpty();
     }
 
     [Theory]
@@ -363,7 +372,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_InvalidTemplateRoot_DoesNotMutateRegistry(bool update)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
         InspectedWorkloadPackage initial = Package("1.0.0", TemplateMetadata("templates"));
         WorkloadInstallResult installed = await deployment.InstallAsync(
             initial, _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -389,7 +398,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task Deployment_ChangedTemplateRootSinceInspection_DoesNotMutateRegistry(bool update)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
         WorkloadInstallResult installed = await deployment.InstallAsync(
             Package("1.0.0", TemplateMetadata("templates/original")),
             _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -417,7 +426,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task InstallAsync_DifferentRegistryTemplateRoot_ReusesInstalledPayload(string? registeredRoot)
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader());
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
         InspectedWorkloadPackage package = Package("1.0.0", TemplateMetadata("templates/current"));
         await deployment.InstallAsync(
             package, _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
@@ -605,4 +614,388 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             Kind = WorkloadKind.Workload,
             RuntimeIdentifier = runtimeIdentifier,
         };
+
+    [Fact]
+    public async Task InstallAsync_ForcedReinstallWhileInstalledAssemblyIsLoaded_ReplacesSamePath()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates/initial"), includeTemplates: true),
+            _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string installPath = installed.Entry.PackageRoot;
+        string packageDirectory = Path.GetDirectoryName(installPath)!;
+        string loadedAssemblyPath = Path.Combine(installPath, "Loaded.dll");
+        File.Copy(typeof(NuGetVersion).Assembly.Location, loadedAssemblyPath);
+        StrongBox<AssemblyLoadContext?> loadContext = new(LoadAssembly(loadedAssemblyPath));
+        WeakReference unloaded;
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                FluentActions.Invoking(() => File.Delete(loadedAssemblyPath))
+                    .Should().Throw<UnauthorizedAccessException>("the reinstall must run while Windows holds the assembly lock");
+            }
+
+            WorkloadInstallResult result = await deployment.InstallAsync(
+                Package("1.0.0", TemplateMetadata("templates/reinstalled"), includeTemplates: true),
+                _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            result.AlreadyInstalled.Should().BeFalse();
+            result.Entry.PackageRoot.Should().Be(installPath, "a replacement keeps the version directory path");
+            File.ReadAllText(Path.Combine(installPath, "templates", "reinstalled", "template.txt")).Should().Be("1.0.0");
+            File.Exists(loadedAssemblyPath).Should().BeFalse("the loaded payload was moved aside, not merged");
+            WorkloadEntry persisted = (await store.GetWorkloadsAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
+            persisted.TemplateRoot.Should().Be("templates/reinstalled");
+            Directory.EnumerateFiles(packageDirectory).Should().BeEmpty("the replacement marker is removed after the commit");
+        }
+        finally
+        {
+            unloaded = Unload(loadContext);
+        }
+
+        // Unloading finishes on the finalizer thread, which can lag behind under parallel test load; the timeout is a liveness
+        // guard. Only Windows needs it, because Unix deletes files that are still open.
+        long start = Stopwatch.GetTimestamp();
+        while (unloaded.IsAlive && Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(10))
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            unloaded.IsAlive.Should().BeFalse("the assembly must be unloaded before checking deferred cleanup");
+        }
+
+        (await deployment.UninstallAsync("example.workload", "1.0.0", WorkloadOwnershipKind.Explicit,
+            TestContext.Current.CancellationToken)).Should().BeTrue();
+        Directory.EnumerateFileSystemEntries(packageDirectory).Should().BeEmpty("a later change deletes the aside directory once nothing holds it open");
+    }
+
+    [Fact]
+    public async Task InstallAsync_FileOpenWithoutDeleteSharing_FailsWithoutChanges()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows blocks renaming a directory that contains an open file.");
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+            logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
+        byte[] registryBefore = await File.ReadAllBytesAsync(_paths.WorkloadRegistryPath, TestContext.Current.CancellationToken);
+        string templatePath = Path.Combine(installed.Entry.PackageRoot, "templates", "template.txt");
+        using FileStream editor = new(templatePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+        Func<Task> act = () => deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+            logicalPackage: null, force: true, cancellationToken: TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<WorkloadBusyException>()).WithMessage("*another program has one of its files open*");
+        (await File.ReadAllBytesAsync(_paths.WorkloadRegistryPath, TestContext.Current.CancellationToken)).Should().Equal(registryBefore);
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(installed.Entry.PackageRoot)!).Should().Equal(installed.Entry.PackageRoot);
+    }
+
+    [Theory]
+    [InlineData("install")]
+    [InlineData("update")]
+    [InlineData("uninstall")]
+    public async Task Mutation_RegistryLockedByAnotherProcess_LeavesInstallUnchanged(string operation)
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadInstallResult installed = await NewDeployment(store, new WorkloadMetadataReader()).InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+            logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
+        string packageDirectory = Path.GetDirectoryName(installed.Entry.PackageRoot)!;
+        byte[] registryBefore = await File.ReadAllBytesAsync(_paths.WorkloadRegistryPath, TestContext.Current.CancellationToken);
+        FileWorkloadRegistryLock busyLock = new(_paths, TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(20));
+        WorkloadDeploymentService blocked = new(_paths, new WorkloadStore(_paths, busyLock), new WorkloadMetadataReader(), busyLock,
+            new WorkloadDirectoryReplacer(_paths, busyLock));
+        using FileStream held = new(_paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        Func<Task> act = operation switch
+        {
+            "install" => () => blocked.InstallAsync(
+                Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+                logicalPackage: null, force: true, cancellationToken: TestContext.Current.CancellationToken),
+            "update" => () => blocked.UpdateAsync(
+                installed.Entry, Package("2.0.0", TemplateMetadata("templates"), includeTemplates: true), _root,
+                WorkloadOwnershipKind.Explicit, logicalPackage: null, cancellationToken: TestContext.Current.CancellationToken),
+            _ => () => blocked.UninstallAsync(
+                installed.Entry.PackageId, installed.Entry.PackageVersion, WorkloadOwnershipKind.Explicit,
+                TestContext.Current.CancellationToken),
+        };
+
+        await act.Should().ThrowExactlyAsync<WorkloadBusyException>();
+
+        (await File.ReadAllBytesAsync(_paths.WorkloadRegistryPath, TestContext.Current.CancellationToken)).Should().Equal(registryBefore);
+        Directory.EnumerateDirectories(packageDirectory).Should().Equal(installed.Entry.PackageRoot);
+        File.ReadAllText(Path.Combine(installed.Entry.PackageRoot, "templates", "template.txt")).Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task InstallAsync_ConcurrentForcedReinstalls_CommitOneCompleteInstall()
+    {
+        WorkloadStore store = new(_paths);
+        await NewDeployment(store, new WorkloadMetadataReader()).InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates/initial"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+            logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
+        InspectedWorkloadPackage[] packages = [.. new[] { "templates/first", "templates/second" }.Select(templateRoot =>
+        {
+            InspectedWorkloadPackage package = Package("1.0.0", TemplateMetadata(templateRoot), includeTemplates: true);
+            string copy = Path.Combine(_root, $"{Guid.NewGuid():N}.nupkg");
+            File.Copy(package.Path, copy);
+            return package with { Path = copy };
+        })];
+
+        // Separate services and stores on worker threads model two CLI processes sharing the workload home.
+        await Task.WhenAll(packages.Select(package => Task.Run(
+            () => NewDeployment(new WorkloadStore(_paths), new WorkloadMetadataReader()).InstallAsync(
+                package, _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+                cancellationToken: TestContext.Current.CancellationToken),
+            TestContext.Current.CancellationToken)));
+
+        WorkloadEntry persisted = (await store.GetWorkloadsAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
+        persisted.TemplateRoot.Should().BeOneOf("templates/first", "templates/second");
+        File.ReadAllText(Path.Combine(persisted.PackageRoot, persisted.TemplateRoot!, "template.txt")).Should().Be("1.0.0");
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(persisted.PackageRoot)!).Should().Equal(persisted.PackageRoot);
+    }
+
+    [Fact]
+    public async Task InstallAsync_ReplacementInterruptedAfterMoveAside_RestoresPreviousPayload()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+            logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
+
+        // A process that exits right after renaming the install aside leaves only the marker and the aside directory.
+        new WorkloadDirectoryReplacer(_paths, new FileWorkloadRegistryLock(_paths)).MoveAside(installed.Entry.PackageRoot);
+        Directory.Exists(installed.Entry.PackageRoot).Should().BeFalse();
+
+        WorkloadInstallResult result = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+            logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.AlreadyInstalled.Should().BeTrue("recovery restores the registered payload before the change reads it");
+        File.ReadAllText(Path.Combine(installed.Entry.PackageRoot, "templates", "template.txt")).Should().Be("1.0.0");
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(installed.Entry.PackageRoot)!).Should().Equal(installed.Entry.PackageRoot);
+    }
+
+    [Fact]
+    public async Task InstallAsync_ForcedReinstall_DeletesOnlyGeneratedLeftovers()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string packageDirectory = Path.GetDirectoryName(installed.Entry.PackageRoot)!;
+        CreateDirectoryWithFile(packageDirectory, "1.0.0" + WorkloadDirectoryReplacer.AsideSeparator + Guid.NewGuid().ToString("N"));
+        string staleStaging = CreateDirectoryWithFile(packageDirectory, "1.0.0" + WorkloadDirectoryReplacer.StagingSeparator + Guid.NewGuid().ToString("N"));
+        Directory.SetLastWriteTimeUtc(staleStaging, DateTime.UtcNow.AddDays(-2));
+        string userStaging = CreateDirectoryWithFile(packageDirectory, "1.0.0.staging-user");
+        Directory.SetLastWriteTimeUtc(userStaging, DateTime.UtcNow.AddDays(-2));
+
+        // A valid prerelease version whose name looks like the old staging naming.
+        string installedPrerelease = CreateDirectoryWithFile(packageDirectory, "1.0.0-preview.staging-" + Guid.NewGuid().ToString("N"));
+        Directory.SetLastWriteTimeUtc(installedPrerelease, DateTime.UtcNow.AddDays(-2));
+        string[] kept =
+        [
+            installed.Entry.PackageRoot,
+            CreateDirectoryWithFile(packageDirectory, "notes"),
+            CreateDirectoryWithFile(packageDirectory, "1.0.0" + WorkloadDirectoryReplacer.StagingSeparator + Guid.NewGuid().ToString("N")),
+            CreateDirectoryWithFile(packageDirectory, "1.0.0.old_user-backup"),
+            CreateDirectoryWithFile(packageDirectory, "1.0.0.old-0123456789abcdef0123456789abcdef"),
+            userStaging,
+            installedPrerelease,
+        ];
+
+        await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Directory.EnumerateDirectories(packageDirectory).Should().BeEquivalentTo(kept);
+        Directory.EnumerateFiles(packageDirectory).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task InstallAsync_RetryWhileRollbackStillBlocked_KeepsPreviousPayloadRecoverable()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows blocks renaming a directory that contains an open file.");
+        WorkloadDeploymentService deployment = NewDeployment(new WorkloadStore(_paths), new WorkloadMetadataReader());
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string installPath = installed.Entry.PackageRoot;
+        File.WriteAllText(Path.Combine(installPath, "previous.txt"), "previous");
+
+        // A failed replacement whose rollback couldn't move the unregistered payload away.
+        WorkloadDirectoryReplacer replacer = new(_paths, new FileWorkloadRegistryLock(_paths));
+        string asidePath = replacer.MoveAside(installPath)!;
+        string blocked = Path.Combine(CreateDirectoryWithFile(Path.GetDirectoryName(installPath)!, "1.0.0"), "file.txt");
+        replacer.RecordRollback(installPath, asidePath);
+        string markerPath = Path.Combine(Path.GetDirectoryName(installPath)!, WorkloadDirectoryReplacer.ReplacingMarkerPrefix + "1.0.0");
+        string marker = File.ReadAllText(markerPath);
+
+        using (new FileStream(blocked, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Func<Task> retry = () => deployment.InstallAsync(
+                Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            await retry.Should().ThrowExactlyAsync<WorkloadBusyException>();
+            File.ReadAllText(markerPath).Should().Be(marker, "the retry must not replace the record of the previous payload");
+            Directory.Exists(asidePath).Should().BeTrue();
+        }
+
+        WorkloadInstallResult result = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.AlreadyInstalled.Should().BeTrue();
+        File.ReadAllText(Path.Combine(installPath, "previous.txt")).Should().Be("previous", "recovery finishes the rollback once the file is closed");
+    }
+
+    [Fact]
+    public async Task InstallAsync_PayloadMoveFails_RestoresPreviousPayloadWithoutCopying()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadInstallResult installed = await NewDeployment(store, new WorkloadMetadataReader()).InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string installPath = installed.Entry.PackageRoot;
+        File.WriteAllText(Path.Combine(installPath, "previous.txt"), "previous");
+        FileWorkloadRegistryLock registryLock = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), registryLock,
+            new FlakyMoveReplacer(_paths, registryLock, failures: int.MaxValue, new IOException("rename failed")));
+
+        Func<Task> act = () => deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        // A file-by-file fallback could leave a partial payload that recovery would keep in place of the previous one.
+        await act.Should().ThrowExactlyAsync<IOException>();
+        File.ReadAllText(Path.Combine(installPath, "previous.txt")).Should().Be("previous");
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(installPath)!).Should().Equal(installPath);
+    }
+
+    [Fact]
+    public async Task InstallAsync_PayloadMoveBrieflyBlocked_Retries()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows reports a briefly held file as a sharing violation on rename.");
+        FileWorkloadRegistryLock registryLock = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, new WorkloadStore(_paths), new WorkloadMetadataReader(), registryLock,
+            new FlakyMoveReplacer(_paths, registryLock, failures: 3, new IOException("in use", unchecked((int)0x80070020))));
+
+        WorkloadInstallResult result = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Directory.Exists(result.Entry.PackageRoot).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task InstallAsync_PayloadMoveFailsAfterAnotherWriterCreatedVersion_KeepsTheirDirectory()
+    {
+        string installPath = _paths.GetInstallDirectory("example.workload", "1.0.0");
+        FileWorkloadRegistryLock registryLock = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, new WorkloadStore(_paths), new WorkloadMetadataReader(), registryLock,
+            new FlakyMoveReplacer(_paths, registryLock, failures: int.MaxValue, new IOException("rename failed"),
+                beforeFailure: () => CreateDirectoryWithFile(Path.GetDirectoryName(installPath)!, "1.0.0")));
+
+        Func<Task> act = () => deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        // An older CLI ignores the lock; a directory this change didn't place must not be removed by its rollback.
+        await act.Should().ThrowExactlyAsync<IOException>();
+        File.ReadAllText(Path.Combine(installPath, "file.txt")).Should().Be("1.0.0");
+    }
+
+    private sealed class FlakyMoveReplacer(IWorkloadPaths paths, IWorkloadRegistryLock registryLock, int failures, IOException failure,
+        Action? beforeFailure = null) : WorkloadDirectoryReplacer(paths, registryLock)
+    {
+        private int _remaining = failures;
+
+        internal override void MoveDirectory(string source, string destination)
+        {
+            if (source.Contains(StagingSeparator, StringComparison.Ordinal) && _remaining-- > 0)
+            {
+                beforeFailure?.Invoke();
+                throw failure;
+            }
+
+            base.MoveDirectory(source, destination);
+        }
+    }
+
+    [Fact]
+    public async Task Mutation_DeletesLeftoversInOtherPackages()
+    {
+        WorkloadDeploymentService deployment = NewDeployment(new WorkloadStore(_paths), new WorkloadMetadataReader());
+
+        // An uninstall whose assembly was still loaded leaves its directory renamed aside in that package.
+        string otherPackage = Path.GetDirectoryName(_paths.GetInstallDirectory("other.workload", "2.0.0"))!;
+        string leftover = CreateDirectoryWithFile(otherPackage, "2.0.0" + WorkloadDirectoryReplacer.AsideSeparator + Guid.NewGuid().ToString("N"));
+
+        await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Directory.Exists(leftover).Should().BeFalse("any later workload change deletes leftovers, not only changes to that package");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_StoreFails_RestoresTargetAndRemovesNewPayload()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
+        WorkloadInstallResult current = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        WorkloadInstallResult target = await deployment.InstallAsync(
+            Package("2.0.0", TemplateMetadata("templates"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+            logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
+        IWorkloadStore failing = Substitute.For<IWorkloadStore>();
+        failing.MoveExplicitOwnershipAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new IOException("disk full"));
+        WorkloadDeploymentService failingDeployment = NewDeployment(failing, new WorkloadMetadataReader());
+
+        Func<Task> act = () => failingDeployment.UpdateAsync(current.Entry, Package("2.0.0", TemplateMetadata(null)), _root,
+            WorkloadOwnershipKind.Explicit, logicalPackage: null, cancellationToken: TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<IOException>();
+        File.ReadAllText(Path.Combine(target.Entry.PackageRoot, "templates", "template.txt")).Should().Be("2.0.0");
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(current.Entry.PackageRoot)!)
+            .Should().BeEquivalentTo([current.Entry.PackageRoot, target.Entry.PackageRoot]);
+    }
+
+    private static string CreateDirectoryWithFile(string parent, string name)
+    {
+        string path = Path.Combine(parent, name);
+        Directory.CreateDirectory(path);
+        File.WriteAllText(Path.Combine(path, "file.txt"), name);
+        return path;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static AssemblyLoadContext LoadAssembly(string assemblyPath)
+    {
+        AssemblyLoadContext context = new("loaded-workload", isCollectible: true);
+        context.LoadFromAssemblyPath(assemblyPath);
+        return context;
+    }
+
+    // Runs outside the async state machine so no hidden local keeps the context alive.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference Unload(StrongBox<AssemblyLoadContext?> loadContext)
+    {
+        WeakReference unloaded = new(loadContext.Value);
+        loadContext.Value!.Unload();
+        loadContext.Value = null;
+        return unloaded;
+    }
 }
