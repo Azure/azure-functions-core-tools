@@ -17,13 +17,16 @@ namespace Azure.Functions.Cli.Workloads.Install;
 /// NuGet versions can't contain <c>_</c>, so the name never matches an install. Call every member except
 /// <see cref="RecoverInterruptedAsync"/> while holding the registry lock.
 /// </remarks>
-internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistryLock registryLock)
+internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistryLock registryLock)
 {
     internal const string ReplacingMarkerPrefix = ".replacing-";
     internal const string AsideSeparator = ".old_";
 
     // NuGet versions can't contain '_', so neither generated suffix ever matches an install directory.
     internal const string StagingSeparator = ".staging_";
+
+    // Doesn't match the marker prefix, so a half-written marker is never read as one.
+    private const string MarkerTempPrefix = ".marker-tmp_";
 
     private const string RollbackFlag = "rollback";
     private const int IdLength = 32;
@@ -36,17 +39,30 @@ internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadR
     /// Renames <paramref name="installPath"/> aside so a new payload can take its place.
     /// </summary>
     /// <returns>The aside directory, or <c>null</c> when <paramref name="installPath"/> doesn't exist.</returns>
-    /// <exception cref="WorkloadBusyException">Another program has a file in the directory open in a way that blocks the rename.</exception>
+    /// <exception cref="WorkloadBusyException">
+    /// Another program has a file in the directory open in a way that blocks the rename, or an earlier replacement of
+    /// the directory couldn't be finished.
+    /// </exception>
     public string? MoveAside(string installPath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(installPath);
+        string markerPath = GetMarkerPath(installPath);
+
+        // Recovery runs first, so a remaining marker records a replacement it couldn't finish; overwriting it would lose
+        // the only record of where the previous payload is.
+        if (File.Exists(markerPath))
+        {
+            throw new WorkloadBusyException(
+                $"An earlier replacement of the workload in '{installPath}' couldn't be finished because another program has " +
+                "one of its files open. Close programs that use files in that folder, then try again.");
+        }
+
         if (!Directory.Exists(installPath))
         {
             return null;
         }
 
         string asidePath = CreateAsidePath(installPath);
-        string markerPath = GetMarkerPath(installPath);
         WriteMarker(markerPath, Path.GetFileName(asidePath));
         try
         {
@@ -79,8 +95,7 @@ internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadR
             // The new payload isn't registered; move it out of the way in one step rather than deleting it partway.
             if (Discard(installPath) is not { } discarded)
             {
-                // Record that the replacement must be undone, so recovery doesn't mistake it for a completed one.
-                TryWriteMarker(GetMarkerPath(installPath), Path.GetFileName(asidePath), rollback: true);
+                RecordRollback(installPath, asidePath);
                 return leftovers;
             }
 
@@ -160,6 +175,13 @@ internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadR
         }
 
         string[] directories = [.. EnumerateOrEmpty(() => Directory.EnumerateDirectories(packageDirectory))];
+
+        // Markers are only written under the lock, so a temporary file found here was left by a process that exited.
+        foreach (string tempMarker in EnumerateOrEmpty(() => Directory.EnumerateFiles(packageDirectory, MarkerTempPrefix + "*")))
+        {
+            TryDeleteFile(tempMarker);
+        }
+
         HashSet<string> pending = [with(StringComparer.OrdinalIgnoreCase)];
         foreach (string markerPath in EnumerateOrEmpty(() => Directory.EnumerateFiles(packageDirectory, ReplacingMarkerPrefix + "*")))
         {
@@ -318,19 +340,45 @@ internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadR
         }
     }
 
-    private static void WriteMarker(string markerPath, string asideName, bool rollback = false)
-    {
-        using FileStream stream = new(markerPath, FileMode.Create, FileAccess.Write, FileShare.None);
-        using (StreamWriter writer = new(stream, leaveOpen: true))
-        {
-            writer.Write(rollback ? asideName + "\n" + RollbackFlag : asideName);
-        }
+    /// <summary>
+    /// Records that the replacement of <paramref name="installPath"/> must be undone, so recovery doesn't mistake the
+    /// unregistered payload in its place for a completed replacement.
+    /// </summary>
+    internal void RecordRollback(string installPath, string asidePath)
+        => TryWriteMarker(GetMarkerPath(installPath), Path.GetFileName(asidePath), rollback: true);
 
-        // The marker must be durable before the rename it describes.
-        stream.Flush(flushToDisk: true);
+    private void WriteMarker(string markerPath, string asideName, bool rollback = false)
+    {
+        // Write a complete marker beside it, then replace in one step, so a failed write never truncates an existing marker.
+        string tempPath = Path.Combine(Path.GetDirectoryName(markerPath)!, MarkerTempPrefix + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using (FileStream stream = new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                WriteMarkerContent(stream, rollback ? asideName + "\n" + RollbackFlag : asideName);
+
+                // The marker must be durable before the rename it describes.
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(tempPath, markerPath, overwrite: true);
+        }
+        finally
+        {
+            TryDeleteFile(tempPath);
+        }
     }
 
-    private static void TryWriteMarker(string markerPath, string asideName, bool rollback)
+    /// <summary>
+    /// Writes marker content. Tests override this to fail partway through a write.
+    /// </summary>
+    internal virtual void WriteMarkerContent(Stream stream, string content)
+    {
+        using StreamWriter writer = new(stream, leaveOpen: true);
+        writer.Write(content);
+    }
+
+    private void TryWriteMarker(string markerPath, string asideName, bool rollback)
     {
         try
         {

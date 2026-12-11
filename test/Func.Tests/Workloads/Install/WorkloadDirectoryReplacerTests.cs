@@ -158,6 +158,54 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
         _replacer.RecoverAll().Should().Equal(leftover);
     }
 
+    [Fact]
+    public void MoveAside_UnfinishedReplacement_RefusesAndKeepsMarker()
+    {
+        string asidePath = _replacer.MoveAside(_installPath)!;
+        string marker = File.ReadAllText(MarkerPath);
+
+        // Recovery couldn't restore the aside directory, so its marker is the only record of where the payload is.
+        FluentActions.Invoking(() => _replacer.MoveAside(_installPath)).Should().Throw<WorkloadBusyException>()
+            .WithMessage("*earlier replacement*");
+
+        File.ReadAllText(MarkerPath).Should().Be(marker);
+        Directory.Exists(asidePath).Should().BeTrue();
+    }
+
+    [Fact]
+    public void RecordRollback_WriteFailsPartway_KeepsOriginalMarker()
+    {
+        string asidePath = _replacer.MoveAside(_installPath)!;
+        string marker = File.ReadAllText(MarkerPath);
+        FailingMarkerReplacer failing = new(_paths);
+
+        failing.RecordRollback(_installPath, asidePath);
+
+        File.ReadAllText(MarkerPath).Should().Be(marker, "a failed write must not truncate the existing marker");
+        Directory.EnumerateFiles(_packageDirectory).Should().Equal(MarkerPath);
+    }
+
+    [Fact]
+    public void Recover_LeftoverTemporaryMarker_IsDeletedAndNotTreatedAsMarker()
+    {
+        string tempMarker = Path.Combine(_packageDirectory, ".marker-tmp_" + Guid.NewGuid().ToString("N"));
+        File.WriteAllText(tempMarker, "partial");
+
+        _replacer.Recover(_packageDirectory).Should().BeEmpty();
+
+        File.Exists(tempMarker).Should().BeFalse();
+        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
+    }
+
+    private sealed class FailingMarkerReplacer(IWorkloadPaths paths) : WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths))
+    {
+        internal override void WriteMarkerContent(Stream stream, string content)
+        {
+            stream.Write([(byte)content[0]]);
+            throw new IOException("disk full");
+        }
+    }
+
     private string MarkerPath => Path.Combine(_packageDirectory, WorkloadDirectoryReplacer.ReplacingMarkerPrefix + "1.0.0");
 
     [Theory]

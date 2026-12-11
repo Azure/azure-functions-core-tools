@@ -813,6 +813,44 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task InstallAsync_RetryWhileRollbackStillBlocked_KeepsPreviousPayloadRecoverable()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows blocks renaming a directory that contains an open file.");
+        WorkloadDeploymentService deployment = NewDeployment(new WorkloadStore(_paths), new WorkloadMetadataReader());
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string installPath = installed.Entry.PackageRoot;
+        File.WriteAllText(Path.Combine(installPath, "previous.txt"), "previous");
+
+        // A failed replacement whose rollback couldn't move the unregistered payload away.
+        WorkloadDirectoryReplacer replacer = new(_paths, new FileWorkloadRegistryLock(_paths));
+        string asidePath = replacer.MoveAside(installPath)!;
+        string blocked = Path.Combine(CreateDirectoryWithFile(Path.GetDirectoryName(installPath)!, "1.0.0"), "file.txt");
+        replacer.RecordRollback(installPath, asidePath);
+        string markerPath = Path.Combine(Path.GetDirectoryName(installPath)!, WorkloadDirectoryReplacer.ReplacingMarkerPrefix + "1.0.0");
+        string marker = File.ReadAllText(markerPath);
+
+        using (new FileStream(blocked, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Func<Task> retry = () => deployment.InstallAsync(
+                Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+                cancellationToken: TestContext.Current.CancellationToken);
+
+            await retry.Should().ThrowExactlyAsync<WorkloadBusyException>();
+            File.ReadAllText(markerPath).Should().Be(marker, "the retry must not replace the record of the previous payload");
+            Directory.Exists(asidePath).Should().BeTrue();
+        }
+
+        WorkloadInstallResult result = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.AlreadyInstalled.Should().BeTrue();
+        File.ReadAllText(Path.Combine(installPath, "previous.txt")).Should().Be("previous", "recovery finishes the rollback once the file is closed");
+    }
+
+    [Fact]
     public async Task Mutation_DeletesLeftoversInOtherPackages()
     {
         WorkloadDeploymentService deployment = NewDeployment(new WorkloadStore(_paths), new WorkloadMetadataReader());
