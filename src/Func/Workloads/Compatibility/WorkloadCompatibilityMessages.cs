@@ -29,6 +29,12 @@ internal static class WorkloadCompatibilityMessages
         => $"Skipped workload '{packageId}@{packageVersion}': {reason}. {Remedy}";
 
     /// <summary>
+    /// Formats the startup warning for an installed workload whose <c>workload.json</c> is damaged; updating the CLI wouldn't help.
+    /// </summary>
+    public static string SkippedDamaged(string packageId, string packageVersion, string detail)
+        => $"Skipped workload '{packageId}@{packageVersion}': {detail}. Reinstall it with 'func workload install {packageId} --version {packageVersion} --exact --force'.";
+
+    /// <summary>
     /// Formats the install or update error for a package this CLI cannot use.
     /// </summary>
     public static string Incompatible(string packageId, string packageVersion, string reason)

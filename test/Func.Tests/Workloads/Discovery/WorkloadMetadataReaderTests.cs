@@ -478,7 +478,7 @@ public class WorkloadMetadataReaderTests : IDisposable
             }
             """);
 
-        InvalidWorkloadException ex = FluentActions.Invoking(() => _reader.Read(_tempDir)).Should().ThrowExactly<InvalidWorkloadException>().Which;
+        UnsupportedWorkloadSchemaException ex = FluentActions.Invoking(() => _reader.Read(_tempDir)).Should().ThrowExactly<UnsupportedWorkloadSchemaException>().Which;
 
         ex.Message.Should().Contain("schema");
         ex.Message.Should().Contain("v999");

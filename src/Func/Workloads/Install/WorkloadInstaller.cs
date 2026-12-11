@@ -96,14 +96,27 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         IncompatibleWorkloadException newestFailure, string? source, bool? includePrerelease, bool force, IProgress<WorkloadInstallProgress>? progress,
         bool allowUntrusted, WorkloadStackRequirement? requiredStack, CancellationToken cancellationToken)
     {
+        WorkloadInstallResult? result = await TryOlderCompatibleAsync(packageId, newestVersion, isCandidate, source, includePrerelease,
+            resolved => InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken), cancellationToken);
+        return result is null ? throw newestFailure : result with { SkippedIncompatibleVersion = DescribeSkipped(newestFailure) };
+    }
+
+    /// <summary>
+    /// Shared fallback for install and update: tries versions below <paramref name="newestVersion"/> that
+    /// <paramref name="isCandidate"/> accepts, newest first, and returns the first that <paramref name="apply"/> accepts,
+    /// or <see langword="null"/> when every candidate is incompatible. Each candidate is downloaded to read its manifest.
+    /// </summary>
+    private async Task<T?> TryOlderCompatibleAsync<T>(string packageId, NuGetVersion newestVersion, Func<NuGetVersion, bool> isCandidate,
+        string? source, bool? includePrerelease, Func<ResolvedPackage, Task<T>> apply, CancellationToken cancellationToken)
+        where T : class
+    {
         IReadOnlyList<NuGetVersion> candidates = await _packageSource.ListVersionsAsync(packageId, source, includePrerelease, cancellationToken);
         foreach (NuGetVersion candidate in candidates.Where(v => v < newestVersion && isCandidate(v)).OrderByDescending(v => v))
         {
             ResolvedPackage resolved = await _packageSource.ResolveAsync(packageId, candidate, source, includePrerelease, exact: true, cancellationToken);
             try
             {
-                WorkloadInstallResult result = await InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken);
-                return result with { SkippedIncompatibleVersion = DescribeSkipped(newestFailure) };
+                return await apply(resolved);
             }
             catch (IncompatibleWorkloadException)
             {
@@ -111,7 +124,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             }
         }
 
-        throw newestFailure;
+        return null;
     }
 
     public async Task<string?> FindNewerVersionAsync(string packageId, NuGetVersion version, string? source,
@@ -235,28 +248,16 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         }
         catch (IncompatibleWorkloadException newest)
         {
-            string skipped = DescribeSkipped(newest);
-            IReadOnlyList<NuGetVersion> candidates = await _packageSource.ListVersionsAsync(currentEntry.PackageId, source, includePrerelease, cancellationToken);
-            foreach (NuGetVersion candidate in candidates
-                .Where(v => v < resolved.Version && v > currentVersion && (allowMajor || v.Major == currentVersion.Major))
-                .OrderByDescending(v => v))
-            {
-                ResolvedPackage older = await _packageSource.ResolveAsync(currentEntry.PackageId, candidate, source, includePrerelease, exact: true, cancellationToken);
-                try
-                {
-                    WorkloadUpdateResult result = await UpdateExplicitToAsync(currentEntry, older, progress, allowUntrusted, cancellationToken);
-                    return result with { SkippedIncompatibleVersion = skipped };
-                }
-                catch (IncompatibleWorkloadException)
-                {
-                    // Expected until a candidate predates the requirement; the newest failure is what gets reported.
-                }
-            }
-
-            // Never downgrade: keep the installed version and say why nothing newer was taken.
-            return new WorkloadUpdateResult(currentEntry, currentEntry.PackageVersion, true) { SkippedIncompatibleVersion = skipped };
+            // Never downgrade: only versions above the installed one; otherwise keep it and say why nothing newer was taken.
+            WorkloadUpdateResult result = await TryOlderCompatibleAsync(currentEntry.PackageId, resolved.Version, v => IsUpdateCandidate(v, currentVersion, allowMajor), source, includePrerelease,
+                older => UpdateExplicitToAsync(currentEntry, older, progress, allowUntrusted, cancellationToken), cancellationToken)
+                ?? new WorkloadUpdateResult(currentEntry, currentEntry.PackageVersion, true);
+            return result with { SkippedIncompatibleVersion = DescribeSkipped(newest) };
         }
     }
+
+    private static bool IsUpdateCandidate(NuGetVersion version, NuGetVersion currentVersion, bool allowMajor)
+        => version > currentVersion && (allowMajor || version.Major == currentVersion.Major);
 
     private async Task<WorkloadUpdateResult> UpdateExplicitToAsync(WorkloadEntry currentEntry, ResolvedPackage resolved,
         IProgress<WorkloadInstallProgress>? progress, bool allowUntrusted, CancellationToken cancellationToken)
@@ -305,25 +306,10 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         catch (IncompatibleWorkloadException newest) when (pointerResolved.Version > currentVersion)
         {
             // Same rule as explicit updates: take the newest compatible pointer newer than the installed one, never downgrade.
-            string skipped = DescribeSkipped(newest);
-            IReadOnlyList<NuGetVersion> candidates = await _packageSource.ListVersionsAsync(currentLogical.PackageId, effectiveSource, includePrerelease, cancellationToken);
-            foreach (NuGetVersion candidate in candidates
-                .Where(v => v < pointerResolved.Version && v > currentVersion && (allowMajor || v.Major == currentVersion.Major))
-                .OrderByDescending(v => v))
-            {
-                ResolvedPackage older = await _packageSource.ResolveAsync(currentLogical.PackageId, candidate, effectiveSource, includePrerelease, exact: true, cancellationToken);
-                try
-                {
-                    WorkloadUpdateResult result = await UpdateLogicalToAsync(currentEntry, currentVersion, older, progress, allowUntrusted, cancellationToken);
-                    return result with { SkippedIncompatibleVersion = skipped };
-                }
-                catch (IncompatibleWorkloadException)
-                {
-                    // Expected until a candidate predates the requirement; the newest failure is what gets reported.
-                }
-            }
-
-            return new WorkloadUpdateResult(currentEntry, currentLogical.PackageVersion, true) { SkippedIncompatibleVersion = skipped };
+            WorkloadUpdateResult result = await TryOlderCompatibleAsync(currentLogical.PackageId, pointerResolved.Version, v => IsUpdateCandidate(v, currentVersion, allowMajor), effectiveSource, includePrerelease,
+                older => UpdateLogicalToAsync(currentEntry, currentVersion, older, progress, allowUntrusted, cancellationToken), cancellationToken)
+                ?? new WorkloadUpdateResult(currentEntry, currentLogical.PackageVersion, true);
+            return result with { SkippedIncompatibleVersion = DescribeSkipped(newest) };
         }
     }
 

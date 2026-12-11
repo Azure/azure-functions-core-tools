@@ -78,7 +78,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
                 Environment.NewLine,
                 WorkloadManifestSchema.SupportedPackageManifestSchemas.Select(s => $"  - {s}"));
 
-            throw new InvalidWorkloadException(
+            throw new UnsupportedWorkloadSchemaException(
                 $"The schema '{metadata.Schema}' declared by manifest '{metadataPath}' is not supported."
                 + Environment.NewLine
                 + "Supported schemas are:"

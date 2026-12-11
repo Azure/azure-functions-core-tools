@@ -323,6 +323,44 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateHostAsync_ManifestCannotBeRead_StillLoadsTheWorkload()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+        string manifest = Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory("withcommand.fixture", "1.0.0"), WorkloadMetadataReader.MetadataFileName);
+        var interaction = new TestInteractionService();
+
+        IHost host;
+        using (new FileStream(manifest, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            host = await StartHostAsync(interaction);
+        }
+
+        using (host)
+        {
+            Parser.CreateCommand(host.Services).Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+            host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().BeEmpty();
+        }
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_DamagedManifest_IsSkippedWithReinstallGuidance()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        File.WriteAllText(Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory("withcommand.fixture", "1.0.0"), WorkloadMetadataReader.MetadataFileName), "{ not json");
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
+            && l.Contains("Skipped workload 'withcommand.fixture@1.0.0'", StringComparison.Ordinal)
+            && l.Contains("Reinstall it with 'func workload install withcommand.fixture --version 1.0.0 --exact --force'", StringComparison.Ordinal)
+            && !l.Contains("Update the CLI", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task CreateHostAsync_TodaysV1ManifestWithoutRequirements_StillLoads()
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);

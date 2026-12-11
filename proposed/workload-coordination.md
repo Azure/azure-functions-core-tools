@@ -411,8 +411,8 @@ identifier below are examples; no GA item depends on #6224 merging.
    and channel), host and worker auto-install during `func run` (within the
    profile range), and RID-pointer updates (never a downgrade). An explicit
    `--host-version` stays exact.
-3. **Checked before load.** At startup the CLI reads the installed
-   `workload.json` of each workload it is about to activate (no workload code
+3. **Checked before load.** At startup the CLI reads each installed version's
+   `workload.json` for the workloads it is about to activate (no workload code
    runs) and skips incompatible ones with a warning such as:
 
    ```text
@@ -426,7 +426,7 @@ identifier below are examples; no GA item depends on #6224 merging.
    without a warning on every command, and `func workload list` explains the
    skipped version (item 5). This is not a separate scan: the CLI already reads
    the registry and loads these workloads on every invocation, and the check
-   only adds a read of each activated package's manifest. Other workloads keep
+   only adds a read of each installed version's manifest. Other workloads keep
    working, and inventory, uninstall, and update stay available.
 4. **Binary mismatches get the same message.** A `MissingMethodException`,
    `MissingFieldException`, or `TypeLoadException` raised from a workload
@@ -457,8 +457,8 @@ identifier below are examples; no GA item depends on #6224 merging.
 | SDK generation of `minCliVersion` from the resolved Abstractions package version | GA authors set the floor explicitly; generation removes the manual step later without changing the manifest |
 | Abstractions assembly-reference warnings at install, update, and prune | Diagnostic only; `minCliVersion` and `requiredCapabilities` are the enforcement |
 | Provided `capabilities` and an up-front `--port 0` host check (optional) | #5881 shipped `--port 0` with a minimum host version (`4.1055.100-rc.1`) and the `HostListening` event; the check would only turn an older host's missing event into a clear error before launch |
-
 | Package-level `minCliVersion` search prefilter | Optimization; the manifest stays authoritative |
+| Showing "compatibility unknown" for installed v1 workloads | v1 workloads load exactly as before; a binary mismatch still gets the clear message (item 4) |
 | Lazy per-command loading and transactional `Configure` rollback (#4948) | The pre-load gate keeps known-incompatible code from running |
 
 ### Limitation for RC1 users
@@ -517,7 +517,6 @@ and tell RC1 users to update the CLI or reinstall the workload store.
 | A host lacks bound-address reporting (optional post-GA check) | Allow fixed-port runs; reject `--port 0` before launch with guidance |
 | A host reports its bound address (shipped in #5881, host `4.1055.100-rc.1` or later) | Report a valid nonzero address and fail if the event is missing or invalid |
 | A local host or v1 manifest has no capability metadata | Do not assume it provides the capability |
-| An installed v1 workload is used during preview | Show that compatibility is unknown and keep repair available |
 
 Test the metadata and compatibility rules, package installation paths, and
 stable upgrade/downgrade scenarios. Verify the preview reset/reinstall

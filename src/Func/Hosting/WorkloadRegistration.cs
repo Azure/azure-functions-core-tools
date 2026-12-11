@@ -188,7 +188,9 @@ internal static class WorkloadRegistration
     /// Drops entries whose installed <c>workload.json</c> requires a newer CLI or a capability this CLI lacks.
     /// Reads manifests only; no workload code runs. Every skipped version is recorded for <c>func workload list</c>,
     /// but the warning is written only when no other installed version of that package remains usable, so a
-    /// skipped newer version that an older one replaces does not warn on every command.
+    /// skipped newer version that an older one replaces does not warn on every command. A manifest that cannot be read
+    /// (locked, no permission, removed mid-read) keeps the entry, as before this check existed; a damaged manifest is
+    /// skipped with reinstall guidance rather than advice to update the CLI.
     /// </summary>
     private static IReadOnlyList<WorkloadEntry> SelectCliCompatibleEntries(
         IReadOnlyList<WorkloadEntry> entries,
@@ -198,7 +200,7 @@ internal static class WorkloadRegistration
     {
         var reader = new WorkloadMetadataReader();
         List<WorkloadEntry> compatible = [];
-        List<IncompatibleWorkload> skippedHere = [];
+        List<(IncompatibleWorkload Workload, string Warning)> skippedHere = [];
         foreach (WorkloadEntry entry in entries)
         {
             // Registries written by tests or older CLIs may point at roots without a manifest; nothing is declared there.
@@ -211,14 +213,26 @@ internal static class WorkloadRegistration
             }
 
             string? reason;
+            bool damaged = false;
             try
             {
                 reason = compatibility.GetIncompatibilityReason(reader.Read(entry.PackageRoot));
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Transient or permission failures are not evidence of incompatibility; load as vnext did.
+                compatible.Add(entry);
+                continue;
+            }
+            catch (UnsupportedWorkloadSchemaException ex)
+            {
+                // A manifest schema written by a newer CLI: updating the CLI is the remedy.
+                reason = ex.Message.TrimEnd('.');
+            }
             catch (InvalidWorkloadException ex)
             {
-                // For example, a manifest schema written by a newer CLI.
                 reason = ex.Message.TrimEnd('.');
+                damaged = true;
             }
 
             if (reason is null)
@@ -227,15 +241,18 @@ internal static class WorkloadRegistration
                 continue;
             }
 
-            skipped.Add(new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, reason));
-            skippedHere.Add(new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, reason));
+            var workload = new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, reason);
+            skipped.Add(workload);
+            skippedHere.Add((workload, damaged
+                ? WorkloadCompatibilityMessages.SkippedDamaged(entry.PackageId, entry.PackageVersion, reason)
+                : WorkloadCompatibilityMessages.Skipped(entry.PackageId, entry.PackageVersion, reason)));
         }
 
-        foreach (IncompatibleWorkload workload in skippedHere)
+        foreach ((IncompatibleWorkload workload, string warning) in skippedHere)
         {
             if (!compatible.Any(e => string.Equals(e.PackageId, workload.PackageId, StringComparison.OrdinalIgnoreCase)))
             {
-                interaction.WriteWarning(WorkloadCompatibilityMessages.Skipped(workload.PackageId, workload.PackageVersion, workload.Reason));
+                interaction.WriteWarning(warning);
             }
         }
 
