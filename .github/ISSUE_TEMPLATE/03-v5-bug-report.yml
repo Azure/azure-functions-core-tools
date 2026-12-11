@@ -1,27 +1,132 @@
 name: V5 Bug Report
-description: Report a bug or issue with the Azure Functions CLI v5.
-title: "[v5-rc1] "
-labels: ["v5", "v5-rc1"]
+description: Report a bug in Azure Functions CLI v5.
+title: "[v5] "
+labels: ["v5"]
 body:
+- type: markdown
+  attributes:
+    value: |
+      Thanks for testing Azure Functions CLI v5. Before you file, search the [open issues with the v5 label](https://github.com/Azure/azure-functions-core-tools/issues?q=is%3Aissue+is%3Aopen+label%3Av5). During a bug bash, the [bug bash page](https://github.com/Azure/azure-functions-core-tools/wiki/Azure-Functions-CLI-(v5)-Bug-Bash) also lists known issues. If your problem matches an existing issue but behaves differently, file it and mention that issue.
+
+      Remove keys, connection strings, tokens and customer data from everything you paste.
 - id: version
-  type: textarea
+  type: input
   attributes:
-    label: Version
-    description: Output of `func --verbose` (include the Core Tools version and RID).
-    placeholder: |
-      $ func --verbose
-      ...
-- id: os
-  type: textarea
+    label: CLI version
+    description: The full output of `func --version` (or `func5 --version` during the bug bash).
+    placeholder: Paste the complete output here.
+  validations:
+    required: true
+- id: found-during
+  type: dropdown
   attributes:
-    label: OS / shell
-    placeholder: e.g., macOS 14.4, zsh; Windows 11, PowerShell 7.4
+    label: Where did you find this?
+    options:
+    - Bug bash
+    - Pre-release testing (release candidate or nightly)
+    - A real project
+    - Other
+  validations:
+    required: true
+- id: area
+  type: dropdown
+  attributes:
+    label: Area
+    options:
+    - Install or update the CLI
+    - Setup, profiles or workloads
+    - func init on a new project
+    - An existing project (Core Tools v4 project or cloned sample)
+    - func new or func templates
+    - func run (host, build, restore)
+    - Triggers and bindings
+    - Output, colors or terminal behavior
+    - Help, errors or documentation
+    - Other
+  validations:
+    required: true
 - id: stack
+  type: dropdown
+  attributes:
+    label: Stack and language
+    multiple: true
+    options:
+    - .NET isolated (C#)
+    - .NET isolated (F#)
+    - Python
+    - Node.js (JavaScript)
+    - Node.js (TypeScript)
+    - PowerShell
+    - Java
+    - Go
+    - Not stack-specific
+  validations:
+    required: true
+- id: trigger
+  type: dropdown
+  attributes:
+    label: Trigger
+    multiple: true
+    options:
+    - Not trigger-specific
+    - HTTP
+    - Timer
+    - Blob
+    - Queue
+    - Event Grid
+    - Event Grid Blob
+    - Event Hubs
+    - Service Bus queue
+    - Service Bus topic
+    - Cosmos DB
+    - Other
+- id: connection
+  type: dropdown
+  attributes:
+    label: Connection (non-HTTP triggers)
+    options:
+    - Not applicable
+    - Azurite or a local emulator
+    - Azure, identity-based connection
+    - Azure, connection string
+- id: project-origin
+  type: dropdown
+  attributes:
+    label: Project
+    options:
+    - Created with v5 func init
+    - Created with Core Tools v4
+    - Cloned sample or template
+    - Other
+- id: os
+  type: dropdown
+  attributes:
+    label: Operating system and architecture
+    options:
+    - Windows x64
+    - Windows ARM64
+    - Linux x64
+    - Linux ARM64
+    - macOS Apple silicon
+    - macOS Intel
+  validations:
+    required: true
+- id: environment
   type: textarea
   attributes:
-    label: Stack
-    description: If applicable, the worker stack and runtime version.
-    placeholder: e.g., node 20.11, python 3.11, dotnet 8.0, go 1.22
+    label: Shell, tool and workload versions
+    description: Your shell and tool versions, and the complete output of `func workload list`.
+    placeholder: |
+      PowerShell 7.5, Node.js 22.12, Python 3.12, .NET SDK 10.0.100, uv 0.9
+
+      Paste the output of func workload list here.
+    render: text
+- id: scenario
+  type: input
+  attributes:
+    label: Bug bash scenario ID
+    description: From the scenario list on the bug bash page. Leave it empty if you weren't testing a scenario.
+    placeholder: ADOPT-2
 - id: description
   type: textarea
   attributes:
@@ -33,25 +138,34 @@ body:
   type: textarea
   attributes:
     label: Steps to reproduce
-    placeholder: Steps to reproduce, including the exact commands run.
+    description: The exact commands, starting from an empty folder if you can.
   validations:
     required: true
 - id: expected
   type: textarea
   attributes:
     label: Expected behavior
-    placeholder: What you expected to happen.
+  validations:
+    required: true
 - id: actual
   type: textarea
   attributes:
     label: Actual behavior
-    description: Actual behavior and the full command output. For colored output, re-run with `NO_COLOR=1` set before copying.
-    placeholder: |
-      $ NO_COLOR=1 func ...
-      ...
+    description: Include the exit code. For output or layout problems, attach a screenshot.
+  validations:
+    required: true
 - id: logs
   type: textarea
   attributes:
-    label: Stack trace / logs
-    description: If this is a crash, re-run with `--verbose` and paste the output here.
-    render: shell
+    label: Output and logs
+    description: Run the failing command with `--verbose` (or `func run --log-file <path>`) and paste the output.
+    render: text
+- id: checks
+  type: checkboxes
+  attributes:
+    label: Checks
+    options:
+    - label: I searched [open issues with the v5 label](https://github.com/Azure/azure-functions-core-tools/issues?q=is%3Aissue+is%3Aopen+label%3Av5).
+      required: true
+    - label: I removed keys, connection strings, tokens and customer data.
+      required: true
