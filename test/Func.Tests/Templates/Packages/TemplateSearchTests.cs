@@ -176,8 +176,10 @@ public sealed class TemplateSearchTests
                 {
                   "name": "Lenient.Templates",
                   "templates": [
-                    { "identity": "Lenient.Bare", "name": "Bare short name", "shortNameList": "bare", "classifications": "ignored" },
+                    { "identity": "Lenient.Bare", "name": "Bare short name", "shortNameList": "bare", "classifications": null, "stacks": null },
+                    { "identity": "Lenient.Whitespace", "name": "Whitespace short name", "shortNameList": [ " " ] },
                     { "Identity": "Lenient.Empty", "Name": "Empty short names", "ShortNameList": [] },
+                    { "Identity": "Lenient.Null", "Name": "Null short names", "ShortNameList": null },
                     { "Identity": "Lenient.NoName", "ShortNameList": [ "noname" ] },
                     { "Name": "No identity", "ShortNameList": [ "noidentity" ] },
                     "not-an-object"
@@ -192,7 +194,7 @@ public sealed class TemplateSearchTests
 
         TemplateSearchIndex index = await ReadIndexAsync(json);
 
-        index.SkippedEntryCount.Should().Be(7);
+        index.SkippedEntryCount.Should().Be(9);
         index.Templates.Should().ContainSingle().Which.Should().BeEquivalentTo(
             new TemplateSearchResult("Lenient.Templates", null, "Lenient.Bare", "Bare short name", ["bare"], null, null, []));
     }
