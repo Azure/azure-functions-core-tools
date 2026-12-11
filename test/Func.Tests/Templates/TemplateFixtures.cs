@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Tests.IO;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
@@ -55,8 +54,8 @@ internal static class TemplateFixtures
 
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider(registered, [], new InMemoryFileSystem(), interaction),
-            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
+            new FuncTemplateComponentsProvider(registered, [], interaction),
+            new Cli.IO.SystemFileSystem());
     }
 
     /// <summary>
@@ -365,7 +364,7 @@ internal static class TemplateFixtures
         TemplateEngineContext context = new(WorkingDirectory.FromExplicit(packageDirectory));
         using EngineEnvironmentSettings settings = new(
             new FuncTemplateEngineHost(context,
-                new FuncTemplateComponentsProvider([], [], new InMemoryFileSystem(), Substitute.For<IInteractionService>()).Get(),
+                new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get(),
                 new Microsoft.TemplateEngine.Utils.PhysicalFileSystem()),
             settingsLocation: settingsLocation);
         using TemplatePackageManager packageManager = new(settings);

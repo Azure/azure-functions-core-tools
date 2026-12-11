@@ -5,7 +5,6 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
-using Azure.Functions.Cli.Tests.IO;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Installers.NuGet;
@@ -65,7 +64,7 @@ public sealed class FuncTemplateComponentsProviderTests
     public void Get_NoCustomComponents_IncludesEdgeComponents()
     {
         IReadOnlyList<ICoreTemplateComponent> components =
-            new FuncTemplateComponentsProvider([], [], new InMemoryFileSystem(), Substitute.For<IInteractionService>()).Get();
+            new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get();
 
         components.Should().NotContain(component => component.Instance is NuGetInstallerFactory);
         foreach ((Type type, IIdentifiedComponent instance) in Microsoft.TemplateEngine.Edge.Components.AllComponents
@@ -79,7 +78,7 @@ public sealed class FuncTemplateComponentsProviderTests
     public void Get_NoCustomComponents_IncludesRunnableProjectComponents()
     {
         IReadOnlyList<ICoreTemplateComponent> components =
-            new FuncTemplateComponentsProvider([], [], new InMemoryFileSystem(), Substitute.For<IInteractionService>()).Get();
+            new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get();
 
         foreach ((Type type, IIdentifiedComponent instance) in Microsoft.TemplateEngine.Orchestrator.RunnableProjects.Components.AllComponents)
         {
@@ -104,7 +103,6 @@ public sealed class FuncTemplateComponentsProviderTests
                 new(TestWorkloads.CreateInfo("Second.Workload"), second, false),
                 new(TestWorkloads.CreateInfo("Future.Workload"), unsupported, false),
             ],
-            new InMemoryFileSystem(),
             Substitute.For<IInteractionService>());
 
         var components = provider.Get();
@@ -131,7 +129,6 @@ public sealed class FuncTemplateComponentsProviderTests
         FuncTemplateComponentsProvider provider = new(
             [registration],
             [new(TestWorkloads.CreateInfo(), workload, false)],
-            new InMemoryFileSystem(),
             Substitute.For<IInteractionService>());
 
         var components = provider.Get();
@@ -154,7 +151,6 @@ public sealed class FuncTemplateComponentsProviderTests
         FuncTemplateComponentsProvider provider = new(
             [registration],
             [new(TestWorkloads.CreateInfo(), workload, false)],
-            new InMemoryFileSystem(),
             Substitute.For<IInteractionService>());
 
         var components = provider.Get();
@@ -167,15 +163,12 @@ public sealed class FuncTemplateComponentsProviderTests
     public void Constructor_NullDependencies_Throws()
     {
         var interaction = Substitute.For<IInteractionService>();
-        InMemoryFileSystem fileSystem = new();
 
-        FluentActions.Invoking(() => new FuncTemplateComponentsProvider(null!, [], fileSystem, interaction))
+        FluentActions.Invoking(() => new FuncTemplateComponentsProvider(null!, [], interaction))
             .Should().Throw<ArgumentNullException>().WithParameterName("components");
-        FluentActions.Invoking(() => new FuncTemplateComponentsProvider([], null!, fileSystem, interaction))
+        FluentActions.Invoking(() => new FuncTemplateComponentsProvider([], null!, interaction))
             .Should().Throw<ArgumentNullException>().WithParameterName("workloadComponents");
-        FluentActions.Invoking(() => new FuncTemplateComponentsProvider([], [], null!, interaction))
-            .Should().Throw<ArgumentNullException>().WithParameterName("fileSystem");
-        FluentActions.Invoking(() => new FuncTemplateComponentsProvider([], [], fileSystem, null!))
+        FluentActions.Invoking(() => new FuncTemplateComponentsProvider([], [], null!))
             .Should().Throw<ArgumentNullException>().WithParameterName("interaction");
     }
 

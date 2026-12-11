@@ -138,7 +138,7 @@ public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             Path.Combine(_root, "hive"),
             provider.GetRequiredService<IFuncTemplateComponentProvider>().Get(),
-            provider.GetRequiredService<Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem>());
+            new TemplateEngineFileSystem(provider.GetRequiredService<Cli.IO.IFileSystem>()));
         IPostAction action = CreateAction(
             "Restore", "Run restore", new Dictionary<string, string> { ["executable"] = "dotnet", ["args"] = "restore" });
         action.ActionId.Returns(InstructionDisplayPostActionProcessor.ActionId);

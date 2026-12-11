@@ -7,7 +7,6 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Tests.IO;
 using Microsoft.TemplateEngine.Abstractions;
-using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.Engine;
@@ -68,6 +67,18 @@ public sealed class TemplaterFactoryTests : IDisposable
     }
 
     [Fact]
+    public void Create_HostFileSystemForwardsToInjectedFileSystem()
+    {
+        InMemoryFileSystem fileSystem = new();
+        TemplaterFactory factory = new(new CliConfigurationPathsOptions(Home), Components(), fileSystem);
+
+        using Templater templater = factory.Create(Context("command"));
+
+        templater.Settings.Host.FileSystem.Should().BeOfType<TemplateEngineFileSystem>()
+            .Which.FileSystem.Should().BeSameAs(fileSystem);
+    }
+
+    [Fact]
     public void Create_NullContext_Throws()
     {
         TemplaterFactory factory = new(new CliConfigurationPathsOptions(Home), Components(), EngineFileSystem());
@@ -119,7 +130,7 @@ public sealed class TemplaterFactoryTests : IDisposable
         provider.Received(1).Get();
     }
 
-    private static FuncTemplateComponentsProvider Components() => new([], [], new InMemoryFileSystem(), Substitute.For<IInteractionService>());
+    private static FuncTemplateComponentsProvider Components() => new([], [], Substitute.For<IInteractionService>());
 
     private async Task InstallFixturesUnderHomeAsync()
     {
@@ -130,5 +141,5 @@ public sealed class TemplaterFactoryTests : IDisposable
     private TemplateEngineContext Context(string directory)
         => new(WorkingDirectory.FromExplicit(Path.Combine(_root, directory)));
 
-    private static IPhysicalFileSystem EngineFileSystem() => new Microsoft.TemplateEngine.Utils.PhysicalFileSystem();
+    private static Cli.IO.IFileSystem EngineFileSystem() => new Cli.IO.SystemFileSystem();
 }

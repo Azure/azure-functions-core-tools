@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Tests.IO;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
@@ -489,7 +488,7 @@ public sealed class TemplaterTests : IDisposable
         var component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
         component.Instance.Returns(factory);
-        var components = new FuncTemplateComponentsProvider([component], [], new InMemoryFileSystem(), Substitute.For<IInteractionService>()).Get();
+        var components = new FuncTemplateComponentsProvider([component], [], Substitute.For<IInteractionService>()).Get();
         using Templater templater = new(Context(), _hive, components, EngineFileSystem());
 
         var filtered = await templater.ListVisibleTemplatesAsync(null, false, TestContext.Current.CancellationToken);
@@ -615,7 +614,7 @@ public sealed class TemplaterTests : IDisposable
     }
 
     private Templater CreateTemplater()
-        => new(Context(), _hive, new FuncTemplateComponentsProvider([], [], new InMemoryFileSystem(), Substitute.For<IInteractionService>()).Get(),
+        => new(Context(), _hive, new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get(),
             EngineFileSystem());
 
     private Templater CreateWorkloadTemplater(IWorkloadProvider provider)
@@ -623,13 +622,13 @@ public sealed class TemplaterTests : IDisposable
         WorkloadTemplateSource source = new(provider, new PhysicalFileSystem());
         WorkloadTemplatePackageProviderFactory factory = new(source);
         IReadOnlyList<ICoreTemplateComponent> components = new FuncTemplateComponentsProvider(
-            [new TestTemplateComponent<ITemplatePackageProviderFactory>(factory)], [], new InMemoryFileSystem(),
+            [new TestTemplateComponent<ITemplatePackageProviderFactory>(factory)], [],
             Substitute.For<IInteractionService>()).Get();
         return new(Context(), _hive, components, EngineFileSystem());
     }
 
     private static Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem EngineFileSystem()
-        => new Microsoft.TemplateEngine.Utils.PhysicalFileSystem();
+        => new TemplateEngineFileSystem(new Cli.IO.SystemFileSystem());
 
     private static RuntimeWorkloadInfo CreateWorkload(string templateRoot, string packageId = "Test.Workload.A", string version = "1.0.0")
         => TestWorkloads.CreateInfo(packageId, version) with

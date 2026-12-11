@@ -11,17 +11,14 @@ namespace Azure.Functions.Cli.Templates.PostActions;
 /// </summary>
 /// <param name="id">The action identifier shared by the workload processors.</param>
 /// <param name="registrations">The workload processors eligible for selection.</param>
-/// <param name="fileSystem">The filesystem used to resolve template outputs.</param>
 /// <param name="interaction">The service used to report selection failures.</param>
 internal sealed class WorkloadPostActionProcessor(
     Guid id,
     IReadOnlyList<(RuntimeWorkloadInfo Workload, IPostActionProcessor Processor)> registrations,
-    IO.IFileSystem fileSystem,
     IInteractionService interaction) : ICorePostActionProcessor
 {
     private readonly IReadOnlyList<(RuntimeWorkloadInfo Workload, IPostActionProcessor Processor)> _registrations = registrations
         ?? throw new ArgumentNullException(nameof(registrations));
-    private readonly IO.IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
 
     /// <inheritdoc />
@@ -48,8 +45,7 @@ internal sealed class WorkloadPostActionProcessor(
             return Task.FromResult(false);
         }
 
-        PostActionContext snapshot = new EngineWorkloadPostActionContext(
-            context, _fileSystem, new InteractionFunctionsReporter(_interaction));
+        PostActionContext snapshot = new EngineWorkloadPostActionContext(context, new InteractionFunctionsReporter(_interaction));
         return matches[0].Processor.ProcessAsync(snapshot, cancellationToken);
     }
 }

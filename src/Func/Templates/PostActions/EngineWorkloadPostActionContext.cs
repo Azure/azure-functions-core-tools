@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.Extensions.Configuration;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
@@ -12,10 +13,10 @@ namespace Azure.Functions.Cli.Templates.PostActions;
 /// <summary>
 /// Projects an engine post action into the workload contract while retaining host-default lookup.
 /// </summary>
-internal sealed class EngineWorkloadPostActionContext(EnginePostActionContext context, IO.IFileSystem fileSystem, IFunctionsReporter reporter)
+internal sealed class EngineWorkloadPostActionContext(EnginePostActionContext context, IFunctionsReporter reporter)
     : PostActionContext(
         CreateAction(context.Action),
-        CreateOutputs(context.CreationResult, fileSystem ?? throw new ArgumentNullException(nameof(fileSystem))),
+        CreateOutputs(context.CreationResult, GetFileSystem(context.Environment)),
         CreateConfiguration(context.Environment),
         reporter ?? throw new ArgumentNullException(nameof(reporter)))
 {
@@ -38,6 +39,13 @@ internal sealed class EngineWorkloadPostActionContext(EnginePostActionContext co
             action.ManualInstructions,
             action.ContinueOnError);
     }
+
+    // Post actions must write through the engine's file system so that a virtualized host is never bypassed.
+    private static IO.IFileSystem GetFileSystem(IEngineEnvironmentSettings engine)
+        => engine.Host.FileSystem is TemplateEngineFileSystem fileSystem
+            ? fileSystem.FileSystem
+            : throw new InvalidOperationException(
+                $"Post actions require the template engine host to use '{nameof(TemplateEngineFileSystem)}'.");
 
     private static PostActionOutputs CreateOutputs(ITemplateCreationResult result, IO.IFileSystem fileSystem)
     {

@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Tests.IO;
 using System.CommandLine;
 using System.CommandLine.Invocation;
 using System.Text.Json;
@@ -1443,8 +1442,8 @@ public sealed class NewCommandTests : IDisposable
         }
 
         return new(
-            new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], new InMemoryFileSystem(), interaction),
-            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
+            new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], interaction),
+            new Cli.IO.SystemFileSystem());
     }
 
     private static ICoreTemplateComponent CreateComponent(Type interfaceType, IIdentifiedComponent instance)

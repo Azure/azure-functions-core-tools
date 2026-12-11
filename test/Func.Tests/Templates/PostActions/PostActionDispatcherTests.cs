@@ -251,7 +251,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         await using ServiceProvider provider = services.BuildServiceProvider();
         using Templater templater = new(
             _templater.Context, Path.Combine(_root, "extension-hive"), provider.GetRequiredService<IFuncTemplateComponentProvider>().Get(),
-            provider.GetRequiredService<Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem>());
+            new TemplateEngineFileSystem(provider.GetRequiredService<Cli.IO.IFileSystem>()));
         _processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>()).Returns(processorSucceeds);
         IPostAction action = CreateAction(_knownActionId, description: "Restore packages");
         ITemplateCreationResult result = CreateResult([action], dryRunActions: [action]);
