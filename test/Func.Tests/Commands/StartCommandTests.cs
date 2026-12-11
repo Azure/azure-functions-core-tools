@@ -264,6 +264,34 @@ public class StartCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("--functions HttpFn EventGridFn QueueFn TimerFn")]
+    [InlineData("--functions HttpFn --functions EventGridFn --functions QueueFn --functions TimerFn")]
+    public void StartCommand_FunctionFilter_ParsesEveryRequestedName(string options)
+    {
+        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction);
+        RootCommand root = Parser.CreateCommand(services);
+        StartCommand command = root.Subcommands.OfType<StartCommand>().Single();
+
+        ParseResult result = root.Parse($"run \"{_tempDir}\" {options}");
+
+        result.Errors.Should().BeEmpty();
+        result.GetValue(command.FunctionsOption).Should().Equal("HttpFn", "EventGridFn", "QueueFn", "TimerFn");
+    }
+
+    [Theory]
+    [InlineData("--functions", "")]
+    [InlineData("--functions", " ")]
+    [InlineData("--functions", "HttpFn", "")]
+    public void StartCommand_FunctionFilter_RejectsBlankNames(params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = root.Parse(["run", _tempDir, .. args]);
+
+        result.Errors.Should().ContainSingle(error => error.Message == "Pass non-empty function names to --functions.");
+    }
+
+    [Theory]
     [InlineData("--output", "plain")]
     [InlineData("--output=plain")]
     public void StartCommand_RemovedOutputOption_ReportsUnrecognizedOption(params string[] args)

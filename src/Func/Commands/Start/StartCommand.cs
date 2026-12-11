@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using System.CommandLine.Invocation;
+using System.CommandLine.Parsing;
 using System.Globalization;
 using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
@@ -51,7 +52,9 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
     public Option<string[]?> FunctionsOption { get; } = new("--functions")
     {
-        Description = "A space-separated list of functions to load",
+        Description = "A space-separated list of functions to load. Put the project path before --functions. "
+            + "Repeated --functions options are also supported, with the same path-order requirement.",
+        AllowMultipleArgumentsPerToken = true,
         Arity = ArgumentArity.ZeroOrMore
     };
 
@@ -182,6 +185,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         Options.Add(AddressOption);
         Options.Add(CorsOption);
         Options.Add(CorsCredentialsOption);
+        FunctionsOption.Validators.Add(ValidateFunctionNames);
         Options.Add(FunctionsOption);
         Options.Add(NoBuildOption);
         Options.Add(EnableAuthOption);
@@ -341,6 +345,14 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             // Project cleanup runs after the host outcome is known, so keep the
             // original host result primary and surface cleanup as a warning.
             _interaction.WriteWarning($"Project cleanup failed: {ex.Message}");
+        }
+    }
+
+    private static void ValidateFunctionNames(OptionResult result)
+    {
+        if (result.Tokens.Any(token => string.IsNullOrWhiteSpace(token.Value)))
+        {
+            result.AddError("Pass non-empty function names to --functions.");
         }
     }
 

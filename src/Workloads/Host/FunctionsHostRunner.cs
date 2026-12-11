@@ -18,6 +18,8 @@ internal sealed class FunctionsHostRunner : IFunctionsHostRunner
     public async Task RunAsync(string[] args, bool enableAuth, CancellationToken cancellationToken)
     {
         ScriptApplicationHostOptions hostOptions = CreateHostOptions(Environment.CurrentDirectory);
+        using ConfigurationManager cliConfiguration = new();
+        cliConfiguration.AddCommandLine(args);
 
         using IWebHost host = WebHost.CreateDefaultBuilder(args)
             .UseSetting(WebHostDefaults.ApplicationKey, typeof(FunctionsHostStartup).Assembly.GetName().Name)
@@ -33,7 +35,7 @@ internal sealed class FunctionsHostRunner : IFunctionsHostRunner
             })
             .ConfigureServices((context, services) =>
             {
-                services.AddSingleton<IStartup>(new FunctionsHostStartup(context.Configuration, enableAuth, hostOptions));
+                services.AddSingleton<IStartup>(new FunctionsHostStartup(context.Configuration, enableAuth, hostOptions, cliConfiguration));
                 services.AddSingleton<IDiagnosticEventRepository, DiagnosticEventNullRepository>();
                 services.AddSingleton<IConfigureBuilder<ILoggingBuilder>, HostStructuredScriptLoggingBuilder>();
                 services.AddSingleton<BoundHostAddressReader>();
