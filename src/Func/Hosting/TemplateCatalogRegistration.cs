@@ -28,7 +28,6 @@ internal static class TemplateCatalogRegistration
         services.AddHttpClient(TemplateSearch.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
             {
-                AllowAutoRedirect = false,
                 AutomaticDecompression = DecompressionMethods.All,
             });
         services.AddSingleton<ITemplateSearchCache, FileTemplateSearchCache>();

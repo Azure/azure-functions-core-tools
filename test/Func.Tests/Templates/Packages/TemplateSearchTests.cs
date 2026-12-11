@@ -444,7 +444,7 @@ public sealed class TemplateSearchTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task SearchAsync_SendsValidatorsOnlyToTheCachedRedirectTarget(bool targetChanged)
+    public async Task SearchAsync_ReusesCacheOnlyWhenNotModifiedComesFromTheCachedRedirectTarget(bool targetChanged)
     {
         var previous = new Uri("https://cdn.test/v1/index.json");
         var target = targetChanged ? new Uri("https://cdn.test/v2/index.json") : previous;
@@ -453,34 +453,32 @@ public sealed class TemplateSearchTests
         var handler = new StubHttpMessageHandler((request, _) =>
         {
             requests.Add(request);
-            if (request.RequestUri == new Uri(IndexUrl))
-            {
-                var redirect = new HttpResponseMessage(HttpStatusCode.Found);
-                redirect.Headers.Location = new Uri(target.AbsolutePath, UriKind.Relative);
-                return redirect;
-            }
 
-            return request.Headers.IfNoneMatch.Any()
+            // Simulate the built-in redirect handler, which rewrites the request URI to the final hop.
+            request.RequestUri = target;
+            HttpResponseMessage response = request.Headers.IfNoneMatch.Any()
                 ? new HttpResponseMessage(HttpStatusCode.NotModified)
-                : Json(Index.Replace("Timer trigger", "New timer trigger", StringComparison.Ordinal), "\"v1\"");
+                : Json(Index.Replace("Timer trigger", "New timer trigger", StringComparison.Ordinal), "\"v2\"");
+            response.RequestMessage = request;
+            return response;
         });
 
         var results = await CreateSearch(IndexUrl, handler, cache: cache).SearchAsync("timer", TestContext.Current.CancellationToken);
 
         results.Should().ContainSingle().Which.Name.Should().Be(targetChanged ? "New timer trigger" : "Timer trigger");
-        requests.Select(r => r.RequestUri).Should().Equal(new Uri(IndexUrl), target);
-        requests[0].Headers.IfNoneMatch.Should().BeEmpty();
-        requests[0].Headers.IfModifiedSince.Should().BeNull();
+        requests[0].Headers.IfNoneMatch.Should().ContainSingle().Which.Tag.Should().Be("\"v1\"");
+        requests[0].Headers.IfModifiedSince.Should().Be(DateTimeOffset.UnixEpoch);
         if (targetChanged)
         {
+            requests.Should().HaveCount(2);
             requests[1].Headers.IfNoneMatch.Should().BeEmpty();
             requests[1].Headers.IfModifiedSince.Should().BeNull();
             cache.Entry!.ResourceKey.Should().Be(FileTemplateSearchCache.GetUriKey(target));
         }
         else
         {
-            requests[1].Headers.IfNoneMatch.Should().ContainSingle().Which.Tag.Should().Be("\"v1\"");
-            requests[1].Headers.IfModifiedSince.Should().Be(DateTimeOffset.UnixEpoch);
+            requests.Should().ContainSingle();
+            cache.Entry!.ResourceKey.Should().Be(FileTemplateSearchCache.GetUriKey(previous));
         }
     }
 

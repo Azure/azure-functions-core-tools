@@ -20,8 +20,6 @@ internal class TemplateSearch(
 {
     internal const string HttpClientName = "FuncTemplateSearch";
 
-    private const int MaxRedirects = 50;
-
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
     private readonly TemplateSearchOptions _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
     private readonly ITemplateSearchCache _cache = cache ?? throw new ArgumentNullException(nameof(cache));
@@ -79,7 +77,12 @@ internal class TemplateSearch(
                 return await ReadResponseAsync(response, indexUri, resourceKey, displayUrl, name, cancellationToken);
             }
 
-            if (sentValidators && cached is not null)
+            if (sentValidators && cached is not null && cached.ResourceKey != resourceKey)
+            {
+                // Redirects keep conditional headers, so a 304 from a different final URL doesn't validate the cached body.
+                _logger.LogDebug("The template search index redirect target changed; retrying without validators.");
+            }
+            else if (sentValidators && cached is not null)
             {
                 bool noStore = response.Headers.CacheControl?.NoStore is true;
                 if (noStore)
@@ -157,73 +160,47 @@ internal class TemplateSearch(
     private static async Task<(HttpResponseMessage Response, string ResourceKey, bool SentValidators)> SendAsync(
         HttpClient client, Uri indexUri, TemplateSearchCacheEntry? cached, bool forceRefresh, CancellationToken cancellationToken)
     {
-        // Use one timeout for all redirect hops and the final body download.
+        // Use one timeout for the request, any redirects, and the final body download.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(client.Timeout);
-        Uri target = indexUri;
-        for (int redirects = 0; ; redirects++)
+        using HttpRequestMessage request = new(HttpMethod.Get, indexUri);
+        if (forceRefresh)
         {
-            using HttpRequestMessage request = new(HttpMethod.Get, target);
-            if (forceRefresh)
+            request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+        }
+
+        if (cached is not null)
+        {
+            if (cached.ETag is { } etag)
             {
-                request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+                request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(etag));
             }
 
-            string resourceKey = FileTemplateSearchCache.GetUriKey(target);
-            if (cached?.ResourceKey == resourceKey)
-            {
-                if (cached.ETag is { } etag)
-                {
-                    request.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Parse(etag));
-                }
+            request.Headers.IfModifiedSince = cached.LastModified;
+        }
 
-                request.Headers.IfModifiedSince = cached.LastModified;
+        HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        bool owned = true;
+        try
+        {
+            if (response.IsSuccessStatusCode)
+            {
+                await response.Content.LoadIntoBufferAsync(client.MaxResponseContentBufferSize, timeout.Token);
             }
 
-            HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
-            if (redirects < MaxRedirects && GetRedirectTarget(response, target) is { } next)
+            // The redirect handler updates the request URI to the final hop.
+            string resourceKey = FileTemplateSearchCache.GetUriKey(response.RequestMessage?.RequestUri ?? indexUri);
+            bool sentValidators = request.Headers.IfNoneMatch.Count > 0 || request.Headers.IfModifiedSince.HasValue;
+            owned = false;
+            return (response, resourceKey, sentValidators);
+        }
+        finally
+        {
+            if (owned)
             {
                 response.Dispose();
-                target = next;
-                continue;
-            }
-
-            bool owned = true;
-            try
-            {
-                if (response.IsSuccessStatusCode)
-                {
-                    await response.Content.LoadIntoBufferAsync(client.MaxResponseContentBufferSize, timeout.Token);
-                }
-
-                bool sentValidators = request.Headers.IfNoneMatch.Count > 0 || request.Headers.IfModifiedSince.HasValue;
-                owned = false;
-                return (response, resourceKey, sentValidators);
-            }
-            finally
-            {
-                if (owned)
-                {
-                    response.Dispose();
-                }
             }
         }
-    }
-
-    private static Uri? GetRedirectTarget(HttpResponseMessage response, Uri current)
-    {
-        if (response.StatusCode is not (HttpStatusCode.MultipleChoices or HttpStatusCode.MovedPermanently or HttpStatusCode.Found
-                or HttpStatusCode.SeeOther or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect)
-            || response.Headers.Location is not { } location
-            || !Uri.TryCreate(current, location, out Uri? target)
-            || (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps)
-            || (current.Scheme == Uri.UriSchemeHttps && target.Scheme != Uri.UriSchemeHttps)
-            || !string.IsNullOrEmpty(target.UserInfo))
-        {
-            return null;
-        }
-
-        return target;
     }
 
     private async Task<IReadOnlyList<TemplateSearchResult>> ReadResponseAsync(

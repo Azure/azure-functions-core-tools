@@ -74,8 +74,9 @@ empty result. URLs with userinfo or a fragment are rejected without echoing the
 value. Query strings, such as SAS tokens, are sent but omitted from messages.
 The CLI stores the original UTF-8 index bytes and `ETag` and/or `Last-Modified`
 validators under the CLI home directory. It hashes URLs so query credentials
-are not written to disk. Validators are sent only to the URL that supplied the
-cached body, including when following redirects. Searches use a validated local
+are not written to disk. Redirects are followed by the HTTP handler, which keeps
+the validators; a `304` counts only when its final URL is the one that supplied
+the cached body, otherwise the CLI retries without validators. Searches use a validated local
 index for up to one hour without making a network request. After that, a
 conditional request revalidates the entry; `304 Not Modified` reuses the body
 and starts another freshness window without rewriting the index file.
