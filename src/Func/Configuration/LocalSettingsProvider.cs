@@ -4,10 +4,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Configuration;
 
-internal sealed class LocalSettingsProvider : ILocalSettingsProvider
+internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSettingsProvider
 {
     private static readonly JsonDocumentOptions _documentOptions = new()
     {
@@ -15,27 +16,37 @@ internal sealed class LocalSettingsProvider : ILocalSettingsProvider
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    private readonly ConcurrentDictionary<string, LocalSettingsSnapshot> _cache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private readonly ConcurrentDictionary<IFileSystem, ConcurrentDictionary<string, LocalSettingsSnapshot>> _caches
+        = new(ReferenceEqualityComparer.Instance);
 
     public LocalSettingsSnapshot Get(DirectoryInfo projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
 
-        string key = Path.GetFullPath(projectDirectory.FullName);
-        return _cache.GetOrAdd(key, static (_, directory) => ReadCore(directory), projectDirectory);
+        return Get(_fileSystem.GetDirectory(projectDirectory.FullName));
     }
 
-    private static LocalSettingsSnapshot ReadCore(DirectoryInfo projectDirectory)
+    public LocalSettingsSnapshot Get(IDirectory projectDirectory)
     {
-        string path = Path.Combine(projectDirectory.FullName, CliConfigurationNames.LocalSettingsFileName);
-        if (!File.Exists(path))
+        ArgumentNullException.ThrowIfNull(projectDirectory);
+
+        ConcurrentDictionary<string, LocalSettingsSnapshot> cache = _caches.GetOrAdd(
+            projectDirectory.FileSystem, static _ => new(StringComparer.OrdinalIgnoreCase));
+        return cache.GetOrAdd(projectDirectory.FullName, static (_, directory) => ReadCore(directory), projectDirectory);
+    }
+
+    private static LocalSettingsSnapshot ReadCore(IDirectory projectDirectory)
+    {
+        IFile localSettings = projectDirectory.GetFile(CliConfigurationNames.LocalSettingsFileName);
+        if (!localSettings.Exists)
         {
             return LocalSettingsSnapshot.Empty;
         }
 
         try
         {
-            using FileStream stream = File.OpenRead(path);
+            using Stream stream = localSettings.OpenRead();
             using var document = JsonDocument.Parse(stream, _documentOptions);
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
