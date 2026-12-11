@@ -39,7 +39,11 @@ explicit version pin is exact and is never replaced with another version.
 
 The CLI and workloads are released independently. A newer workload can depend
 on an API that an older CLI does not have. An older workload can also depend
-on an API that a newer CLI no longer supports.
+on an API that a newer CLI no longer supports. This design blocks only the
+first case up front: a newer CLI does not refuse an older workload in advance,
+because Abstractions stays additive within a major version, and if an older
+workload does hit a removed API, GA scope item 4 reports it as a workload
+compatibility error rather than a crash.
 
 Workload packages have a `workload.json` manifest, but it does not currently
 declare these compatibility requirements. The CLI checks the manifest schema
@@ -51,7 +55,11 @@ re-reading the manifest.
 This already happens. [#6224](https://github.com/Azure/azure-functions-core-tools/pull/6224)
 adds `Output` and `Error` members to `IFunctionsReporter` in the shared
 Abstractions assembly, and the Node workload built from it calls them during
-npm restore. With the released RC1 CLI
+npm restore. #6224 is still open: its API may be renamed (for example, to
+`WriteProcessOutputLine` and `WriteProcessErrorLine`) or wait until after GA.
+The member names here describe the build that was tested; the case shows the
+failure mode, and nothing in the GA scope depends on #6224. With the released
+RC1 CLI
 (`5.0.0-rc.1+693303ea6fd7159b1dcc82e940df8be9a90c4a81`):
 
 | Step | Result |
@@ -165,7 +173,7 @@ omits the other manifest fields:
 ```json
 {
   "capabilities": [
-    "host.bound-address-reporting"
+    "host.bound-address-reporting.v1"
   ]
 }
 ```
@@ -198,11 +206,14 @@ CLI already supplies, such as Abstractions.
 ### Provided capabilities
 
 `capabilities` lists optional behaviors the workload provides as stable,
-lowercase identifiers. Each operation checks for the exact identifier it needs.
+lowercase, versioned identifiers: dot- or hyphen-separated lowercase letters
+and digits ending in a version segment such as `.v1`. Provided and required
+capabilities (see GA scope) use the same rule. Each operation checks for the
+exact identifier it needs.
 If a capability is missing, the CLI cannot rely on that behavior, even if the
 executable happens to support it. Unknown provided capabilities can be ignored;
 malformed or duplicate entries are rejected. Give an incompatible change in
-behavior a new capability name.
+behavior a new version segment (for example, `.v2`).
 
 Check capabilities on the selected workload implementation. The SDK writes
 the workload author's declarations to the manifest and regenerates it when
@@ -243,20 +254,29 @@ shared registry format.
 
 ## Example: an OS-assigned host port
 
-For #5881, a host can advertise `host.bound-address-reporting` when it reports
-its actual bound address in the `host.listen_uri` field of a `HostListening`
-event after startup.
+[#5881](https://github.com/Azure/azure-functions-core-tools/pull/5881)
+(merged 2026-11-30) shipped `func run --port 0` without capability metadata.
+The host binds directly to an OS-assigned port and, starting with host workload
+`4.1055.100-rc.1`, reports the bound address in the `host.listen_uri`
+attribute of a `HostListening` event after startup. The CLI waits for that
+event and uses the reported URL in plain, JSON, and dashboard output, and does
+not advertise `:0` as a listening URL. The minimum host version is documented
+in the release notes ("Requires an updated host workload"); the CLI does not
+check host support before launching.
 
-When the user requests `--port 0`, the CLI checks the selected host for that
-capability before launching it. If it is missing, the CLI explains that the
-user can update the host, change an explicit version pin, or use a fixed port.
-Fixed-port runs do not need this capability.
+An up-front check is an optional follow-up after GA, not part of the GA gate.
+The host would advertise `host.bound-address-reporting.v1`, and for
+`--port 0` the CLI would check the selected host for it before launch. A host
+without it (older than `4.1055.100-rc.1`, or a local build without metadata)
+would get a clear error that tells the user to update the host, change an
+explicit version pin, or use a fixed port, instead of a run whose address is
+never reported. Fixed-port runs would not need the capability.
 
-The CLI must still validate the address the host reports. If the event is
-invalid or never arrives, it fails within a bounded time and cleans up the
-host rather than reporting `:0` as a usable address. If `func start` installed
-the host first, that installation may remain, but the command must report
-that startup failed.
+With or without that check, the CLI must validate the address the host
+reports. If the event is invalid or never arrives, it should fail within a
+bounded time and clean up the host rather than reporting `:0` as a usable
+address. If `func start` installed the host first, that installation may
+remain, but the command must report that startup failed.
 
 `FUNC_HOST_CONTENT_ROOT` can point to a local host build without a manifest.
 Such a host does not advertise any capabilities unless it has associated,
@@ -354,7 +374,8 @@ workload release notes.
 The RC1 + #6224 case above must not be possible with the GA CLI. GA ships the
 smallest part of this design that makes a workload say what it needs and makes
 a CLI that cannot meet it skip the workload with a clear message instead of
-failing.
+failing. #6224's member names and the `functions-reporter.raw-writers.v1`
+identifier below are examples; no GA item depends on #6224 merging.
 
 ### Ships by GA
 
@@ -363,10 +384,13 @@ failing.
    (`https://aka.ms/func-workloads/package/v2/schema.json`):
    - `minCliVersion`: lowest CLI version (SemVer, NuGet prerelease ordering)
      that can use the package.
-   - `requiredCapabilities`: CLI capabilities the workload needs, as stable,
-     lowercase, versioned identifiers (for example
-     `functions-reporter.raw-writers.v1` for #6224). All are required; an
-     identifier the CLI does not know is unmet.
+   - `requiredCapabilities`: CLI capabilities the workload needs, using the
+     same versioned identifier rule as provided `capabilities` (for example,
+     `functions-reporter.raw-writers.v1` if a contract like #6224's ships).
+     All are required; an identifier the CLI does not know is unmet.
+
+   [workload-spec.md](workload-spec.md) gets the v2 schema and both
+   properties in the same change.
 
    `requiredCapabilities` is distinct from `capabilities` above:
    `capabilities` are behaviors a workload *provides* and the CLI checks per
@@ -400,11 +424,11 @@ failing.
    working, and inventory, uninstall, and update stay available.
 4. **Binary mismatches get the same message.** A `MissingMethodException`,
    `MissingFieldException`, or `TypeLoadException` raised from a workload
-   while loading, during `Configure`, or later from workload code (the
-   #6224 post-action) names the workload when it can be identified, states the
-   running CLI version, and suggests updating the CLI or installing a
-   compatible workload version. The original exception stays in `--verbose`
-   output. This covers v1 workloads that declare nothing.
+   while loading, during `Configure`, or later from workload code (for
+   example, the #6224 post-action) names the workload when it can be
+   identified, states the running CLI version, and suggests updating the CLI
+   or installing a compatible workload version. The original exception stays
+   in `--verbose` output. This covers v1 workloads that declare nothing.
 5. **`func workload list` shows it.** Skipped workloads appear in the default
    and `--all-versions` views marked `(incompatible)`; the startup warning
    above gives the reason, and the JSON output adds an `incompatibleReason`
@@ -416,7 +440,7 @@ failing.
 | --- | --- |
 | SDK generation of `minCliVersion` from the resolved Abstractions package version | GA authors set the floor explicitly; generation removes the manual step later without changing the manifest |
 | Abstractions assembly-reference warnings at install, update, and prune | Diagnostic only; `minCliVersion` and `requiredCapabilities` are the enforcement |
-| Provided `capabilities` and the `--port 0` host check | Needed by #5881, not by the GA gate |
+| Provided `capabilities` and an up-front `--port 0` host check (optional) | #5881 shipped `--port 0` with a minimum host version (`4.1055.100-rc.1`) and the `HostListening` event; the check would only turn an older host's missing event into a clear error before launch |
 | Newest-compatible selection for logical (RID-pointer) updates, `func setup`, and host/worker auto-install | GA rejects an incompatible candidate on these paths with the same message; selecting an older one is an improvement |
 | Package-level `minCliVersion` search prefilter | Optimization; the manifest stays authoritative |
 | Lazy per-command loading and transactional `Configure` rollback (#4948) | The pre-load gate keeps known-incompatible code from running |
@@ -442,8 +466,9 @@ and tell RC1 users to update the CLI or reinstall the workload store.
    changing errors raised during command execution.
 5. Update the SDK to generate `minCliVersion` from the resolved Abstractions
    package version and write capabilities to the manifest.
-6. Add the host capability check for `--port 0`, then verify stable CLI schema
-   support before publishing stable v2 workloads.
+6. Verify stable CLI schema support before publishing stable v2 workloads.
+   Optionally, after GA, add the up-front host capability check for
+   `--port 0` described in the #5881 example.
 
 ## Acceptance criteria
 
@@ -473,8 +498,8 @@ and tell RC1 users to update the CLI or reinstall the workload store.
 | An update's newest compatible candidate is older than the installed version | Do not downgrade; leave the installation unchanged and explain why |
 | An update is explicitly pinned below the installed version | Reject the downgrade |
 | A local, reused, or meta-package member is selected | Apply the same version and compatibility rules to each package without changing unrelated ownership |
-| A host lacks bound-address reporting | Allow fixed-port runs; reject `--port 0` before launch with guidance |
-| A host advertises bound-address reporting | Report a valid nonzero address and fail if the event is missing or invalid |
+| A host lacks bound-address reporting (optional post-GA check) | Allow fixed-port runs; reject `--port 0` before launch with guidance |
+| A host reports its bound address (shipped in #5881, host `4.1055.100-rc.1` or later) | Report a valid nonzero address and fail if the event is missing or invalid |
 | A local host or v1 manifest has no capability metadata | Do not assume it provides the capability |
 | An installed v1 workload is used during preview | Show that compatibility is unknown and keep repair available |
 
@@ -496,5 +521,5 @@ reported port and a fixed-port run with an older host.
 - [OS-assigned port PR #5881](https://github.com/Azure/azure-functions-core-tools/pull/5881)
 - [Reporter writers PR #6224 (RC1 proof case)](https://github.com/Azure/azure-functions-core-tools/pull/6224)
 - [Public-feed/CLI mismatch #5624](https://github.com/Azure/azure-functions-core-tools/issues/5624)
-- [Workload specification](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/workload-spec.md)
-- [Package-layout specification](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/workload-package-layout.md)
+- [Workload specification](workload-spec.md)
+- [Package-layout specification](workload-package-layout.md)
