@@ -3,7 +3,9 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.Python.Tests;
@@ -35,8 +37,8 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     {
         string directory = Directory.CreateDirectory(Path.Combine(_root, "nested")).FullName;
         File.WriteAllText(Path.Combine(directory, "pyproject.toml"), "[tool.uv]\n");
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("pyproject.toml").Returns(["nested/pyproject.toml"]);
+        ITemplateFileChangeList matcher = Substitute.For<ITemplateFileChangeList>();
+        matcher.MatchSourcePattern("pyproject.toml").Returns(Changes("nested/pyproject.toml"));
         using CancellationTokenSource cancellation = new();
         _runner.RunAsync(Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -83,8 +85,8 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [Fact]
     public async Task ProcessAsync_UnmatchedConfiguredFileRejectsPrimaryOutputFallback()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("pyproject.toml").Returns([]);
+        ITemplateFileChangeList matcher = Substitute.For<ITemplateFileChangeList>();
+        matcher.MatchSourcePattern("pyproject.toml").Returns(Changes());
         File.WriteAllText(Path.Combine(_root, "function_app.py"), string.Empty);
 
         (await Processor().ProcessAsync(Context(["function_app.py"], matcher), TestContext.Current.CancellationToken))
@@ -204,8 +206,13 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
 
     private PythonRestorePostActionProcessor Processor(PythonProjectStack? stack = null) => new(_runner, stack ?? PythonWorkloadTests.Stack);
 
-    private PostActionContext Context(string[] primaryOutputs, IPostActionFileMatcher? matcher = null)
-        => new(Processor().Id,
-            matcher is null ? [] : new Dictionary<string, string> { ["files"] = "pyproject.toml" },
-            null, null, false, _root, primaryOutputs, [], _reporter, matcher);
+    private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
+        => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
+
+    private PostActionContext Context(string[] primaryOutputs, ITemplateFileChangeList? fileChanges = null)
+        => new(
+            new PostAction(Processor().Id, fileChanges is null ? [] : new Dictionary<string, string> { ["files"] = "pyproject.toml" }),
+            new PostActionOutputs(_root, primaryOutputs, fileChanges ?? Substitute.For<ITemplateFileChangeList>()),
+            Substitute.For<IConfiguration>(),
+            _reporter);
 }

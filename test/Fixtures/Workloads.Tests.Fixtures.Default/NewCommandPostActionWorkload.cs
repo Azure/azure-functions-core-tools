@@ -24,12 +24,12 @@ public sealed class NewCommandPostActionWorkload : Workload
         {
             cancellationToken.ThrowIfCancellationRequested();
             context.Reporter.WriteLog("Fixture processor output.");
-            if (context.Arguments.TryGetValue("throws", out string? throws) && throws == "true")
+            if (context.Action.Args.TryGetValue("throws", out string? throws) && throws == "true")
             {
                 throw new InvalidOperationException("Fixture processor failed.");
             }
 
-            return Task.FromResult(context.Arguments["succeeds"] == "true");
+            return Task.FromResult(context.Action.Args["succeeds"] == "true");
         }
     }
 }
