@@ -538,6 +538,21 @@ public sealed class TemplateSearchTests
     }
 
     [Theory]
+    [InlineData(null, TemplateSearchOptionsSetup.DefaultIndexUrl)]
+    [InlineData("  ", TemplateSearchOptionsSetup.DefaultIndexUrl)]
+    [InlineData(IndexUrl, IndexUrl)]
+    public void Options_UseEnvironmentIndexUrlOrDefault(string? configured, string expected)
+    {
+        var environment = Substitute.For<IProcessEnvironment>();
+        environment.Get(TemplateSearchOptionsSetup.IndexUrlEnvironmentVariable).Returns(configured);
+        var options = new TemplateSearchOptions();
+
+        new TemplateSearchOptionsSetup(environment).Configure(options);
+
+        options.IndexUrl.Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("  ")]
     public async Task SearchAsync_UnconfiguredIndexGivesGuidanceWithoutRequest(string? indexUrl)
