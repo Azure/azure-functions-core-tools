@@ -33,6 +33,13 @@ The current CLI includes:
   `files`, and one overall `post_action_status` (`success`, `failure`, or `cancelled`), using snake_case keys and
   lowercase status values like `func setup`; failed, unsupported, or throwing actions retain the created files in the
   result. `--list` reports unavailable before the initialization check. The first-run coordinator skips `func new`.
+- `func init <template-name> -?` and `func new <template> -?` (also `--help` and `-h`) show the selected template's
+  description, `func.host.json` usage examples, and visible template options alongside general command options.
+  Template options use the same aliases and collision checks as argument binding and include parameter descriptions,
+  choices, and defaults. `init` help honors `--stack`/`--language` without inspecting or modifying the destination;
+  `new` help uses the initialized project's language and identity/short-name selection. Ambiguous names fail with
+  disambiguation guidance rather than prompting. Help does not instantiate templates, evaluate creation constraints,
+  or run post-actions. Omitting the template keeps the general command help.
 - `FirstRunCoordinator`: for eligible commands, setup can complete before the handler and ask the user to rerun. `func new` skips first-run setup.
 - Workload template roots: a workload can declare an optional `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, the loader resolves it for active runtime workloads, and `WorkloadTemplatePackageProviderFactory` exposes the roots to the engine as read-only template packages. The .NET, Go, Node.js, Python, and PowerShell workloads package their project and trigger templates under `content/templates` and declare that directory as `templateRoot`. The .NET workload includes C# and F# project and trigger templates. Both .NET HTTP trigger templates declare an `AuthorizationLevel` parameter (`Anonymous`, `Function`, or `Admin`; default `Function`) with `--auth-level` and `-a` host aliases. Installs that predate `templateRoot` persistence need a reinstall.
 - Test-only local template installation in isolated hives.

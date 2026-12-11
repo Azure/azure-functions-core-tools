@@ -5,6 +5,7 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -59,6 +60,24 @@ internal abstract class TemplateCommand : FuncCliCommand
         EnablePosixBundling = false,
         ResponseFileTokenReplacer = null,
     };
+
+    protected int RenderTemplateHelp(HelpCommand help, FuncTemplateInfo template, string reference, IInteractionService interaction)
+    {
+        IReadOnlyList<Option> reservedOptions = GetReservedOptions([]);
+        IReadOnlyList<Option> templateOptions;
+        try
+        {
+            templateOptions = [.. TemplateArgumentBinder.CreateOptions(template, reservedOptions).Keys];
+        }
+        catch (InvalidOperationException ex)
+        {
+            interaction.WriteError(ex.Message);
+            return 1;
+        }
+
+        help.RenderTemplateHelp(this, template, reference, reservedOptions, templateOptions);
+        return 0;
+    }
 
     internal static string DescribeConstraintFailure(FuncTemplateInfo template, TemplateConstraintResult failure)
     {

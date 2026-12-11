@@ -129,6 +129,93 @@ public class InitCommandTests : IAsyncLifetime
         ITemplaterFactory factory, IInteractionService? interaction = null)
         => CreateCommand(selectedStacks, interaction, templaterFactory: factory);
 
+    [Theory]
+    [InlineData("-?")]
+    [InlineData("-h")]
+    [InlineData("--help")]
+    public async Task InitCommand_TemplateHelp_ShowsMetadataWithoutModifyingExistingProject(string helpOption)
+    {
+        string package = TemplateFixtures.WriteInitProjectPackage(Path.Combine(_templateRoot, "help-package"),
+            postActionId: Guid.NewGuid(), constraints: """{"unknown":{"type":"unavailable"}}""");
+        string configPath = Path.Combine(package, "project", ".template.config", "template.json");
+        JsonNode template = JsonNode.Parse(File.ReadAllText(configPath))!;
+        template["description"] = "Create a template-specific Python application.";
+        template["symbols"]!["TargetFramework"]!["description"] = "Framework for the application.";
+        File.WriteAllText(configPath, template.ToJsonString());
+        File.WriteAllText(Path.Combine(package, "project", ".template.config", "func.host.json"), """
+            {
+              "symbolInfo": {
+                "TargetFramework": { "longName": "target-framework", "shortName": "tfm" },
+                "NoTelemetry": { "longName": "no-telemetry", "isHidden": true },
+                "RemovedParameter": { "longName": "stale" }
+              },
+              "usageExamples": [ "func init func-python --target-framework net11.0" ]
+            }
+            """);
+        string home = Path.Combine(_templateRoot, "help-home");
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+        string output = Path.Combine(_templateRoot, "existing");
+        Directory.CreateDirectory(Path.Combine(output, ".func"));
+        string projectConfig = Path.Combine(output, ".func", "config.json");
+        File.WriteAllText(projectConfig, "existing project config must not be read or changed");
+        InitCommand command = CreateCommand([new FakeProjectStack("python", [_python])],
+            TemplateFixtures.CreateTemplaterFactory(home));
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+        root.Subcommands.Remove(root.Subcommands.Single(c => c.Name == "init"));
+        root.Subcommands.Add(command);
+
+        int exitCode = await Parser.Parse(root,
+            ["init", "func-python", "--output", output, "--force", helpOption])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        _interaction.AllOutput.Should().Contain("TITLE: func init func-python")
+            .And.Contain("Create a template-specific Python application.")
+            .And.Contain("--output, -o").And.Contain("--force").And.Contain("--stack, -s")
+            .And.Contain("--verbose")
+            .And.Contain("Template Options").And.Contain("--target-framework, -tfm")
+            .And.Contain("Framework for the application.")
+            .And.Contain("Choices: net10.0, net11.0.").And.Contain("Default: net10.0.")
+            .And.Contain("Examples").And.Contain("func init func-python --target-framework net11.0")
+            .And.NotContain("--no-telemetry").And.NotContain("--stale");
+        File.ReadAllText(projectConfig).Should().Be("existing project config must not be read or changed");
+        Directory.GetFiles(output, "*", SearchOption.AllDirectories).Should().Equal(projectConfig);
+        _interaction.AllOutput.Should().NotContain("SELECT:").And.NotContain("CONFIRM:");
+    }
+
+    [Theory]
+    [InlineData("missing", null, "No installed project template")]
+    [InlineData("func-python", null, "Multiple project templates")]
+    [InlineData("func-python", "python", null)]
+    public async Task InitCommand_TemplateHelp_ResolvesNamesWithoutCreatingDestination(
+        string reference, string? language, string? expectedError)
+    {
+        string output = Path.Combine(_templateRoot, "not-created");
+        InteractiveTestInteractionService interaction = new();
+        InitCommand command = CreateCommand([new FakeProjectStack("script", [_python, _javascript])], interaction);
+        FuncRootCommand root = TestParser.CreateRoot(interaction);
+        root.Subcommands.Remove(root.Subcommands.Single(c => c.Name == "init"));
+        root.Subcommands.Add(command);
+        string[] languageOptions = language is null ? [] : ["--language", language];
+
+        int exitCode = await Parser.Parse(root,
+            ["init", reference, "--output", output, .. languageOptions, "-?"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(expectedError is null ? 0 : 1, interaction.AllOutput);
+        if (expectedError is not null)
+        {
+            interaction.AllOutput.Should().Contain(expectedError).And.NotContain("TITLE:");
+        }
+        else
+        {
+            interaction.AllOutput.Should().Contain("TITLE: func init func-python");
+        }
+
+        Directory.Exists(output).Should().BeFalse();
+        interaction.AllOutput.Should().NotContain("SELECT:").And.NotContain("CONFIRM:");
+    }
+
     [Fact]
     public void InitCommand_HasExpectedOptions()
     {
