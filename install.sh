@@ -1,685 +1,172 @@
 #!/usr/bin/env bash
-
-# install.sh - Download and install the Azure Functions CLI for the current platform
-# Usage: ./install.sh [OPTIONS]
-#        curl -sSL https://aka.ms/func-cli/install.sh | bash
-#        curl -sSL https://aka.ms/func-cli/install.sh | bash -s -- [OPTIONS]
+# Installs or updates the nightly Azure Functions CLI as a .NET global tool (Linux and macOS).
+#
+# Checks for a .NET SDK that can install the tool, then runs 'dotnet tool install'
+# (or 'dotnet tool update') for Azure.Functions.Cli from the nightly feed. Optionally
+# adds a 'func' alias to your shell profile so this build runs even when another func
+# (for example Core Tools v4) is earlier on PATH.
+#
+# Run from a raw GitHub URL:
+#   curl -sSL https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly/install.sh | bash
+#   curl -sSL https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly/install.sh | bash -s -- --add-alias
+#
+# Options:
+#   --add-alias       Add the 'func' alias to the profile without asking.
+#   --no-alias        Don't add the alias and don't ask.
+#   --profile PATH    Profile file for the alias. Defaults to ~/.zshrc for zsh, ~/.bash_profile for
+#                     bash on macOS, and ~/.bashrc otherwise.
+#   -h, --help        Show this help.
 
 set -euo pipefail
 
-# --- Constants ---
+PACKAGE_ID="Azure.Functions.Cli"
+FEED="https://pkgs.dev.azure.com/azfunc/public/_packaging/nightly/nuget/v3/index.json"
+# The tool ships self-contained, per-platform packages (tool format 2), which need the .NET 10 SDK or later.
+MIN_SDK_MAJOR=10
+DOTNET_DOWNLOAD="https://dotnet.microsoft.com/download/dotnet"
+ALIAS_MARKER="# Azure Functions CLI nightly"
 
-readonly USER_AGENT="func-cli-install.sh/1.0"
-readonly ARCHIVE_DOWNLOAD_TIMEOUT_SEC=600
-readonly HEAD_REQUEST_TIMEOUT_SEC=60
-readonly DEFAULT_INSTALL_DIR="$HOME/.azure-functions"
-readonly STABLE_DOWNLOAD_BASE_URL="https://cdn.functions.azure.com/public"
-readonly STAGING_DOWNLOAD_BASE_URL="https://cdn-staging.functions.azure.com/public"
-readonly INSTALLATION_METADATA_FILE="func.installation.json"
-readonly INSTALLATION_METADATA_JSON='{"schemaVersion":1,"updatePolicy":"in-place"}'
-readonly RED='\033[0;31m'
-readonly GREEN='\033[0;32m'
-readonly YELLOW='\033[1;33m'
-readonly RESET='\033[0m'
+alias_choice=""
+profile_path=""
 
-# --- Variables (defaults applied after arg parsing) ---
-
-INSTALL_DIR="${INSTALL_DIR:-}"
-VERSION="${VERSION:-}"
-PRERELEASE="${PRERELEASE:-false}"
-CHANNEL=stable
-FORCE="${FORCE:-false}"
-SKIP_PATH=false
-KEEP_ARCHIVE=false
-DRY_RUN=false
-VERBOSE=false
-SHOW_HELP=false
-
-# --- Logging ---
-
-say_info() {
-    echo -e "$1" >&2
+usage() {
+    sed -n '2,19p' "${BASH_SOURCE[0]:-}" 2>/dev/null | sed 's/^# \{0,1\}//' || true
+    echo "Usage: install.sh [--add-alias | --no-alias] [--profile PATH]"
 }
 
-say_success() {
-    echo -e "${GREEN}$1${RESET}" >&2
+fail() {
+    echo "Error: $*" >&2
+    exit 1
 }
 
-say_warn() {
-    echo -e "${YELLOW}Warning: $1${RESET}" >&2
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --add-alias) alias_choice="yes" ;;
+        --no-alias) alias_choice="no" ;;
+        --profile)
+            [ $# -ge 2 ] || fail "--profile needs a path."
+            profile_path="$2"
+            shift
+            ;;
+        -h|--help) usage; exit 0 ;;
+        *) fail "Unknown option '$1'. Run with --help for usage." ;;
+    esac
+    shift
+done
+
+command -v dotnet >/dev/null 2>&1 \
+    || fail "The .NET SDK was not found. Install the .NET ${MIN_SDK_MAJOR} SDK or later from ${DOTNET_DOWNLOAD}, then run this script again."
+
+# Run dotnet from a neutral folder so a global.json in the current directory can't pin an older SDK.
+work_dir="$(mktemp -d)"
+trap 'rm -rf "$work_dir"' EXIT
+cd "$work_dir"
+
+sdk_version="$(dotnet --version 2>/dev/null | head -n 1 || true)"
+sdk_major="${sdk_version%%.*}"
+case "$sdk_major" in
+    ''|*[!0-9]*) sdk_major=0 ;;
+esac
+if [ "$sdk_major" -lt "$MIN_SDK_MAJOR" ]; then
+    fail "The Azure Functions CLI nightly needs the .NET ${MIN_SDK_MAJOR} SDK or later (found: ${sdk_version:-none}). Install it from ${DOTNET_DOWNLOAD}, then run this script again."
+fi
+echo "Using .NET SDK ${sdk_version}."
+
+package_lower="$(printf '%s' "$PACKAGE_ID" | tr '[:upper:]' '[:lower:]')"
+
+# 'dotnet tool list --global' prints rows like: azure.functions.cli  5.0.0-rc.1.ci.26610.1  func
+installed_version() {
+    dotnet tool list --global 2>/dev/null | tr -d '\r' | awk -v id="$package_lower" 'tolower($1) == id { print $2; exit }'
 }
 
-say_error() {
-    echo -e "${RED}Error: $1${RESET}" >&2
-}
-
-say_verbose() {
-    if [[ "$VERBOSE" == true ]]; then
-        echo -e "${YELLOW}$1${RESET}" >&2
-    fi
-}
-
-write_installation_metadata() {
-    local metadata_path="${INSTALL_DIR}/${INSTALLATION_METADATA_FILE}"
-    local temp_path
-
-    if [[ -L "$metadata_path" ]]; then
-        say_error "Cannot write installation metadata because ${metadata_path} is a symbolic link."
-        return 1
-    fi
-    if [[ -d "$metadata_path" ]]; then
-        say_error "Cannot write installation metadata because ${metadata_path} is a directory."
-        return 1
-    fi
-
-    temp_path=$(mktemp "${INSTALL_DIR}/.${INSTALLATION_METADATA_FILE}.tmp.XXXXXX")
-    if ! printf '%s\n' "$INSTALLATION_METADATA_JSON" > "$temp_path" || ! chmod 0644 "$temp_path"; then
-        rm -f "$temp_path"
-        return 1
-    fi
-
-    if ! mv -f "$temp_path" "$metadata_path"; then
-        rm -f "$temp_path"
-        return 1
-    fi
-}
-
-# --- Help ---
-
-show_help() {
-    cat << 'EOF'
-Azure Functions CLI installer
-
-DESCRIPTION:
-    Downloads and installs the func CLI for the current platform.
-    Automatically updates your shell profile so func is on PATH in new terminals.
-
-USAGE:
-    ./install.sh [OPTIONS]
-
-OPTIONS:
-    -i, --install-path PATH     Directory to install the CLI (default: $HOME/.azure-functions)
-        --version VERSION       Specific version to install (default: latest 5.x stable)
-        --prerelease            Include pre-release versions when resolving latest
-        --channel CHANNEL       Release channel: stable or staging (default: stable)
-    -f, --force                 Overwrite an existing installation
-        --skip-path             Do not update PATH or shell profile
-    -k, --keep-archive          Keep the downloaded archive and temp directory after install
-        --dry-run               Show what would happen without making changes
-    -v, --verbose               Enable verbose output
-    -h, --help                  Show this help message
-
-ENVIRONMENT VARIABLES (back-compat, flags take precedence):
-    INSTALL_DIR, VERSION, PRERELEASE=true, FORCE=true
-
-GITHUB ACTIONS:
-    When GITHUB_ACTIONS=true, the install dir is also appended to $GITHUB_PATH so
-    func is available in subsequent workflow steps.
-
-EXAMPLES:
-    ./install.sh
-    ./install.sh --install-path ~/bin/func
-    ./install.sh --version 5.0.0 --force
-    ./install.sh --prerelease
-
-    # Piped execution:
-    curl -sSL https://aka.ms/func-cli/install.sh | bash
-    curl -sSL https://aka.ms/func-cli/install.sh | bash -s -- --prerelease
-    curl -sSL https://aka.ms/func-cli/install.sh | bash -s -- --install-path ~/bin/func
-EOF
-}
-
-# --- Argument parsing ---
-
-parse_args() {
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            -i|--install-path)
-                [[ $# -lt 2 || -z "$2" ]] && { say_error "Option '$1' requires a value"; exit 1; }
-                INSTALL_DIR="$2"; shift 2 ;;
-            --version)
-                [[ $# -lt 2 || -z "$2" ]] && { say_error "Option '$1' requires a value"; exit 1; }
-                VERSION="$2"; shift 2 ;;
-            --prerelease) PRERELEASE=true; shift ;;
-            --channel)
-                [[ $# -lt 2 || -z "$2" ]] && { say_error "Option '$1' requires a value"; exit 1; }
-                CHANNEL="$2"; shift 2 ;;
-            -f|--force)   FORCE=true; shift ;;
-            --skip-path)  SKIP_PATH=true; shift ;;
-            -k|--keep-archive) KEEP_ARCHIVE=true; shift ;;
-            --dry-run)    DRY_RUN=true; shift ;;
-            -v|--verbose) VERBOSE=true; shift ;;
-            -h|--help)    SHOW_HELP=true; shift ;;
-            *)
-                say_error "Unknown option: $1"
-                say_info "Use --help for usage information."
-                exit 1
-                ;;
-        esac
-    done
-}
-
-parse_args "$@"
-
-if [[ "$SHOW_HELP" == true ]]; then
-    show_help
-    exit 0
+before="$(installed_version || true)"
+if [ -n "$before" ]; then
+    dotnet tool update --global "$PACKAGE_ID" --prerelease --source "$FEED" || fail "dotnet tool update failed."
+else
+    dotnet tool install --global "$PACKAGE_ID" --prerelease --source "$FEED" || fail "dotnet tool install failed."
 fi
 
-INSTALL_DIR="${INSTALL_DIR:-$DEFAULT_INSTALL_DIR}"
+after="$(installed_version || true)"
+if [ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ]; then
+    echo "Warning: Updated ${PACKAGE_ID} from ${before} to ${after}. Workloads and templates were reset." >&2
+fi
 
-case "$CHANNEL" in
-    stable)  readonly DOWNLOAD_BASE_URL="$STABLE_DOWNLOAD_BASE_URL" ;;
-    staging) readonly DOWNLOAD_BASE_URL="$STAGING_DOWNLOAD_BASE_URL" ;;
-    *)
-        say_error "Invalid channel '${CHANNEL}'. Use one of: stable, staging."
-        exit 1
+cli_home="${DOTNET_CLI_HOME:-$HOME}"
+shim_name="func"
+on_windows=""
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        # Git Bash and similar shells run the Windows dotnet, whose shim is func.cmd; DOTNET_CLI_HOME may be a Windows path.
+        on_windows="yes"
+        shim_name="func.cmd"
+        if command -v cygpath >/dev/null 2>&1; then
+            cli_home="$(cygpath -m "$cli_home")"
+        fi
         ;;
 esac
-readonly VERSION_MANIFEST_URL="${DOWNLOAD_BASE_URL}/cli/v5/version.json"
+shim="${cli_home}/.dotnet/tools/${shim_name}"
 
-# --- Platform detection ---
-
-detect_os() {
-    local os_name
-    os_name="$(uname -s)"
-
-    case "$os_name" in
-        Linux*)
-            if command -v ldd >/dev/null 2>&1 && ldd --version 2>&1 | grep -q musl; then
-                printf "linux-musl"
+if [ -z "$profile_path" ]; then
+    case "$(basename "${SHELL:-bash}")" in
+        zsh) profile_path="$HOME/.zshrc" ;;
+        *)
+            if [ "$(uname -s)" = "Darwin" ]; then
+                profile_path="$HOME/.bash_profile"
             else
-                printf "linux"
+                profile_path="$HOME/.bashrc"
             fi
             ;;
-        Darwin*) printf "osx" ;;
-        CYGWIN*|MINGW*|MSYS*|Windows_NT)
-            say_error "install.sh does not support Windows. Run the PowerShell installer instead: irm https://aka.ms/func-cli/install.ps1 | iex"
-            return 1
-            ;;
-        *)
-            say_error "Unsupported OS: $os_name"
-            return 1
-            ;;
     esac
-}
-
-detect_arch() {
-    case "$(uname -m)" in
-        x86_64|amd64)  printf "x64" ;;
-        arm64|aarch64) printf "arm64" ;;
-        *) return 1 ;;
-    esac
-}
-
-OS=$(detect_os)
-ARCH=$(detect_arch) || { say_error "Unsupported architecture: $(uname -m)"; exit 1; }
-
-if [[ "$OS" == "linux-musl" ]]; then
-    say_warn "Detected musl libc (Alpine and similar). The published Linux assets target glibc; install may fail."
-    OS="linux"
 fi
 
-RID="${OS}-${ARCH}"
-say_verbose "Resolved platform RID: ${RID}"
+alias_line="alias func='${shim}'"
 
-# --- HTTP helpers ---
-
-# Hardened curl: TLS-pinned, retries, timeouts, capped redirects.
-secure_curl() {
-    local url="$1"
-    local output_file="$2"
-    local timeout="${3:-$ARCHIVE_DOWNLOAD_TIMEOUT_SEC}"
-    local method="${4:-GET}"
-
-    local args=(
-        --show-error
-        --location
-        --tlsv1.2
-        --max-time "$timeout"
-        --user-agent "$USER_AGENT"
-        --max-redirs 10
-        --retry 5
-        --retry-delay 1
-        --retry-max-time 60
-        --request "$method"
-    )
-
-    if [[ "$method" == "HEAD" ]]; then
-        # No --fail: the caller inspects the status code (e.g. 404) to report a
-        # clear "version not available" message rather than a raw curl error.
-        args+=(--silent --head)
-    else
-        args+=(--fail)
-        if [[ "$VERBOSE" == true ]]; then
-            args+=(--progress-bar)
-        else
-            args+=(--silent)
-        fi
+# When piped from curl, stdin is the script, so ask on the terminal instead.
+if [ -z "$alias_choice" ]; then
+    alias_choice="no"
+    if [ -r /dev/tty ] && { : < /dev/tty; } 2>/dev/null; then
+        echo
+        echo "To run this nightly even when another func is earlier on PATH, this line can be added to ${profile_path}:"
+        echo "  ${alias_line}"
+        printf 'Add it? [y/N] ' > /dev/tty
+        read -r answer < /dev/tty || answer=""
+        case "$answer" in
+            y|Y|yes|YES|Yes) alias_choice="yes" ;;
+        esac
     fi
-
-    if [[ "$method" == "GET" ]]; then
-        args+=(--output "$output_file")
-    fi
-
-    say_verbose "curl ${args[*]} $url"
-    curl "${args[@]}" "$url"
-}
-
-# HEAD-probe the asset before downloading: fail clearly when the requested
-# version/RID is not published (404), and guard against HTML error pages.
-validate_content_type() {
-    local url="$1"
-    local headers
-
-    say_verbose "Validating asset availability for $url"
-
-    if ! headers=$(secure_curl "$url" /dev/null "$HEAD_REQUEST_TIMEOUT_SEC" "HEAD" 2>&1); then
-        say_verbose "HEAD request failed; proceeding with download anyway."
-        return 0
-    fi
-
-    # Take the status code from the final response (after any 3xx redirects).
-    local status
-    status=$(printf "%s\n" "$headers" | awk 'toupper($1) ~ /^HTTP/ { code = $2 } END { gsub(/\r/, "", code); print code }')
-
-    if [[ "$status" == "404" ]]; then
-        say_error "Azure Functions CLI ${VERSION} (${RID}) is not available for download."
-        say_error "Verify the version number, or omit --version to install the latest 5.x release."
-        return 1
-    fi
-
-    # Asset URLs may return one or more 3xx redirects followed by a final 2xx.
-    # Look only at the final response block.
-    local final_headers
-    final_headers=$(printf "%s\n" "$headers" | awk '
-        /^HTTP(\/| )[0-9]/ { block = $0 "\n"; next }
-        { block = block $0 "\n" }
-        END { printf "%s", block }')
-
-    if echo "$final_headers" | grep -qi "content-type:.*text/html"; then
-        say_error "Server returned HTML instead of an archive. URL: $url"
-        return 1
-    fi
-    return 0
-}
-
-# --- Resolve version ---
-
-# Extract a string field from a small flat JSON object without requiring jq.
-json_field() {
-    local json="$1" field="$2"
-    printf '%s' "$json" | tr -d '\n' \
-        | sed -nE "s/.*\"${field}\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/p"
-}
-
-# Returns 0 (true) if the first SemVer is strictly greater than the second by
-# precedence (SemVer 2.0 §11), 1 otherwise.
-semver_gt() {
-    local a="${1#[vV]}" b="${2#[vV]}"
-    a="${a%%+*}"; b="${b%%+*}"
-
-    local a_core="${a%%-*}" b_core="${b%%-*}"
-    local a_pre="" b_pre=""
-    [[ "$a" == *-* ]] && a_pre="${a#*-}"
-    [[ "$b" == *-* ]] && b_pre="${b#*-}"
-
-    local IFS=.
-    local -a an=($a_core) bn=($b_core)
-    local i
-    for i in 0 1 2; do
-        local av="${an[i]:-0}" bv="${bn[i]:-0}"
-        ((10#$av > 10#$bv)) && return 0
-        ((10#$av < 10#$bv)) && return 1
-    done
-
-    # Cores are equal: a build without a prerelease outranks one with it.
-    [[ -z "$a_pre" && -z "$b_pre" ]] && return 1
-    [[ -z "$a_pre" ]] && return 0
-    [[ -z "$b_pre" ]] && return 1
-
-    local -a ai=($a_pre) bi=($b_pre)
-    local n=${#ai[@]}
-    (( ${#bi[@]} > n )) && n=${#bi[@]}
-    for ((i = 0; i < n; i++)); do
-        (( i >= ${#ai[@]} )) && return 1
-        (( i >= ${#bi[@]} )) && return 0
-        local x="${ai[i]}" y="${bi[i]}"
-        if [[ "$x" =~ ^[0-9]+$ && "$y" =~ ^[0-9]+$ ]]; then
-            ((10#$x > 10#$y)) && return 0
-            ((10#$x < 10#$y)) && return 1
-        elif [[ "$x" =~ ^[0-9]+$ ]]; then
-            return 1
-        elif [[ "$y" =~ ^[0-9]+$ ]]; then
-            return 0
-        else
-            [[ "$x" > "$y" ]] && return 0
-            [[ "$x" < "$y" ]] && return 1
-        fi
-    done
-    return 1
-}
-
-resolve_version() {
-    if [[ -n "$VERSION" ]]; then
-        # Release artifacts are named with a bare SemVer (no leading 'v').
-        VERSION="${VERSION#v}"
-        VERSION="${VERSION#V}"
-        if [[ "$VERSION" != 5.* ]]; then
-            say_error "Only Azure Functions CLI 5.x versions are supported by this installer. Requested: ${VERSION}"
-            exit 1
-        fi
-        return 0
-    fi
-
-    if [[ "$PRERELEASE" == true ]]; then
-        say_info "Resolving latest 5.x pre-release..."
-    else
-        say_info "Resolving latest stable 5.x release..."
-    fi
-
-    local manifest_json
-    manifest_json=$(secure_curl "$VERSION_MANIFEST_URL" /dev/stdout "$HEAD_REQUEST_TIMEOUT_SEC") || {
-        say_error "Could not fetch version manifest from ${VERSION_MANIFEST_URL}"
-        exit 1
-    }
-
-    local stable preview
-    stable=$(json_field "$manifest_json" "stable")
-    preview=$(json_field "$manifest_json" "preview")
-
-    if [[ "$PRERELEASE" == true && -n "$preview" ]] && semver_gt "$preview" "$stable"; then
-        VERSION="$preview"
-    else
-        VERSION="$stable"
-    fi
-
-    if [[ -z "$VERSION" ]]; then
-        say_error "Could not resolve a 5.x version from the version manifest."
-        exit 1
-    fi
-}
-
-resolve_version
-
-ASSET_NAME="func-${RID}.tar.gz"
-DOWNLOAD_URL="${DOWNLOAD_BASE_URL}/cli/v5/${VERSION}/${ASSET_NAME}"
-
-say_info "Installing func CLI ${VERSION} (${RID})..."
-
-# --- Check existing install ---
-
-if [[ -f "${INSTALL_DIR}/func" && "$FORCE" != true ]]; then
-    say_error "func CLI is already installed at ${INSTALL_DIR}."
-    say_error "To overwrite, re-run with --force."
-    exit 0
 fi
 
-# --- Download and extract ---
-
-TEMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/func-cli-install.XXXXXXXXXX")
-REMOVE_TEMP_DIR_ON_EXIT=true
-if [[ "$KEEP_ARCHIVE" == true ]]; then
-    REMOVE_TEMP_DIR_ON_EXIT=false
-    say_info "Keeping temp dir: $TEMP_DIR"
-fi
-cleanup_temp_dir() {
-    if [[ "$REMOVE_TEMP_DIR_ON_EXIT" == true ]]; then
-        rm -rf "$TEMP_DIR"
+echo
+if [ "$alias_choice" = "yes" ]; then
+    if [ -f "$profile_path" ] && grep -qF "$ALIAS_MARKER" "$profile_path"; then
+        echo "${profile_path} already has the nightly func alias; left it unchanged."
+    else
+        mkdir -p "$(dirname "$profile_path")"
+        printf '\n%s\n%s\n' "$ALIAS_MARKER" "$alias_line" >> "$profile_path"
+        echo "Added to ${profile_path}:"
+        echo "  ${ALIAS_MARKER}"
+        echo "  ${alias_line}"
+        echo "Open a new terminal or run: source ${profile_path}"
     fi
-}
-trap cleanup_temp_dir EXIT
-
-if [[ "$DRY_RUN" == true ]]; then
-    say_info "[DRY RUN] Would download ${DOWNLOAD_URL} to ${TEMP_DIR}/${ASSET_NAME}"
-    say_info "[DRY RUN] Would extract to ${INSTALL_DIR}"
 else
-    validate_content_type "$DOWNLOAD_URL" || exit 1
-    say_info "Downloading ${ASSET_NAME}..."
-    secure_curl "$DOWNLOAD_URL" "${TEMP_DIR}/${ASSET_NAME}"
-    PAYLOAD_DIR="${TEMP_DIR}/payload"
-    mkdir -p "$PAYLOAD_DIR"
-    tar --no-same-owner -xzf "${TEMP_DIR}/${ASSET_NAME}" -C "$PAYLOAD_DIR"
-
-    if [[ -L "${PAYLOAD_DIR}/func" || ! -f "${PAYLOAD_DIR}/func" || ! -x "${PAYLOAD_DIR}/func" ]]; then
-        say_error "The downloaded archive does not contain an executable func CLI."
-        exit 1
-    fi
-    if [[ -e "${PAYLOAD_DIR}/${INSTALLATION_METADATA_FILE}" || -L "${PAYLOAD_DIR}/${INSTALLATION_METADATA_FILE}" ]]; then
-        say_error "The downloaded archive must not contain installation metadata."
-        exit 1
-    fi
-
-    mkdir -p "$INSTALL_DIR"
-    PUBLICATION_BACKUP_DIR="${TEMP_DIR}/publication-backup"
-    mkdir "$PUBLICATION_BACKUP_DIR"
-    PUBLICATION_NAMES=("func5")
-    while IFS= read -r -d '' payload_entry; do
-        payload_name="${payload_entry#"${PAYLOAD_DIR}/"}"
-        if [[ "$payload_name" != "func5" ]]; then
-            PUBLICATION_NAMES+=("$payload_name")
-        fi
-    done < <(find "$PAYLOAD_DIR" -mindepth 1 -maxdepth 1 -print0)
-
-    while IFS= read -r -d '' payload_entry; do
-        payload_name="${payload_entry#"${PAYLOAD_DIR}/"}"
-        destination_path="${INSTALL_DIR}/${payload_name}"
-        if [[ -L "$destination_path" ]]; then
-            say_error "Cannot install because ${destination_path} is a symbolic link."
-            exit 1
-        fi
-    done < <(find "$PAYLOAD_DIR" -mindepth 1 -print0)
-
-    BACKED_UP_NAMES=()
-    for publication_name in "${PUBLICATION_NAMES[@]}"; do
-        destination_path="${INSTALL_DIR}/${publication_name}"
-        if [[ -L "$destination_path" ]]; then
-            say_error "Cannot install because ${destination_path} is a symbolic link."
-            exit 1
-        fi
-        if [[ -e "$destination_path" || -L "$destination_path" ]]; then
-            cp -pR "$destination_path" "$PUBLICATION_BACKUP_DIR/"
-            BACKED_UP_NAMES+=("$publication_name")
-        fi
-    done
-
-    publish_installation() {
-        local publication_name
-        for publication_name in "${PUBLICATION_NAMES[@]}"; do
-            rm -rf -- "${INSTALL_DIR:?}/${publication_name}" || return 1
-        done
-
-        cp -pR "${PAYLOAD_DIR}/." "$INSTALL_DIR/" || return 1
-
-        if [[ "$OS" == "osx" ]]; then
-            xattr -d com.apple.quarantine "${INSTALL_DIR}/func" 2>/dev/null || true
-        fi
-
-        # Drop a func5 wrapper so v5 can be invoked side-by-side with a v4 `func` on PATH.
-        if ! cat > "${INSTALL_DIR}/func5" <<'EOF'
-#!/usr/bin/env bash
-exec "$(dirname "$0")/func" "$@"
-EOF
-        then
-            return 1
-        fi
-        chmod 0755 "${INSTALL_DIR}/func5" || return 1
-        write_installation_metadata || return 1
-    }
-
-    rollback_installation() {
-        local publication_name
-        local rollback_failed=false
-        for publication_name in "${PUBLICATION_NAMES[@]}"; do
-            if ! rm -rf -- "${INSTALL_DIR:?}/${publication_name}"; then
-                rollback_failed=true
-            fi
-        done
-        for publication_name in ${BACKED_UP_NAMES[@]+"${BACKED_UP_NAMES[@]}"}; do
-            if ! cp -pR "${PUBLICATION_BACKUP_DIR}/${publication_name}" "$INSTALL_DIR/"; then
-                rollback_failed=true
-            fi
-        done
-        [[ "$rollback_failed" == false ]]
-    }
-
-    if ! publish_installation; then
-        if ! rollback_installation; then
-            REMOVE_TEMP_DIR_ON_EXIT=false
-            say_error "Installation failed and the previous installation could not be fully restored. Recovery files are available at ${PUBLICATION_BACKUP_DIR}."
-            exit 1
-        fi
-        say_error "Installation failed; the previous installation was restored."
-        exit 1
-    fi
+    echo "No profile was changed. To run this nightly when another func is earlier on PATH, run it as:"
+    echo "  ${shim}"
+    echo "or add this line to your shell profile (${profile_path}):"
+    echo "  ${alias_line}"
 fi
 
-# --- PATH / shell profile ---
-
-# Resolve a shell config file. Walk a list per shell and pick the first that exists;
-# if none exist, fall back to the canonical default for that shell.
-detect_shell_config() {
-    local shell_name="${1:-bash}"
-    local xdg_config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
-    local candidates default_file
-
-    case "$shell_name" in
-        zsh)
-            candidates=("$HOME/.zshrc" "$HOME/.zshenv" "$xdg_config_home/zsh/.zshrc")
-            default_file="$HOME/.zshrc"
-            ;;
-        fish)
-            candidates=("$xdg_config_home/fish/config.fish")
-            default_file="$xdg_config_home/fish/config.fish"
-            ;;
-        sh|dash|ash)
-            candidates=("$HOME/.profile")
-            default_file="$HOME/.profile"
-            ;;
-        bash|*)
-            candidates=("$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile")
-            default_file="$HOME/.bashrc"
-            ;;
-    esac
-
-    for f in "${candidates[@]}"; do
-        if [[ -f "$f" ]]; then
-            printf "%s" "$f"
-            return 0
-        fi
-    done
-    printf "%s" "$default_file"
-}
-
-build_path_export() {
-    local shell_name="$1"
-    local dir="$2"
-    local prepend="$3"
-    case "$shell_name" in
-        fish)
-            if [[ "$prepend" == true ]]; then
-                printf "set -gx PATH %s \$PATH" "$dir"
-            else
-                printf "set -gx PATH \$PATH %s" "$dir"
-            fi
-            ;;
-        *)
-            if [[ "$prepend" == true ]]; then
-                printf "export PATH=\"%s:\$PATH\"" "$dir"
-            else
-                printf "export PATH=\"\$PATH:%s\"" "$dir"
-            fi
-            ;;
-    esac
-}
-
-# Detect a pre-existing 'func' outside our install dir (e.g. Core Tools v4).
-# If present: APPEND so v4 keeps winning and only 'func5' resolves to v5.
-# Otherwise: PREPEND so new users get 'func' = v5 by default.
-EXISTING_FUNC=""
-if command -v func >/dev/null 2>&1; then
-    RESOLVED=$(command -v func)
-    case "$RESOLVED" in
-        "${INSTALL_DIR}/"*) ;;
-        *) EXISTING_FUNC="$RESOLVED" ;;
-    esac
-fi
-
-UPDATED_PROFILE=""
-if [[ "$SKIP_PATH" == true ]]; then
-    say_info "Skipping PATH update (--skip-path)."
-elif [[ ":$PATH:" != *":${INSTALL_DIR}:"* ]]; then
-    SHELL_NAME=$(basename "${SHELL:-bash}")
-    PROFILE=$(detect_shell_config "$SHELL_NAME")
-    PREPEND=true
-    [[ -n "$EXISTING_FUNC" ]] && PREPEND=false
-    EXPORT_LINE=$(build_path_export "$SHELL_NAME" "$INSTALL_DIR" "$PREPEND")
-
-    if [[ "$DRY_RUN" == true ]]; then
-        say_info "[DRY RUN] Would append to ${PROFILE}: ${EXPORT_LINE}"
+if [ -n "$on_windows" ]; then
+    if [ -n "${DOTNET_CLI_HOME:-}" ] && command -v cygpath >/dev/null 2>&1; then
+        cmd_tools_dir="$(cygpath -w "$cli_home")\\.dotnet\\tools"
     else
-        mkdir -p "$(dirname "$PROFILE")"
-        if [[ -f "$PROFILE" ]] && grep -Fxq "$EXPORT_LINE" "$PROFILE"; then
-            say_verbose "Export already present in $PROFILE"
-        else
-            printf "\n# Added by Azure Functions CLI installer\n%s\n" "$EXPORT_LINE" >> "$PROFILE"
-        fi
-        if [[ "$PREPEND" == true ]]; then
-            export PATH="${INSTALL_DIR}:${PATH}"
-        else
-            export PATH="${PATH}:${INSTALL_DIR}"
-        fi
-        UPDATED_PROFILE="$PROFILE"
+        cmd_tools_dir='%USERPROFILE%\.dotnet\tools'
     fi
+    echo "cmd.exe doesn't use the alias: run ${cmd_tools_dir}\\func.cmd, or put ${cmd_tools_dir} first on PATH."
 fi
 
-# GitHub Actions: make func available in subsequent workflow steps.
-if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${GITHUB_PATH:-}" ]]; then
-    if [[ "$DRY_RUN" == true ]]; then
-        say_info "[DRY RUN] Would append ${INSTALL_DIR} to \$GITHUB_PATH"
-    else
-        echo "$INSTALL_DIR" >> "$GITHUB_PATH"
-        say_info "Appended ${INSTALL_DIR} to \$GITHUB_PATH for subsequent workflow steps."
-    fi
-fi
-
-if [[ "$DRY_RUN" == true ]]; then
-    say_success "[DRY RUN] func CLI ${VERSION} would be installed to ${INSTALL_DIR}"
-    exit 0
-fi
-
-say_success "func CLI ${VERSION} successfully installed to: ${INSTALL_DIR}/func"
-
-if [[ -n "$UPDATED_PROFILE" ]]; then
-    say_success "Successfully added func to \$PATH in ${UPDATED_PROFILE}"
-fi
-
-# --- Telemetry notice ---
-
-say_info ""
-say_info "Telemetry"
-say_info "---------"
-say_info ""
-say_info "The Azure Functions CLI collects usage data. It is collected by Microsoft and is used to help us improve your experience. You can opt out of telemetry by setting the FUNC_CLI_TELEMETRY_OPTOUT environment variable to '1' or 'true' using your preferred shell."
-
-# --- Side-by-side notice ---
-
-if [[ -n "$EXISTING_FUNC" ]]; then
-    say_info ""
-    say_info "Side-by-side notice"
-    say_info "-------------------"
-    say_info ""
-    say_info "Detected an existing 'func' at ${EXISTING_FUNC}, leaving it as the default."
-    say_info "Use 'func5' to invoke v5."
-fi
-
-# --- Reload shell reminder ---
-
-if [[ "$SKIP_PATH" != true && -n "$UPDATED_PROFILE" ]]; then
-    say_info ""
-    say_info "Reload shell"
-    say_info "------------"
-    say_info ""
-    say_info "To use the func CLI in new terminal sessions, restart your terminal or run:"
-    say_info "  source ${UPDATED_PROFILE}"
-fi
+echo
+echo "This is a nightly build. It uses the nightly feed by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them."
+echo
+echo "Next steps:"
+echo "  func --version"
+echo "  func setup"
