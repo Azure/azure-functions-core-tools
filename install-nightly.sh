@@ -100,7 +100,7 @@ case "$(uname -s)" in
         on_windows="yes"
         shim_name="func.cmd"
         if command -v cygpath >/dev/null 2>&1; then
-            cli_home="$(cygpath -u "$cli_home")"
+            cli_home="$(cygpath -m "$cli_home")"
         fi
         ;;
 esac
