@@ -129,6 +129,7 @@ internal static class TestParser
         // Workload install pipeline: substitute the installer so commands
         // resolve without standing up the real install/uninstall side effects.
         services.AddSingleton(Substitute.For<Cli.Workloads.Install.IWorkloadInstaller>());
+        services.AddSingleton(Substitute.For<Cli.Workloads.Install.IWorkloadPackageSource>());
         services.AddSingleton(Substitute.For<Cli.Workloads.Catalog.IWorkloadCatalog>());
         TemplateCatalog templateCatalog = Substitute.For<TemplateCatalog>(
             Options.Create(new TemplateCatalogOptions()),

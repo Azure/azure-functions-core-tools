@@ -636,8 +636,13 @@ install` / `uninstall`.
    `--version`.
 1. **Existence check.** If any other version of `packageId` is already
    installed (registry contains at least one row for that `packageId`)
-   and `--force|-f` was not passed, reject requests for older versions
-   with version-specific uninstall guidance. For other requests, prompt:
+   and `--force|-f` was not passed, resolve an explicitly requested older
+   version against the selected catalog source before recommending
+   uninstall. Report a missing version without uninstall guidance. If the
+   resolved package has a newer installed version, reject the install
+   with version-specific uninstall guidance for that package. If the
+   alias resolves to a different package without a newer installed
+   version, continue installing that package. For other requests, prompt:
    `'<packageId>' is already installed at <listed versions>. Install
    <new version> side-by-side? [y/N]:` Default: no.
    - **No** (or non-interactive context, e.g. no TTY) → exit non-zero
