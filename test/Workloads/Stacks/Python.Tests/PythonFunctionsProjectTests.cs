@@ -1607,7 +1607,7 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_warns_without_changing_paths_when_python315_probe_output_is_malformed()
     {
         PythonProcessRunner processes = Substitute.For<PythonProcessRunner>();
-        processes.RunCapturingAsync(default!, default!, default!, default!, default)
+        processes.RunCapturingAsync(default!, default!, default!, default!, TestContext.Current.CancellationToken)
             .ReturnsForAnyArgs(Task.FromResult((0, "sitecustomize says hello\n")));
         PythonFunctionsProject project = CreatePipProject(processes);
         project.GetRuntimeIdentifier = () => "win-x64";
@@ -1627,7 +1627,7 @@ public class PythonFunctionsProjectTests : IDisposable
     {
         var failure = new InvalidOperationException("Unexpected runner failure");
         PythonProcessRunner processes = Substitute.For<PythonProcessRunner>();
-        processes.RunCapturingAsync(default!, default!, default!, default!, default)
+        processes.RunCapturingAsync(default!, default!, default!, default!, TestContext.Current.CancellationToken)
             .ReturnsForAnyArgs(Task.FromException<(int, string)>(failure));
         PythonFunctionsProject project = CreatePipProject(processes);
 

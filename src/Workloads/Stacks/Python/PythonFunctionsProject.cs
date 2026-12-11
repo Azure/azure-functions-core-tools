@@ -638,7 +638,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
     private void AddVenvToPythonPath(
         FunctionsProjectHostRunContext context, string python, string envPath, IReadOnlyList<string> sitePackages)
     {
-        string[] usable = sitePackages.Where(IsUsableSitePackagesDirectory).ToArray();
+        string[] usable = [.. sitePackages.Where(IsUsableSitePackagesDirectory)];
         if (usable.Length == 0)
         {
             context.Reporter.WriteLog(
@@ -702,7 +702,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
         }
 
         // Move the folder to the front if it's listed later, so another Python's DLL of the same name can't win.
-        string[] others = entries.Where(entry => !IsBaseRuntime(entry)).ToArray();
+        string[] others = [.. entries.Where(entry => !IsBaseRuntime(entry))];
         context.EnvironmentVariables[PathEnvVar] = string.Join(WindowsPathSeparator, others.Prepend(basePrefix));
     }
 
@@ -731,7 +731,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
                 return null;
             }
 
-            string[] paths = lines.Select(line => Encoding.UTF8.GetString(Convert.FromHexString(line))).ToArray();
+            string[] paths = [.. lines.Select(line => Encoding.UTF8.GetString(Convert.FromHexString(line)))];
             return new PythonInterpreterPaths(paths[0], paths[1..]);
         }
         catch (FormatException)
