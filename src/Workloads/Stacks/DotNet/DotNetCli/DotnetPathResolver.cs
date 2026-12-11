@@ -8,9 +8,9 @@ namespace Azure.Functions.Cli.Workloads.DotNet;
 
 /// <summary>
 /// Resolves the full path to the <c>dotnet</c> muxer using well-known environment
-/// variables and conventions, rather than relying on PATH resolution.
+/// variables and conventions, with PATH as a fallback.
 /// </summary>
-internal sealed class DotnetPathResolver : IDotnetPathResolver
+internal class DotnetPathResolver : IDotnetPathResolver
 {
     private static readonly string _dotnetExeName = RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
         ? "dotnet.exe"
@@ -32,20 +32,26 @@ internal sealed class DotnetPathResolver : IDotnetPathResolver
         return _cachedPath;
     }
 
-    private static string ResolveCore()
+    protected virtual string? GetEnvironmentVariable(string name) => Environment.GetEnvironmentVariable(name);
+
+    protected virtual string? GetProcessPath() => Environment.ProcessPath;
+
+    protected virtual bool FileExists(string path) => File.Exists(path);
+
+    private string ResolveCore()
     {
         // 1. DOTNET_HOST_PATH – set by the SDK to the absolute path of the running dotnet host.
-        string? hostPath = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
-        if (!string.IsNullOrEmpty(hostPath) && File.Exists(hostPath))
+        string? hostPath = GetEnvironmentVariable("DOTNET_HOST_PATH");
+        if (!string.IsNullOrEmpty(hostPath) && FileExists(hostPath))
         {
             return hostPath;
         }
 
         // 2. Current process – if this tool is launched via `dotnet func`, the process is the muxer.
-        string? processPath = Environment.ProcessPath;
+        string? processPath = GetProcessPath();
         if (processPath is not null
             && Path.GetFileName(processPath).Equals(_dotnetExeName, StringComparison.OrdinalIgnoreCase)
-            && File.Exists(processPath))
+            && FileExists(processPath))
         {
             return processPath;
         }
@@ -54,11 +60,11 @@ internal sealed class DotnetPathResolver : IDotnetPathResolver
         //    to the dotnet installation directory.
         foreach (string envVar in GetDotnetRootVariables())
         {
-            string? dotnetRoot = Environment.GetEnvironmentVariable(envVar);
+            string? dotnetRoot = GetEnvironmentVariable(envVar);
             if (!string.IsNullOrEmpty(dotnetRoot))
             {
                 string candidate = Path.Combine(dotnetRoot, _dotnetExeName);
-                if (File.Exists(candidate))
+                if (FileExists(candidate))
                 {
                     return candidate;
                 }
@@ -68,14 +74,19 @@ internal sealed class DotnetPathResolver : IDotnetPathResolver
         // 4. Well-known default install locations (platform-specific).
         foreach (string defaultPath in GetDefaultInstallPaths())
         {
-            if (File.Exists(defaultPath))
+            if (FileExists(defaultPath))
             {
                 return defaultPath;
             }
         }
 
+        if (Environment.TryResolveExecutable(_dotnetExeName, GetEnvironmentVariable("PATH"), FileExists, out string? pathHost))
+        {
+            return pathHost;
+        }
+
         throw new GracefulException(
-            "Could not locate the dotnet host. Install the .NET SDK or set the DOTNET_HOST_PATH or DOTNET_ROOT environment variable.",
+            "Could not locate the dotnet host. Install the .NET SDK and add it to PATH, or set DOTNET_HOST_PATH or DOTNET_ROOT.",
             isUserError: true);
     }
 
@@ -94,7 +105,7 @@ internal sealed class DotnetPathResolver : IDotnetPathResolver
         return ["DOTNET_ROOT"];
     }
 
-    private static IReadOnlyList<string> GetDefaultInstallPaths()
+    protected virtual IReadOnlyList<string> GetDefaultInstallPaths()
     {
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
