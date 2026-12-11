@@ -1288,7 +1288,6 @@ public class StartInitializationTests : IDisposable
         IWorkloadInstaller? workloadInstaller = null,
         IFunctionsWorkerResolverFactory? workerResolverFactory = null,
         IFunctionsWorkerInstaller? workerInstaller = null,
-        IInteractionService? interaction = null,
         IHostProcessRunner? hostProcessRunner = null)
     {
         IProfileResolver profileResolver = Substitute.For<IProfileResolver>();
@@ -1307,9 +1306,6 @@ public class StartInitializationTests : IDisposable
         workloadInstaller ??= CreateSuccessfulInstaller();
         workerResolverFactory ??= CreateWorkerResolverFactory();
         workerInstaller ??= CreateSuccessfulWorkerInstaller();
-        interaction ??= Substitute.For<IInteractionService>();
-        interaction.ConfirmAsync(Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-            .Returns(true);
         hostProcessRunner ??= CreateSuccessfulHostProcessRunner();
         IExtensionBundleResolver bundleResolver = Substitute.For<IExtensionBundleResolver>();
         var bundleSectionReader = new HostJsonBundleSectionReader();
@@ -1323,7 +1319,6 @@ public class StartInitializationTests : IDisposable
             workerResolverFactory,
             workerInstaller,
             workloadInstaller,
-            interaction,
             new LocalSettingsProvider(),
             hostProcessRunner,
             new ProcessEnvironment(),
