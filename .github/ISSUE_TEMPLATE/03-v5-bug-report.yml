@@ -1,7 +1,7 @@
 name: V5 Bug Report
-description: Report a bug in Azure Functions CLI v5 (release candidates and later).
-title: "[v5-preview5] "
-labels: ["v5", "v5-preview5"]
+description: Report a bug in Azure Functions CLI v5.
+title: "[v5] "
+labels: ["v5"]
 body:
 - type: markdown
   attributes:
@@ -14,7 +14,7 @@ body:
   attributes:
     label: CLI version
     description: The full output of `func --version` (or `func5 --version` during the bug bash).
-    placeholder: 5.0.0-rc.2+<build>
+    placeholder: Paste the complete output here.
   validations:
     required: true
 - id: found-during
