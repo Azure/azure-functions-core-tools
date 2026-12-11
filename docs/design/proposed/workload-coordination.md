@@ -46,6 +46,31 @@ declare these compatibility requirements. The CLI checks the manifest schema
 at installation, then loads installed workloads from the registry without
 re-reading the manifest.
 
+### Proof case: RC1 CLI with the #6224 Node workload
+
+This already happens. [#6224](https://github.com/Azure/azure-functions-core-tools/pull/6224)
+adds `Output` and `Error` members to `IFunctionsReporter` in the shared
+Abstractions assembly, and the Node workload built from it calls them during
+npm restore. With the released RC1 CLI
+(`5.0.0-rc.1+693303ea6fd7159b1dcc82e940df8be9a90c4a81`):
+
+| Step | Result |
+| --- | --- |
+| `func workload install` (Node built from #6224) | Succeeds; nothing declares that the package needs a newer CLI |
+| `func workload list --all-versions --format json` | Exit 0; the new Node version is reported as `"loaded": true` |
+| `func init --stack node --language javascript` | Exit 1 after project generation starts: `System.MissingMethodException: Attempted to access a missing method.` in `NodeRestorePostActionProcessor.RestoreAsync` |
+| Same `init` with the previous Node workload | Exit 0 |
+
+Workloads share the CLI's copy of the contract assemblies
+(`src/Func/Workloads/Loading/WorkloadLoadContext.cs`), so packing a newer
+Abstractions into the workload cannot fix it. Nothing in `workload.json`
+(`src/Workloads/Sdk/Tasks/WriteWorkloadJson.cs`,
+`src/Func/Workloads/Discovery/WorkloadMetadataReader.cs`) lets the package say
+which CLI it needs, so the CLI cannot refuse it at install, cannot pick an
+older compatible version, and cannot skip it before loading. The failure
+surfaces as an unexplained crash in the middle of a command, after files were
+written.
+
 ## Goals and non-goals
 
 **Goals**
@@ -57,7 +82,9 @@ re-reading the manifest.
 - Let workloads advertise optional behavior; when a command needs a capability,
   check only the individual workload it will use.
 - Explain recognized assembly/type-loading failures during workload loading or
-  activation; leave errors during workload command execution unchanged.
+  activation, and missing-member or type-load failures raised later from
+  workload code; leave other errors during workload command execution
+  unchanged.
 - Explain incompatibilities and keep workload inventory and repair available.
 - Respect explicit version pins; for implicit selections, choose the newest
   compatible version and report incompatible newer candidates that were skipped.
@@ -322,6 +349,87 @@ store reset and reinstall. Test stable upgrades and downgrades against the
 shared registry format. Record the versions tested and link the relevant
 workload release notes.
 
+## GA scope
+
+The RC1 + #6224 case above must not be possible with the GA CLI. GA ships the
+smallest part of this design that makes a workload say what it needs and makes
+a CLI that cannot meet it skip the workload with a clear message instead of
+failing.
+
+### Ships by GA
+
+1. **Declaration in `workload.json`.** Two optional top-level properties,
+   allowed only under the v2 package schema
+   (`https://aka.ms/func-workloads/package/v2/schema.json`):
+   - `minCliVersion`: lowest CLI version (SemVer, NuGet prerelease ordering)
+     that can use the package.
+   - `requiredCapabilities`: CLI capabilities the workload needs, as stable,
+     lowercase, versioned identifiers (for example
+     `functions-reporter.raw-writers.v1` for #6224). All are required; an
+     identifier the CLI does not know is unmet.
+
+   `requiredCapabilities` is distinct from `capabilities` above:
+   `capabilities` are behaviors a workload *provides* and the CLI checks per
+   operation; `requiredCapabilities` are CLI behaviors a workload *needs*, and
+   an unmet one makes the whole package incompatible. The SDK writes both
+   properties from the `WorkloadMinCliVersion` property and
+   `WorkloadRequiredCapability` items, and switches the manifest to v2 when
+   either is set. A v1 manifest that contains either property, a malformed
+   version, or a malformed or duplicate identifier is rejected. Manifests
+   without either property keep their current behavior.
+2. **Checked at install and update.** Every package the installer inspects
+   (local file, catalog, pointer and RID implementation) is checked before it
+   is deployed. An explicit version or local file that is incompatible fails
+   with the reason and changes nothing; `--force` does not bypass it. An
+   unpinned install or an update moves on to the newest compatible version
+   and reports the newer version it skipped and why.
+3. **Checked before load.** At startup the CLI reads the installed
+   `workload.json` of each workload it is about to activate (no workload code
+   runs) and skips incompatible ones with a warning such as:
+
+   ```text
+   Warning: Skipped workload 'Azure.Functions.Cli.Workloads.Node@1.1.0':
+   requires Azure Functions CLI 5.1.0 or later (running 5.0.0).
+   Update the CLI, or install a workload version compatible with this CLI.
+   ```
+
+   When an older installed version of the same package is compatible, that
+   version loads instead. This is not a separate scan: the CLI already reads
+   the registry and loads these workloads on every invocation, and the check
+   only adds a read of each activated package's manifest. Other workloads keep
+   working, and inventory, uninstall, and update stay available.
+4. **Binary mismatches get the same message.** A `MissingMethodException`,
+   `MissingFieldException`, or `TypeLoadException` raised from a workload
+   while loading, during `Configure`, or later from workload code (the
+   #6224 post-action) names the workload when it can be identified, states the
+   running CLI version, and suggests updating the CLI or installing a
+   compatible workload version. The original exception stays in `--verbose`
+   output. This covers v1 workloads that declare nothing.
+5. **`func workload list` shows it.** Skipped workloads appear in the default
+   and `--all-versions` views marked as incompatible with the reason, and the
+   JSON output adds an `incompatibleReason` field. Incompatible rows are never
+   reported as loaded.
+
+### Waits until after GA
+
+| Deferred | Why it can wait |
+| --- | --- |
+| SDK generation of `minCliVersion` from the resolved Abstractions package version | GA authors set the floor explicitly; generation removes the manual step later without changing the manifest |
+| Abstractions assembly-reference warnings at install, update, and prune | Diagnostic only; `minCliVersion` and `requiredCapabilities` are the enforcement |
+| Provided `capabilities` and the `--port 0` host check | Needed by #5881, not by the GA gate |
+| Newest-compatible selection for logical (RID-pointer) updates, `func setup`, and host/worker auto-install | GA rejects an incompatible candidate on these paths with the same message; selecting an older one is an improvement |
+| Package-level `minCliVersion` search prefilter | Optimization; the manifest stays authoritative |
+| Lazy per-command loading and transactional `Configure` rollback (#4948) | The pre-load gate keeps known-incompatible code from running |
+
+### Limitation for RC1 users
+
+Metadata cannot teach an already-released CLI new rules. RC1 rejects an unknown
+manifest schema at install, so a v2 package is refused there rather than
+silently loaded, but RC1 cannot pick an older compatible version and does not
+re-read manifests of packages it already installed. Release the GA CLI before
+publishing workloads that require it, keep compatible versions on the feed,
+and tell RC1 users to update the CLI or reinstall the workload store.
+
 ## Implementation outline
 
 1. Agree on the v2 schema, Abstractions versioning policy, and the preview
@@ -350,6 +458,8 @@ workload release notes.
 | An unrelated command is called | Do not scan installed workloads for compatibility or load their code for that purpose |
 | Workload loading or activation fails with a recognized assembly/type error | Name the workload and available version information, preserve the original error for verbose diagnostics, and suggest recovery |
 | A workload command fails after loading | Preserve the existing error behavior; do not report it as an Abstractions compatibility failure |
+| Workload code throws `MissingMethodException`, `MissingFieldException`, or `TypeLoadException` after loading (the RC1 + #6224 case) | Report the workload, the running CLI version, and how to recover, instead of an unexplained crash |
+| A workload requires a CLI capability this CLI does not provide | Treat it like an unmet minimum CLI version: reject at install/update, skip before load |
 | A user switches to an older preview CLI | Document clearing the workload store and reinstalling before use |
 | A stable CLI consumes v2 workloads | Every stable public CLI release that consumes workloads supports the schema |
 | Stable CLI versions share a workload store | Upgrade and downgrade paths preserve registry usability |
@@ -384,6 +494,7 @@ reported port and a fixed-port run with an older host.
 
 - [Coordination issue #5413](https://github.com/Azure/azure-functions-core-tools/issues/5413)
 - [OS-assigned port PR #5881](https://github.com/Azure/azure-functions-core-tools/pull/5881)
+- [Reporter writers PR #6224 (RC1 proof case)](https://github.com/Azure/azure-functions-core-tools/pull/6224)
 - [Public-feed/CLI mismatch #5624](https://github.com/Azure/azure-functions-core-tools/issues/5624)
 - [Workload specification](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/workload-spec.md)
 - [Package-layout specification](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/workload-package-layout.md)
