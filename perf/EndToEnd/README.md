@@ -82,56 +82,6 @@ The published CLI is staged beside the harness, uploaded without rebuilding,
 and launched by the harness from its exact path. Linux executable permissions
 are restored in unmeasured setup before the benchmark.
 
-## ReadyToRun comparison
-
-CLI publishes enable `PublishReadyToRun` by default while retaining the
-self-contained, single-file distribution. Pass `-p:PublishReadyToRun=false`
-to opt out. Workload publishing is unchanged.
-
-### Initial observations
-
-Measured on Windows x64 with SDK 11.0.101, 40 samples per variant, using the
-same installed Python workload for both variants. Each sample used a fresh
-process, CLI home, and project directory. These are **process-cold,
-warm-filesystem-cache** timings, not reboot-cold, OS-cache-cold, or
-interactive-terminal measurements. Lower times are better; results are
-observations on one shared machine, not regression thresholds or guarantees
-for other platforms.
-
-| Command | Baseline mean | R2R mean | Reduction |
-| --- | ---: | ---: | ---: |
-| `version` | 521.66 ms | 270.73 ms | 48.10% |
-| `init` (Python, pip) | 1138.68 ms | 446.62 ms | 60.78% |
-
-All six supported RIDs were published on Windows using `PublishAllRids` with
-R2R both disabled and enabled. Only Windows x64 was executed. Sizes below are
-MiB (1,048,576 bytes), measured from the single executable and an
-optimal-compression ZIP containing that executable.
-
-| RID | Baseline | R2R | Increase | Baseline ZIP | R2R ZIP | ZIP increase |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| win-x64 | 88.31 | 129.36 | 46.48% | 38.43 | 54.47 | 41.73% |
-| win-arm64 | 96.76 | 147.69 | 52.63% | 36.83 | 51.37 | 39.51% |
-| linux-x64 | 85.19 | 126.69 | 48.72% | 37.78 | 54.06 | 43.12% |
-| linux-arm64 | 92.06 | 142.78 | 55.09% | 35.75 | 50.19 | 40.37% |
-| osx-x64 | 85.58 | 127.39 | 48.85% | 38.01 | 54.61 | 43.66% |
-| osx-arm64 | 91.56 | 142.35 | 55.48% | 35.33 | 49.85 | 41.09% |
-
-To reproduce all-RID publishing, use absolute output roots so MSBuild does not
-resolve them relative to the CLI project:
-
-```powershell
-$baseline = Join-Path (Get-Location) 'out/r2r-baseline-all'
-$readyToRun = Join-Path (Get-Location) 'out/r2r-enabled-all'
-dotnet build ./src/Func/Func.csproj -c Release -t:PublishAllRids -p:CI=true `
-    -p:PublishReadyToRun=false "-p:AllRuntimesPublishRoot=$baseline"
-dotnet build ./src/Func/Func.csproj -c Release -t:PublishAllRids -p:CI=true `
-    -p:PublishReadyToRun=true "-p:AllRuntimesPublishRoot=$readyToRun"
-```
-
-Cross-publishing depends on the SDK's host/target crossgen support. Successful
-publishing alone does not validate startup performance on the target OS.
-
 ## CI registration
 
 Create an Azure DevOps pipeline pointing to `eng/ci/performance.yml` on `vnext`,
