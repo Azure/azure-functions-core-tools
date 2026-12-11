@@ -21,8 +21,11 @@ internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadR
 {
     internal const string ReplacingMarkerPrefix = ".replacing-";
     internal const string AsideSeparator = ".old_";
-    internal const string StagingSeparator = ".staging-";
 
+    // NuGet versions can't contain '_', so neither generated suffix ever matches an install directory.
+    internal const string StagingSeparator = ".staging_";
+
+    private const string RollbackFlag = "rollback";
     private const int IdLength = 32;
     private static readonly TimeSpan _stagingRetention = TimeSpan.FromDays(1);
 
@@ -76,7 +79,8 @@ internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadR
             // The new payload isn't registered; move it out of the way in one step rather than deleting it partway.
             if (Discard(installPath) is not { } discarded)
             {
-                // The marker stays, so recovery keeps whichever directory is in place.
+                // Record that the replacement must be undone, so recovery doesn't mistake it for a completed one.
+                TryWriteMarker(GetMarkerPath(installPath), Path.GetFileName(asidePath), rollback: true);
                 return leftovers;
             }
 
@@ -132,6 +136,18 @@ internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadR
     }
 
     /// <summary>
+    /// Restores replacements a crash interrupted in every package directory.
+    /// </summary>
+    /// <returns>Aside and stale staging directories to delete once the registry lock is released.</returns>
+    /// <remarks>
+    /// Covers every package, not only the one a change affects, so a directory left behind by an uninstall whose assembly
+    /// was loaded is deleted by any later workload change.
+    /// </remarks>
+    public IReadOnlyList<string> RecoverAll()
+        => [.. EnumerateOrEmpty(() => Directory.Exists(_paths.WorkloadsRoot) ? Directory.EnumerateDirectories(_paths.WorkloadsRoot) : [])
+            .SelectMany(Recover)];
+
+    /// <summary>
     /// Restores replacements a crash interrupted in <paramref name="packageDirectory"/>.
     /// </summary>
     /// <returns>Aside and stale staging directories to delete once the registry lock is released.</returns>
@@ -143,30 +159,33 @@ internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadR
             return [];
         }
 
+        string[] directories = [.. EnumerateOrEmpty(() => Directory.EnumerateDirectories(packageDirectory))];
         HashSet<string> pending = [with(StringComparer.OrdinalIgnoreCase)];
         foreach (string markerPath in EnumerateOrEmpty(() => Directory.EnumerateFiles(packageDirectory, ReplacingMarkerPrefix + "*")))
         {
             string version = Path.GetFileName(markerPath)[ReplacingMarkerPrefix.Length..];
             string installPath = Path.Combine(packageDirectory, version);
-            if (TryReadMarker(markerPath) is { } asideName && IsAsideNameFor(version, asideName))
+            if (!TryReadMarker(markerPath, out string? asideName, out bool rollback))
+            {
+                // Without the marker, an aside directory may be the only copy of the registered install; keep them all.
+                pending.UnionWith(directories
+                    .Where(directory => Path.GetFileName(directory).StartsWith(version + AsideSeparator, StringComparison.Ordinal))
+                    .Select(Path.GetFullPath));
+                continue;
+            }
+
+            if (asideName is not null && IsAsideNameFor(version, asideName))
             {
                 string asidePath = Path.Combine(packageDirectory, asideName);
-                if (!Directory.Exists(installPath) && Directory.Exists(asidePath))
+                if (!RestoreAside(installPath, asidePath, rollback))
                 {
-                    try
-                    {
-                        Directory.Move(asidePath, installPath);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        // Keep the marker and the aside directory for the next attempt.
-                        pending.Add(Path.GetFullPath(asidePath));
-                        continue;
-                    }
+                    // Keep the marker and the aside directory for the next attempt.
+                    pending.Add(Path.GetFullPath(asidePath));
+                    continue;
                 }
             }
 
-            // An unreadable marker was written before the rename, so nothing was moved aside.
+            // A marker without a generated aside name was written before the rename, so nothing was moved aside.
             TryDeleteFile(markerPath);
         }
 
@@ -262,28 +281,89 @@ internal sealed class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadR
     private static string GetMarkerPath(string installPath)
         => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(installPath))!, ReplacingMarkerPrefix + Path.GetFileName(installPath));
 
-    private static void WriteMarker(string markerPath, string asideName)
+    // Moves the aside directory back into place. A rollback first moves away the unregistered payload that took its place.
+    private static bool RestoreAside(string installPath, string asidePath, bool rollback)
+    {
+        if (!Directory.Exists(asidePath))
+        {
+            return true;
+        }
+
+        if (Directory.Exists(installPath))
+        {
+            // Without a rollback flag the process exited after the new payload was in place, so keep it.
+            if (!rollback)
+            {
+                return true;
+            }
+
+            try
+            {
+                Directory.Move(installPath, CreateAsidePath(installPath));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        try
+        {
+            Directory.Move(asidePath, installPath);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static void WriteMarker(string markerPath, string asideName, bool rollback = false)
     {
         using FileStream stream = new(markerPath, FileMode.Create, FileAccess.Write, FileShare.None);
         using (StreamWriter writer = new(stream, leaveOpen: true))
         {
-            writer.Write(asideName);
+            writer.Write(rollback ? asideName + "\n" + RollbackFlag : asideName);
         }
 
         // The marker must be durable before the rename it describes.
         stream.Flush(flushToDisk: true);
     }
 
-    private static string? TryReadMarker(string markerPath)
+    private static void TryWriteMarker(string markerPath, string asideName, bool rollback)
     {
         try
         {
-            return File.ReadAllText(markerPath).Trim();
+            WriteMarker(markerPath, asideName, rollback);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return null;
+            // The previous marker stays; recovery then keeps the unregistered payload, which is the same package version.
         }
+    }
+
+    // Returns false when the marker exists but can't be read, so the caller can't tell whether a directory was moved aside.
+    private static bool TryReadMarker(string markerPath, out string? asideName, out bool rollback)
+    {
+        asideName = null;
+        rollback = false;
+        string[] lines;
+        try
+        {
+            lines = File.ReadAllLines(markerPath);
+        }
+        catch (FileNotFoundException)
+        {
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        asideName = lines.Length > 0 ? lines[0].Trim() : null;
+        rollback = lines.Skip(1).Any(line => string.Equals(line.Trim(), RollbackFlag, StringComparison.Ordinal));
+        return true;
     }
 
     private static IEnumerable<string> EnumerateOrEmpty(Func<IEnumerable<string>> enumerate)

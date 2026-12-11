@@ -99,6 +99,67 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
         Directory.EnumerateFiles(_packageDirectory).Should().BeEmpty();
     }
 
+    [Fact]
+    public void Recover_RollbackMarker_UndoesReplacementThatLooksComplete()
+    {
+        string asidePath = _replacer.MoveAside(_installPath)!;
+        Directory.CreateDirectory(_installPath);
+        File.WriteAllText(Path.Combine(_installPath, "payload.txt"), "new");
+        File.WriteAllText(MarkerPath, Path.GetFileName(asidePath) + "\nrollback");
+
+        IReadOnlyList<string> leftovers = _replacer.Recover(_packageDirectory);
+
+        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old", "the registry never referenced the new payload");
+        File.ReadAllText(Path.Combine(leftovers.Should().ContainSingle().Subject, "payload.txt")).Should().Be("new");
+        File.Exists(MarkerPath).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Restore_NewPayloadCannotBeMoved_RecordsRollbackForRecovery()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows blocks renaming a directory that contains an open file.");
+        string asidePath = _replacer.MoveAside(_installPath)!;
+        Directory.CreateDirectory(_installPath);
+        string newFile = Path.Combine(_installPath, "payload.txt");
+        File.WriteAllText(newFile, "new");
+        using (new FileStream(newFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            _replacer.Restore(_installPath, asidePath).Should().BeEmpty();
+        }
+
+        _replacer.Recover(_packageDirectory);
+
+        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old", "recovery must finish the rollback, not keep the new payload");
+    }
+
+    [Fact]
+    public void Recover_MarkerUnreadable_KeepsAsideDirectories()
+    {
+        string asidePath = _replacer.MoveAside(_installPath)!;
+        using (new FileStream(MarkerPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            IReadOnlyList<string> leftovers = _replacer.Recover(_packageDirectory);
+
+            leftovers.Should().BeEmpty("the aside directory may be the only copy of the registered install");
+        }
+
+        Directory.Exists(asidePath).Should().BeTrue();
+        _replacer.Recover(_packageDirectory);
+        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
+    }
+
+    [Fact]
+    public void RecoverAll_ReturnsLeftoversFromEveryPackage()
+    {
+        string otherPackage = Path.GetDirectoryName(_paths.GetInstallDirectory("other.workload", "2.0.0"))!;
+        string leftover = Path.Combine(otherPackage, "2.0.0" + WorkloadDirectoryReplacer.AsideSeparator + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(leftover);
+
+        _replacer.RecoverAll().Should().Equal(leftover);
+    }
+
+    private string MarkerPath => Path.Combine(_packageDirectory, WorkloadDirectoryReplacer.ReplacingMarkerPrefix + "1.0.0");
+
     [Theory]
     [InlineData("1.0.0.old_0123456789abcdef0123456789abcdef", true)]
     [InlineData("1.0.0-preview.3.old_0123456789abcdef0123456789abcdef", true)]
@@ -108,4 +169,10 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
     [InlineData("1.0.0.old-0123456789abcdef0123456789abcdef", false)]
     public void IsAsideName_MatchesOnlyGeneratedNames(string name, bool expected)
         => WorkloadDirectoryReplacer.IsAsideName(name).Should().Be(expected);
+
+    [Theory]
+    [InlineData("1.0.0.staging_0123456789abcdef0123456789abcdef", true)]
+    [InlineData("1.0.0-preview.staging-0123456789abcdef0123456789abcdef", false)]
+    public void IsStagingName_NeverMatchesAnInstallDirectory(string name, bool expected)
+        => WorkloadDirectoryReplacer.IsStagingName(name).Should().Be(expected);
 }

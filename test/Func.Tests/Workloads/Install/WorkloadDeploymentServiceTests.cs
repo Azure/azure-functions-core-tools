@@ -362,7 +362,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         string initialPath = _paths.GetInstallDirectory(installed.Entry.PackageId, installed.Entry.PackageVersion);
         File.ReadAllText(Path.Combine(initialPath, "templates", "template.txt")).Should().Be("1.0.0");
         Directory.EnumerateFiles(_paths.WorkloadsRoot, "escaped.txt", SearchOption.AllDirectories).Should().BeEmpty();
-        Directory.EnumerateDirectories(Path.GetDirectoryName(initialPath)!, "*.staging-*").Should().BeEmpty();
+        Directory.EnumerateDirectories(Path.GetDirectoryName(initialPath)!, "*" + WorkloadDirectoryReplacer.StagingSeparator + "*").Should().BeEmpty();
     }
 
     [Theory]
@@ -789,6 +789,10 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         Directory.SetLastWriteTimeUtc(staleStaging, DateTime.UtcNow.AddDays(-2));
         string userStaging = CreateDirectoryWithFile(packageDirectory, "1.0.0.staging-user");
         Directory.SetLastWriteTimeUtc(userStaging, DateTime.UtcNow.AddDays(-2));
+
+        // A valid prerelease version whose name looks like the old staging naming.
+        string installedPrerelease = CreateDirectoryWithFile(packageDirectory, "1.0.0-preview.staging-" + Guid.NewGuid().ToString("N"));
+        Directory.SetLastWriteTimeUtc(installedPrerelease, DateTime.UtcNow.AddDays(-2));
         string[] kept =
         [
             installed.Entry.PackageRoot,
@@ -797,6 +801,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             CreateDirectoryWithFile(packageDirectory, "1.0.0.old_user-backup"),
             CreateDirectoryWithFile(packageDirectory, "1.0.0.old-0123456789abcdef0123456789abcdef"),
             userStaging,
+            installedPrerelease,
         ];
 
         await deployment.InstallAsync(
@@ -805,6 +810,22 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
 
         Directory.EnumerateDirectories(packageDirectory).Should().BeEquivalentTo(kept);
         Directory.EnumerateFiles(packageDirectory).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Mutation_DeletesLeftoversInOtherPackages()
+    {
+        WorkloadDeploymentService deployment = NewDeployment(new WorkloadStore(_paths), new WorkloadMetadataReader());
+
+        // An uninstall whose assembly was still loaded leaves its directory renamed aside in that package.
+        string otherPackage = Path.GetDirectoryName(_paths.GetInstallDirectory("other.workload", "2.0.0"))!;
+        string leftover = CreateDirectoryWithFile(otherPackage, "2.0.0" + WorkloadDirectoryReplacer.AsideSeparator + Guid.NewGuid().ToString("N"));
+
+        await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Directory.Exists(leftover).Should().BeFalse("any later workload change deletes leftovers, not only changes to that package");
     }
 
     [Fact]

@@ -105,11 +105,10 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         string packageId = package.Identity.PackageId;
         string version = package.Identity.Version;
         string installPath = _paths.GetInstallDirectory(packageId, version);
-        string packageDirectory = Path.GetDirectoryName(installPath)!;
 
         if (!force)
         {
-            WorkloadInstallResult? reused = await MutateAsync([packageDirectory],
+            WorkloadInstallResult? reused = await MutateAsync(
                 leftovers => TryAttachValidInstallAsync(package, ownership, logicalPackage, leftovers, cancellationToken), cancellationToken);
             if (reused is not null)
             {
@@ -137,7 +136,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 WorkloadInstallPhase.Registering,
                 $"Registering workload '{packageId}' {version}"));
 
-            return await MutateAsync([packageDirectory], async leftovers =>
+            return await MutateAsync( async leftovers =>
             {
                 // Another process may have installed this version while the package was extracted.
                 if (!force
@@ -205,10 +204,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             EnsureHostExecutableBit(stagingPath, package.Identity.PackageId, metadata.RuntimeIdentifier);
             WorkloadEntry incoming = CreateEntry(package, source, ownership, logicalPackage);
 
-            string[] packageDirectories = string.IsNullOrWhiteSpace(currentEntry.PackageRoot)
-                ? [Path.GetDirectoryName(finalPath)!]
-                : [Path.GetDirectoryName(finalPath)!, Path.GetDirectoryName(currentEntry.PackageRoot)!];
-            return await MutateAsync(packageDirectories, leftovers =>
+            return await MutateAsync(leftovers =>
                 ReplaceAsync(stagingPath, finalPath, leftovers, async () =>
                 {
                     // The store revalidates that the current ownership still exists before committing.
@@ -240,7 +236,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
 
-        return MutateAsync([], async leftovers =>
+        return MutateAsync(async leftovers =>
         {
             string physicalPackageId = packageId;
             string physicalVersion = version;
@@ -266,7 +262,6 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 physicalVersion = logicalMatches[0].PackageVersion;
             }
 
-            leftovers.AddRange(_replacer.Recover(Path.GetDirectoryName(_paths.GetInstallDirectory(physicalPackageId, physicalVersion))!));
             WorkloadOwnershipRemovalResult result = await _store.RemoveOwnershipAsync(physicalPackageId, physicalVersion, ownership, cancellationToken);
             if (!result.OwnershipRemoved)
             {
@@ -292,7 +287,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         ArgumentException.ThrowIfNullOrWhiteSpace(runtimeIdentifier);
         ArgumentNullException.ThrowIfNull(logicalPackage);
 
-        return MutateAsync<WorkloadInstallResult?>([], async leftovers =>
+        return MutateAsync<WorkloadInstallResult?>(async leftovers =>
         {
             IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
             WorkloadEntry? existing = FindReusableImplementation(installed, packageId, version, runtimeIdentifier, requiredStack);
@@ -350,22 +345,17 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
     }
 
     /// <summary>
-    /// Runs a registry change under the registry lock, after recovering interrupted replacements in
-    /// <paramref name="packageDirectories"/>, then deletes the directories it left behind once the lock is released.
+    /// Runs a registry change under the registry lock, after recovering interrupted replacements in every package, then
+    /// deletes the directories it left behind once the lock is released.
     /// </summary>
-    private async Task<T> MutateAsync<T>(IReadOnlyList<string> packageDirectories, Func<List<string>, Task<T>> mutation,
-        CancellationToken cancellationToken)
+    private async Task<T> MutateAsync<T>(Func<List<string>, Task<T>> mutation, CancellationToken cancellationToken)
     {
         List<string> leftovers = [];
         try
         {
             return await _registryLock.RunAsync(async () =>
             {
-                foreach (string packageDirectory in packageDirectories.Distinct(StringComparer.OrdinalIgnoreCase))
-                {
-                    leftovers.AddRange(_replacer.Recover(packageDirectory));
-                }
-
+                leftovers.AddRange(_replacer.RecoverAll());
                 return await mutation(leftovers);
             }, cancellationToken);
         }
