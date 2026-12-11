@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Install;
 using Microsoft.Extensions.Logging;
 
@@ -155,7 +156,9 @@ internal sealed class DemoStartInitializationRunner(
             }
             catch (Exception ex)
             {
-                await EmitAsync(renderer, new StartInitializationStepFailedEvent(Now(), step.Id, ex.Message), cancellationToken);
+                // A raw "Method not found" here would repeat, less clearly, the compatibility error reported after the run.
+                string message = WorkloadBinaryMismatch.Find(ex) is null ? ex.Message : WorkloadCompatibilityMessages.BinaryMismatchStepFailure;
+                await EmitAsync(renderer, new StartInitializationStepFailedEvent(Now(), step.Id, message), cancellationToken);
                 throw;
             }
 

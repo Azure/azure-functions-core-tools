@@ -82,6 +82,28 @@ internal interface IWorkloadInstaller
         WorkloadStackRequirement? requiredStack = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Installs the newest version older than <paramref name="newestVersion"/> that <paramref name="isCandidate"/> accepts and this CLI
+    /// can use. Call it after installing <paramref name="newestVersion"/> failed with <paramref name="newestFailure"/>, when that
+    /// version was the newest available rather than a user pin (host and worker auto-install, <c>func setup</c>). Lists the
+    /// catalog's versions, then downloads and inspects candidates newest first; changes nothing until a compatible one is found.
+    /// </summary>
+    /// <param name="packageId">Literal package id.</param>
+    /// <param name="newestVersion">The refused version; only older versions are tried.</param>
+    /// <param name="isCandidate">Limits fallback versions, for example to a profile range or a setup channel.</param>
+    /// <param name="newestFailure">Why <paramref name="newestVersion"/> was refused; reported in the result, or rethrown.</param>
+    /// <param name="source">Optional <c>--source</c> override forwarded to the catalog.</param>
+    /// <param name="includePrerelease">Prerelease policy for listing versions; <c>null</c> uses the configured default.</param>
+    /// <param name="force">Forwarded to the deployment.</param>
+    /// <param name="progress">Optional progress sink.</param>
+    /// <param name="requiredStack">Stack the package must provide before it can be deployed or reused.</param>
+    /// <param name="cancellationToken">Token to cancel listing, download, and install.</param>
+    /// <returns>The install result; <see cref="WorkloadInstallResult.SkippedIncompatibleVersion"/> describes the refused version.</returns>
+    /// <exception cref="Compatibility.IncompatibleWorkloadException">No accepted older version is compatible; <paramref name="newestFailure"/> is rethrown.</exception>
+    public Task<WorkloadInstallResult> InstallOlderCompatibleAsync(string packageId, NuGetVersion newestVersion, Func<NuGetVersion, bool> isCandidate,
+        Compatibility.IncompatibleWorkloadException newestFailure, string? source, bool? includePrerelease, bool force, IProgress<WorkloadInstallProgress>? progress = null,
+        WorkloadStackRequirement? requiredStack = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Returns the latest catalog version of <paramref name="packageId"/> when it is newer than
     /// <paramref name="version"/>, including later majors; <c>null</c> when none is newer or the catalog is unavailable.
     /// </summary>

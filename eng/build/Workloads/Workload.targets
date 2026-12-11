@@ -82,6 +82,8 @@
       <_WorkloadJsonInputCacheToHash Include="$(_WorkloadManifestTemplateRoot)" />
       <_WorkloadJsonInputCacheToHash Include="StackIdentifier=$(StackIdentifier);WorkerRuntime=$(WorkerRuntime)" />
       <_WorkloadJsonInputCacheToHash Include="Title=$([MSBuild]::Escape('$(Title)'));Description=$([MSBuild]::Escape('$(Description)'))" />
+      <_WorkloadJsonInputCacheToHash Include="MinCliVersion=$(WorkloadMinCliVersion)" />
+      <_WorkloadJsonInputCacheToHash Include="@(WorkloadRequiredCapability->'RequiredCapability=%(Identity)')" />
     </ItemGroup>
 
     <ItemGroup Condition="'$(WorkloadKind)' == 'workload'">
@@ -122,6 +124,8 @@
       EntryPointAssemblyPath="$(WorkloadEntryPointAssembly)"
       EntryPointType="$(WorkloadEntryPointType)"
       TemplateRoot="$(_WorkloadManifestTemplateRoot)"
+      MinCliVersion="$(WorkloadMinCliVersion)"
+      RequiredCapabilities="@(WorkloadRequiredCapability)"
       InnerPackages="@(_WorkloadRidSpecificPackage)"/>
 
     <ItemGroup>

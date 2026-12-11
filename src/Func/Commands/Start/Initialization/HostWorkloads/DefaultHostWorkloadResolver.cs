@@ -55,7 +55,7 @@ internal sealed class DefaultHostWorkloadResolver(
             ? $"No installed host workload found. Host {installVersion} will be installed."
             : $"No installed host workload found in profile range {RangeText(context.ProfileHostVersionRange)}";
 
-        return new HostWorkloadResolution.InstallRequired(installVersion, message, package.PackageId);
+        return new HostWorkloadResolution.InstallRequired(installVersion, message, package.PackageId, AllowOlderCompatible: true, context.ProfileHostVersionRange);
     }
 
     private HostWorkloadResolution ResolveRequestedHost(

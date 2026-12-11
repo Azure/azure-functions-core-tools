@@ -1,8 +1,10 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -89,7 +91,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
         => new(id, NuGetVersion.Parse(version), new PackageSource("https://example/v3/index.json", "test"));
 
     private protected WorkloadInstaller NewInstaller(bool includePrerelease = false, IWorkloadMetadataReader? metadataReader = null,
-        IWorkloadPackageTrust? packageTrust = null, IWorkloadStore? store = null)
+        IWorkloadPackageTrust? packageTrust = null, IWorkloadStore? store = null, WorkloadCompatibilityChecker? compatibility = null)
     {
         IWorkloadMetadataReader reader = metadataReader ?? _metadataReader;
         WorkloadRidPackageSelector selector = new(_runtimeIdentifierProvider);
@@ -104,7 +106,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
                 .Returns(call => new WorkloadPackageTrust().AcquireAsync(call.Arg<string>(), true, call.Arg<CancellationToken>()));
         }
 
-        return new WorkloadInstaller(packageSource, inspector, selector, deploymentService, trust);
+        return new WorkloadInstaller(packageSource, inspector, selector, deploymentService, trust, compatibility ?? new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance));
     }
 
     private protected string BuildNupkg(string? tags = null, bool includeFuncCliWorkloadType = true, string version = "1.0.0",

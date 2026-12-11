@@ -87,7 +87,7 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
                 $"[{entry.PackageId}] Could not load workload: assembly '{entryPoint.AssemblyPath}' was not found at '{installPath}'.");
         }
 
-        WorkloadLoadContext loadContext = new(entry.PackageId, assemblyPath);
+        WorkloadLoadContext loadContext = new(entry.PackageId, entry.PackageVersion, assemblyPath);
         Assembly assembly = loadContext.LoadFromAssemblyPath(assemblyPath);
 
         Type? type = assembly.GetType(entryPoint.Type, throwOnError: false) ?? throw new InvalidWorkloadException(

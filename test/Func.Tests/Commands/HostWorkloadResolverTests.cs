@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
@@ -124,6 +125,7 @@ public class HostWorkloadResolverTests
         HostWorkloadResolution.InstallRequired installRequired = result.Should().BeOfType<HostWorkloadResolution.InstallRequired>().Subject;
         installRequired.HostVersion.Should().Be("4.1000.0");
         installRequired.PackageId.Should().Be(_hostPointerPackageId);
+        installRequired.AllowOlderCompatible.Should().BeFalse("--host-version is an exact pin");
     }
 
     [Fact]
@@ -148,6 +150,8 @@ public class HostWorkloadResolverTests
         HostWorkloadResolution.InstallRequired installRequired = result.Should().BeOfType<HostWorkloadResolution.InstallRequired>().Subject;
         installRequired.HostVersion.Should().Be("4.1048.199");
         installRequired.PackageId.Should().Be(_hostPointerPackageId);
+        installRequired.AllowOlderCompatible.Should().BeTrue("the CLI picked the newest host itself");
+        installRequired.AllowedRange.Should().Be(context.ProfileHostVersionRange);
     }
 
     [Fact]
@@ -251,6 +255,35 @@ public class HostWorkloadResolverTests
             force: false,
             progress: null,
             cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstallStep_NewestHostNeedsNewerCli_FallsBackOnlyWhenTheCliPickedTheVersion(bool allowOlderCompatible)
+    {
+        IWorkloadInstaller installer = Substitute.For<IWorkloadInstaller>();
+        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1000.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        installer.InstallFromCatalogAsync(Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        Func<NuGetVersion, bool>? isCandidate = null;
+        installer.InstallOlderCompatibleAsync(_hostPackageId, Arg.Any<NuGetVersion>(), Arg.Do<Func<NuGetVersion, bool>>(f => isCandidate = f), newestFailure, null, null, false, cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(CreateHostEntry("4.900.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: "Skipped '@4.1000.0'."));
+        var step = new InstallHostWorkloadInitializationStep(installer, _hostPackageId, "4.1000.0", allowOlderCompatible, VersionRange.Parse("[4.800.0, 4.2000.0)"));
+        StartInitializationStepContext context = NewStepContext(step, offline: false);
+
+        if (!allowOlderCompatible)
+        {
+            (await FluentActions.Awaiting(() => step.ExecuteAsync(context, CancellationToken.None)).Should().ThrowAsync<GracefulException>()).Which.Message.Should().Be(newestFailure.Message);
+            await installer.DidNotReceiveWithAnyArgs().InstallOlderCompatibleAsync(default!, default!, default!, default!, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
+            return;
+        }
+
+        StartInitializationStepResult result = await step.ExecuteAsync(context, CancellationToken.None);
+
+        result.Message.Should().StartWith("Installed host 4.900.0, the newest version this CLI can use.");
+        context.State.HostVersion.Should().Be("4.900.0");
+        isCandidate!(NuGetVersion.Parse("4.700.0")).Should().BeFalse("the fallback must stay inside the profile range");
     }
 
     [Fact]

@@ -573,10 +573,47 @@ The metadata the CLI needs is split between two sources:
      abstract `Workload` base class. Same required/forbidden rules
      as `assemblyPath`.
 
+   **v2 compatibility requirements.** A package that needs a newer CLI
+   uses the v2 schema
+   (`https://aka.ms/func-workloads/package/v2/schema.json`), which adds
+   two optional top-level properties. A v1 manifest that contains
+   either one is rejected, because older CLIs would ignore them.
+
+   ```json
+   {
+     "$schema": "https://aka.ms/func-workloads/package/v2/schema.json",
+     "kind": "workload",
+     "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload" },
+     "minCliVersion": "5.1.0",
+     "requiredCapabilities": [ "example-contract.v1" ]
+   }
+   ```
+
+   - `minCliVersion` → lowest CLI version (SemVer, NuGet prerelease
+     ordering) that can use the package. Malformed values are rejected.
+   - `requiredCapabilities` → CLI capabilities the package needs.
+     Identifiers are lowercase letters and digits separated by single
+     `.` or `-`, ending in a version segment such as `.v1`; malformed
+     or duplicate entries are rejected. An identifier this CLI does
+     not provide is unmet.
+   - Authors set them with the SDK's `WorkloadMinCliVersion` property
+     and `WorkloadRequiredCapability` items; the SDK switches the
+     manifest to v2 when either is set.
+   - The CLI checks them before deploying a package at install and
+     update (unpinned requests fall back to the newest compatible
+     version; pinned and local packages fail; `--force` does not
+     bypass it), and again before loading. An installed package that
+     this CLI can't meet is skipped with a warning, and `func workload
+     list` marks it `(incompatible)`. See
+     [workload-coordination.md](workload-coordination.md#ga-scope).
+
    The install pipeline reads `workload.json` once and stamps `kind`
    and `entryPoint` into the registry entry (§10.1) so the loader
    can decide whether to activate without re-reading `workload.json`
-   for every package on every CLI invocation.
+   for every package on every CLI invocation. The one exception is the
+   compatibility check above: at startup the CLI re-reads the manifest
+   of each runtime workload it is about to activate (no workload code
+   runs).
 
    **Package layout.** A workload `.nupkg` follows this convention:
 

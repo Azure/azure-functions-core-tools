@@ -130,6 +130,21 @@ Set `RuntimeIdentifiers` when a workload's payload differs by platform. The Work
 
 Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `func workload list --format json` exposes both logical and physical package IDs.
 
+### Declaring the CLI a workload needs
+
+When a workload calls an Abstractions member that older CLIs don't have, declare the floor so those CLIs skip it with a clear message instead of failing at runtime:
+
+```xml
+<PropertyGroup>
+  <WorkloadMinCliVersion>5.1.0</WorkloadMinCliVersion>
+</PropertyGroup>
+<ItemGroup>
+  <WorkloadRequiredCapability Include="functions-reporter.raw-writers.v1" />
+</ItemGroup>
+```
+
+The SDK writes `minCliVersion` and `requiredCapabilities` into `workload.json` and switches it to the v2 package schema only when either is set; leave both unset to keep a v1 manifest. Capability IDs are lowercase segments separated by `.` or `-` and end in a version segment such as `.v1`; the ID above is an example, and the CLI defines no capabilities yet. A CLI below the floor, or one that doesn't provide every listed capability, refuses an explicit install, picks the newest compatible version for unpinned installs, updates and `func setup`, and skips an installed copy at startup. CLIs before this rule (RC1) reject the v2 schema at install. See [workload-coordination.md](../proposed/workload-coordination.md).
+
 > **Pack scope.** The package must contain the publish output (workload `.dll`, `.deps.json`, optional `.pdb`, every transitive managed dependency, and any `runtimes/<rid>/` assets the dependencies ship). Use the Workload SDK's `PackAsWorkload` targets rather than manually copying only the primary assembly when a workload has a runtime dependency closure.
 
 Add a sibling `Directory.Version.props` for the workload version:

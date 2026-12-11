@@ -30,8 +30,13 @@ namespace Azure.Functions.Cli.Workloads.Install;
 /// there). Implies <see cref="NoUpdateAvailable"/>; lets the command
 /// distinguish "package missing on source" from "found but not newer".
 /// </param>
+/// <param name="SkippedIncompatibleVersion">
+/// Why the newest available version was passed over for this CLI, when the update chose an older version or kept the
+/// installed one.
+/// </param>
 internal sealed record WorkloadUpdateResult(
     WorkloadEntry Entry,
     string PreviousVersion,
     bool NoUpdateAvailable,
-    bool NoCandidateOnSource = false);
+    bool NoCandidateOnSource = false,
+    string? SkippedIncompatibleVersion = null);

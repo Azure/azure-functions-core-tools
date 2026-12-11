@@ -3,7 +3,9 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Storage;
+using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Workloads.Discovery;
 
@@ -76,7 +78,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
                 Environment.NewLine,
                 WorkloadManifestSchema.SupportedPackageManifestSchemas.Select(s => $"  - {s}"));
 
-            throw new InvalidWorkloadException(
+            throw new UnsupportedWorkloadSchemaException(
                 $"The schema '{metadata.Schema}' declared by manifest '{metadataPath}' is not supported."
                 + Environment.NewLine
                 + "Supported schemas are:"
@@ -92,6 +94,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
             throw new InvalidWorkloadException($"'{metadataPath}' defines a stack for unsupported kind '{metadata.Kind.ToWireValue()}'.");
         }
 
+        ValidateRequirements(metadata, metadataPath);
         ValidateTemplateRoot(metadata, metadataPath, packageDirectory);
 
         switch (metadata.Kind)
@@ -133,6 +136,46 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
             default:
                 throw new InvalidWorkloadException(
                     $"'{metadataPath}' has unrecognized kind '{metadata.Kind}'.");
+        }
+    }
+
+    private static void ValidateRequirements(WorkloadMetadata metadata, string metadataPath)
+    {
+        if (metadata.MinCliVersion is null && metadata.RequiredCapabilities is null)
+        {
+            return;
+        }
+
+        // v1 CLIs ignore unknown properties, so requirements must not be smuggled into a v1 manifest.
+        if (!string.Equals(metadata.Schema, WorkloadManifestSchema.PackageManifestV2Schema, StringComparison.Ordinal))
+        {
+            throw new InvalidWorkloadException(
+                $"'{metadataPath}' declares minCliVersion or requiredCapabilities, which require schema '{WorkloadManifestSchema.PackageManifestV2Schema}'.");
+        }
+
+        if (metadata.MinCliVersion is not null && !NuGetVersion.TryParse(metadata.MinCliVersion, out _))
+        {
+            throw new InvalidWorkloadException($"'{metadataPath}' has invalid minCliVersion '{metadata.MinCliVersion}'.");
+        }
+
+        if (metadata.RequiredCapabilities is null)
+        {
+            return;
+        }
+
+        HashSet<string> seen = [with(StringComparer.Ordinal)];
+        foreach (string capability in metadata.RequiredCapabilities)
+        {
+            if (!WorkloadCapabilityName.IsValid(capability))
+            {
+                throw new InvalidWorkloadException(
+                    $"'{metadataPath}' has invalid required capability '{capability}'. Use lowercase letters, digits, '.', and '-', ending in a version segment such as '.v1'.");
+            }
+
+            if (!seen.Add(capability))
+            {
+                throw new InvalidWorkloadException($"'{metadataPath}' lists required capability '{capability}' more than once.");
+            }
         }
     }
 

@@ -478,7 +478,7 @@ public class WorkloadMetadataReaderTests : IDisposable
             }
             """);
 
-        InvalidWorkloadException ex = FluentActions.Invoking(() => _reader.Read(_tempDir)).Should().ThrowExactly<InvalidWorkloadException>().Which;
+        UnsupportedWorkloadSchemaException ex = FluentActions.Invoking(() => _reader.Read(_tempDir)).Should().ThrowExactly<UnsupportedWorkloadSchemaException>().Which;
 
         ex.Message.Should().Contain("schema");
         ex.Message.Should().Contain("v999");
@@ -632,6 +632,42 @@ public class WorkloadMetadataReaderTests : IDisposable
         metadata.EntryPoint!.AssemblyPath.Should().Be("Azure.Functions.Cli.Workloads.Tests.Fixtures.Default.dll");
         metadata.EntryPoint.Type.Should().Be("Azure.Functions.Cli.Workloads.Tests.Fixtures.Default.StubWorkload");
     }
+
+    [Fact]
+    public void Read_V2ManifestWithRequirements_ReturnsThem()
+    {
+        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "\"5.1.0-preview.2\"", "[\"functions-reporter.raw-writers.v1\"]");
+
+        WorkloadMetadata metadata = _reader.Read(_tempDir);
+
+        metadata.MinCliVersion.Should().Be("5.1.0-preview.2");
+        metadata.RequiredCapabilities.Should().Equal("functions-reporter.raw-writers.v1");
+    }
+
+    [Theory]
+    [InlineData(SchemaUrl, "\"5.1.0\"", "null", "require schema*/v2/*")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"five\"", "null", "invalid minCliVersion 'five'")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "null", "[\"Bad Name\"]", "invalid required capability 'Bad Name'")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "null", "[\"a.v1\",\"a.v1\"]", "*'a.v1' more than once")]
+    public void Read_RejectsInvalidRequirements(string schema, string minCliVersion, string capabilities, string expected)
+    {
+        WriteRequirements(schema, minCliVersion, capabilities);
+
+        var act = () => _reader.Read(_tempDir);
+
+        act.Should().ThrowExactly<InvalidWorkloadException>().WithMessage($"*{expected}*");
+    }
+
+    private void WriteRequirements(string schema, string minCliVersion, string capabilities)
+        => WriteMetadata($$"""
+            {
+              "$schema": "{{schema}}",
+              "kind": "workload",
+              "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload" },
+              "minCliVersion": {{minCliVersion}},
+              "requiredCapabilities": {{capabilities}}
+            }
+            """);
 
     private void WriteMetadata(string json)
         => File.WriteAllText(

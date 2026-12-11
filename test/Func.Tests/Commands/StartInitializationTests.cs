@@ -21,11 +21,13 @@ using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using NuGet.Versioning;
 using Spectre.Console;
 using IDirectory = Azure.Functions.Cli.IO.IDirectory;
@@ -374,6 +376,22 @@ public class StartInitializationTests : IDisposable
             && failed.StepId == ValidateHostWorkloadInitializationStep.StepId
             && failed.Message is not null
             && failed.Message.Contains("host executable was not found", StringComparison.Ordinal)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Runner_WorkloadBinaryMismatch_FailedStepDoesNotRepeatRawMissingMethodText()
+    {
+        IHostWorkloadResolver hostWorkloadResolver = Substitute.For<IHostWorkloadResolver>();
+        hostWorkloadResolver.ResolveAsync(Arg.Any<HostWorkloadResolutionContext>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new MissingMethodException("Method not found: 'System.IO.TextWriter IFunctionsReporter.get_Output()'."));
+        var runner = CreateRunner(Substitute.For<IFunctionsProjectResolver>(), hostWorkloadResolver: hostWorkloadResolver);
+        StartInitializationContext context = CreateContext(WorkingDirectory.FromExplicit(_tempDir), cliVersion: "5.0.0-test", demoFunctionCount: 12, demoSpeedMultiplier: 0.001, demoAutoExit: true, demoMode: false);
+        var renderer = new RecordingStartInitializationRenderer();
+
+        await FluentActions.Awaiting(() => runner.RunAsync(context, renderer, CancellationToken.None)).Should().ThrowAsync<MissingMethodException>();
+
+        StartInitializationStepFailedEvent failed = renderer.Events.OfType<StartInitializationStepFailedEvent>().Should().ContainSingle().Subject;
+        failed.Message.Should().Be(WorkloadCompatibilityMessages.BinaryMismatchStepFailure);
     }
 
     [Fact]

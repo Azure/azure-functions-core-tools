@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Storage;
 using NuGet.Versioning;
 
@@ -22,10 +23,12 @@ internal sealed class WorkloadListCommand : FuncCliCommand
 {
     private const int DescriptionMaxWidth = 60;
     private const string LoadedMarker = "(loaded)";
+    private const string IncompatibleMarker = "(incompatible)";
 
     private readonly IInteractionService _interaction;
     private readonly IWorkloadProvider _workloads;
     private readonly IWorkloadStore _store;
+    private readonly IncompatibleWorkloads _incompatible;
 
     public Option<bool> AllVersionsOption { get; } = new("--all-versions", "-a")
     {
@@ -37,12 +40,13 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         Description = "Output format: default (table) or json.",
     };
 
-    public WorkloadListCommand(IInteractionService interaction, IWorkloadProvider workloads, IWorkloadStore store)
+    public WorkloadListCommand(IInteractionService interaction, IWorkloadProvider workloads, IWorkloadStore store, IncompatibleWorkloads? incompatible = null)
         : base("list", "List installed workloads.")
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _workloads = workloads ?? throw new ArgumentNullException(nameof(workloads));
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _incompatible = incompatible ?? IncompatibleWorkloads.None;
 
         Options.Add(AllVersionsOption);
         Options.Add(FormatOption);
@@ -83,6 +87,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             RenderLoadedTable(rows);
         }
 
+        // Startup warned only for packages left with no usable version; explain the rest here.
+        RenderReplacedVersions(rows);
         RenderSummary(rows, allVersions);
         return 0;
     }
@@ -97,7 +103,7 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             {
                 string.Join(", ", r.Aliases),
                 DisplayNameOrPackageId(r),
-                r.PackageVersion,
+                r.IncompatibleReason is null ? r.PackageVersion : $"{r.PackageVersion} {IncompatibleMarker}",
             }));
     }
 
@@ -124,6 +130,10 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             }
 
             card.WriteField("Ownership", row.Ownership);
+            if (row.IncompatibleReason is not null)
+            {
+                card.WriteField("Compatibility", $"Incompatible: {row.IncompatibleReason}");
+            }
             card.WriteAliases(row.Aliases);
             card.WriteDescription(row.Description);
         }
@@ -176,7 +186,29 @@ internal sealed class WorkloadListCommand : FuncCliCommand
                     {
                         line.Plain("  ").Success(LoadedMarker);
                     }
+                    else if (entry.IncompatibleReason is not null)
+                    {
+                        line.Plain("  ").Warning(IncompatibleMarker);
+                    }
                 });
+            }
+        }
+    }
+
+    private void RenderReplacedVersions(IReadOnlyList<ListRow> rows)
+    {
+        foreach (ListRow skipped in rows.Where(r => r.IncompatibleReason is not null))
+        {
+            ListRow? replacement = rows
+                .Where(r => r.IncompatibleReason is null && string.Equals(r.PackageId, skipped.PackageId, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(r => r.Loaded == true)
+                .ThenByDescending(r => ParseVersion(r.PackageVersion))
+                .FirstOrDefault();
+            if (replacement is not null)
+            {
+                _interaction.WriteHint(
+                    $"{skipped.PackageId} {skipped.PackageVersion} is not used: {skipped.IncompatibleReason}. Using {replacement.PackageVersion} instead. "
+                    + $"Run 'func workload uninstall {skipped.PackageId} --version {skipped.PackageVersion}' to remove it.");
             }
         }
     }
@@ -185,14 +217,14 @@ internal sealed class WorkloadListCommand : FuncCliCommand
     {
         _interaction.WriteBlankLine();
 
-        if (allVersions)
+        int packageCount = rows
+            .Select(r => r.PackageId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+        if (allVersions || packageCount != rows.Count)
         {
-            int workloadCount = rows
-                .Select(r => r.PackageId)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Count();
             _interaction.WriteHint(
-                $"{workloadCount} {Plural(workloadCount, "workload")}, " +
+                $"{packageCount} {Plural(packageCount, "workload")}, " +
                 $"{rows.Count} {Plural(rows.Count, "version")} installed.");
             return;
         }
@@ -216,9 +248,10 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             w => (w.PackageId, w.PackageVersion),
             w => w,
             new PackageVersionKeyComparer());
+        // Skipped versions stay visible so users can see why a workload isn't active.
         return [.. installed
-            .Where(e => loadedKeys.Contains((e.PackageId, e.PackageVersion)))
-            .Select(e => CreateRow(e, loaded: null, loadedByKey[(e.PackageId, e.PackageVersion)]))];
+            .Where(e => loadedKeys.Contains((e.PackageId, e.PackageVersion)) || FindIncompatibleReason(e) is not null)
+            .Select(e => CreateRow(e, loaded: null, loadedByKey.GetValueOrDefault((e.PackageId, e.PackageVersion)), FindIncompatibleReason(e)))];
     }
 
     private async Task<IReadOnlyList<ListRow>> BuildAllVersionsRowsAsync(CancellationToken cancellationToken)
@@ -240,13 +273,15 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             .Select(e =>
             {
                 bool loaded = loadedByKey.TryGetValue((e.PackageId, e.PackageVersion), out WorkloadInfo? info);
-                return CreateRow(e, loaded, info);
+                return CreateRow(e, loaded, info, FindIncompatibleReason(e));
             })
             .OrderBy(e => e.PackageId, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(e => ParseVersion(e.PackageVersion))];
     }
 
-    private static ListRow CreateRow(WorkloadEntry entry, bool? loaded, WorkloadInfo? loadedInfo)
+    private string? FindIncompatibleReason(WorkloadEntry entry) => _incompatible.FindReason(entry.PackageId, entry.PackageVersion);
+
+    private static ListRow CreateRow(WorkloadEntry entry, bool? loaded, WorkloadInfo? loadedInfo, string? incompatibleReason)
     {
         LogicalPackage? logical = entry.LogicalPackage;
         return new ListRow(
@@ -261,7 +296,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             !entry.IsImplicitlyInstalled,
             entry.InstallRefCount,
             DescribeOwnership(entry),
-            loaded);
+            loaded,
+            incompatibleReason);
     }
 
     private static ListRow CreateLegacyRow(WorkloadInfo workload)
@@ -277,7 +313,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             IsExplicitlyInstalled: true,
             InstallRefCount: 1,
             Ownership: "explicit",
-            Loaded: null);
+            Loaded: null,
+            IncompatibleReason: null);
 
     private static string DescribeOwnership(WorkloadEntry entry)
     {
@@ -334,6 +371,7 @@ internal sealed class WorkloadListCommand : FuncCliCommand
     /// Row projection used for both table/grouped rendering and JSON output.
     /// Property names are camelCased by the JSON serializer. <c>Loaded</c>
     /// is only emitted by <c>--all-versions</c>; the loaded view omits it.
+    /// <c>IncompatibleReason</c> is set for installed versions this CLI skipped.
     /// </summary>
     internal sealed record ListRow(
         string PackageId,
@@ -347,7 +385,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         bool IsExplicitlyInstalled,
         int InstallRefCount,
         string Ownership,
-        bool? Loaded);
+        bool? Loaded,
+        string? IncompatibleReason);
 
     private sealed class PackageVersionKeyComparer : IEqualityComparer<(string PackageId, string Version)>
     {

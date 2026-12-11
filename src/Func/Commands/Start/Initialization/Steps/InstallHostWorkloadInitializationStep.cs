@@ -4,6 +4,7 @@
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -12,12 +13,15 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Start.Initialization;
 
 /// <summary>
-/// Installs the resolved host workload.
+/// Installs the resolved host workload. When the version is the newest available rather than a user pin and it requires a
+/// newer CLI, the newest older version this CLI can use (within the profile range) is installed instead.
 /// </summary>
 internal sealed class InstallHostWorkloadInitializationStep(
     IWorkloadInstaller installer,
     string? packageId,
-    string hostVersion) : FuncStartInitializationStep
+    string hostVersion,
+    bool allowOlderCompatible = false,
+    VersionRange? allowedRange = null) : FuncStartInitializationStep
 {
     public const string StepId = "install_host_workload";
 
@@ -57,6 +61,10 @@ internal sealed class InstallHostWorkloadInitializationStep(
                 progress: null,
                 cancellationToken: cancellationToken);
         }
+        catch (IncompatibleWorkloadException ex) when (allowOlderCompatible)
+        {
+            result = await InstallOlderCompatibleAsync(ex, cancellationToken);
+        }
         catch (WorkloadPackageNotFoundException ex)
         {
             throw CreateUserError(ex);
@@ -84,6 +92,10 @@ internal sealed class InstallHostWorkloadInitializationStep(
         string completionMessage = result.AlreadyInstalled
             ? $"Host {result.Entry.PackageVersion} already installed"
             : $"Installed host {result.Entry.PackageVersion}";
+        if (result.SkippedIncompatibleVersion is { } skipped)
+        {
+            completionMessage = $"{completionMessage}, the newest version this CLI can use. {skipped}";
+        }
 
         // TODO: progress reporting here should show the download progress.
         // update this once the installer supports download progress reporting.
@@ -92,6 +104,18 @@ internal sealed class InstallHostWorkloadInitializationStep(
         return StartInitializationStepResult.Completed(completionMessage);
     }
 
+    private async Task<WorkloadInstallResult> InstallOlderCompatibleAsync(IncompatibleWorkloadException newestFailure, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _installer.InstallOlderCompatibleAsync(
+                _packageId, _hostVersion, v => allowedRange?.Satisfies(v) ?? true, newestFailure, source: null, includePrerelease: null, force: false, cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (ex is InvalidWorkloadException or WorkloadPackageNotFoundException or AmbiguousPackageMatchException or FileNotFoundException)
+        {
+            throw CreateUserError(ex);
+        }
+    }
     private static GracefulException CreateUserError(Exception exception)
         => new(exception.Message, isUserError: true, verboseMessage: exception.ToString());
 

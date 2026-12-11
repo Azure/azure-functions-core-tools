@@ -13,7 +13,7 @@ namespace Azure.Functions.Cli.Workloads.Discovery;
 /// and translate it into whatever user-facing presentation makes sense at
 /// the call site.
 /// </remarks>
-internal sealed class InvalidWorkloadException : Exception
+internal class InvalidWorkloadException : Exception
 {
     public InvalidWorkloadException(string message)
         : base(message)

@@ -35,11 +35,23 @@ internal sealed class WorkloadLoadContext : AssemblyLoadContext
 {
     private readonly AssemblyDependencyResolver _resolver;
 
-    public WorkloadLoadContext(string packageId, string assemblyPath)
+    public WorkloadLoadContext(string packageId, string packageVersion, string assemblyPath)
         : base(name: packageId, isCollectible: true)
     {
+        Workload = $"{packageId}@{packageVersion}";
         _resolver = new AssemblyDependencyResolver(assemblyPath);
     }
+
+    /// <summary>
+    /// Package id and version of the workload loaded into this context, formatted as <c>id@version</c>.
+    /// </summary>
+    public string Workload { get; }
+
+    /// <summary>
+    /// Returns the <see cref="Workload"/> that owns <paramref name="assembly"/>, or <see langword="null"/> for CLI assemblies.
+    /// </summary>
+    public static string? FindWorkload(Assembly assembly)
+        => GetLoadContext(assembly) is WorkloadLoadContext context ? context.Workload : null;
 
     protected override Assembly? Load(AssemblyName assemblyName)
     {

@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -776,6 +777,85 @@ public sealed class SetupRunnerTests : IDisposable
             Arg.Any<bool>(),
             Arg.Any<IProgress<WorkloadInstallProgress>?>(),
             cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task RunAsync_NewestHostNeedsNewerCli_InstallsNewestCompatibleVersionWithWarning()
+    {
+        FakeCatalog catalog = Catalog()
+            .WithLatest(_hostPackageId, "4.1.0")
+            .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
+        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        _installer.InstallFromCatalogAsync(
+                Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        _installer.InstallOlderCompatibleAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure, Arg.Any<string?>(), Arg.Any<bool?>(), false,
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(Entry(_hostPackageId, "4.0.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: $"Skipped '{_hostPackageId}@4.1.0': requires Azure Functions CLI 99.0.0 or later (running 5.0.0)."));
+        SetupRunner runner = CreateRunner(catalog);
+
+        SetupRunResult result = await runner.RunAsync(Options(), CancellationToken.None);
+
+        result.ExitCode.Should().Be(0);
+        await _installer.Received(1).InstallOlderCompatibleAsync(
+            Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Is<NuGetVersion>(v => v.ToNormalizedString() == "4.1.0"), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure,
+            Arg.Any<string?>(), Arg.Any<bool?>(), false, Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>());
+        _interaction.Lines.Should().Contain(line => line.Contains($"Skipped '{_hostPackageId}@4.1.0'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RunAsync_NoCompatibleHostCandidate_ReportsRequirementAndFails()
+    {
+        FakeCatalog catalog = Catalog()
+            .WithLatest(_hostPackageId, "4.1.0")
+            .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
+        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        _installer.InstallFromCatalogAsync(
+                Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        _installer.InstallOlderCompatibleAsync(Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), NuGetVersion.Parse("4.1.0"), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure, Arg.Any<string?>(), Arg.Any<bool?>(), false,
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        SetupRunner runner = CreateRunner(catalog);
+
+        SetupRunResult result = await runner.RunAsync(Options(), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(1);
+        await _installer.Received(1).InstallOlderCompatibleAsync(
+            Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), NuGetVersion.Parse("4.1.0"), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure,
+            Arg.Any<string?>(), Arg.Any<bool?>(), false, Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>());
+        _interaction.Lines.Should().Contain(line => line.Contains(newestFailure.Message, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RunAsync_NewestBundleNeedsNewerCli_FallbackOnlyConsidersVersionsInHostJsonRange()
+    {
+        _bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+            .Returns(new HostJsonBundleSection(BundleHelpers.StableBundleId, "[4.5.0, 5.0.0)"));
+        FakeCatalog catalog = Catalog()
+            .WithLatest(_hostPackageId, "4.1.0")
+            .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
+        string bundleId = IInstalledBundleWorkloads.BundleWorkloadPackageId;
+        var newestFailure = new IncompatibleWorkloadException(bundleId, "4.10.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        _installer.InstallFromCatalogAsync(
+                Arg.Is<string>(id => string.Equals(id, bundleId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        Func<NuGetVersion, bool>? isCandidate = null;
+        _installer.InstallOlderCompatibleAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Do<Func<NuGetVersion, bool>>(f => isCandidate = f), newestFailure, Arg.Any<string?>(), Arg.Any<bool?>(), false,
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(Entry(bundleId, "4.9.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: "skipped"));
+        SetupRunner runner = CreateRunner(catalog);
+
+        SetupRunResult result = await runner.RunAsync(Options(), CancellationToken.None);
+
+        result.ExitCode.Should().Be(0);
+        isCandidate.Should().NotBeNull();
+        isCandidate!(NuGetVersion.Parse("4.9.0")).Should().BeTrue();
+        isCandidate(NuGetVersion.Parse("4.4.0")).Should().BeFalse("4.4.0 is outside host.json's [4.5.0, 5.0.0)");
+        isCandidate(NuGetVersion.Parse("4.9.0-preview.1")).Should().BeFalse("the stable channel never falls back to a preview");
     }
 
     [Fact]

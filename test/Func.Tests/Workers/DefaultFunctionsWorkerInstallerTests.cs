@@ -4,12 +4,14 @@
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using NSubstitute.ExceptionExtensions;
 using NuGet.Configuration;
 using NuGet.Versioning;
 
@@ -75,6 +77,30 @@ public class DefaultFunctionsWorkerInstallerTests
             force: false,
             progress: null,
             cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task InstallAsync_NewestInRangeNeedsNewerCli_InstallsOlderVersionFromTheSameRange()
+    {
+        var workerId = new FunctionsWorkerId(WorkerRuntime);
+        var range = VersionRange.Parse("[3.0.0, 4.0.0)");
+        Dictionary<string, VersionRange> workerRanges = new(StringComparer.OrdinalIgnoreCase) { [WorkerRuntime] = range };
+        _workloadCatalog.ResolveLatestVersionInRangeAsync(WorkerPackageId, range, includePrerelease: null, source: null, Arg.Any<CancellationToken>())
+            .Returns(new ResolvedPackage(WorkerPackageId, NuGetVersion.Parse("3.13.0"), new PackageSource("https://example.test/v3/index.json")));
+        var newestFailure = new IncompatibleWorkloadException(WorkerPackageId, "3.13.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        _workloadInstaller.InstallFromCatalogAsync(Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .ThrowsAsync(newestFailure);
+        Func<NuGetVersion, bool>? isCandidate = null;
+        _workloadInstaller.InstallOlderCompatibleAsync(WorkerPackageId, Arg.Is<NuGetVersion>(v => v.ToNormalizedString() == "3.13.0"), Arg.Do<Func<NuGetVersion, bool>>(f => isCandidate = f), newestFailure, "https://example.test/v3/index.json", null, false, cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(CreateWorkerEntry("3.12.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: "Skipped 3.13.0."));
+        DefaultFunctionsWorkerInstaller installer = CreateInstaller();
+
+        FunctionsWorkerInstallResult result = await installer.InstallAsync(workerId, workerRanges, CancellationToken.None);
+
+        result.Worker.Version.Should().Be("3.12.0");
+        isCandidate.Should().NotBeNull();
+        isCandidate!(NuGetVersion.Parse("3.12.0")).Should().BeTrue();
+        isCandidate(NuGetVersion.Parse("2.9.0")).Should().BeFalse("the fallback must stay inside the profile range");
     }
 
     [Fact]
