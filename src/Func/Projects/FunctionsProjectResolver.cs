@@ -28,12 +28,13 @@ internal sealed class FunctionsProjectResolver(
 
         try
         {
-            ProjectStackSettings settings = context.SelectedStack is null ? _configuration.Read(context.WorkingDirectory.Info) : new();
+            IDirectory projectDirectory = _fileSystem.GetDirectory(context.WorkingDirectory.Info.FullName);
+            ProjectStackSettings settings = context.SelectedStack is null ? _configuration.Read(projectDirectory) : new();
             IProjectStack? stack = _catalog.ResolveProjectStack(settings, context.SelectedStack);
             LanguageDescriptor? language = stack is not null && settings.Language is { } value
                 ? InstalledProjectStackCatalog.ResolveLanguage(stack, value, ProjectStackSettings.LanguageSource) : null;
 
-            var creationContext = new ProjectCreationContext(_fileSystem.GetDirectory(context.WorkingDirectory.Info.FullName));
+            var creationContext = new ProjectCreationContext(projectDirectory);
             IEnumerable<WorkloadProjectFactoryRegistration> eligible = stack is null ? _factories : _factories.Where(f => f.Workload.Stack == stack.Descriptor);
             ProjectResolutionResult result = await DetectAsync(eligible, creationContext, language, cancellationToken);
             if (context.SelectedStack is not null && result is ProjectResolutionResult.NotResolved { IsUnrecognized: true })

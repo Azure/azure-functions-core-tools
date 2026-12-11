@@ -4,7 +4,9 @@
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Profiles;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Install;
@@ -271,7 +273,7 @@ public sealed class SetupRunnerProfileLifecycleTests
             Scopes = [Profile("p1", "4.1.0", !firstProfileFails), Profile("p2", "4.2.0", !secondProfileFails), Profile("p3", "4.3.0", true)];
             Profiles.ResolveProfileScopesAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupRenderer>(), Arg.Any<CancellationToken>())
                 .Returns(Scopes);
-            BundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns((HostJsonBundleSection?)null);
+            BundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>()).Returns((HostJsonBundleSection?)null);
             FirstRun.MarkCompleteAsync(Arg.Any<CancellationToken>()).Returns(_ =>
             {
                 MarkerEvents.Add(Interaction.EventTypes.LastOrDefault());
@@ -316,9 +318,13 @@ public sealed class SetupRunnerProfileLifecycleTests
         }
 
         public SetupRunner Runner(ISetupProfileScopeResolver? profiles = null)
-            => new(Interaction, new SetupFeatureResolver(Interaction, SetupTestInventory.StackPackages(Store, Catalog), SetupTestInventory.Configuration()),
-                profiles ?? Profiles, new SetupDependencyPlanBuilder(BundleReader),
+        {
+            var fileSystem = new InMemoryFileSystem();
+            return new(Interaction,
+                new SetupFeatureResolver(Interaction, SetupTestInventory.StackPackages(Store, Catalog), SetupTestInventory.Configuration(), fileSystem),
+                profiles ?? Profiles, new SetupDependencyPlanBuilder(BundleReader, fileSystem),
                 new SetupDependencyInstaller(Interaction, Store, Catalog, PackageInstaller, SetupTestInventory.RuntimeIdentifiers()), FirstRun);
+        }
 
         public SetupCommandOptions Options(bool check = false, IReadOnlyList<string>? features = null)
             => new(new DirectoryInfo(Paths.Home), features ?? ["dotnet", "runtime"], ["p1", "p2", "p3"], null,

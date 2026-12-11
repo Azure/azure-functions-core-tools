@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
 using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Console;
@@ -52,12 +53,12 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
         string home = Path.Combine(templates.Path, "home");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         var localSettings = Substitute.For<ILocalSettingsProvider>();
-        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         var bundles = Substitute.For<IInstalledBundleWorkloads>();
         bundles.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
 
         await AssertForceConfirmationAsync(
-            service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
+            service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(localSettings),
                 Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
                 new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([stack]),
                 TemplateFixtures.CreateTemplaterFactory(home), [stack], new SystemFileSystem()),

@@ -12,14 +12,17 @@ public sealed class LocalSettingsProviderTests : IDisposable
     private const string EncryptedSecretSentinel = "S1_SYNTHETIC_CIPHERTEXT_SENTINEL";
 
     private readonly DirectoryInfo _dir = Directory.CreateTempSubdirectory("local-settings-provider-");
-    private readonly LocalSettingsProvider _provider = new(new SystemFileSystem());
+    private readonly SystemFileSystem _fileSystem = new();
+    private readonly LocalSettingsProvider _provider = new();
+
+    private IDirectory ProjectDirectory => _fileSystem.GetDirectory(_dir.FullName);
 
     public void Dispose() => _dir.Delete(recursive: true);
 
     [Fact]
     public void Get_FileMissing_ReturnsEmptySnapshot()
     {
-        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
+        LocalSettingsSnapshot snapshot = _provider.Get(ProjectDirectory);
 
         snapshot.IsEncrypted.Should().BeFalse();
         snapshot.Values.Should().BeEmpty();
@@ -50,7 +53,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
             }
             """);
 
-        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
+        LocalSettingsSnapshot snapshot = _provider.Get(ProjectDirectory);
 
         snapshot.IsEncrypted.Should().BeFalse();
         snapshot.WorkerRuntime.Should().Be("python");
@@ -87,7 +90,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
         DateTime originalWriteTime = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(path, originalWriteTime);
 
-        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
+        LocalSettingsSnapshot snapshot = _provider.Get(ProjectDirectory);
 
         snapshot.IsEncrypted.Should().BeTrue();
         snapshot.Values.Should().BeEmpty();
@@ -107,7 +110,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
     {
         WriteSettings(settings);
 
-        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
+        LocalSettingsSnapshot snapshot = _provider.Get(ProjectDirectory);
 
         snapshot.IsEncrypted.Should().BeTrue();
         snapshot.Values.Should().BeEmpty();
@@ -134,7 +137,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
     {
         WriteSettings("not json {");
 
-        LocalSettingsSnapshot snapshot = _provider.Get(_dir);
+        LocalSettingsSnapshot snapshot = _provider.Get(ProjectDirectory);
 
         snapshot.Values.Should().BeEmpty();
         snapshot.WorkerRuntime.Should().BeNull();
@@ -144,10 +147,10 @@ public sealed class LocalSettingsProviderTests : IDisposable
     public void Get_CachesSnapshotForDirectory()
     {
         WriteSettings("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"python"}}""");
-        LocalSettingsSnapshot first = _provider.Get(_dir);
+        LocalSettingsSnapshot first = _provider.Get(ProjectDirectory);
 
         WriteSettings("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}""");
-        LocalSettingsSnapshot second = _provider.Get(_dir);
+        LocalSettingsSnapshot second = _provider.Get(ProjectDirectory);
 
         second.Should().BeSameAs(first);
         second.WorkerRuntime.Should().Be("python");
@@ -156,8 +159,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
     [Fact]
     public void Get_NullDirectory_Throws()
     {
-        FluentActions.Invoking(() => _provider.Get((DirectoryInfo)null!)).Should().ThrowExactly<ArgumentNullException>();
-        FluentActions.Invoking(() => _provider.Get((IDirectory)null!)).Should().ThrowExactly<ArgumentNullException>();
+        FluentActions.Invoking(() => _provider.Get(null!)).Should().ThrowExactly<ArgumentNullException>();
     }
 
     [Fact]
@@ -169,7 +171,7 @@ public sealed class LocalSettingsProviderTests : IDisposable
         await directory.GetFile(CliConfigurationNames.LocalSettingsFileName)
             .WriteAllTextAsync("""{"Values":{"FUNCTIONS_WORKER_RUNTIME":"node"}}""", TestContext.Current.CancellationToken);
 
-        LocalSettingsSnapshot physical = _provider.Get(_dir);
+        LocalSettingsSnapshot physical = _provider.Get(ProjectDirectory);
         LocalSettingsSnapshot inMemory = _provider.Get(directory);
 
         physical.WorkerRuntime.Should().Be("python");

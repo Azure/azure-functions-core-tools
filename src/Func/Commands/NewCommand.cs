@@ -10,12 +10,14 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
+using IFileSystem = Azure.Functions.Cli.IO.IFileSystem;
 
 namespace Azure.Functions.Cli.Commands;
 
@@ -72,6 +74,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     private readonly IFunctionsProjectResolver _projectResolver;
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IProjectStackConfiguration _configuration;
+    private readonly IFileSystem _fileSystem;
 
     internal bool JsonResultWritten { get; private set; }
 
@@ -81,13 +84,15 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         IInteractionService interaction,
         IFunctionsProjectResolver projectResolver,
         ITemplaterFactory templaterFactory,
-        IProjectStackConfiguration configuration)
+        IProjectStackConfiguration configuration,
+        IFileSystem fileSystem)
         : base("new", "Create a new function from a template.", addTemplateNameArgument: false)
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _projectResolver = projectResolver ?? throw new ArgumentNullException(nameof(projectResolver));
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
         Arguments.Add(TemplateArgument);
         Options.Add(NameOption);
@@ -118,7 +123,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         bool json = outputMode == "json";
         string? reference = parseResult.GetValue(TemplateArgument)?.Trim();
         WorkingDirectory workingDirectory = parseResult.GetValue(OutputOption)!;
-        if (!workingDirectory.Exists)
+        IDirectory projectDirectory = _fileSystem.GetDirectory(workingDirectory.Info.FullName);
+        if (!projectDirectory.Exists)
         {
             string path = workingDirectory.OriginalPath ?? workingDirectory.Info.FullName;
             WriteError($"The specified path does not exist: '{path}'");
@@ -143,7 +149,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
-        if (!File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Info)))
+        if (!projectDirectory.GetFile(CliConfigurationPathsOptions.ProjectConfigDisplayPath).Exists)
         {
             WriteError(
                 $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
@@ -167,7 +173,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         LanguageDescriptor? languageDescriptor = project.Language;
         try
         {
-            languageDescriptor ??= _configuration.Read(workingDirectory.Info).Language is { } configured
+            languageDescriptor ??= _configuration.Read(projectDirectory).Language is { } configured
                 ? InstalledProjectStackCatalog.ResolveLanguage(stack, configured, ProjectStackSettings.LanguageSource)
                 : null;
         }

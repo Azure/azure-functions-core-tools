@@ -21,24 +21,23 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// Project content and template-specific options are owned by the template.
 /// The stack and language are validated by <see cref="InitWorkflow.ResolveAsync"/> before this handler runs.
 /// </remarks>
-internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory, IFileSystem fileSystem)
+internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory)
 {
     private readonly InitWorkflow _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
     private readonly ITemplaterFactory _templaterFactory = templaterFactory
         ?? throw new ArgumentNullException(nameof(templaterFactory));
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     /// <summary>
     /// Selects and preflights a template before persisting CLI configuration and running template creation.
     /// </summary>
-    public async Task<int> ExecuteAsync(InitRequest request,
+    public async Task<int> ExecuteAsync(InitRequest request, IDirectory projectDirectory,
         InitResolution resolution, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(projectDirectory);
         ArgumentNullException.ThrowIfNull(resolution);
 
         bool creating = resolution.Mode == InitMode.Create;
-        IDirectory projectDirectory = _fileSystem.GetDirectory(request.WorkingDirectory.Info.FullName);
         string? identity = resolution.TemplateIdentity ?? await resolution.Stack.GetInitTemplateAsync(
             new ProjectInitContext(creating ? ProjectInitOperation.Create : ProjectInitOperation.Adopt,
                 resolution.Language, projectDirectory, request.ProjectName), cancellationToken);
@@ -50,7 +49,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 return _workflow.RejectExistingProjectTokens(request);
             }
 
-            if (!await _workflow.SaveProjectConfigAsync(request, resolution, cancellationToken))
+            if (!await _workflow.SaveProjectConfigAsync(request, projectDirectory, resolution, cancellationToken))
             {
                 return 1;
             }
@@ -179,7 +178,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return 1;
         }
 
-        if (!await _workflow.SaveProjectConfigAsync(request, resolution, cancellationToken))
+        if (!await _workflow.SaveProjectConfigAsync(request, projectDirectory, resolution, cancellationToken))
         {
             return 1;
         }

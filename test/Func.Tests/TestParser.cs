@@ -98,7 +98,7 @@ internal static class TestParser
         // Default to "nothing set" so tests that don't care behave as if there's
         // no project signal.
         ILocalSettingsProvider emptyLocalSettings = Substitute.For<ILocalSettingsProvider>();
-        emptyLocalSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        emptyLocalSettings.Get(Arg.Any<Cli.IO.IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         services.AddSingleton(emptyLocalSettings);
         ISetupRunner setupRunner = Substitute.For<ISetupRunner>();
         setupRunner.RunAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<CancellationToken>())

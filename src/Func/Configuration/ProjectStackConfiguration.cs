@@ -4,22 +4,22 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Configuration;
 
-internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSettingsProvider localSettings) : IProjectStackConfiguration
+internal sealed class ProjectStackConfiguration(ILocalSettingsProvider localSettings) : IProjectStackConfiguration
 {
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
     private static readonly JsonNodeOptions _nodeOptions = new() { PropertyNameCaseInsensitive = false };
     private static readonly JsonDocumentOptions _documentOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly ILocalSettingsProvider _localSettings = localSettings ?? throw new ArgumentNullException(nameof(localSettings));
 
-    public ProjectStackSettings Read(DirectoryInfo projectDirectory)
+    public ProjectStackSettings Read(IDirectory projectDirectory)
     {
-        JsonObject? root = ReadRoot(projectDirectory);
+        ArgumentNullException.ThrowIfNull(projectDirectory);
+        JsonObject? root = ReadRoot(projectDirectory.GetFile(CliConfigurationPathsOptions.ProjectConfigDisplayPath));
         if (root is null)
         {
             LocalSettingsSnapshot local = _localSettings.Get(projectDirectory);
@@ -28,7 +28,7 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
                 throw new ProjectStackConfigurationException(error);
             }
             return new(WorkerRuntime: local.WorkerRuntime,
-                IsAdoptable: _fileSystem.FileExists(Path.Combine(projectDirectory.FullName, "host.json")));
+                IsAdoptable: projectDirectory.GetFile("host.json").Exists);
         }
 
         JsonObject? stack = GetStack(root);
@@ -37,12 +37,13 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
             Language: GetString(stack, CliConfigurationNames.StackLanguageKey));
     }
 
-    public async Task CreateAsync(DirectoryInfo projectDirectory, IProjectStack stack, LanguageDescriptor? language,
+    public async Task CreateAsync(IDirectory projectDirectory, IProjectStack stack, LanguageDescriptor? language,
         CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(projectDirectory);
         ArgumentNullException.ThrowIfNull(stack);
         cancellationToken.ThrowIfCancellationRequested();
-        string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
+        IFile file = projectDirectory.GetFile(CliConfigurationPathsOptions.ProjectConfigDisplayPath);
         JsonObject section = new() { [CliConfigurationNames.StackRuntimeKey] = stack.Descriptor.Identifier };
         if (language is not null)
         {
@@ -55,26 +56,21 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
 
         JsonObject root = new() { [CliConfigurationNames.StackSectionName] = section };
 
-        // Never replace a config created by another invocation after our initial read.
-        string staging = $"{path}.{Guid.NewGuid():N}";
         try
         {
-            await _fileSystem.WriteAllTextAsync(staging, root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
-            _fileSystem.MoveFile(staging, path);
+            // Never replace a config created by another invocation after our initial read.
+            await file.EnsureDirectory().WriteAllTextAsync(root.ToJsonString(_jsonOptions) + Environment.NewLine, overwrite: false, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new ProjectStackConfigurationException($"Could not create '{path}': {ex.Message}", ex);
-        }
-        finally
-        {
-            await _fileSystem.DeleteFileIfExistsAsync(staging);
+            throw new ProjectStackConfigurationException($"Could not create '{file.FullName}': {ex.Message}", ex);
         }
     }
 
-    public async Task AddMissingLanguageAsync(DirectoryInfo projectDirectory, IProjectStack stack,
+    public async Task AddMissingLanguageAsync(IDirectory projectDirectory, IProjectStack stack,
         LanguageDescriptor language, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(projectDirectory);
         ArgumentNullException.ThrowIfNull(stack);
         ArgumentNullException.ThrowIfNull(language);
         cancellationToken.ThrowIfCancellationRequested();
@@ -84,8 +80,8 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
             throw new ProjectStackConfigurationException($"Stack '{stack.Descriptor.Identifier}' does not require a persisted language.");
         }
 
-        string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
-        JsonObject? root = ReadRoot(projectDirectory);
+        IFile file = projectDirectory.GetFile(CliConfigurationPathsOptions.ProjectConfigDisplayPath);
+        JsonObject? root = ReadRoot(file);
         JsonObject? section = root is null ? null : GetStack(root);
         if (section is null
             || !string.Equals(GetString(section, CliConfigurationNames.StackRuntimeKey),
@@ -93,33 +89,26 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
             || GetString(section, CliConfigurationNames.StackLanguageKey) is not null)
         {
             throw new ProjectStackConfigurationException(
-                $"Project config '{path}' changed before its language could be completed. Re-run 'func init'.");
+                $"Project config '{file.FullName}' changed before its language could be completed. Re-run 'func init'.");
         }
 
         SetProperty(section, CliConfigurationNames.StackLanguageKey, JsonValue.Create(supported.LanguageIdentifier));
         SetProperty(root!, CliConfigurationNames.StackSectionName, section);
-        await WriteUpdateAsync(path, root!, cancellationToken);
-    }
-
-    private async Task WriteUpdateAsync(string path, JsonObject root, CancellationToken cancellationToken)
-    {
         try
         {
-            await _fileSystem.WriteAllTextAsync(path, root.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
+            await file.EnsureDirectory().WriteAllTextAsync(root!.ToJsonString(_jsonOptions) + Environment.NewLine, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new ProjectStackConfigurationException($"Could not update '{path}': {ex.Message}", ex);
+            throw new ProjectStackConfigurationException($"Could not update '{file.FullName}': {ex.Message}", ex);
         }
     }
 
-    private JsonObject? ReadRoot(DirectoryInfo projectDirectory)
+    private static JsonObject? ReadRoot(IFile file)
     {
-        ArgumentNullException.ThrowIfNull(projectDirectory);
-        string path = CliConfigurationPathsOptions.GetProjectConfigPath(projectDirectory);
         try
         {
-            using Stream? stream = _fileSystem.OpenReadIfExists(path);
+            using Stream? stream = file.OpenReadIfExists();
             if (stream is null)
             {
                 return null;
@@ -127,11 +116,11 @@ internal sealed class ProjectStackConfiguration(IFileSystem fileSystem, ILocalSe
 
             using StreamReader reader = new(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return JsonNode.Parse(reader.ReadToEnd(), _nodeOptions, _documentOptions) as JsonObject
-                ?? throw new ProjectStackConfigurationException($"Project config '{path}' must contain a JSON object.");
+                ?? throw new ProjectStackConfigurationException($"Project config '{file.FullName}' must contain a JSON object.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
-            throw new ProjectStackConfigurationException($"Could not read project config '{path}': {ex.Message}", ex);
+            throw new ProjectStackConfigurationException($"Could not read project config '{file.FullName}': {ex.Message}", ex);
         }
     }
 

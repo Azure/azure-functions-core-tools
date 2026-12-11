@@ -244,10 +244,11 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
     public async Task HostJsonReader_InvalidConfiguration_ReportsRepairWithoutCommandSpecificRetry(string content, string expectedError)
     {
         File.WriteAllText(Path.Combine(_projectDir, "host.json"), content);
-        HostJsonBundleSectionReader reader = new(new SystemFileSystem());
+        var reader = new HostJsonBundleSectionReader();
+        IDirectory projectDirectory = new SystemFileSystem().GetDirectory(_projectDir);
 
         ExtensionBundleConfigurationException ex = (await FluentActions.Awaiting(
-            () => reader.ReadAsync(new DirectoryInfo(_projectDir), CancellationToken.None))
+            () => reader.ReadAsync(projectDirectory, CancellationToken.None))
             .Should().ThrowAsync<ExtensionBundleConfigurationException>()).Which;
 
         ex.Message.Should().Contain(expectedError);
@@ -258,7 +259,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
 
     private static ValidateExtensionBundleInitializationStep NewStep(IExtensionBundleResolver resolver)
     {
-        var bundleSectionReader = new HostJsonBundleSectionReader(new SystemFileSystem());
+        var bundleSectionReader = new HostJsonBundleSectionReader();
         return new ValidateExtensionBundleInitializationStep(
             resolver,
             bundleSectionReader,

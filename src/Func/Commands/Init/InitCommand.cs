@@ -50,6 +50,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     private readonly InitWorkflow _workflow;
     private readonly TemplatedInitHandler _templatedInit;
+    private readonly IFileSystem _fileSystem;
 
     public InitCommand(
         IInteractionService interaction,
@@ -73,6 +74,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(templaterFactory);
         ArgumentNullException.ThrowIfNull(stacks);
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
         _workflow = new InitWorkflow(
             interaction,
             hintRenderer,
@@ -82,7 +84,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             bundleSectionReader,
             bundleScanner,
             templaterFactory);
-        _templatedInit = new TemplatedInitHandler(_workflow, templaterFactory, fileSystem);
+        _templatedInit = new TemplatedInitHandler(_workflow, templaterFactory);
 
         IReadOnlyList<IProjectStack> installed = stacks.ToList();
         StackOption.Description = BuildOptionDescription(
@@ -107,14 +109,15 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         InitRequest request = CreateRequest(parseResult);
         try
         {
+            IDirectory projectDirectory = _fileSystem.GetDirectory(request.WorkingDirectory.Info.FullName);
             // Every route receives a validated stack and language, so a bad value never leaves files behind.
-            InitResolution? resolution = await _workflow.ResolveAsync(request, cancellationToken);
+            InitResolution? resolution = await _workflow.ResolveAsync(request, projectDirectory, cancellationToken);
             if (resolution is null)
             {
                 return 1;
             }
 
-            return await _templatedInit.ExecuteAsync(request, resolution, cancellationToken);
+            return await _templatedInit.ExecuteAsync(request, projectDirectory, resolution, cancellationToken);
         }
         catch (Exception ex) when (ex is ProjectStackResolutionException or ProjectStackConfigurationException)
         {

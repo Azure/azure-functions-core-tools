@@ -9,6 +9,8 @@ using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.IO;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -116,7 +118,7 @@ public sealed class SetupAutomationContractTests
         plan.WorkerRuntimes.Should().BeEmpty();
         plan.IncludeExtensionBundle.Should().BeFalse();
         harness.Interaction.PromptCount.Should().Be(0);
-        harness.Configuration.DidNotReceive().Read(Arg.Any<DirectoryInfo>());
+        harness.Configuration.DidNotReceive().Read(Arg.Any<IDirectory>());
     }
 
     [Fact]
@@ -390,13 +392,15 @@ public sealed class SetupAutomationContractTests
             : [];
         store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(installed);
         var configuration = SetupTestInventory.Configuration(projectRuntime);
-        SetupFeatureResolver features = new(interaction, SetupTestInventory.StackPackages(store, catalog ?? SetupTestInventory.Catalog(known)), configuration);
+        var fileSystem = new InMemoryFileSystem();
+        SetupFeatureResolver features = new(
+            interaction, SetupTestInventory.StackPackages(store, catalog ?? SetupTestInventory.Catalog(known)), configuration, fileSystem);
         var profiles = Substitute.For<ISetupProfileScopeResolver>();
         profiles.ResolveProfileScopesAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupRenderer>(), Arg.Any<CancellationToken>())
             .Returns([SetupProfileScope.Unconstrained]);
         var bundleReader = Substitute.For<IHostJsonBundleSectionReader>();
-        bundleReader.ReadAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns((HostJsonBundleSection?)null);
-        SetupDependencyPlanBuilder planner = new(bundleReader);
+        bundleReader.ReadAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>()).Returns((HostJsonBundleSection?)null);
+        SetupDependencyPlanBuilder planner = new(bundleReader, fileSystem);
         var installer = Substitute.For<ISetupDependencyInstaller>();
         installer.EnsureDependencyAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<SetupDependency>(), Arg.Any<CancellationToken>())
             .Returns(call => (dependencyResult ?? Satisfied)(call.Arg<SetupDependency>()));

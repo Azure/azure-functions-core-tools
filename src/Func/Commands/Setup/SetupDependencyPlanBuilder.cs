@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Bundles;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
 using NuGet.Versioning;
@@ -22,10 +23,11 @@ internal interface ISetupDependencyPlanBuilder
         CancellationToken cancellationToken);
 }
 
-internal sealed class SetupDependencyPlanBuilder(
-    IHostJsonBundleSectionReader hostJsonBundleSectionReader) : ISetupDependencyPlanBuilder
+internal sealed class SetupDependencyPlanBuilder(IHostJsonBundleSectionReader hostJsonBundleSectionReader, IFileSystem fileSystem)
+    : ISetupDependencyPlanBuilder
 {
     private readonly IHostJsonBundleSectionReader _hostJsonBundleSectionReader = hostJsonBundleSectionReader ?? throw new ArgumentNullException(nameof(hostJsonBundleSectionReader));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<SetupDependencyPlan> BuildDependencyPlanAsync(
         DirectoryInfo workingDirectory,
@@ -40,7 +42,8 @@ internal sealed class SetupDependencyPlanBuilder(
         List<SetupDependency> dependencies = [];
         List<SetupDependencyResult> failures = [];
 
-        HostJsonBundleSection? hostJsonBundle = await _hostJsonBundleSectionReader.ReadAsync(workingDirectory, cancellationToken);
+        IDirectory projectDirectory = _fileSystem.GetDirectory(workingDirectory.FullName);
+        HostJsonBundleSection? hostJsonBundle = await _hostJsonBundleSectionReader.ReadAsync(projectDirectory, cancellationToken);
         BundleChannel bundleChannel = ResolveBundleChannel(hostJsonBundle);
 
         dependencies.Add(SetupDependency.Host(profileScope.Profile?.HostVersionRange));

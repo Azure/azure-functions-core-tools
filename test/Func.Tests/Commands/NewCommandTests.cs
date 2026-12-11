@@ -43,7 +43,7 @@ public sealed class NewCommandTests : IDisposable
         _packages = Path.Combine(_root, "templates");
         _project = Path.Combine(_root, "project");
         Directory.CreateDirectory(_project);
-        _configuration.Read(Arg.Any<DirectoryInfo>()).Returns(new ProjectStackSettings(HasProjectConfig: true));
+        _configuration.Read(Arg.Any<IDirectory>()).Returns(new ProjectStackSettings(HasProjectConfig: true));
     }
 
     public void Dispose()
@@ -89,13 +89,15 @@ public sealed class NewCommandTests : IDisposable
     [InlineData("projectResolver")]
     [InlineData("templaterFactory")]
     [InlineData("configuration")]
+    [InlineData("fileSystem")]
     public void Constructor_NullDependency_Throws(string parameterName)
     {
         Action act = () => _ = new NewCommand(
             parameterName == "interaction" ? null! : _interaction,
             parameterName == "projectResolver" ? null! : _projectResolver,
             parameterName == "templaterFactory" ? null! : TemplateFixtures.CreateTemplaterFactory(_home),
-            parameterName == "configuration" ? null! : _configuration);
+            parameterName == "configuration" ? null! : _configuration,
+            parameterName == "fileSystem" ? null! : new SystemFileSystem());
 
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameterName);
     }
@@ -282,7 +284,7 @@ public sealed class NewCommandTests : IDisposable
         TemplateFixtures.WriteFunctionTemplate(_packages, FSharpHttp, "F#");
         await InstallAsync();
         ResolveProject(language: null);
-        _configuration.Read(Arg.Any<DirectoryInfo>())
+        _configuration.Read(Arg.Any<IDirectory>())
             .Returns(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "dotnet", Language: "fsharp"));
 
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--format", "json", "--name", "Orders");
@@ -298,7 +300,7 @@ public sealed class NewCommandTests : IDisposable
     public async Task NullProjectLanguage_UnknownConfiguredLanguage_Fails()
     {
         ResolveProject(language: null);
-        _configuration.Read(Arg.Any<DirectoryInfo>())
+        _configuration.Read(Arg.Any<IDirectory>())
             .Returns(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "dotnet", Language: "cobol"));
 
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
@@ -1289,7 +1291,8 @@ public sealed class NewCommandTests : IDisposable
             interaction ?? _interaction,
             _projectResolver,
             templaterFactory ?? TemplateFixtures.CreateTemplaterFactory(_home),
-            _configuration);
+            _configuration,
+            new SystemFileSystem());
 
     private async Task InstallAsync(bool includeBasicPackage = false)
     {

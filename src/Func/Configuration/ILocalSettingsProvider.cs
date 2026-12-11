@@ -10,8 +10,5 @@ internal interface ILocalSettingsProvider
     /// <summary>
     /// Reads and caches <c>local.settings.json</c> for the specified project directory.
     /// </summary>
-    public LocalSettingsSnapshot Get(DirectoryInfo projectDirectory);
-
-    /// <inheritdoc cref="Get(DirectoryInfo)" />
     public LocalSettingsSnapshot Get(IDirectory projectDirectory);
 }

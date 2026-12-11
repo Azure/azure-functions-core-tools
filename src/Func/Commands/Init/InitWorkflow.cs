@@ -97,11 +97,12 @@ internal sealed class InitWorkflow(
     /// </remarks>
     /// <exception cref="ProjectStackResolutionException">The stack or language can't be resolved.</exception>
     /// <exception cref="ProjectStackConfigurationException">The project configuration can't be read.</exception>
-    public async Task<InitResolution?> ResolveAsync(InitRequest request, CancellationToken cancellationToken)
+    public async Task<InitResolution?> ResolveAsync(InitRequest request, IDirectory projectDirectory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(projectDirectory);
         WorkingDirectory directory = request.WorkingDirectory;
-        ProjectStackSettings settings = request.Force ? new() : Configuration.Read(directory.Info);
+        ProjectStackSettings settings = request.Force ? new() : Configuration.Read(projectDirectory);
 
         if (request.TemplateName is { } templateName)
         {
@@ -382,21 +383,21 @@ internal sealed class InitWorkflow(
     /// <see langword="true"/> when the config was written; otherwise <see langword="false"/> after an error that says
     /// no project files were created.
     /// </returns>
-    public async Task<bool> SaveProjectConfigAsync(InitRequest request,
-        InitResolution resolution, CancellationToken cancellationToken)
+    public async Task<bool> SaveProjectConfigAsync(
+        InitRequest request, IDirectory projectDirectory, InitResolution resolution, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(projectDirectory);
         ArgumentNullException.ThrowIfNull(resolution);
-        DirectoryInfo directory = request.WorkingDirectory.Info;
         try
         {
             if (resolution.Mode == InitMode.Complete)
             {
-                await Configuration.AddMissingLanguageAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+                await Configuration.AddMissingLanguageAsync(projectDirectory, resolution.Stack, resolution.Language, cancellationToken);
             }
             else
             {
-                await Configuration.CreateAsync(directory, resolution.Stack, resolution.Language, cancellationToken);
+                await Configuration.CreateAsync(projectDirectory, resolution.Stack, resolution.Language, cancellationToken);
             }
         }
         catch (Exception ex)

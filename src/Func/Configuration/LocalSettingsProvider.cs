@@ -8,7 +8,7 @@ using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Configuration;
 
-internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSettingsProvider
+internal sealed class LocalSettingsProvider : ILocalSettingsProvider
 {
     private static readonly JsonDocumentOptions _documentOptions = new()
     {
@@ -16,16 +16,8 @@ internal sealed class LocalSettingsProvider(IFileSystem fileSystem) : ILocalSett
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly ConcurrentDictionary<IFileSystem, ConcurrentDictionary<string, LocalSettingsSnapshot>> _caches
         = new(ReferenceEqualityComparer.Instance);
-
-    public LocalSettingsSnapshot Get(DirectoryInfo projectDirectory)
-    {
-        ArgumentNullException.ThrowIfNull(projectDirectory);
-
-        return Get(_fileSystem.GetDirectory(projectDirectory.FullName));
-    }
 
     public LocalSettingsSnapshot Get(IDirectory projectDirectory)
     {
