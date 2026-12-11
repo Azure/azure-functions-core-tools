@@ -61,6 +61,31 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             WorkloadInstallPhase.Resolving, $"Resolving workload '{packageId}'"));
 
         ResolvedPackage resolved = await _packageSource.ResolveAsync(packageId, version, source, includePrerelease, exact, cancellationToken);
+        return await InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken);
+    }
+
+    public async Task<string?> FindNewerVersionAsync(string packageId, NuGetVersion version, string? source,
+        bool? includePrerelease, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        ArgumentNullException.ThrowIfNull(version);
+
+        try
+        {
+            ResolvedPackage? latest = await _packageSource.ResolveLatestVersionAsync(
+                packageId, includePrerelease, version, allowMajor: true, source, cancellationToken);
+            return latest is not null && latest.Version > version ? latest.Version.ToNormalizedString() : null;
+        }
+        catch (WorkloadCatalogException)
+        {
+            // The lookup only feeds an informational hint, so a catalog failure drops the hint.
+            return null;
+        }
+    }
+
+    private async Task<WorkloadInstallResult> InstallResolvedAsync(ResolvedPackage resolved, bool force,
+        IProgress<WorkloadInstallProgress>? progress, bool allowUntrusted, WorkloadStackRequirement? requiredStack, CancellationToken cancellationToken)
+    {
         WorkloadInstallResult? reused = force
             ? null
             : await _deploymentService.TryReuseExplicitAsync(resolved.PackageId, resolved.Version.ToNormalizedString(), requiredStack, cancellationToken);

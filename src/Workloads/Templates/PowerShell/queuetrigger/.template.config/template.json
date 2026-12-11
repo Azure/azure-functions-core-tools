@@ -1,0 +1,46 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Queue" ],
+  "identity": "Azure.Functions.Cli.PowerShell.QueueTrigger",
+  "groupIdentity": "Azure.Functions.Cli.QueueTrigger",
+  "name": "Azure Functions Queue trigger",
+  "description": "A Queue Storage trigger using PowerShell that runs when a message is added to a queue.",
+  "shortName": "queuetrigger",
+  "defaultName": "QueueFunction",
+  "tags": {
+    "language": "PowerShell",
+    "stack": "powershell",
+    "type": "item"
+  },
+  "sourceName": "QueueFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "AzureWebJobsStorage",
+      "description": "The app setting that contains the storage connection.",
+      "replaces": "ConnectionValue"
+    },
+    "QueueName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "myqueue-items",
+      "description": "The queue to monitor.",
+      "replaces": "QueueNameValue"
+    }
+  },
+  "sources": [
+    {
+      "source": "./",
+      "target": "./",
+      "rename": {
+        "QueueFunction/run.ps1.txt": "QueueFunction/run.ps1"
+      }
+    }
+  ],
+  "primaryOutputs": [
+    { "path": "QueueFunction/run.ps1" },
+    { "path": "QueueFunction/function.json" }
+  ]
+}

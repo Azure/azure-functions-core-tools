@@ -306,7 +306,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
         Func<Task> act = () => InstallAsync("1.*");
 
-        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*exact NuGet version*");
+        await act.Should().ThrowAsync<TemplatePackageException>().WithMessage("*exact version*");
         (await ReadPackageAsync()).Version.Should().Be("1.0.0");
         _catalog.Downloads.Should().HaveCount(1);
     }

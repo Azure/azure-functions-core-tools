@@ -5,8 +5,11 @@ using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Abstractions.Installer;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Edge;
@@ -40,9 +43,18 @@ internal static class TemplateFixtures
         ICoreTemplateComponent dispatcher = Substitute.For<ICoreTemplateComponent>();
         dispatcher.InterfaceType.Returns(typeof(PostActionDispatcher));
         dispatcher.Instance.Returns(new PostActionDispatcher(interaction));
+        List<ICoreTemplateComponent> registered = [dispatcher, .. components ?? []];
+        if (!registered.Any(component => component.Instance is FuncStackConstraintFactory))
+        {
+            ICoreTemplateComponent constraint = Substitute.For<ICoreTemplateComponent>();
+            constraint.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
+            constraint.Instance.Returns(new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))));
+            registered.Add(constraint);
+        }
+
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
-            new FuncTemplateComponentsProvider([dispatcher, .. components ?? []], [], interaction),
+            new FuncTemplateComponentsProvider(registered, [], interaction),
             new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
     }
 
@@ -137,6 +149,33 @@ internal static class TemplateFixtures
             ("Function.txt", "Function content"));
 
         return packageDirectory;
+    }
+
+    /// <summary>
+    /// Writes a minimal template with optional group identity and language into its own folder.
+    /// </summary>
+    public static void WriteListedTemplate(
+        string packageDirectory, string identity, string name, string[] shortNames, string? groupIdentity = null,
+        string? language = null, string type = "item", int precedence = 0, string? stack = null, string? constraints = null)
+    {
+        string group = groupIdentity is null ? string.Empty : $"\"groupIdentity\": {JsonSerializer.Serialize(groupIdentity)},";
+        group += $"\"precedence\": {precedence},";
+        string languageTag = language is null ? string.Empty : $", \"language\": {JsonSerializer.Serialize(language)}";
+        string stackTag = stack is null ? string.Empty : $", \"stack\": {JsonSerializer.Serialize(stack)}";
+        string constraintsJson = constraints is null ? string.Empty : $"\"constraints\": {constraints},";
+        WriteTemplate(
+            Path.Combine(packageDirectory, identity),
+            $$"""
+            {
+              "identity": "{{identity}}",
+              {{group}}
+              "name": "{{name}}",
+              {{constraintsJson}}
+              "shortName": {{JsonSerializer.Serialize(shortNames)}},
+              "tags": { "type": "{{type}}"{{languageTag}}{{stackTag}} }
+            }
+            """,
+            ("Content.txt", "content"));
     }
 
     public static string WriteInitProjectPackage(

@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 using PackageSource = NuGet.Configuration.PackageSource;
@@ -41,14 +42,15 @@ public sealed class PackageSourceProviderTests
     }
 
     [Fact]
-    public void GetSource_NoOverride_NoConfigured_ReturnsNuGetOrgDefault()
+    public void GetSource_NoOverride_NoConfigured_ReturnsBuildDefault()
     {
         PackageSourceProvider provider = NewProvider();
 
         PackageSource source = provider.GetSource();
 
         source.IsLocal.Should().BeFalse();
-        source.Source.Should().Be(PackageSourceProvider.DefaultSourceUrl);
+        source.Source.Should().Be(Constants.DefaultNuGetSource.Url);
+        source.Name.Should().Be(Constants.DefaultNuGetSource.Name);
     }
 
     [Theory]

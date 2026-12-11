@@ -15,6 +15,19 @@ The current code provides a command-scoped `Templater` using the persistent CLI 
 
 Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter aliases and presentation flags, with `usageExamples` and template-level `isHidden` alongside it. `HostData.SymbolInfo` exposes a read-only dictionary of `FuncTemplateSymbol` values keyed by symbol name. Loading prefers the engine's cached `ITemplateInfoHostJsonCache.HostData` content and falls back to the selected `HostConfigPlace` through the engine mount when cached content is unavailable. An absent configuration yields empty metadata; malformed metadata or an unreadable declared file fails explicitly.
 
+Bundled templates share a display name and `groupIdentity` per family across all stacks and languages: `Azure.Functions.Cli.Project`
+for projects, `Azure.Functions.Cli.HttpTrigger` for HTTP triggers, and equivalent groups for other trigger families.
+Project short names are `func-proj` plus the canonical language name: `csharp`, `fsharp`, `go`, `java`, `javascript`,
+`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. The `func templates list` table
+collapses each explicit group into one row; its JSON output keeps one entry per template.
+
+`func templates list` evaluates native constraints before grouping and hides templates with any result other than
+`Allowed`. Its `func-stack` evaluation checks only whether the named CLI stack is installed, ignoring project facts
+and attribute comparisons while retaining declaration validation. `--ignore-constraints` skips constraint evaluation
+entirely, with no per-template warnings; it does not expose host-hidden templates. If constraints hide all matching
+templates, table output reports the hidden-template count and suggests that switch. JSON retains its array shape
+and emits no hint.
+
 `func init` resolves an explicit template short name or asks `IProjectStack.GetInitTemplateAsync` for the default identity, then resolves the exact identity for the selected language, evaluates native constraints, binds host aliases, dry-runs validation, and instantiates the result. Creation requires a template with no handwritten fallback. Unnamed adoption may select no template or an operation-specific template that only adds files. `func new` uses the item-template discovery API. A workload's optional `templateRoot` is persisted in the workload store and exposed to the engine as a read-only source without managed installation. Selected-content integrity and private rendering remain proposed work.
 
 <a id="end-to-end-proof"></a>
@@ -161,6 +174,11 @@ A project or item template declares the native `func-stack` constraint in `.temp
 
 The entry key (`stack` above) is arbitrary. `name` is the CLI stack ID, matched ignoring case, not its worker runtime.
 `attributes` is optional. Only required attributes are compared; additional project attributes are allowed.
+
+When a template has no `func-stack` constraint, the CLI synthesizes a stack-only constraint from its nonblank
+`stack` tag, with no version or attribute requirements. Authored `func-stack` constraints are preserved, including
+invalid declarations; templates without a stack tag receive no synthesized constraint. Synthesis uses the existing
+constraint evaluator. Creation compares project facts; `func templates list` supplies installed-stack context instead.
 
 The Template Engine loads and evaluates the declarations; the CLI adds no separate shape check. A constraint whose
 `type` names no registered constraint is `NotEvaluated`. Within a `func-stack` entry, missing or non-object `args`,
@@ -406,7 +424,9 @@ Creation proceeds as follows:
    function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the
    Template Engine unchanged, clearing the choice; when preflight rejects a choice value, the error lists the template's
    valid values.
-5. Run native template dry-run preflight before creation. Without `--force`, any existing item-template output blocks
+5. Run native template dry-run preflight before creation. Planned output outside the project folder or under `.func/`
+   exits 1 before any file is written, for any template and name and even with `--force`; `func init` shares this check.
+   Without `--force`, any existing item-template output blocks
    creation. With `--force`, only files the item template changes may be overwritten; the project directory is never
    cleared.
 6. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed,
@@ -467,8 +487,9 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 
 [`func templates install/uninstall/update`](package-management.md) manages independently
 packaged templates rather than using the historical `func new` package-management
-commands. `func templates list` shows discovered individual templates from those
-packages and active workloads. `func templates search` reads package and template metadata from a configured
+commands. `func templates list` shows discovered templates from those
+packages and active workloads, grouping table rows by explicit `groupIdentity`.
+`func templates search` reads package and template metadata from a configured
 remote JSON index.
 
 `TemplateCatalog.ResolvePackageAsync` validates the package ID and feed and

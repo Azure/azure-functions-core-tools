@@ -85,15 +85,15 @@ internal sealed class WorkloadCatalog(IOptions<WorkloadCatalogOptions> options, 
     }
 
     /// <inheritdoc />
-    public async Task<ResolvedPackage?> ResolveLatestVersionOnChannelAsync(string packageId, string? prereleaseLabel, VersionRange? versionRange = null,
-        string? source = null, CancellationToken cancellationToken = default)
+    public async Task<ResolvedPackage?> ResolveLatestVersionOnChannelAsync(string packageId, Func<NuGetVersion, bool> matchesChannel,
+        VersionRange? versionRange = null, string? source = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
-        bool includePrerelease = prereleaseLabel is not null;
+        ArgumentNullException.ThrowIfNull(matchesChannel);
 
         return await ResolveMatchingVersionAsync(packageId, source, cancellationToken,
-            versions => SelectLatest(versions, candidate => MatchesChannel(candidate, prereleaseLabel)
-                && (versionRange is null || SatisfiesRange(versionRange, candidate, includePrerelease))));
+            versions => SelectLatest(versions, candidate => matchesChannel(candidate)
+                && (versionRange is null || SatisfiesRange(versionRange, candidate, includePrerelease: true))));
     }
 
     /// <inheritdoc />
@@ -110,7 +110,7 @@ internal sealed class WorkloadCatalog(IOptions<WorkloadCatalogOptions> options, 
     public Task<IReadOnlyList<NuGetVersion>> ListVersionsAsync(string packageId, string? source = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
-        return ResolveClient(source).ListVersionsAsync(packageId, cancellationToken);
+        return ReadVersionsAsync(ResolveClient(source), packageId, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -129,10 +129,26 @@ internal sealed class WorkloadCatalog(IOptions<WorkloadCatalogOptions> options, 
         Func<IReadOnlyList<NuGetVersion>, NuGetVersion?> selectVersion)
     {
         NuGetProtocolSourceClient client = ResolveClient(source);
-        IReadOnlyList<NuGetVersion> versions = await client.ListVersionsAsync(packageId, cancellationToken);
+        IReadOnlyList<NuGetVersion> versions = await ReadVersionsAsync(client, packageId, cancellationToken);
         NuGetVersion? selected = selectVersion(versions);
 
         return selected is null ? null : new ResolvedPackage(packageId, selected, client.Source);
+    }
+
+    private static async Task<IReadOnlyList<NuGetVersion>> ReadVersionsAsync(
+        NuGetProtocolSourceClient client, string packageId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await client.ListVersionsAsync(packageId, cancellationToken);
+        }
+        catch (Exception ex) when (ex is NuGetProtocolException or HttpRequestException or IOException
+            or NuGetResourceUnavailableException or Newtonsoft.Json.JsonException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new WorkloadCatalogException($"Could not read versions of '{packageId}' from '{client.Source.Source}': {ex.Message}", ex);
+        }
     }
 
     private static NuGetVersion? SelectLatest(IEnumerable<NuGetVersion> versions, Func<NuGetVersion, bool> predicate)
@@ -156,9 +172,4 @@ internal sealed class WorkloadCatalog(IOptions<WorkloadCatalogOptions> options, 
 
     private static bool SatisfiesRange(VersionRange range, NuGetVersion candidate, bool includePrerelease)
         => WorkloadVersionRanges.SatisfiesRange(range, candidate, includePrerelease);
-
-    private static bool MatchesChannel(NuGetVersion candidate, string? prereleaseLabel)
-        => prereleaseLabel is null
-            ? !candidate.IsPrerelease
-            : candidate.IsPrerelease && string.Equals(candidate.ReleaseLabels.FirstOrDefault(), prereleaseLabel, StringComparison.OrdinalIgnoreCase);
 }

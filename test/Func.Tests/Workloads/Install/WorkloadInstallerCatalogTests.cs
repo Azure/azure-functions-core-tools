@@ -109,6 +109,25 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.Entry.PackageVersion.Should().Be("1.0.0");
+        await _catalog.DidNotReceiveWithAnyArgs().ResolveLatestVersionAsync(
+            default!, default, default, default, default, TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FindNewerVersion_ReturnsLatestOrNullWhenCatalogFails(bool lookupFails)
+    {
+        var requested = NuGetVersion.Parse("1.0.0");
+        _catalog.ResolveLatestVersionAsync("test.workload", false, requested, true, null, Arg.Any<CancellationToken>())
+            .Returns(_ => lookupFails
+                ? Task.FromException<ResolvedPackage?>(new WorkloadCatalogException("Feed unavailable."))
+                : Task.FromResult<ResolvedPackage?>(NewResolved("test.workload", "2.0.0")));
+
+        string? newer = await NewInstaller().FindNewerVersionAsync(
+            "test.workload", requested, source: null, includePrerelease: false, TestContext.Current.CancellationToken);
+
+        newer.Should().Be(lookupFails ? null : "2.0.0");
     }
 
     [Theory]

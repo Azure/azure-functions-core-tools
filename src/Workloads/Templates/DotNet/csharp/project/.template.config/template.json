@@ -3,10 +3,10 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Cloud" ],
   "identity": "Azure.Functions.Cli.DotNet.Project.CSharp",
-  "groupIdentity": "Azure.Functions.Cli.DotNet.Project",
-  "name": "Azure Functions C# project",
+  "groupIdentity": "Azure.Functions.Cli.Project",
+  "name": "Azure Functions project",
   "description": "An isolated-worker Azure Functions project with optional HTTP and OpenTelemetry support.",
-  "shortName": "func-dotnet",
+  "shortName": [ "func-proj", "csharp" ],
   "tags": {
     "language": "C#",
     "stack": "dotnet",

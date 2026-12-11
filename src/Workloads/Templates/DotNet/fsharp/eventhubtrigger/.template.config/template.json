@@ -1,0 +1,88 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Event Hubs" ],
+  "identity": "Azure.Functions.Cli.DotNet.EventHubTrigger.FSharp",
+  "groupIdentity": "Azure.Functions.Cli.EventHubTrigger",
+  "name": "Azure Functions Event Hubs trigger",
+  "description": "An Event Hubs trigger that runs when events are received.",
+  "shortName": "eventhubtrigger",
+  "tags": {
+    "language": "F#",
+    "stack": "dotnet",
+    "type": "item"
+  },
+  "sourceName": "EventHubFunction",
+  "symbols": {
+    "namespace": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "Company.Function",
+      "description": "The namespace for the function."
+    },
+    "FunctionNamespace": {
+      "type": "derived",
+      "valueSource": "namespace",
+      "valueTransform": "fsharpNamespace",
+      "replaces": "TemplateNamespace"
+    },
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "EventHubConnection",
+      "description": "The app setting that contains the Event Hubs connection.",
+      "replaces": "ConnectionValue",
+      "fileRename": "ConnectionValue"
+    },
+    "EventHubName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "samples-workitems",
+      "description": "The event hub to monitor.",
+      "replaces": "EventHubNameValue"
+    }
+  },
+  "forms": {
+    "fsharpNamespace": {
+      "identifier": "chain",
+      "steps": [ "safe_namespace", "collapseNamespaceDots", "escapeNamespaceSegments" ]
+    },
+    "collapseNamespaceDots": {
+      "identifier": "replace",
+      "pattern": "\\.{2,}",
+      "replacement": "."
+    },
+    "escapeNamespaceSegments": {
+      "identifier": "replace",
+      "pattern": "[^.]+",
+      "replacement": "``$&``"
+    }
+  },
+  "primaryOutputs": [
+    { "path": "EventHubFunction.fs" }
+  ],
+  "postActions": [
+    {
+      "description": "Add the generated F# file to the project compile order and configure its connection.",
+      "actionId": "AC1156F7-BB77-4DB8-B28F-24EEBCCA1E5C",
+      "applyFileRenamesToManualInstructions": true,
+      "manualInstructions": [
+        { "text": "Add <Compile Include=\"EventHubFunction.fs\" /> to the .fsproj before the file with the entry point (Program.fs).\nBefore running, set ConnectionValue__fullyQualifiedNamespace to <namespace>.servicebus.windows.net for an identity-based connection, or ConnectionValue to a connection string, in the Values section of local.settings.json or as an environment variable." }
+      ]
+    },
+    {
+      "description": "Add the Event Hubs extension package.",
+      "actionId": "B17581D1-C5C9-4489-8F0A-004BE667B814",
+      "continueOnError": false,
+      "args": {
+        "referenceType": "package",
+        "reference": "Microsoft.Azure.Functions.Worker.Extensions.EventHubs",
+        "version": "6.5.0",
+        "projectFileExtensions": ".fsproj"
+      },
+      "manualInstructions": [
+        { "text": "Add Microsoft.Azure.Functions.Worker.Extensions.EventHubs version 6.5.0 to your .fsproj." }
+      ]
+    }
+  ]
+}

@@ -18,6 +18,7 @@ func templates search <name> [--format <table|default|json>] [--force-refresh]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 func templates list [filter] [--format <table|default|json>]
+func templates details <template> [--format <table|default|json>]
 func templates update [<package-id>] [--check-only|--dry-run]
 ```
 
@@ -207,8 +208,8 @@ with an install hint. No matches produce a warning and exit code 0.
 `packageId`, plus `groupIdentity`, `author`, `description`, `packageVersion`,
 and `packageDescription` when the index provides them (null values are
 omitted); it is `[]` when nothing matches. `--format table` (also available as
-`--format default`) is the default. JSON output suppresses CLI version and
-alias advisories. Search does not check project compatibility, filter by stack,
+`--format default`) is the default. JSON output suppresses the CLI version
+advisory. Search does not check project compatibility, filter by stack,
 or install packages.
 
 Missing or invalid configuration, HTTP failures, network failures, timeouts,
@@ -304,7 +305,7 @@ precedence policy.
 
 ## List
 
-`func templates list` shows individual, non-hidden templates from managed
+`func templates list` shows non-hidden templates from managed
 packages and active workload roots, including both project and item templates.
 It sorts by template name and identity. The optional `filter` matches a
 case-insensitive substring of the template name or any short name; it does not
@@ -317,19 +318,25 @@ updates. The normal CLI version advisory is separate: for table output it may
 contact GitHub when the cached check is absent or expired. `--format json`
 suppresses that advisory to keep standard output valid JSON.
 
-The default format shows a table of template name, short names, language, stack,
-and type, using the same table presentation as `func workload list`. Pass
+The default format shows a table of template name, short names, language, and
+type, using the same table presentation as `func workload list`. Templates that
+share an explicit `groupIdentity` collapse into one row named after the
+group's highest-`precedence` template (ties use the listing order), sorted by
+that name, and listing the deduplicated union of their short names and
+languages; templates without a
+group identity are never merged, even when their names match. Long cells wrap
+onto additional lines rather than being truncated. Pass
 `--format table` or `--format default` to select this output explicitly;
 `default` is an alias for `table`. An empty list or unmatched filter prints
-guidance. `--format json`
-emits an array with `name`, `identity`, and `shortNames`; `language`, `stack`,
+guidance. `--format json` emits one entry per template, without grouping, as
+an array with `name`, `identity`, and `shortNames`; `language`, `stack`,
 and `type` appear when present in the template metadata. An empty result is
 `[]`. `--format` accepts `table`, `default`, or `json`:
 
 ```json
 [
   {
-    "name": "Azure Functions HTTP trigger (C#)",
+    "name": "Azure Functions HTTP trigger",
     "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
     "shortNames": ["httptrigger"],
     "language": "C#",
@@ -338,6 +345,74 @@ and `type` appear when present in the template metadata. An empty result is
   }
 ]
 ```
+
+## Details
+
+`func templates details <template>` shows the template metadata and which
+package provides it.
+The reference matches a template identity first, case-insensitively, including
+hidden templates. Otherwise it matches the exact name or any short name of
+visible templates. When several templates match, each is shown and a hint
+suggests passing an identity. No match is a user error that points to
+`func templates list`. Details reads `func.host.json` only for templates that
+match the reference, so malformed host metadata on unrelated templates does not
+block lookup. Like list, details uses local discovery only and does not contact
+a template package feed.
+
+The default output is a definition list (name, identity, short names,
+description, author, language, stack, type, group identity, precedence, hidden
+state, and provider) followed by a table of the template's visible `func new`
+options with type, choices, defaults, and requirements. The table shows the
+conditions for required or enabled options without evaluating them and marks
+options that are always disabled. Defaults distinguish an omitted option from
+one passed without a value. The provider is a managed template package (package
+ID, version, and recorded feed), a workload (package ID and version), or unknown.
+
+`--format` accepts `table`, `default` (an alias for `table`), or `json`,
+case-insensitively. JSON output emits an array, one entry per match, and
+suppresses the CLI version advisory. Absent values are omitted:
+
+```json
+[
+  {
+    "name": "Azure Functions HTTP trigger",
+    "identity": "Azure.Functions.Cli.DotNet.HttpTrigger.CSharp",
+    "shortNames": ["httptrigger"],
+    "language": "C#",
+    "stack": "dotnet",
+    "type": "item",
+    "precedence": 0,
+    "hidden": false,
+    "package": {
+      "kind": "workload",
+      "id": "Azure.Functions.Cli.Workloads.DotNet",
+      "version": "1.0.0",
+      "location": "<template root>"
+    },
+    "options": [
+      {
+        "option": "--auth-level",
+        "shortOption": "-a",
+        "parameter": "AuthorizationLevel",
+        "type": "choice",
+        "defaultValue": "Function",
+        "required": false,
+        "choices": ["Anonymous", "Function", "Admin"]
+      }
+    ]
+  }
+]
+```
+
+`package.kind` is `templatePackage`, `workload`, or `unknown`; `feed` appears
+for managed template packages.
+
+Each option's `required` flag indicates that it is mandatory whenever it is
+enabled. When present, `requiredCondition` and `enabledCondition` contain the
+template's expressions, and `disabled: true` identifies an option that is never
+enabled. `defaultValue` applies when the option is omitted;
+`defaultIfOptionWithoutValue` applies when it is passed without a value.
+Literal string defaults, including empty strings and whitespace, are preserved.
 
 ## Update
 

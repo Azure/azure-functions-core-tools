@@ -1273,7 +1273,7 @@ public class InitCommandTests : IAsyncLifetime
             });
 
             List<string> args = named
-                ? ["init", "func-dotnet", "--output", output, "--language", language]
+                ? ["init", "func-proj", "--output", output, "--language", language]
                 : ["init", "--output", output, "--stack", "dotnet", "--language", language];
             if (frameworkOption is not null)
             {
@@ -1317,7 +1317,7 @@ public class InitCommandTests : IAsyncLifetime
             {
                 IReadOnlyList<FuncTemplateInfo> candidates =
                     (await templater.ListProjectTemplatesAsync(templateLanguage, TestContext.Current.CancellationToken)).Templates;
-                candidates.Should().ContainSingle(template => template.ShortNameList.Contains("func-dotnet"))
+                candidates.Should().ContainSingle(template => template.ShortNameList.Contains("func-proj"))
                     .Which.Identity.Should().Be($"Azure.Functions.Cli.DotNet.Project.{(extension == "cs" ? "CSharp" : "FSharp")}");
             }
 
@@ -3616,7 +3616,7 @@ public class InitCommandTests : IAsyncLifetime
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
-        component.Instance.Returns(new FuncStackConstraintFactory());
+        component.Instance.Returns(new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))));
         FakeProjectStack stack = new("python", [_python, _typescript], attributes: new Dictionary<string, string> { ["model"] = "v4" })
         {
             Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
@@ -3642,7 +3642,7 @@ public class InitCommandTests : IAsyncLifetime
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
-        component.Instance.Returns(new FuncStackConstraintFactory());
+        component.Instance.Returns(new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))));
         var attributes = new Dictionary<string, string> { ["model"] = "v3" };
         FakeProjectStack stack = new("python", [_python], attributes: attributes);
         RootCommand command = [CreateCommand([stack], TemplateFixtures.CreateTemplaterFactory(home, [component]))];
@@ -3682,7 +3682,7 @@ public class InitCommandTests : IAsyncLifetime
         FakeProjectStack initializer = new("python", [_python], attributes: attributes);
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
-        component.Instance.Returns(new FuncStackConstraintFactory());
+        component.Instance.Returns(new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))));
         ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, [component]);
 
         int result = await RunInitAsync(project, [initializer], stack: "python", force: force, templaterFactory: factory);
@@ -3732,7 +3732,7 @@ public class InitCommandTests : IAsyncLifetime
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
-        component.Instance.Returns(new FuncStackConstraintFactory());
+        component.Instance.Returns(new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))));
         FakeProjectStack stack = new("python", [_python, _typescript], attributes: detected)
         {
             Selector = (_, _) => new(TemplateFixtures.InitProjectTemplateIdentity),
@@ -4061,7 +4061,7 @@ public class InitCommandTests : IAsyncLifetime
         FakeProjectStack initializer = new("python", [_python]);
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
-        component.Instance.Returns(new FuncStackConstraintFactory());
+        component.Instance.Returns(new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))));
         ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(home, [component]);
 
         int result = await RunInitAsync(project, [initializer], stack: "python", force: true, templaterFactory: factory);
@@ -4457,7 +4457,7 @@ public class InitCommandTests : IAsyncLifetime
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         ICoreTemplateComponent component = Substitute.For<ICoreTemplateComponent>();
         component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
-        component.Instance.Returns(new FuncStackConstraintFactory());
+        component.Instance.Returns(new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))));
         FakeProjectStack stack = new("python", [_python], attributes: new Dictionary<string, string> { ["model"] = model });
         RootCommand root = [CreateCommand([stack], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home, [component]))];
 

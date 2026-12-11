@@ -3,7 +3,6 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Templating;
-using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -154,9 +153,8 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             request.ProjectName, outputPath, parameters, force, dryRun: true, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // The CLI owns .func/ and template output must stay in the project folder, even with --force. The engine passes
-        // "." and ".." segments through unresolved, so each planned path is resolved against the folder first.
-        if (DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
+        // The CLI owns .func/ and template output must stay in the project folder, even with --force.
+        if (TemplateOutputGuard.DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
         {
             _workflow.Interaction.WriteError(
                 $"Template '{template.Identity}' would write {disallowedOutput}. Report this to the template author.");
@@ -289,26 +287,4 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
     private static bool HasExistingFileChanges(ITemplateCreationResult result)
         => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
-
-    private static string? DescribeDisallowedOutput(ITemplateCreationResult result, string projectPath)
-    {
-        foreach (string path in result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? [])
-        {
-            string relativePath = Path.GetRelativePath(projectPath, Path.GetFullPath(path.Replace('\\', '/'), projectPath));
-            if (Path.IsPathRooted(relativePath)
-                || relativePath == ".."
-                || relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            {
-                return $"'{path}' outside the project folder";
-            }
-
-            string folder = relativePath.Split(Path.DirectorySeparatorChar)[0];
-            if (string.Equals(folder, CliConfigurationNames.ProjectConfigFolderName, StringComparison.OrdinalIgnoreCase))
-            {
-                return $"'{path}' under .func/, which the CLI owns";
-            }
-        }
-
-        return null;
-    }
 }

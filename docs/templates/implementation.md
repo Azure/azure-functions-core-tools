@@ -34,14 +34,14 @@ The current CLI includes:
   lowercase status values like `func setup`; failed, unsupported, or throwing actions retain the created files in the
   result. `--list` reports unavailable before the initialization check. The first-run coordinator skips `func new`.
 - `FirstRunCoordinator`: for eligible commands, setup can complete before the handler and ask the user to rerun. `func new` skips first-run setup.
-- Workload template roots: a workload can declare an optional `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, the loader resolves it for active runtime workloads, and `WorkloadTemplatePackageProviderFactory` exposes the roots to the engine as read-only template packages. The .NET, Go, Node.js, and Python workloads package their project, HTTP trigger, and Timer trigger templates under `content/templates` and declare that directory as `templateRoot`. The .NET workload includes C# and F# project and trigger templates. Both .NET HTTP trigger templates declare an `AuthorizationLevel` parameter (`Anonymous`, `Function`, or `Admin`; default `Function`) with `--auth-level` and `-a` host aliases. Installs that predate `templateRoot` persistence need a reinstall.
+- Workload template roots: a workload can declare an optional `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, the loader resolves it for active runtime workloads, and `WorkloadTemplatePackageProviderFactory` exposes the roots to the engine as read-only template packages. The .NET, Go, Node.js, Python, and PowerShell workloads package their project and trigger templates under `content/templates` and declare that directory as `templateRoot`. The .NET workload includes C# and F# project and trigger templates. Both .NET HTTP trigger templates declare an `AuthorizationLevel` parameter (`Anonymous`, `Function`, or `Admin`; default `Function`) with `--auth-level` and `-a` host aliases. Installs that predate `templateRoot` persistence need a reinstall.
 - Test-only local template installation in isolated hives.
 - Real-engine discovery tests cover persistent cache reuse, source addition/removal, missing roots, active-version replacement, same-version timestamp refresh, native duplicate precedence, and aggregation with a managed provider. The cache persists across commands; the workload source list is cached for each engine instance.
 
 The project-template discovery path, post-action dispatcher, and native `func-stack` constraints are integrated with
 `func init`; selected-item constraint evaluation, creation and post-action dispatch are integrated with `func new`.
-Constraint-based filtering while listing item templates, selected-content integrity checks, and private rendering remain
-out of scope.
+Constraint-based filtering of `func new` choices, selected-content integrity checks, and private rendering remain
+out of scope. `func templates list` filters native constraints by default and supports `--ignore-constraints`.
 The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
 No separate constraint catalog, resolver, or evaluator is introduced.
 
@@ -49,7 +49,22 @@ No separate constraint catalog, resolver, or evaluator is introduced.
 
 `AddTemplating` registers `FuncStackConstraintFactory` through `AddTemplateComponent`. Its constraint compares the
 case-insensitive stack ID and attribute names, with exact attribute values, using the existing engine host.
-`Templater.EvaluateConstraintsAsync` calls `TemplateConstraintManager`; the CLI does not read template JSON itself.
+`FuncTemplateInfo` appends a stack-only constraint from the template's nonblank `stack` tag when no authored
+`func-stack` constraint exists. `Templater.EvaluateConstraintsAsync` passes that wrapper to
+`TemplateConstraintManager`, so synthesized and authored constraints share the same evaluator.
+`func templates list` sets only an installed-stack evaluation switch in `TemplateEngineContext`, which the host
+exposes as a mode parameter. `FuncStackConstraintFactory` receives a lazy `InstalledProjectStackCatalog` through DI
+and creates one of two constraints from that mode: `ProjectFuncStackConstraint` for project facts, or
+`InstalledFuncStackConstraint`, which resolves the catalog only in listing mode so other template operations don't
+resolve stack services. Both share declaration validation through the `FuncStackConstraint` base.
+In listing mode, `func-stack` checks installed
+CLI stack IDs case-insensitively without comparing project attributes. `func init` and `func new` retain project evaluation.
+Listing filters host-hidden templates and names first, then uses a native constraint manager to exclude every
+candidate with a non-`Allowed` result before table grouping. When no eligible candidates remain, table output reports
+the number hidden by constraints and suggests `--ignore-constraints`; JSON stays an array without diagnostics.
+The switch bypasses constraint evaluation entirely, without reading the installed-stack catalog or showing
+per-template warnings, but still honors host-hidden metadata and name filtering.
+The CLI does not read template JSON itself.
 Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
 `TemplatedInitHandler` permits only `Allowed`, before preflight, configuration writes, or force cleanup.
 `NewCommand` uses the same native evaluator and diagnostic formatter for the selected item before name prompting,
@@ -123,11 +138,13 @@ Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Comma
 `func init` creates projects and `func new` adds items. The next steps qualify those flows rather than adding another
 creation path.
 
-The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages. F# items declare `.fsproj` extension-package references and print instructions to include each generated source file before `Program.fs`; post-actions do not update source order automatically. `func new` evaluates constraints for the selected item; filtering choices by constraints remains a follow-up. `func templates install` and `func templates uninstall` are now available. Additional Stack content, advanced post-actions and remote search remain separate increments.
+The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages; F# also has Queue, Event Grid and Event Grid Blob triggers. F# items declare `.fsproj` extension-package references and print instructions to include each generated source file before `Program.fs`; post-actions do not update source order automatically. F# Event Grid Blob items also print an instruction to register `BlobStorageExtensionStartup` in `Program.fs`, because F# does not run the source generator that registers extension startup code. `func new` evaluates constraints for the selected item; filtering choices by constraints remains a follow-up. `func templates install` and `func templates uninstall` are now available. Additional Stack content, advanced post-actions and remote search remain separate increments.
 
-1. **Qualify the init path.** Exercise actual supported Stack templates and verify parameters, generated project resolution, force behavior, and cancellation on supported platforms. Directory cleanup and CLI tests verify that `--force` preserves `.git` file contents or directory contents while removing other entries; actual Git worktree and submodule flows still need cross-platform qualification. CLI tests run the real .NET Stack with the shipped C# and F# `func-dotnet` templates; the remaining routing tests use local fixture templates.
+F# also includes Service Bus queue, Service Bus topic, Event Hubs and Cosmos DB item templates. Each always prints the compile-order instruction and the connection settings named by `--connection` (identity-based and connection-string forms); like Timer, the add-reference post-action adds the extension package and prints the package and version only if that fails. Their binding options and defaults match the corresponding C# templates.
 
-2. **Connect production content.** The .NET, Go, Node.js, and Python workloads already package their templates and emit `templateRoot`; other Stack workloads follow the same pattern. These core templates are versioned and serviced with the workload, so changing one requires a new workload version. The existing store, loader, and provider expose them to the engine without a separate managed-package installation. Verify the actual packaged install/update/uninstall path and advance timestamps on same-version reinstalls. Keep the missing-root diagnostic as explicit follow-up. Discovery must not install packages or force a cache rebuild on every command.
+1. **Qualify the init path.** Exercise actual supported Stack templates and verify parameters, generated project resolution, force behavior, and cancellation on supported platforms. Directory cleanup and CLI tests verify that `--force` preserves `.git` file contents or directory contents while removing other entries; actual Git worktree and submodule flows still need cross-platform qualification. CLI tests run the real .NET Stack with the shipped C# and F# `func-proj` templates; the remaining routing tests use local fixture templates.
+
+2. **Connect production content.** The .NET, Go, Node.js, Python, and PowerShell workloads already package their templates and emit `templateRoot`; other Stack workloads follow the same pattern. These core templates are versioned and serviced with the workload, so changing one requires a new workload version. The existing store, loader, and provider expose them to the engine without a separate managed-package installation. Verify the actual packaged install/update/uninstall path and advance timestamps on same-version reinstalls. Keep the missing-root diagnostic as explicit follow-up. Discovery must not install packages or force a cache rebuild on every command.
 
 3. **Qualify item creation.** Run `func new` against a project initialized by `func init` and verify the generated
    function with the Functions Host. With #6009's .NET processor registered, HTTP and Timer creation must add their
@@ -163,7 +180,7 @@ and native post-actions.
 | Python | `Azure.Functions.Cli.Python.Project.Python` |
 | Go | `Azure.Functions.Cli.Go.Project` |
 | Java | `Azure.Functions.Cli.Java.Project` |
-| PowerShell | `Azure.Functions.Cli.PowerShell.Project` (expected identity; shipped content is still a placeholder) |
+| PowerShell | `Azure.Functions.Cli.PowerShell.Project` |
 
 Stack/language aliases, interactive language selection, and single-language configuration omission remain CLI-owned. Legacy-only options are not retained unless the selected template authors them. PowerShell creation fails with installation guidance until compatible content is installed; no missing templates are ported here. The archived [Stack inventory](archive/func-init-execution/stack-inventory.md) is historical evidence, not the current contract.
 

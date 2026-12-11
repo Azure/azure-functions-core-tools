@@ -59,7 +59,7 @@ public sealed class WorkloadCatalogTests
     [Fact]
     public async Task ResolveAlias_FindsUntaggedWorkloadOnNuGetOrg()
     {
-        var nuget = new PackageSource(PackageSourceProvider.DefaultSourceUrl);
+        var nuget = new PackageSource(Constants.DefaultNuGetSource.Url, Constants.DefaultNuGetSource.Name);
         var index = new ServiceIndexResourceV3(JObject.Parse("""
             {"version":"3.0.0","resources":[
                 {"@id":"https://legacy.test/query","@type":"SearchQueryService"},
@@ -462,71 +462,43 @@ public sealed class WorkloadCatalogTests
     }
 
     [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_StableChannel_ExcludesPrerelease()
-    {
-        WorkloadCatalog catalog = NewCatalog(
-            (_defaultSource, BuildClient(_defaultSource, versions: [V("1.0.0"), V("2.0.0-preview.1"), V("1.5.0")])));
-
-        ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: null, cancellationToken: TestContext.Current.CancellationToken);
-
-        resolved.Should().NotBeNull();
-        resolved!.Version.Should().Be(V("1.5.0"));
-    }
-
-    [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_PreviewChannel_PicksHighestPreview()
+    public async Task ResolveLatestVersionOnChannelAsync_PicksHighestVersionAcceptedByPredicate()
     {
         WorkloadCatalog catalog = NewCatalog(
             (_defaultSource, BuildClient(_defaultSource, versions:
                 [V("1.0.0"), V("2.0.0-preview.1"), V("2.0.0-preview.3"), V("2.0.0-experimental.1")])));
 
         ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: "preview", cancellationToken: TestContext.Current.CancellationToken);
+            "alpha", v => v.Release.StartsWith("preview", StringComparison.Ordinal), cancellationToken: TestContext.Current.CancellationToken);
 
         resolved.Should().NotBeNull();
         resolved!.Version.Should().Be(V("2.0.0-preview.3"));
     }
 
     [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_ExperimentalChannel_PicksExperimental()
-    {
-        WorkloadCatalog catalog = NewCatalog(
-            (_defaultSource, BuildClient(_defaultSource, versions:
-                [V("1.0.0"), V("2.0.0-preview.1"), V("2.5.0-experimental.2")])));
-
-        ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: "experimental", cancellationToken: TestContext.Current.CancellationToken);
-
-        resolved.Should().NotBeNull();
-        resolved!.Version.Should().Be(V("2.5.0-experimental.2"));
-    }
-
-    [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_PreviewChannel_NoPreviewPublished_ReturnsNull()
+    public async Task ResolveLatestVersionOnChannelAsync_NoVersionAccepted_ReturnsNull()
     {
         WorkloadCatalog catalog = NewCatalog(
             (_defaultSource, BuildClient(_defaultSource, versions: [V("1.0.0"), V("2.0.0")])));
 
         ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: "preview", cancellationToken: TestContext.Current.CancellationToken);
+            "alpha", v => v.IsPrerelease, cancellationToken: TestContext.Current.CancellationToken);
 
         resolved.Should().BeNull();
     }
 
     [Fact]
-    public async Task ResolveLatestVersionOnChannelAsync_PreviewChannel_RespectsRange()
+    public async Task ResolveLatestVersionOnChannelAsync_PrereleaseCandidate_RespectsRange()
     {
         WorkloadCatalog catalog = NewCatalog(
-            (_defaultSource, BuildClient(_defaultSource, versions: [V("4.10.0-preview.1"), V("4.20.0-preview.1")])));
+            (_defaultSource, BuildClient(_defaultSource, versions: [V("4.10.0-ci.1"), V("4.20.0-ci.1")])));
         var range = VersionRange.Parse("[4.0.0, 4.15.0)");
 
         ResolvedPackage? resolved = await catalog.ResolveLatestVersionOnChannelAsync(
-            "alpha", prereleaseLabel: "preview", versionRange: range,
-            cancellationToken: TestContext.Current.CancellationToken);
+            "alpha", _ => true, versionRange: range, cancellationToken: TestContext.Current.CancellationToken);
 
         resolved.Should().NotBeNull();
-        resolved!.Version.Should().Be(V("4.10.0-preview.1"));
+        resolved!.Version.Should().Be(V("4.10.0-ci.1"));
     }
 
     [Fact]
@@ -651,6 +623,40 @@ public sealed class WorkloadCatalogTests
             }
             """);
         return new ServiceIndexResourceV3(json, DateTime.UtcNow);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveLatestVersion_TransportFailure_WrapsUnlessCallerCanceled(bool cancel)
+    {
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var failure = new HttpRequestException("Feed unavailable.");
+        var resource = Substitute.For<FindPackageByIdResource>();
+        resource.GetAllVersionsAsync(Arg.Any<string>(), Arg.Any<SourceCacheContext>(), Arg.Any<ILogger>(), cancellation.Token)
+            .Returns(_ =>
+            {
+                if (cancel)
+                {
+                    cancellation.Cancel();
+                }
+
+                return Task.FromException<IEnumerable<NuGetVersion>>(failure);
+            });
+        var client = new FakeClient(TestRepository.Build(_defaultSource, NewServiceIndex(), resource), null);
+        WorkloadCatalog catalog = NewCatalog((_defaultSource, client));
+
+        Func<Task> resolve = () => catalog.ResolveLatestVersionAsync("alpha", false, cancellationToken: cancellation.Token);
+
+        if (cancel)
+        {
+            await resolve.Should().ThrowAsync<OperationCanceledException>();
+        }
+        else
+        {
+            var error = (await resolve.Should().ThrowAsync<WorkloadCatalogException>()).Which;
+            error.InnerException.Should().BeSameAs(failure);
+        }
     }
 
     private static NuGetProtocolSourceClient BuildClient(
