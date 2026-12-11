@@ -33,7 +33,7 @@ public sealed class PythonDependencyManifestEditorTests : IDisposable
         _target.Attributes.Returns(_ => File.GetAttributes(_target.FullName));
         _target.Open(Arg.Any<FileStreamOptions>()).Returns(call => new FileStream(_target.FullName, call.Arg<FileStreamOptions>()));
         _directory.GetFile(Arg.Any<string>()).Returns(call => CreateStagingFile(call.Arg<string>()));
-        _editor = new(new(_permissions));
+        _editor = new(new(_permissions), _permissions);
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);
@@ -118,6 +118,19 @@ public sealed class PythonDependencyManifestEditorTests : IDisposable
         await act.Should().ThrowAsync<PythonDependencyManifestException>().WithMessage("*permissions*");
         File.ReadAllText(_target.FullName).Should().Be(Original);
         Directory.GetFiles(_root).Should().Equal(_target.FullName);
+    }
+
+    [Fact]
+    public async Task AddReferenceAsync_NonRegularFile_IsRejectedBeforeOpening()
+    {
+        File.WriteAllText(_target.FullName, string.Empty);
+        _permissions.When(permissions => permissions.EnsureRegularFile(_target))
+            .Throw(new PythonDependencyManifestException("This is not a regular file."));
+
+        Func<Task> act = () => _editor.AddReferenceAsync(_root, _target, new("httpx", ""), TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowAsync<PythonDependencyManifestException>().WithMessage("*not a regular file*");
+        _ = _target.DidNotReceiveWithAnyArgs().Open(default(FileStreamOptions)!);
     }
 
     [Theory]

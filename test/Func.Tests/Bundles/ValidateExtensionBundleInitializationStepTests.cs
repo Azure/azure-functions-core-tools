@@ -12,6 +12,8 @@ using Azure.Functions.Cli.Workers;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NuGet.Versioning;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Bundles.Tests;
 
@@ -242,7 +244,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
     public async Task HostJsonReader_InvalidConfiguration_ReportsRepairWithoutCommandSpecificRetry(string content, string expectedError)
     {
         File.WriteAllText(Path.Combine(_projectDir, "host.json"), content);
-        HostJsonBundleSectionReader reader = new();
+        HostJsonBundleSectionReader reader = new(new SystemFileSystem());
 
         ExtensionBundleConfigurationException ex = (await FluentActions.Awaiting(
             () => reader.ReadAsync(new DirectoryInfo(_projectDir), CancellationToken.None))
@@ -256,7 +258,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
 
     private static ValidateExtensionBundleInitializationStep NewStep(IExtensionBundleResolver resolver)
     {
-        var bundleSectionReader = new HostJsonBundleSectionReader();
+        var bundleSectionReader = new HostJsonBundleSectionReader(new SystemFileSystem());
         return new ValidateExtensionBundleInitializationStep(
             resolver,
             bundleSectionReader,
@@ -321,7 +323,7 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
 
     private sealed class BundleSupportingTestProject(string directory) : FunctionsProject
     {
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(directory);
 
         public override IProjectStack Stack { get; } = new Azure.Functions.Cli.Tests.TestProjectStack("node", "Node.js");
 

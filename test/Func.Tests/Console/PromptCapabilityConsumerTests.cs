@@ -15,6 +15,8 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Console;
 
@@ -35,7 +37,7 @@ public class PromptCapabilityConsumerTests
         stack.SupportedLanguages.Returns([new LanguageDescriptor("javascript", "JavaScript"), new LanguageDescriptor("typescript", "TypeScript")]);
         stack.GetInitTemplateAsync(Arg.Any<ProjectInitContext>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<string?>(TemplateFixtures.InitProjectTemplateIdentity));
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>([]));
         using TempDirectory templates = new PhysicalFileSystem().CreateTempDirectory();
         string package = TemplateFixtures.WriteInitProjectPackage(templates.Path, language: "TypeScript");
@@ -48,7 +50,7 @@ public class PromptCapabilityConsumerTests
         var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
             Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
             new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([stack]),
-            TemplateFixtures.CreateTemplaterFactory(home), [stack]);
+            TemplateFixtures.CreateTemplaterFactory(home), [stack], new SystemFileSystem());
         string directory = Path.Combine(Path.GetTempPath(), $"func-5511-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
 

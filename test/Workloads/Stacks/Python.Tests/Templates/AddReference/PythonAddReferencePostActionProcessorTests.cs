@@ -3,8 +3,10 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads.Python.Templates.AddReference;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NSubstitute.Extensions;
@@ -17,6 +19,7 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
 
     private readonly string _root = Path.Combine(Path.GetTempPath(), "python-reference-" + Guid.NewGuid().ToString("N"));
     private readonly IFileSystem _fileSystem = Substitute.For<IFileSystem>();
+    private readonly IPythonUnixManifestPermissions _permissions = Substitute.For<IPythonUnixManifestPermissions>();
     private readonly IPythonDependencyManifestEditor _editor = Substitute.For<IPythonDependencyManifestEditor>();
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
 
@@ -110,10 +113,10 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
     {
         WriteFile("requirements.txt", "# existing");
         WriteFile("pyproject.toml", uv ? UvProject : "[project]\n[tool.uv]\nmanaged = false\n");
-        IPostActionFileMatcher? matcher = match is null ? null : Matcher(match == "not-generated" ? [] : [match]);
+        ITemplateFileChangeList? changes = match is null ? null : Changes(match == "not-generated" ? [] : [match]);
         CancellationToken token = TestContext.Current.CancellationToken;
 
-        bool result = await CreateProcessor().ProcessAsync(Context(matcher: matcher), token);
+        bool result = await CreateProcessor().ProcessAsync(Context(changes: changes), token);
 
         result.Should().Be(edited is not null);
         if (edited is null)
@@ -132,11 +135,11 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
     {
         string first = WriteFile(Path.Combine("first", "requirements.txt"), string.Empty);
         string second = WriteFile(Path.Combine("second", "pyproject.toml"), UvProject);
-        IPostActionFileMatcher matcher = Matcher(
+        ITemplateFileChangeList changes = Changes(
             "first/requirements.txt", "second/pyproject.toml", "first/requirements.txt");
         CancellationToken token = TestContext.Current.CancellationToken;
 
-        bool result = await CreateProcessor().ProcessAsync(Context(matcher: matcher), token);
+        bool result = await CreateProcessor().ProcessAsync(Context(changes: changes), token);
 
         result.Should().BeTrue();
         _editor.ReceivedCalls().Select(call => ((IFile)call.GetArguments()[1]!).FullName).Should().Equal(first, second);
@@ -159,7 +162,7 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
         WriteFile("pyproject.toml", "[tool.uv.workspace]\nmembers = ['app']\n");
         WriteFile(Path.Combine("app", "pyproject.toml"), UvProject);
 
-        bool result = await CreateProcessor().ProcessAsync(Context(matcher: Matcher("app/pyproject.toml")), TestContext.Current.CancellationToken);
+        bool result = await CreateProcessor().ProcessAsync(Context(changes: Changes("app/pyproject.toml")), TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
         _reporter.Received().WriteLog(Arg.Is<string>(message => message.Contains("non-root member")), FunctionsReportSeverity.Error);
@@ -173,7 +176,7 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
         directory.Attributes.Returns(FileAttributes.ReparsePoint | FileAttributes.Directory);
         _fileSystem.Configure().GetDirectory(directoryPath).Returns(directory);
 
-        bool result = await CreateProcessor().ProcessAsync(Context(matcher: Matcher("app/requirements.txt")), TestContext.Current.CancellationToken);
+        bool result = await CreateProcessor().ProcessAsync(Context(changes: Changes("app/requirements.txt")), TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
         _reporter.Received().WriteLog(Arg.Is<string>(message => message.Contains("symbolic link or junction")), FunctionsReportSeverity.Error);
@@ -186,12 +189,45 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
         string targetPath = Path.Combine(parent, Path.GetFileName(_root).ToUpperInvariant(), "requirements.txt");
         IFile target = GetFile(targetPath);
         _fileSystem.Configure().GetFile(targetPath).Returns(target);
-        PythonDependencyManifestTargets targets = new(_fileSystem, new());
+        PythonDependencyManifestTargets targets = new(_fileSystem, new(), _permissions);
 
         Action act = () => targets.Select(_root, targetPath);
 
         act.Should().Throw<PythonDependencyManifestException>().WithMessage("*outside the template output directory*");
         _ = target.DidNotReceive().Attributes;
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ExplicitManifestWithDifferentCase_RejectsOnWindows()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows can have case-sensitive project directories.");
+        WriteFile("requirements.txt", string.Empty);
+        IFile target = GetFile(Path.Combine(_root, "Requirements.txt"));
+        target.Attributes.Returns(FileAttributes.Normal);
+        _fileSystem.Configure().GetFile(target.FullName).Returns(target);
+        CancellationToken token = TestContext.Current.CancellationToken;
+
+        bool result = await CreateProcessor().ProcessAsync(Context(changes: Changes("Requirements.txt")), token);
+
+        result.Should().BeFalse();
+        await _editor.DidNotReceiveWithAnyArgs().AddReferenceAsync(default!, default!, default!, token);
+        _reporter.Received().WriteLog(Arg.Is<string>(message => message.Contains("active dependency manifest is 'requirements.txt'")), FunctionsReportSeverity.Error);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_NonRegularUvManifest_IsRejectedBeforePackageManagerReadsIt()
+    {
+        string path = WriteFile("pyproject.toml", UvProject);
+        IFile manifest = GetFile(path);
+        _fileSystem.Configure().GetFile(path).Returns(manifest);
+        _permissions.When(permissions => permissions.EnsureRegularFile(manifest))
+            .Throw(new PythonDependencyManifestException("This is not a regular file."));
+
+        bool result = await CreateProcessor().ProcessAsync(Context(), TestContext.Current.CancellationToken);
+
+        result.Should().BeFalse();
+        _ = manifest.DidNotReceiveWithAnyArgs().Open(default(FileStreamOptions)!);
+        _reporter.Received().WriteLog(Arg.Is<string>(message => message.Contains("not a regular file")), FunctionsReportSeverity.Error);
     }
 
     [Fact]
@@ -211,18 +247,19 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
         File.ReadAllText(file).Should().BeEmpty();
     }
 
-    private static IPostActionFileMatcher Matcher(params string[] outputPaths)
+    private static ITemplateFileChangeList Changes(params string[] outputPaths)
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("manifest.source").Returns(outputPaths);
-        return matcher;
+        ITemplateFileChangeList changes = Substitute.For<ITemplateFileChangeList>();
+        changes.MatchSourcePattern("manifest.source")
+            .Returns(outputPaths.Select(path => new TemplateFileChange("manifest.source", path, TemplateFileChangeKind.Create)));
+        return changes;
     }
 
     private PythonAddReferencePostActionProcessor CreateProcessor()
-        => new(PythonWorkloadTests.Stack, new(_fileSystem, new()), _editor);
+        => new(PythonWorkloadTests.Stack, new(_fileSystem, new(), _permissions), _editor);
 
     private PostActionContext Context(string name = "Httpx", string? version = null, string type = "package",
-        IPostActionFileMatcher? matcher = null, IReadOnlyDictionary<string, string>? extra = null)
+        ITemplateFileChangeList? changes = null, IReadOnlyDictionary<string, string>? extra = null)
     {
         Dictionary<string, string> arguments = new(extra ?? new Dictionary<string, string>())
         {
@@ -234,12 +271,14 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
             arguments["version"] = version;
         }
 
-        if (matcher is not null)
+        if (changes is not null)
         {
             arguments["targetFiles"] = "manifest.source";
         }
 
-        return new(CreateProcessor().Id, arguments, null, "Add this package manually.", false, _root, [], [], _reporter, matcher);
+        PostAction action = new(CreateProcessor().Id, arguments, manualInstructions: "Add this package manually.");
+        PostActionOutputs outputs = new(_root, [], changes ?? Substitute.For<ITemplateFileChangeList>());
+        return new(action, outputs, Substitute.For<IConfiguration>(), _reporter);
     }
 
     private string WriteFile(string relativePath, string content)
@@ -259,6 +298,7 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
         file.Directory.Returns(_ => _fileSystem.GetDirectory(Path.GetDirectoryName(path)!));
         file.Attributes.Returns(_ => File.GetAttributes(path));
         file.Exists.Returns(_ => File.Exists(path));
+        file.Open(Arg.Any<FileStreamOptions>()).Returns(call => new FileStream(path, call.Arg<FileStreamOptions>()));
         return file;
     }
 
@@ -267,6 +307,7 @@ public sealed class PythonAddReferencePostActionProcessorTests : IDisposable
         IDirectory directory = Substitute.For<IDirectory>();
         directory.FileSystem.Returns(_fileSystem);
         directory.FullName.Returns(path);
+        directory.Parent.Returns(_ => Path.GetDirectoryName(path) is { } parent ? _fileSystem.GetDirectory(parent) : null);
         directory.Attributes.Returns(_ => File.GetAttributes(path));
         directory.GetFile(Arg.Any<string>()).Returns(call => _fileSystem.GetFile(Path.Combine(path, call.Arg<string>())));
         directory.GetDirectory(Arg.Any<string>()).Returns(call => _fileSystem.GetDirectory(Path.Combine(path, call.Arg<string>())));

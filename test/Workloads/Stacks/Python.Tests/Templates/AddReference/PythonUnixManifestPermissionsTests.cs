@@ -60,7 +60,21 @@ public sealed partial class PythonUnixManifestPermissionsTests : IDisposable
         IFile staged = FileAt("staged.txt");
         File.CreateSymbolicLink(staged.FullName, original.FullName);
 
-        AssertRefuses(original, staged, "could not be verified");
+        Action act = () => _permissions.EnsureCanReplace(original, staged);
+
+        act.Should().Throw<PythonDependencyManifestException>().WithMessage("*not a regular file*");
+    }
+
+    [Fact]
+    public void EnsureRegularFile_NamedPipe_Refuses()
+    {
+        RequireLinuxOrMacOS();
+        IFile target = FileAt("requirements.txt");
+        Assert.Equal(0, MakeFifo(target.FullName, 0x180)); // 0600
+
+        Action act = () => _permissions.EnsureRegularFile(target);
+
+        act.Should().Throw<PythonDependencyManifestException>().WithMessage("*not a regular file*");
     }
 
     [Theory]
@@ -162,6 +176,9 @@ public sealed partial class PythonUnixManifestPermissionsTests : IDisposable
 
     [LibraryImport("libc", EntryPoint = "chown", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int ChangeOwner(string path, uint owner, uint group);
+
+    [LibraryImport("libc", EntryPoint = "mkfifo", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int MakeFifo(string path, ushort mode);
 
     private static void RequireLinuxOrMacOS() =>
         Assert.SkipUnless(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "Linux and macOS access metadata.");

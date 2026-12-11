@@ -23,7 +23,7 @@ public abstract class RestorePostAction : IPostActionProcessor
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string outputDirectory = Path.GetFullPath(context.OutputBasePath);
+        string outputDirectory = Path.GetFullPath(context.Outputs.BasePath);
         bool hasConfiguredFiles = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> targets);
         if (!hasConfiguredFiles && !TryFindTargets(context, out targets))
         {
@@ -73,7 +73,7 @@ public abstract class RestorePostAction : IPostActionProcessor
     /// <returns>False when discovery failed and the error was reported; otherwise, true.</returns>
     protected virtual bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
     {
-        targets = context.PrimaryOutputs;
+        targets = context.Outputs.PrimaryOutputs;
         return true;
     }
 

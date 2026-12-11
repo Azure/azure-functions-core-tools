@@ -44,7 +44,7 @@ internal sealed class PythonAddReferencePostActionProcessor : AddReferencePostAc
         }
 
         string? version = null;
-        foreach ((string key, string value) in context.Arguments)
+        foreach ((string key, string value) in context.Action.Args)
         {
             switch (key)
             {
@@ -76,12 +76,12 @@ internal sealed class PythonAddReferencePostActionProcessor : AddReferencePostAc
         targets = [];
         try
         {
-            targets = [_targets.Discover(context.OutputBasePath).FullName];
+            targets = [_targets.Discover(context.Outputs.BasePath).FullName];
             return true;
         }
         catch (Exception ex) when (IsManifestError(ex))
         {
-            return ReportTargetError(context, context.OutputBasePath, ex);
+            return ReportTargetError(context, context.Outputs.BasePath, ex);
         }
     }
 
@@ -91,8 +91,8 @@ internal sealed class PythonAddReferencePostActionProcessor : AddReferencePostAc
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            IFile target = _targets.Select(context.OutputBasePath, targetPath);
-            await _editor.AddReferenceAsync(context.OutputBasePath, target, new(reference.Reference, reference.Version!), cancellationToken);
+            IFile target = _targets.Select(context.Outputs.BasePath, targetPath);
+            await _editor.AddReferenceAsync(context.Outputs.BasePath, target, new(reference.Reference, reference.Version!), cancellationToken);
             return true;
         }
         catch (Exception ex) when (IsManifestError(ex))

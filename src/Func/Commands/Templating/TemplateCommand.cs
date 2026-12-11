@@ -5,6 +5,7 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -82,7 +83,7 @@ internal abstract class TemplateCommand : FuncCliCommand
     /// to show.
     /// </exception>
     internal static async Task<IReadOnlyDictionary<string, string>> ReadValidatedProjectAttributesAsync(
-        IProjectStack stack, DirectoryInfo projectDirectory, CancellationToken cancellationToken)
+        IProjectStack stack, IDirectory projectDirectory, CancellationToken cancellationToken)
     {
         IEnumerable<KeyValuePair<string, string>> attributes;
         try

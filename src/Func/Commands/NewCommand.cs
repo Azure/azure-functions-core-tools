@@ -195,7 +195,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         IReadOnlyDictionary<string, string> attributes;
         try
         {
-            attributes = await ReadValidatedProjectAttributesAsync(stack, project.WorkingDirectory.Info, cancellationToken);
+            attributes = await ReadValidatedProjectAttributesAsync(stack, project.WorkingDirectory, cancellationToken);
         }
         catch (ProjectAttributeResolutionException ex)
         {
@@ -203,9 +203,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
+        string outputPath = project.WorkingDirectory.FullName;
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
-            new TemplateEngineProjectContext(project.WorkingDirectory, stack.Descriptor.Identifier, language, attributes)));
+            new TemplateEngineProjectContext(workingDirectory, stack.Descriptor.Identifier, language, attributes)));
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
         if (template is null)
@@ -256,7 +257,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         // Item templates add files to an existing project, so --force only lets the template overwrite the files it
         // creates; the rest of the project is never cleared.
         bool force = parseResult.GetValue(ForceOption);
-        string outputPath = project.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
             name, outputPath, parameters, force, dryRun: true, cancellationToken);
 
@@ -285,57 +285,42 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         string[] files = [.. result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? []];
         PostActionExecutionStatus status = PostActionExecutionStatus.Success;
-        if (result.CreationResult?.PostActions.Count > 0)
+        try
         {
-            // TODO: include per-action results, and name the action that failed or threw, once PostActionDispatcher
-            // returns them; it returns only one PostActionExecutionStatus today.
-            // A prompt policy declines instead of asking when this run may not prompt.
-            AllowRunScripts allowRunScripts = parseResult.GetValue(AllowScriptsOption) ?? AllowRunScripts.Prompt;
-            if (allowRunScripts == AllowRunScripts.Prompt && !canPrompt)
+            if (result.CreationResult?.PostActions.Count > 0)
             {
-                allowRunScripts = AllowRunScripts.No;
-            }
+                // TODO: include per-action results once PostActionDispatcher returns them.
+                AllowRunScripts allowRunScripts = parseResult.GetValue(AllowScriptsOption) ?? AllowRunScripts.Prompt;
+                if (allowRunScripts == AllowRunScripts.Prompt && !canPrompt)
+                {
+                    allowRunScripts = AllowRunScripts.No;
+                }
 
-            string? postActionError = null;
-            Exception? postActionException = null;
-            try
-            {
                 status = await templater.ProcessPostActionsAsync(template, result, isDryRun: false, allowRunScripts, cancellationToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException
-                || !cancellationToken.IsCancellationRequested)
-            {
-                // The function's files already exist, so report the failed step instead of an unexpected error.
-                status = PostActionExecutionStatus.Failure;
-                postActionError = $"Function '{name}' was created, but its post-creation actions failed: {ex.Message}";
-                postActionException = ex;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (status != PostActionExecutionStatus.Success)
-            {
-                WriteError(postActionError ?? $"Function '{name}' was created, but its post-creation actions did not complete.");
-                if (postActionException is not null && IsVerbose(parseResult))
-                {
-                    _interaction.WriteError(postActionException.ToString());
-                }
-            }
+        }
+        catch (OperationCanceledException) when (json && cancellationToken.IsCancellationRequested)
+        {
+            // The files already exist, so report them before cancellation ends the command.
+            status |= PostActionExecutionStatus.Cancelled;
+            FailureMessage = $"Function '{name}' was created, but the operation was cancelled.";
+            WriteJsonResult(130, template, name, languageDescriptor.LanguageIdentifier, outputPath, files, status);
+            throw;
         }
 
-        int exitCode = status == PostActionExecutionStatus.Success ? 0 : 1;
+        // As in func init, a declined script leaves its manual instructions without failing the command.
+        bool postActionsFailed = (status & PostActionExecutionStatus.Failure) != 0;
+        if (postActionsFailed)
+        {
+            WriteError($"Function '{name}' was created, but its post-creation actions did not complete.");
+        }
+
+        int exitCode = postActionsFailed ? 1 : 0;
         if (json)
         {
-            _interaction.WriteJson(new NewResult(
-                Success: exitCode == 0,
-                ExitCode: exitCode,
-                Error: exitCode == 0 ? null : FailureMessage,
-                Template: template.Identity,
-                Name: name,
-                Language: languageDescriptor.LanguageIdentifier,
-                OutputPath: outputPath,
-                Files: files,
-                PostActionStatus: ToPostActionStatusText(status)));
-            JsonResultWritten = true;
+            WriteJsonResult(exitCode, template, name, languageDescriptor.LanguageIdentifier, outputPath, files, status);
         }
         else if (exitCode == 0)
         {
@@ -364,6 +349,21 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     {
         FailureMessage = message;
         _interaction.WriteError(message);
+    }
+
+    private void WriteJsonResult(int exitCode, FuncTemplateInfo template, string name, string language, string outputPath, string[] files, PostActionExecutionStatus status)
+    {
+        _interaction.WriteJson(new NewResult(
+            Success: exitCode == 0,
+            ExitCode: exitCode,
+            Error: exitCode == 0 ? null : FailureMessage,
+            Template: template.Identity,
+            Name: name,
+            Language: language,
+            OutputPath: outputPath,
+            Files: files,
+            PostActionStatus: ToPostActionStatusText(status)));
+        JsonResultWritten = true;
     }
 
     private async Task<FuncTemplateInfo?> SelectTemplateAsync(
@@ -439,16 +439,14 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         // Template names are display labels, not identities: duplicate names are qualified by identity, and a label
         // that still collides with another template's name gets a numeric suffix. Sorting first keeps labels stable.
+        var nameCounts = candidates.CountBy(template => template.Name, StringComparer.Ordinal).ToDictionary();
         List<(string Label, FuncTemplateInfo Template)> choices = [];
         HashSet<string> labels = [with(StringComparer.Ordinal)];
         foreach (FuncTemplateInfo candidate in candidates
             .OrderBy(template => template.Name, StringComparer.Ordinal)
             .ThenBy(template => template.Identity, StringComparer.Ordinal))
         {
-            string label = candidates.Count(other =>
-                    string.Equals(other.Name, candidate.Name, StringComparison.Ordinal)) > 1
-                ? $"{candidate.Name} ({candidate.Identity})"
-                : candidate.Name;
+            string label = nameCounts[candidate.Name] > 1 ? $"{candidate.Name} ({candidate.Identity})" : candidate.Name;
             string unique = label;
             for (int suffix = 2; !labels.Add(unique); suffix++)
             {
@@ -458,9 +456,9 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             choices.Add((unique, candidate));
         }
 
-        string selected = await _interaction.PromptForSelectionAsync(
-            "Select a template", choices.Select(choice => choice.Label), cancellationToken);
-        return choices.Single(choice => string.Equals(choice.Label, selected, StringComparison.Ordinal)).Template;
+        // The display converter keeps template-controlled labels as plain text instead of console markup.
+        (string Label, FuncTemplateInfo Template) selected = await _interaction.PromptForSelectionAsync("Select a template", choices, choice => choice.Label, cancellationToken);
+        return selected.Template;
     }
 
     private async Task<string?> ResolveNameAsync(
@@ -526,10 +524,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     {
         if (HasExistingFileChanges(result) || result.Status == CreationResultStatus.DestructiveChangesDetected)
         {
-            string files = string.Join(", ", result.CreationEffects?.FileChanges
+            IEnumerable<string> existingFiles = result.CreationEffects?.FileChanges
                 .Where(change => change.ChangeKind != ChangeKind.Create)
-                .Select(change => change.TargetRelativePath) ?? []);
-            return $"Cannot create function '{name}' because these files already exist: {files}. "
+                .Select(change => change.TargetRelativePath) ?? [];
+            return $"Cannot create function '{name}' because these files already exist: {string.Join(", ", existingFiles)}. "
                 + "Use --force to overwrite them.";
         }
 

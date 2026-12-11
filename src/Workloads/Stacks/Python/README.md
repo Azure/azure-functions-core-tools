@@ -148,9 +148,11 @@ for arguments and target selection.
 The action won't create a missing manifest or edit an inactive one. It won't
 edit a uv-generated `requirements.txt` export, even when it is explicitly
 targeted. If both manifests exist in a uv project, use `pyproject.toml`.
+Targets must be regular files with the exact active manifest filename.
 Targets outside the output tree or reached through a symlink or junction
 below the output root, non-root uv workspace members, and manifests with
-text encodings the action can't preserve are not supported.
+text encodings the action can't preserve are not supported. On Unix,
+`pyproject.toml` files consulted to detect uv must also be regular files.
 
 **Already declared?** Names are compared case-insensitively, with any run of
 `.`, `_`, and `-` treated as a single `-`. If the package has exactly one

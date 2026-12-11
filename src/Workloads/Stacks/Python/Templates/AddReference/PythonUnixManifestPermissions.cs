@@ -8,6 +8,8 @@ namespace Azure.Functions.Cli.Workloads.Python.Templates.AddReference;
 
 internal interface IPythonUnixManifestPermissions
 {
+    public void EnsureRegularFile(IFile file);
+
     public void EnsureCanReplace(IFile original, IFile staged);
 }
 
@@ -27,6 +29,15 @@ internal sealed partial class PythonUnixManifestPermissions : IPythonUnixManifes
     private const int MacFixedAttributeSize = 40;
     private const uint MacAttributeOptions = 0x00000001 | 0x00000004; // FSOPT_NOFOLLOW | FSOPT_REPORT_FULLSIZE
     private const int MacListAttributesNoFollow = 1;
+
+    public void EnsureRegularFile(IFile file)
+    {
+        ArgumentNullException.ThrowIfNull(file);
+        if (!OperatingSystem.IsWindows())
+        {
+            _ = ReadAccessMetadata(file.FullName, file.FullName, checkExtendedAttributes: false);
+        }
+    }
 
     public void EnsureCanReplace(IFile original, IFile staged)
     {
@@ -52,7 +63,7 @@ internal sealed partial class PythonUnixManifestPermissions : IPythonUnixManifes
         }
     }
 
-    private static FileAccessMetadata ReadAccessMetadata(string path, string manifest)
+    private static FileAccessMetadata ReadAccessMetadata(string path, string manifest, bool checkExtendedAttributes = true)
     {
         if (!Path.IsPathFullyQualified(path) || path.Contains('\0'))
         {
@@ -63,12 +74,12 @@ internal sealed partial class PythonUnixManifestPermissions : IPythonUnixManifes
         {
             if (OperatingSystem.IsLinux())
             {
-                return ReadLinuxAccessMetadata(path, manifest);
+                return ReadLinuxAccessMetadata(path, manifest, checkExtendedAttributes);
             }
 
             if (OperatingSystem.IsMacOS())
             {
-                return ReadMacAccessMetadata(path, manifest);
+                return ReadMacAccessMetadata(path, manifest, checkExtendedAttributes);
             }
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
@@ -79,27 +90,48 @@ internal sealed partial class PythonUnixManifestPermissions : IPythonUnixManifes
         throw Refuse(manifest, "file access metadata cannot be verified on this platform");
     }
 
-    private static FileAccessMetadata ReadLinuxAccessMetadata(string path, string manifest)
+    private static FileAccessMetadata ReadLinuxAccessMetadata(string path, string manifest, bool checkExtendedAttributes)
     {
         if (Statx(AtCurrentWorkingDirectory, path, AtSymlinkNoFollow, LinuxRequiredAttributes, out LinuxStat stat) != 0
-            || (stat.Mask & LinuxRequiredAttributes) != LinuxRequiredAttributes
-            || (stat.Mode & LinuxFileTypeMask) != LinuxRegularFile)
+            || (stat.Mask & LinuxRequiredAttributes) != LinuxRequiredAttributes)
         {
             throw Refuse(manifest, "file type, owner, or group could not be verified");
         }
 
-        EnsureNoExtendedAttributes(LinuxListExtendedAttributes(path, 0, 0), manifest);
+        if ((stat.Mode & LinuxFileTypeMask) != LinuxRegularFile)
+        {
+            throw NonRegularFile(path);
+        }
+
+        if (checkExtendedAttributes)
+        {
+            EnsureNoExtendedAttributes(LinuxListExtendedAttributes(path, 0, 0), manifest);
+        }
+
         return new(stat.Owner, stat.Group, stat.Attributes & LinuxAccessFlags);
     }
 
-    private static FileAccessMetadata ReadMacAccessMetadata(string path, string manifest)
+    private static FileAccessMetadata ReadMacAccessMetadata(string path, string manifest, bool checkExtendedAttributes)
     {
-        MacAttributeList request = new() { BitmapCount = 5, Common = MacRequiredAttributes | MacExtendedSecurity };
+        MacAttributeList request = new()
+        {
+            BitmapCount = 5,
+            Common = checkExtendedAttributes ? MacRequiredAttributes | MacExtendedSecurity : MacRequiredAttributes,
+        };
         if (GetAttributeList(path, in request, out MacFileAttributes attributes, MacFixedAttributeSize, MacAttributeOptions) != 0
-            || (attributes.Common & MacRequiredAttributes) != MacRequiredAttributes
-            || attributes.Type != MacRegularFile)
+            || (attributes.Common & MacRequiredAttributes) != MacRequiredAttributes)
         {
             throw Refuse(manifest, "file type, owner, group, or access flags could not be verified");
+        }
+
+        if (attributes.Type != MacRegularFile)
+        {
+            throw NonRegularFile(path);
+        }
+
+        if (!checkExtendedAttributes)
+        {
+            return new(attributes.Owner, attributes.Group, attributes.Flags);
         }
 
         // Darwin only returns ATTR_CMN_EXTENDED_SECURITY when the file has an ACL.
@@ -135,6 +167,9 @@ internal sealed partial class PythonUnixManifestPermissions : IPythonUnixManifes
 
     private static PythonDependencyManifestException Refuse(string manifest, string reason) =>
         new($"Cannot safely replace '{manifest}' because {reason}. Edit the dependency declaration in the existing file manually to preserve its access permissions.");
+
+    private static PythonDependencyManifestException NonRegularFile(string path) =>
+        new($"'{path}' is not a regular file. Use a regular project manifest.");
 
     [LibraryImport("libc", EntryPoint = "statx", StringMarshalling = StringMarshalling.Utf8)]
     private static partial int Statx(int directory, string path, int flags, uint mask, out LinuxStat stat);

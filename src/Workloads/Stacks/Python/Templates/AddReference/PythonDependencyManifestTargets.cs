@@ -6,13 +6,15 @@ using static Azure.Functions.Cli.Workloads.Python.PythonPackageManagerDetector;
 
 namespace Azure.Functions.Cli.Workloads.Python.Templates.AddReference;
 
-internal sealed class PythonDependencyManifestTargets(IFileSystem fileSystem, PythonPackageManagerDetector detector)
+internal sealed class PythonDependencyManifestTargets(
+    IFileSystem fileSystem, PythonPackageManagerDetector detector, IPythonUnixManifestPermissions permissions)
 {
     private static readonly StringComparison _pathComparison =
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly PythonPackageManagerDetector _detector = detector ?? throw new ArgumentNullException(nameof(detector));
+    private readonly IPythonUnixManifestPermissions _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
 
     internal IFile Discover(string outputPath)
     {
@@ -34,7 +36,7 @@ internal sealed class PythonDependencyManifestTargets(IFileSystem fileSystem, Py
 
         EnsureSafeFile(root, target);
         IFile active = GetActiveManifest(target.Directory!);
-        if (!string.Equals(active.Name, target.Name, _pathComparison))
+        if (!string.Equals(active.Name, target.Name, StringComparison.Ordinal))
         {
             throw new PythonDependencyManifestException($"This project's active dependency manifest is '{active.Name}'. Edit that manifest instead.");
         }
@@ -73,7 +75,7 @@ internal sealed class PythonDependencyManifestTargets(IFileSystem fileSystem, Py
 
     private IFile GetActiveManifest(IDirectory directory)
     {
-        (PythonPackageManager? manager, bool workspaceMember) = _detector.Inspect(new(directory.FullName));
+        (PythonPackageManager? manager, bool workspaceMember) = _detector.Inspect(directory, _permissions.EnsureRegularFile);
         if (workspaceMember)
         {
             throw new PythonDependencyManifestException(

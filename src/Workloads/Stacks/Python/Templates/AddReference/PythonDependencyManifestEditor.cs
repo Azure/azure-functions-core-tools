@@ -12,16 +12,19 @@ internal interface IPythonDependencyManifestEditor
     public Task AddReferenceAsync(string outputPath, IFile target, PythonPackageReference reference, CancellationToken cancellationToken);
 }
 
-internal sealed class PythonDependencyManifestEditor(PythonDependencyManifestReplacement replacement) : IPythonDependencyManifestEditor
+internal sealed class PythonDependencyManifestEditor(PythonDependencyManifestReplacement replacement, IPythonUnixManifestPermissions permissions)
+    : IPythonDependencyManifestEditor
 {
     private static readonly UTF8Encoding _utf8 = new(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
 
     private readonly PythonDependencyManifestReplacement _replacement = replacement ?? throw new ArgumentNullException(nameof(replacement));
+    private readonly IPythonUnixManifestPermissions _permissions = permissions ?? throw new ArgumentNullException(nameof(permissions));
 
     public async Task AddReferenceAsync(string outputPath, IFile target, PythonPackageReference reference, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         PythonDependencyManifestTargets.EnsureSafeFile(outputPath, target);
+        _permissions.EnsureRegularFile(target);
         using MemoryStream buffer = new();
         await using (Stream input = target.Open(new() { Mode = FileMode.Open, Access = FileAccess.Read, Options = FileOptions.Asynchronous }))
         {
@@ -132,6 +135,7 @@ internal sealed class PythonDependencyManifestEditor(PythonDependencyManifestRep
         try
         {
             PythonDependencyManifestTargets.EnsureSafeFile(outputPath, target);
+            _permissions.EnsureRegularFile(target);
             using Stream current = target.Open(new() { Mode = FileMode.Open, Access = FileAccess.Read, Share = FileShare.Read | FileShare.Delete });
             VerifySnapshot(current, snapshot, cancellationToken);
             if (staged is not null)

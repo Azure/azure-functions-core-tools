@@ -1,21 +1,31 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 
 public sealed class PostActionContextExtensionsTests
 {
-    private readonly IPostActionFileMatcher _matcher = Substitute.For<IPostActionFileMatcher>();
+    private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
+        => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
+
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func-post-action-base");
+    private readonly PostActionOutputs _outputs;
+
+    public PostActionContextExtensionsTests()
+    {
+        _outputs = new PostActionOutputs(_outputDirectory, [], Substitute.For<ITemplateFileChangeList>());
+    }
 
     [Fact]
     public void GetConfiguredFiles_CustomArgumentAndFilter_ResolvesTargetsInOrder()
     {
-        _matcher.MatchTargetPaths("*.csproj").Returns(["one.csproj", "ignore.txt"]);
-        _matcher.MatchTargetPaths("*.fsproj").Returns(["nested/two.fsproj", "one.csproj"]);
+        _outputs.FileChanges.MatchSourcePattern("*.csproj").Returns(Changes("one.csproj", "ignore.txt"));
+        _outputs.FileChanges.MatchSourcePattern("*.fsproj").Returns(Changes("nested/two.fsproj", "one.csproj"));
         PostActionContext context = Context(new Dictionary<string, string>
         {
             ["files"] = "unused",
@@ -30,8 +40,8 @@ public sealed class PostActionContextExtensionsTests
             Path.Combine(_outputDirectory, "one.csproj"));
         Received.InOrder(() =>
         {
-            _matcher.MatchTargetPaths("*.csproj");
-            _matcher.MatchTargetPaths("*.fsproj");
+            _outputs.FileChanges.MatchSourcePattern("*.csproj");
+            _outputs.FileChanges.MatchSourcePattern("*.fsproj");
         });
     }
 
@@ -46,16 +56,16 @@ public sealed class PostActionContextExtensionsTests
     public void GetConfiguredFiles_ParsesConfiguredPatternsInOrder(string files, string[] expectedPatterns, string[] expectedTargets)
     {
         List<string> receivedPatterns = [];
-        _matcher.MatchTargetPaths(Arg.Any<string>()).Returns(call =>
+        _outputs.FileChanges.MatchSourcePattern(Arg.Any<string>()).Returns(call =>
         {
             string pattern = call.Arg<string>();
             receivedPatterns.Add(pattern);
             return pattern switch
             {
-                "a.csproj" => ["first.project"],
-                "b.csproj" => ["second.project"],
-                "a;b.csproj" => ["semicolon.project"],
-                "broken[" => ["broken.project"],
+                "a.csproj" => Changes("first.project"),
+                "b.csproj" => Changes("second.project"),
+                "a;b.csproj" => Changes("semicolon.project"),
+                "broken[" => Changes("broken.project"),
                 _ => [],
             };
         });
@@ -92,13 +102,13 @@ public sealed class PostActionContextExtensionsTests
 
         configured.Should().BeFalse();
         paths.Should().BeEmpty();
-        _matcher.DidNotReceiveWithAnyArgs().MatchTargetPaths(default!);
+        _outputs.FileChanges.DidNotReceiveWithAnyArgs().MatchSourcePattern(default!);
     }
 
     [Fact]
     public void TryGetConfiguredFiles_ConfiguredPatterns_ReturnsFilteredTargets()
     {
-        _matcher.MatchTargetPaths("*.proj").Returns(["app.proj", "ignore.txt"]);
+        _outputs.FileChanges.MatchSourcePattern("*.proj").Returns(Changes("app.proj", "ignore.txt"));
         PostActionContext context = Context(new Dictionary<string, string> { ["files"] = "*.proj" });
 
         bool configured = context.TryGetConfiguredFiles(
@@ -108,22 +118,14 @@ public sealed class PostActionContextExtensionsTests
         paths.Should().Equal(Path.Combine(_outputDirectory, "app.proj"));
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void TryGetConfiguredFiles_ConfiguredWithoutMatches_ReturnsTrue(bool hasMatcher)
+    [Fact]
+    public void TryGetConfiguredFiles_ConfiguredWithoutMatches_ReturnsTrue()
     {
-        _matcher.MatchTargetPaths("missing.proj").Returns([]);
+        _outputs.FileChanges.MatchSourcePattern("missing.proj").Returns(Changes());
         PostActionContext context = new(
-            Guid.Empty,
-            new Dictionary<string, string> { ["files"] = "missing.proj" },
-            null,
-            null,
-            false,
-            _outputDirectory,
-            [],
-            [],
-            fileMatcher: hasMatcher ? _matcher : null);
+            new PostAction(Guid.Empty, new Dictionary<string, string> { ["files"] = "missing.proj" }),
+            _outputs,
+            Substitute.For<IConfiguration>());
 
         bool configured = context.TryGetConfiguredFiles("files", out IReadOnlyList<string> paths);
 
@@ -146,7 +148,7 @@ public sealed class PostActionContextExtensionsTests
         result.Should().HaveCount(2);
         result[0].Should().Be(Path.Combine(_outputDirectory, "App.csproj"));
         result[1].Should().Be(Path.GetFullPath(Path.Combine(_outputDirectory, "..", "Other.csproj")));
-        _matcher.ReceivedCalls().Should().BeEmpty();
+        _outputs.FileChanges.ReceivedCalls().Should().BeEmpty();
     }
 
     [Fact]
@@ -181,5 +183,5 @@ public sealed class PostActionContextExtensionsTests
     }
 
     private PostActionContext Context(IReadOnlyDictionary<string, string> arguments)
-        => new(Guid.Empty, arguments, null, null, false, _outputDirectory, [], [], fileMatcher: _matcher);
+        => new(new PostAction(Guid.Empty, arguments), _outputs, Substitute.For<IConfiguration>());
 }

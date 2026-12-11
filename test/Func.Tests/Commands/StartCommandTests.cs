@@ -21,6 +21,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -200,7 +202,7 @@ public class StartCommandTests : IDisposable
         worker.WorkerRuntime.Returns("fake");
         worker.WorkerConfigPath.Returns(Path.Combine(_tempDir, "worker.config.json"));
         ILocalSettingsProvider localSettings = Substitute.For<ILocalSettingsProvider>();
-        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
         var step = new PrepareProjectHostRunInitializationStep(localSettings, environment, _interaction);
         var state = new StartInitializationState { Project = project, Worker = worker };
@@ -220,7 +222,7 @@ public class StartCommandTests : IDisposable
     {
         public FunctionsProjectHostRunContext? Context { get; private set; }
 
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(directory);
 
         public override IProjectStack Stack => stack;
 
@@ -792,7 +794,7 @@ public class StartCommandTests : IDisposable
     {
         project ??= new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
-            project.WorkingDirectory.Info,
+            project.WorkingDirectory,
             project.TestWorker,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
@@ -819,7 +821,7 @@ public class StartCommandTests : IDisposable
 
     private sealed class TestFunctionsProject : FunctionsProject
     {
-        private readonly WorkingDirectory _workingDirectory = WorkingDirectory.FromExplicit(Environment.CurrentDirectory);
+        private readonly IDirectory _workingDirectory = new SystemFileSystem().CurrentDirectory;
         private readonly FunctionsWorkerReference _workerReference = FunctionsWorkerReference.FromWorkload("dotnet-isolated");
 
         public List<FunctionsProjectHostRunCompletionContext> CompletionContexts { get; } = [];
@@ -828,7 +830,7 @@ public class StartCommandTests : IDisposable
 
         public IFunctionsWorker TestWorker { get; } = new TestFunctionsWorker();
 
-        public override WorkingDirectory WorkingDirectory => _workingDirectory;
+        public override IDirectory WorkingDirectory => _workingDirectory;
 
         public override IProjectStack Stack { get; } = new TestProjectStack("dotnet-isolated", ".NET");
 

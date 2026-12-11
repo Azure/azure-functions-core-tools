@@ -3,27 +3,32 @@
 
 using System.Diagnostics.CodeAnalysis;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 
 public sealed class AddReferencePostActionTests
 {
+    private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
+        => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
+
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func-add-reference-base");
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
 
     [Fact]
     public async Task ProcessAsync_TargetFilesMatch_AddsPackageToEachTargetWithoutDiscovery()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("*.proj").Returns(["App.proj", Path.Combine("nested", "Lib.proj")]);
-        matcher.MatchTargetPaths("App.proj").Returns(["App.proj"]);
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern("*.proj").Returns(Changes("App.proj", Path.Combine("nested", "Lib.proj")));
+        outputs.FileChanges.MatchSourcePattern("App.proj").Returns(Changes("App.proj"));
         RecordingAction action = new();
         using CancellationTokenSource cancellation = new();
 
         bool result = await action.ProcessAsync(
-            Context(Package("Pkg", "1.2.3", ("targetFiles", "*.proj;App.proj")), matcher), cancellation.Token);
+            Context(Package("Pkg", "1.2.3", ("targetFiles", "*.proj;App.proj")), outputs), cancellation.Token);
 
         action.Id.Should().Be(new Guid("B17581D1-C5C9-4489-8F0A-004BE667B814"));
         result.Should().BeTrue();
@@ -54,21 +59,16 @@ public sealed class AddReferencePostActionTests
         action.Calls.Should().Equal($"package|{Path.Combine(_outputDirectory, "Found.proj")}|Pkg|");
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ProcessAsync_ConfiguredTargetFilesDoNotMatch_DoesNotDiscoverTargets(bool hasMatcher)
+    [Fact]
+    public async Task ProcessAsync_ConfiguredTargetFilesDoNotMatch_DoesNotDiscoverTargets()
     {
-        IPostActionFileMatcher? matcher = hasMatcher ? Substitute.For<IPostActionFileMatcher>() : null;
-        if (matcher is not null)
-        {
-            matcher.MatchTargetPaths("missing.proj").Returns([]);
-        }
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern("missing.proj").Returns(Changes());
 
         RecordingAction action = new() { Discovered = [Path.Combine(_outputDirectory, "Found.proj")] };
 
         bool result = await action.ProcessAsync(
-            Context(Package("Pkg", extra: ("targetFiles", "missing.proj")), matcher),
+            Context(Package("Pkg", extra: ("targetFiles", "missing.proj")), outputs),
             TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
@@ -93,12 +93,12 @@ public sealed class AddReferencePostActionTests
     [Fact]
     public async Task ProcessAsync_TargetOutsideOutput_ReportsFailureWithoutCallingHandler()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("Pkg.proj").Returns([Path.Combine("..", "Pkg.proj")]);
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern("Pkg.proj").Returns(Changes("../Pkg.proj"));
         RecordingAction action = new();
 
         bool result = await action.ProcessAsync(
-            Context(Package("Pkg", extra: ("targetFiles", "Pkg.proj")), matcher), TestContext.Current.CancellationToken);
+            Context(Package("Pkg", extra: ("targetFiles", "Pkg.proj")), outputs), TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
         action.DiscoveryCalls.Should().Be(0);
@@ -176,8 +176,8 @@ public sealed class AddReferencePostActionTests
     [InlineData("framework")]
     public async Task ProcessAsync_RegisteredReferenceType_InvokesItsHandler(string referenceType)
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("Template.Lib/Template.Lib.csproj").Returns(["renamed.csproj"]);
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern("Template.Lib/Template.Lib.csproj").Returns(Changes("renamed.csproj"));
         RecordingAction action = new() { Discovered = [Path.Combine(_outputDirectory, "App.proj")] };
         Dictionary<string, string> arguments = new()
         {
@@ -185,12 +185,12 @@ public sealed class AddReferencePostActionTests
             ["referenceType"] = referenceType,
         };
 
-        bool result = await action.ProcessAsync(Context(arguments, matcher), TestContext.Current.CancellationToken);
+        bool result = await action.ProcessAsync(Context(arguments, outputs), TestContext.Current.CancellationToken);
 
         result.Should().BeTrue();
         action.Calls.Should().Equal(
             $"custom|{Path.Combine(_outputDirectory, "App.proj")}|Template.Lib/Template.Lib.csproj|");
-        matcher.DidNotReceiveWithAnyArgs().MatchTargetPaths(default!);
+        outputs.FileChanges.DidNotReceiveWithAnyArgs().MatchSourcePattern(default!);
     }
 
     [Fact]
@@ -356,9 +356,12 @@ public sealed class AddReferencePostActionTests
         return arguments;
     }
 
-    private PostActionContext Context(
-        IReadOnlyDictionary<string, string> arguments, IPostActionFileMatcher? matcher = null)
-        => new(Guid.Empty, arguments, null, null, false, _outputDirectory, [], [], _reporter, matcher);
+    private PostActionContext Context(IReadOnlyDictionary<string, string> arguments, PostActionOutputs? outputs = null)
+        => new(new PostAction(Guid.Empty, arguments), outputs ?? new PostActionOutputs(_outputDirectory, [], Substitute.For<ITemplateFileChangeList>()),
+            Substitute.For<IConfiguration>(), _reporter);
+
+    private PostActionOutputs Outputs()
+        => new(_outputDirectory, [], Substitute.For<ITemplateFileChangeList>());
 
     private sealed class RecordingAction : AddReferencePostAction<RecordingReference>
     {
