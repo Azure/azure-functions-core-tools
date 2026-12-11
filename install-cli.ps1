@@ -5,26 +5,31 @@
 .DESCRIPTION
     Checks for a .NET SDK that can install the tool, then runs
     'dotnet tool install' (or 'dotnet tool update') for Azure.Functions.Cli from
-    the nightly feed. With -AddAlias, it also adds a 'func' alias to your
-    PowerShell profile so this build runs even when another func (for example
-    Core Tools v4) is earlier on PATH. Works in Windows PowerShell 5.1 and
-    PowerShell 7+.
+    the nightly feed, then sets the environment variables the bug bash needs
+    (FUNC_CLI_WORKLOADS_SOURCE, FUNC_CLI_QUICKSTART_MANIFEST_URL and
+    FUNC_CLI_WORKLOADS_PRERELEASE) in the current PowerShell session. Nothing is
+    written to your profile or to your user environment, so close the terminal
+    to discard the settings. Works in Windows PowerShell 5.1 and PowerShell 7+.
 
-    Run from a raw GitHub URL:
+    Run it in the terminal you will use for CLI commands, from a raw GitHub URL
+    (not with 'pwsh -File', which would discard the settings when it exits):
         irm https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly-build/install-cli.ps1 | iex
-        iex "& { $(irm https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly-build/install-cli.ps1) } -AddAlias"
+        iex "& { $(irm https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly-build/install-cli.ps1) } -AddAlias -Python"
 
 .PARAMETER AddAlias
-    Add the 'func' alias to the profile. By default, no alias is added.
+    Set a 'func' alias for the current session so this build runs even when
+    another func (for example Core Tools v4) is earlier on PATH. By default, no
+    alias is set.
 
-.PARAMETER ProfilePath
-    Profile file for the alias. Defaults to $PROFILE.CurrentUserAllHosts.
+.PARAMETER Python
+    Also set UV_DEFAULT_INDEX and PIP_INDEX_URL for the current session, for
+    testing the Python stack.
 #>
 
 [CmdletBinding()]
 param(
     [switch] $AddAlias,
-    [string] $ProfilePath = ""
+    [switch] $Python
 )
 
 function Get-InstalledToolVersion {
@@ -37,7 +42,7 @@ function Get-InstalledToolVersion {
 }
 
 function Install-FuncNightly {
-    param([bool] $AddAlias, [string] $ProfilePath)
+    param([bool] $AddAlias, [bool] $Python)
 
     $ErrorActionPreference = 'Stop'
     $packageId = 'Azure.Functions.Cli'
@@ -45,7 +50,9 @@ function Install-FuncNightly {
     # The tool ships self-contained, per-platform packages (tool format 2), which need the .NET 10 SDK or later.
     $minSdkMajor = 10
     $dotnetDownload = 'https://dotnet.microsoft.com/download/dotnet'
-    $aliasMarker = '# Azure Functions CLI nightly'
+    $workloadsSource = 'https://pkgs.dev.azure.com/azfunc/public/_packaging/pre-release/nuget/v3/index.json'
+    $quickstartManifestUrl = 'https://raw.githubusercontent.com/Azure/azure-functions-templates/dev/Functions.Templates/Template-Manifest/manifest.json'
+    $pythonIndex = 'https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/'
 
     $onWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
 
@@ -106,60 +113,42 @@ function Install-FuncNightly {
     if ($onWindows) { $shimName = 'func.cmd' }
     $shim = Join-Path $toolsDir $shimName
 
-    if (-not $ProfilePath) { $ProfilePath = $PROFILE.CurrentUserAllHosts }
-    $ProfilePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ProfilePath)
-    $aliasLine = "Set-Alias -Name func -Value '$($shim -replace "'", "''")'"
+    # These apply to this PowerShell session only; nothing is written to a profile or to the user's environment.
+    $settings = [ordered]@{
+        FUNC_CLI_WORKLOADS_SOURCE        = $workloadsSource
+        FUNC_CLI_QUICKSTART_MANIFEST_URL = $quickstartManifestUrl
+        FUNC_CLI_WORKLOADS_PRERELEASE    = 'true'
+    }
+    if ($Python) {
+        $settings['UV_DEFAULT_INDEX'] = $pythonIndex
+        $settings['PIP_INDEX_URL'] = $pythonIndex
+    }
 
     Write-Host ''
-    if ($AddAlias) {
-        $existing = ''
-        if (Test-Path $ProfilePath) { $existing = [IO.File]::ReadAllText($ProfilePath) }
-        $markerPattern = '(?m)^' + [regex]::Escape($aliasMarker) + '[ \t]*\r?\n(?<line>Set-Alias -Name func -Value [^\r\n]*(?:\r?\n|$))?'
-        $markerMatch = [regex]::Match($existing, $markerPattern)
-        $block = $aliasMarker + [Environment]::NewLine + $aliasLine + [Environment]::NewLine
-        if ($markerMatch.Success -and $markerMatch.Groups['line'].Value.TrimEnd() -eq $aliasLine) {
-            Write-Host "$ProfilePath already has this nightly func alias; left it unchanged."
-        }
-        elseif ($markerMatch.Success) {
-            # Replace a stale alias (for example from another DOTNET_CLI_HOME) and keep the file's byte order mark, if any.
-            $bytes = [IO.File]::ReadAllBytes($ProfilePath)
-            $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
-            $updated = $existing.Substring(0, $markerMatch.Index) + $block + $existing.Substring($markerMatch.Index + $markerMatch.Length)
-            [IO.File]::WriteAllText($ProfilePath, $updated, (New-Object Text.UTF8Encoding($hasBom)))
-            Write-Host "Replaced the nightly func alias in ${ProfilePath}:"
-            Write-Host "  $aliasMarker"
-            Write-Host "  $aliasLine"
-        }
-        else {
-            $profileDir = Split-Path $ProfilePath -Parent
-            if ($profileDir -and -not (Test-Path $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
-            Add-Content -Path $ProfilePath -Value ([Environment]::NewLine + $block) -NoNewline
-            Write-Host "Added to ${ProfilePath}:"
-            Write-Host "  $aliasMarker"
-            Write-Host "  $aliasLine"
-        }
+    Write-Host 'Set for this PowerShell session only (nothing was written to your profile):'
+    foreach ($name in $settings.Keys) {
+        Set-Item -Path "Env:$name" -Value $settings[$name]
+        Write-Host "  `$env:$name = '$($settings[$name])'"
+    }
 
+    if ($AddAlias) {
         Set-Alias -Name func -Value $shim -Scope Global
+        Write-Host "  func = $shim (alias)"
     }
     else {
-        Write-Host 'No profile was changed. To run this nightly when another func is earlier on PATH, rerun this script with -AddAlias, or run it as:'
+        Write-Host ''
+        Write-Host 'No alias was set. To run this nightly when another func (for example Core Tools v4) is earlier on PATH, run this script again with -AddAlias, or run:'
         Write-Host "  $shim"
-        Write-Host "or add this line to your PowerShell profile ($ProfilePath):"
-        Write-Host "  $aliasLine"
-    }
-
-    if ($onWindows) {
-        $cmdToolsDir = $toolsDir
-        if (-not $env:DOTNET_CLI_HOME) { $cmdToolsDir = '%USERPROFILE%\.dotnet\tools' }
-        Write-Host "cmd.exe doesn't use the alias: run $cmdToolsDir\func.cmd, or put $cmdToolsDir first on PATH."
     }
 
     Write-Host ''
-    Write-Host 'This is a nightly build. It uses the nightly feed by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them.'
+    Write-Host 'To use the same settings in another terminal, run this script there too.'
+    Write-Host ''
+    Write-Host 'This is a nightly build. Each nightly install has its own workloads and templates, so dotnet tool update resets them.'
     Write-Host ''
     Write-Host 'Next steps:'
     Write-Host '  func --version'
     Write-Host '  func setup'
 }
 
-Install-FuncNightly -AddAlias $AddAlias.IsPresent -ProfilePath $ProfilePath
+Install-FuncNightly -AddAlias $AddAlias.IsPresent -Python $Python.IsPresent
