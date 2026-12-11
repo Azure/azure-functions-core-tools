@@ -19,7 +19,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Azure.Functions.Cli.Tests" />
     <InternalsVisibleTo Include="Azure.Functions.Cli.TestHelpers.Templates" />
-    <InternalsVisibleTo Include="Azure.Functions.Cli.Workloads.Python.Tests" />
     <InternalsVisibleTo Include="Azure.Functions.Cli.Performance.Microbenchmarks" />
     <!-- Required for NSubstitute (Castle DynamicProxy) to mock internal interfaces. -->
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" />

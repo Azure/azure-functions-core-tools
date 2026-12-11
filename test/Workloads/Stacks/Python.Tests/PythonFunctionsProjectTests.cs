@@ -4,6 +4,7 @@
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
@@ -11,42 +12,32 @@ namespace Azure.Functions.Cli.Workloads.Python.Tests;
 
 public class PythonFunctionsProjectTests : IDisposable
 {
-    private readonly DirectoryInfo _projectDir;
+    private readonly InMemoryFileSystem _fileSystem = new();
+    private readonly IDirectory _projectDir;
+    private DirectoryInfo? _workerPayload;
 
     public PythonFunctionsProjectTests()
     {
-        _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-py-project-" + Guid.NewGuid().ToString("N")));
+        _projectDir = _fileSystem.AddDirectory("project");
     }
 
-    public void Dispose()
-    {
-        try
-        {
-            if (_projectDir.Exists)
-            {
-                _projectDir.Delete(recursive: true);
-            }
-        }
-        catch (IOException)
-        {
-        }
-    }
+    public void Dispose() => _workerPayload?.Delete(recursive: true);
 
     [Fact]
     public async Task PrepareForHostRun_creates_venv_and_installs_requirements()
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
+        WriteProjectFile("requirements.txt", "azure-functions");
         string? venvCreatedAt = null;
         string? pipUsed = null;
         string? requirementsUsed = null;
 
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, path, _, _, _) =>
             {
                 venvCreatedAt = path;
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 return Task.FromResult(0);
             },
             RunPipInstall = (_, pip, req, _, _, _) =>
@@ -72,9 +63,9 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_skips_venv_creation_when_already_present()
     {
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, PythonFunctionsProject.DefaultVenvFolderName));
+        _projectDir.GetDirectory(PythonFunctionsProject.DefaultVenvFolderName).Create();
         bool venvCreated = false;
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, _, _, _, _) =>
@@ -96,12 +87,12 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_skips_pip_when_no_requirements()
     {
         bool pipRan = false;
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, path, _, _, _) =>
             {
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 return Task.FromResult(0);
             },
             RunPipInstall = (_, _, _, _, _, _) =>
@@ -121,7 +112,7 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_generic_project_reuses_activated_environment_without_uv()
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "pyproject.toml"), "[project]\nname = \"app\"\n");
+        WriteProjectFile("pyproject.toml", "[project]\nname = \"app\"\n");
         string activatedVenv = Path.Combine(_projectDir.FullName, "my-shared-env");
         CreateInterpreter(activatedVenv);
         bool venvCreated = false;
@@ -129,7 +120,7 @@ public class PythonFunctionsProjectTests : IDisposable
         bool pipRan = false;
         FunctionsProjectHostRunContext context = CreateContext();
 
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             FindUv = () => FakeUvPath,
@@ -165,12 +156,12 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_streams_venv_output_to_reporter()
     {
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, path, onOut, onErr, _) =>
             {
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 onOut("created virtual environment");
                 onErr("venv warning");
                 return Task.FromResult(0);
@@ -192,7 +183,7 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_throws_graceful_on_venv_failure()
     {
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, _, _, onErr, _) =>
@@ -218,13 +209,13 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_throws_graceful_on_pip_failure()
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "broken==");
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        WriteProjectFile("requirements.txt", "broken==");
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, path, _, _, _) =>
             {
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 return Task.FromResult(0);
             },
             RunPipInstall = (_, _, _, _, onErr, _) =>
@@ -252,13 +243,13 @@ public class PythonFunctionsProjectTests : IDisposable
     [InlineData("3.15")]
     public async Task PrepareForHostRun_sets_worker_executable_path_and_runtime_version(string pythonVersion)
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        WriteProjectFile("requirements.txt", "azure-functions");
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, path, _, _, _) =>
             {
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 return Task.FromResult(0);
             },
             RunPipInstall = (_, _, _, _, _, _) => Task.FromResult(0),
@@ -280,13 +271,13 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_rejects_unsupported_python_before_installing_requirements()
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
+        WriteProjectFile("requirements.txt", "azure-functions");
         bool pipInvoked = false;
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             RunCreateVenv = (_, path, _, _, _) =>
             {
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 return Task.FromResult(0);
             },
             RunPipInstall = (_, _, _, _, _, _) =>
@@ -311,12 +302,12 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_omits_runtime_version_when_python_version_unreadable()
     {
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, path, _, _, _) =>
             {
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 return Task.FromResult(0);
             },
             RunPipInstall = (_, _, _, _, _, _) => Task.FromResult(0),
@@ -335,11 +326,11 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_uses_VIRTUAL_ENV_when_set_and_skips_create()
     {
         string activatedVenv = Path.Combine(_projectDir.FullName, "my-shared-env");
-        Directory.CreateDirectory(activatedVenv);
+        _fileSystem.AddDirectory(activatedVenv);
         bool venvCreated = false;
         string? pipUsed = null;
 
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, _, _, _, _) =>
@@ -355,7 +346,7 @@ public class PythonFunctionsProjectTests : IDisposable
             ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.11"),
             ReadEnvironmentVariable = name => name == PythonFunctionsProject.VirtualEnvEnvVar ? activatedVenv : null,
         };
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
+        WriteProjectFile("requirements.txt", "azure-functions");
         FunctionsProjectHostRunContext context = CreateContext();
 
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
@@ -372,11 +363,11 @@ public class PythonFunctionsProjectTests : IDisposable
     [InlineData(".virtualenv")]
     public async Task PrepareForHostRun_reuses_existing_conventional_venv_folder(string folderName)
     {
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, folderName));
+        _projectDir.GetDirectory(folderName).Create();
         bool venvCreated = false;
         string? pipUsed = null;
 
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             RunCreateVenv = (_, _, _, _, _) =>
@@ -392,7 +383,7 @@ public class PythonFunctionsProjectTests : IDisposable
             ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.11"),
             ReadEnvironmentVariable = _ => null,
         };
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
+        WriteProjectFile("requirements.txt", "azure-functions");
 
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
@@ -490,17 +481,17 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_uv_missing_with_hashed_requirements_uses_hash_enforced_pip()
     {
         CreateUvProjectFiles();
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"),
+        WriteProjectFile("requirements.txt",
             PythonFunctionsProject.UvExportHeader + "\nazure-functions==1.24.0 --hash=sha256:abc\n");
         IReadOnlyList<string>? installArguments = null;
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             FindUv = () => null,
             RunUvSync = (_, _, _, _, _) => throw new InvalidOperationException("uv sync must not run"),
             RunCreateVenv = (_, path, _, _, _) =>
             {
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 return Task.FromResult(0);
             },
             RunPipProcess = (_, _, arguments, _, _, _) =>
@@ -526,7 +517,7 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_uv_missing_with_local_directory_requirement_fails_before_pip_fallback()
     {
         PythonFunctionsProject project = CreatePipFallbackProject(DefaultEnvPath);
-        File.WriteAllText(RequirementsPath, PythonFunctionsProject.UvExportHeader + "\n../local-dep\n");
+        WriteProjectFile("requirements.txt", PythonFunctionsProject.UvExportHeader + "\n../local-dep\n");
         project.RunPipProcess = (_, _, _, _, _, _) => throw new InvalidOperationException("pip must not run");
         FunctionsProjectHostRunContext context = CreateContext();
 
@@ -569,7 +560,7 @@ public class PythonFunctionsProjectTests : IDisposable
             commands[1].Should().Equal("-I", "-m", "ensurepip");
         }
 
-        commands[^1].Should().Equal("-I", "-m", "pip", "install", "--require-hashes", "-r", RequirementsPath);
+        commands[^1].Should().Equal("-I", "-m", "pip", "install", "--require-hashes", "-r", Requirements.FullName);
         context.EnvironmentVariables[PythonFunctionsProject.WorkerExecutablePathEnvVar].Should().Be(expectedPython);
     }
 
@@ -625,19 +616,19 @@ public class PythonFunctionsProjectTests : IDisposable
     [InlineData("[project]\nname = \"app\"\n\n[tool.uv.pip]\nindex-url = \"https://example.test/simple\"\n", false)]
     public async Task PrepareForHostRun_pip_project_with_uv_available_never_calls_uv(string? pyProject, bool hasUvLock)
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
+        WriteProjectFile("requirements.txt", "azure-functions");
         if (pyProject is not null)
         {
-            File.WriteAllText(Path.Combine(_projectDir.FullName, "pyproject.toml"), pyProject);
+            WriteProjectFile("pyproject.toml", pyProject);
         }
 
         if (hasUvLock)
         {
-            File.WriteAllText(Path.Combine(_projectDir.FullName, "uv.lock"), "version = 1");
+            WriteProjectFile("uv.lock", "version = 1");
         }
 
         bool pipRan = false;
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             FindUv = () => FakeUvPath,
@@ -645,7 +636,7 @@ public class PythonFunctionsProjectTests : IDisposable
             RunUvExport = (_, _, _, _, _) => throw new InvalidOperationException("uv export must not run"),
             RunCreateVenv = (_, path, _, _, _) =>
             {
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 return Task.FromResult(0);
             },
             RunPipInstall = (_, _, _, _, _, _) =>
@@ -666,14 +657,15 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_uv_missing_interpreter_throws_with_path()
     {
         CreateUvProjectFiles();
-        string emptyEnv = Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "empty-env")).FullName;
+        IDirectory emptyEnv = _projectDir.GetDirectory("empty-env");
+        emptyEnv.Create();
         PythonFunctionsProject project = CreateUvProject();
-        project.ReadEnvironmentVariable = name => name == PythonFunctionsProject.UvProjectEnvironmentEnvVar ? emptyEnv : null;
+        project.ReadEnvironmentVariable = name => name == PythonFunctionsProject.UvProjectEnvironmentEnvVar ? emptyEnv.FullName : null;
 
         GracefulException ex = (await FluentActions.Awaiting(() => project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken)).Should().ThrowAsync<GracefulException>()).Which;
 
         ex.IsUserError.Should().BeTrue();
-        ex.Message.Should().Contain($"No Python interpreter found at {PythonFunctionsProject.GetVenvExecutablePath(emptyEnv, "python")}");
+        ex.Message.Should().Contain($"No Python interpreter found at {PythonFunctionsProject.GetVenvExecutablePath(emptyEnv.FullName, "python")}");
         ex.Message.Should().Contain(PythonFunctionsProject.UvProjectEnvironmentEnvVar);
     }
 
@@ -710,15 +702,14 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_pip_project_rejects_worker_unsupported_python_before_install()
     {
-        File.WriteAllText(RequirementsPath, "azure-functions");
+        WriteProjectFile("requirements.txt", "azure-functions");
         string workerDir = CreateWorkerPayload("win-arm64", "3.15");
-        PythonFunctionsProject project = new(
-            new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        PythonFunctionsProject project = new(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => "win-arm64",
             RunCreateVenv = (_, path, _, _, _) =>
             {
-                Directory.CreateDirectory(path);
+                _fileSystem.AddDirectory(path);
                 return Task.FromResult(0);
             },
             RunPipInstall = (_, _, _, _, _, _) => throw new InvalidOperationException("pip install must not run"),
@@ -908,9 +899,9 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_pip_project_gets_platform_version_check()
     {
-        File.WriteAllText(RequirementsPath, "azure-functions\n");
+        WriteProjectFile("requirements.txt", "azure-functions\n");
         CreateInterpreter(DefaultEnvPath);
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => "win-arm64",
             FindUv = () => null,
@@ -983,7 +974,7 @@ public class PythonFunctionsProjectTests : IDisposable
 
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
-        File.ReadAllText(RequirementsPath).Should().Be(ExportContent);
+        (await Requirements.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be(ExportContent);
     }
 
     [Fact]
@@ -991,12 +982,12 @@ public class PythonFunctionsProjectTests : IDisposable
     {
         CreateUvProjectFiles();
         CreateInterpreter(DefaultEnvPath);
-        File.WriteAllText(RequirementsPath, PythonFunctionsProject.UvExportHeader + " via the following command:\nold==1.0\n");
+        WriteProjectFile("requirements.txt", PythonFunctionsProject.UvExportHeader + " via the following command:\nold==1.0\n");
         PythonFunctionsProject project = CreateUvProject(exportOutput: ExportContent);
 
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
-        File.ReadAllText(RequirementsPath).Should().Be(ExportContent);
+        (await Requirements.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be(ExportContent);
     }
 
     [Fact]
@@ -1004,14 +995,34 @@ public class PythonFunctionsProjectTests : IDisposable
     {
         CreateUvProjectFiles();
         CreateInterpreter(DefaultEnvPath);
-        File.WriteAllText(RequirementsPath, ExportContent);
-        DateTime stamp = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        File.SetLastWriteTimeUtc(RequirementsPath, stamp);
-        PythonFunctionsProject project = CreateUvProject(exportOutput: ExportContent);
+        DirectoryInfo root = Directory.CreateTempSubdirectory("func-py-export-");
+        try
+        {
+            // The in-memory backend updates the timestamp when a writable stream closes, even without a write.
+            string path = Path.Combine(root.FullName, "requirements.txt");
+            File.WriteAllText(path, ExportContent);
+            DateTime stamp = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            File.SetLastWriteTimeUtc(path, stamp);
+            IFile requirements = Substitute.For<IFile>();
+            requirements.Exists.Returns(true);
+            requirements.Open(Arg.Any<FileStreamOptions>()).Returns(call => File.Open(path, call.Arg<FileStreamOptions>()));
+            IDirectory directory = Substitute.For<IDirectory>();
+            directory.FileSystem.Returns(_fileSystem);
+            directory.FullName.Returns(_projectDir.FullName);
+            directory.Parent.Returns(_projectDir.Parent);
+            directory.GetFile(Arg.Any<string>()).Returns(call => _projectDir.GetFile(call.Arg<string>()));
+            directory.GetFile("requirements.txt").Returns(requirements);
+            PythonFunctionsProject project = CreateUvProject(exportOutput: ExportContent, directory: directory);
 
-        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
+            await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
-        File.GetLastWriteTimeUtc(RequirementsPath).Should().Be(stamp);
+            requirements.Received().Open(Arg.Is<FileStreamOptions>(options => options.Access == FileAccess.ReadWrite));
+            File.GetLastWriteTimeUtc(path).Should().Be(stamp);
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
     }
 
     [Fact]
@@ -1020,7 +1031,7 @@ public class PythonFunctionsProjectTests : IDisposable
         CreateUvProjectFiles();
         CreateInterpreter(DefaultEnvPath);
         const string userContent = "# my pins\nazure-functions==1.0\n";
-        File.WriteAllText(RequirementsPath, userContent);
+        WriteProjectFile("requirements.txt", userContent);
         bool exportRan = false;
         PythonFunctionsProject project = CreateUvProject();
         project.RunUvExport = (_, _, _, _, _) =>
@@ -1035,7 +1046,7 @@ public class PythonFunctionsProjectTests : IDisposable
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         exportRan.Should().BeFalse();
-        File.ReadAllText(RequirementsPath).Should().Be(userContent);
+        (await Requirements.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be(userContent);
         reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Warning && e.Line.Contains("was not generated by uv"));
     }
 
@@ -1048,13 +1059,13 @@ public class PythonFunctionsProjectTests : IDisposable
         PythonFunctionsProject project = CreateUvProject();
         project.RunUvExport = (_, _, _, _, _) =>
         {
-            File.WriteAllText(RequirementsPath, userContent);
+            WriteProjectFile("requirements.txt", userContent);
             return Task.FromResult((0, ExportContent));
         };
 
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
-        File.ReadAllText(RequirementsPath).Should().Be(userContent);
+        (await Requirements.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be(userContent);
     }
 
     [Fact]
@@ -1070,7 +1081,7 @@ public class PythonFunctionsProjectTests : IDisposable
             () => project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken))
             .Should().ThrowAsync<GracefulException>()).Which;
 
-        File.Exists(RequirementsPath).Should().BeFalse();
+        Requirements.Exists.Should().BeFalse();
         exception.Message.Should().Contain("'uv export' failed (exit 2)");
         context.EnvironmentVariables.Should().NotContainKey(PythonFunctionsProject.WorkerExecutablePathEnvVar);
     }
@@ -1091,7 +1102,7 @@ public class PythonFunctionsProjectTests : IDisposable
         };
 
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
-        File.ReadAllText(RequirementsPath).Should().Contain("--hash=sha256:");
+        (await Requirements.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Contain("--hash=sha256:");
     }
 
     [Fact]
@@ -1107,7 +1118,7 @@ public class PythonFunctionsProjectTests : IDisposable
 
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
-        File.Exists(RequirementsPath).Should().BeFalse();
+        Requirements.Exists.Should().BeFalse();
         context.EnvironmentVariables[PythonFunctionsProject.WorkerExecutablePathEnvVar]
             .Should().Be(PythonFunctionsProject.GetVenvExecutablePath(DefaultEnvPath, "python"));
         reporter.Logs.Should().Contain(e => e.Severity == FunctionsReportSeverity.Warning
@@ -1120,13 +1131,13 @@ public class PythonFunctionsProjectTests : IDisposable
     {
         CreateUvProjectFiles();
         CreateInterpreter(DefaultEnvPath);
-        File.WriteAllText(RequirementsPath, ExportContent);
+        WriteProjectFile("requirements.txt", ExportContent);
         PythonFunctionsProject project = CreateUvProject(
             exportOutput: PythonFunctionsProject.UvExportHeader + "\n../local-dep\n");
 
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
-        File.Exists(RequirementsPath).Should().BeFalse();
+        Requirements.Exists.Should().BeFalse();
     }
 
     [Theory]
@@ -1137,11 +1148,11 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_rejects_uv_workspace_members_before_preparation(
         string appRelativePath, string pattern, bool staleVenv, string? relativeEnvironment)
     {
-        DirectoryInfo app = CreateWorkspaceApp(appRelativePath, $"members = [ '{pattern}' ]");
-        string appVenv = Path.Combine(app.FullName, ".venv");
+        IDirectory app = CreateWorkspaceApp(appRelativePath, $"members = [ '{pattern}' ]");
+        IDirectory appVenv = app.GetDirectory(".venv");
         if (staleVenv)
         {
-            CreateInterpreter(appVenv);
+            CreateInterpreter(appVenv.FullName);
         }
 
         PythonFunctionsProject project = CreatePreflightOnlyProject(app);
@@ -1155,8 +1166,8 @@ public class PythonFunctionsProjectTests : IDisposable
         error.IsUserError.Should().BeTrue();
         error.Message.Should().Contain("non-root member").And.Contain(app.FullName).And.Contain(_projectDir.FullName)
             .And.Contain("independent uv project").And.Contain("explicitly exclude");
-        Directory.Exists(appVenv).Should().Be(staleVenv);
-        File.Exists(Path.Combine(app.FullName, "requirements.txt")).Should().BeFalse();
+        appVenv.Exists.Should().Be(staleVenv);
+        app.GetFile("requirements.txt").Exists.Should().BeFalse();
         context.EnvironmentVariables.Keys.Should().Equal("FUNCTIONS_WORKER_RUNTIME");
     }
 
@@ -1168,9 +1179,9 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_rejects_members_declared_with_equivalent_workspace_keys(
         string workspaceManifest, string memberPath, string projectManifest)
     {
-        DirectoryInfo app = CreateWorkspaceApp(memberPath, string.Empty);
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "pyproject.toml"), workspaceManifest);
-        File.WriteAllText(Path.Combine(app.FullName, "pyproject.toml"), projectManifest);
+        IDirectory app = CreateWorkspaceApp(memberPath, string.Empty);
+        WriteProjectFile("pyproject.toml", workspaceManifest);
+        _fileSystem.AddFile(app.GetFile("pyproject.toml").FullName, projectManifest);
         PythonFunctionsProject project = CreatePreflightOnlyProject(app);
         FunctionsProjectHostRunContext context = CreateContext(app);
 
@@ -1190,13 +1201,13 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task PrepareForHostRun_nonmembers_keep_their_own_uv_environment(
         string appRelativePath, string workspaceSettings, bool interveningProject)
     {
-        DirectoryInfo app = CreateWorkspaceApp(appRelativePath, workspaceSettings);
+        IDirectory app = CreateWorkspaceApp(appRelativePath, workspaceSettings);
         if (interveningProject)
         {
-            File.WriteAllText(Path.Combine(app.Parent!.FullName, "pyproject.toml"), "[project]\nname = 'intermediate'");
+            _fileSystem.AddFile(app.Parent!.GetFile("pyproject.toml").FullName, "[project]\nname = 'intermediate'");
         }
 
-        File.WriteAllText(Path.Combine(app.FullName, "uv.lock"), string.Empty);
+        _fileSystem.AddEmptyFile(app.GetFile("uv.lock").FullName);
         string environment = Path.Combine(app.FullName, "project-env");
         CreateInterpreter(environment);
         string? syncRoot = null;
@@ -1223,11 +1234,10 @@ public class PythonFunctionsProjectTests : IDisposable
     [InlineData(true, true)]
     public async Task PrepareForHostRun_unreadable_project_manifest_stops_before_preparation(bool hasUvLock, bool failsAfterReading)
     {
-        string manifest = Path.Combine(_projectDir.FullName, "pyproject.toml");
-        File.WriteAllText(manifest, "[tool.uv]\nmanaged = false");
+        string manifest = WriteProjectFile("pyproject.toml", "[tool.uv]\nmanaged = false").FullName;
         if (hasUvLock)
         {
-            File.WriteAllText(Path.Combine(_projectDir.FullName, "uv.lock"), string.Empty);
+            WriteProjectFile("uv.lock", string.Empty);
         }
 
         Exception failure = failsAfterReading
@@ -1254,8 +1264,8 @@ public class PythonFunctionsProjectTests : IDisposable
     [InlineData(true)]
     public async Task PrepareForHostRun_unreadable_workspace_manifest_stops_before_preparation(bool failsAfterReading)
     {
-        DirectoryInfo app = CreateWorkspaceApp("apps/function-app", "members = ['apps/*']");
-        string manifest = Path.Combine(_projectDir.FullName, "pyproject.toml");
+        IDirectory app = CreateWorkspaceApp("apps/function-app", "members = ['apps/*']");
+        string manifest = _projectDir.GetFile("pyproject.toml").FullName;
         var failure = new IOException("Workspace manifest could not be read");
         var detector = new PythonPackageManagerDetector(file => file.FullName == manifest
             ? failsAfterReading
@@ -1344,25 +1354,27 @@ public class PythonFunctionsProjectTests : IDisposable
 
     private string DefaultEnvPath => Path.Combine(_projectDir.FullName, PythonFunctionsProject.DefaultVenvFolderName);
 
-    private string RequirementsPath => Path.Combine(_projectDir.FullName, "requirements.txt");
+    private IFile Requirements => _projectDir.GetFile("requirements.txt");
+
+    private IFile WriteProjectFile(string name, string content) => _fileSystem.AddFile(_projectDir.GetFile(name).FullName, content);
 
     private void CreateUvProjectFiles()
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "pyproject.toml"), "[project]\nname = \"app\"\n");
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "uv.lock"), "version = 1\n");
+        WriteProjectFile("pyproject.toml", "[project]\nname = \"app\"\n");
+        WriteProjectFile("uv.lock", "version = 1\n");
     }
 
-    private DirectoryInfo CreateWorkspaceApp(string appRelativePath, string workspaceSettings)
+    private IDirectory CreateWorkspaceApp(string appRelativePath, string workspaceSettings)
     {
-        DirectoryInfo app = Directory.CreateDirectory(Path.Combine(_projectDir.FullName, appRelativePath));
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "pyproject.toml"), $"[tool.uv.workspace]\n{workspaceSettings}\n");
+        IDirectory app = _projectDir.GetDirectory(appRelativePath);
+        WriteProjectFile("pyproject.toml", $"[tool.uv.workspace]\n{workspaceSettings}\n");
         // No local uv marker: workspace members are often managed only by the outer workspace.
-        File.WriteAllText(Path.Combine(app.FullName, "pyproject.toml"), "[project]\nname = 'function-app'\n");
+        _fileSystem.AddFile(app.GetFile("pyproject.toml").FullName, "[project]\nname = 'function-app'\n");
         return app;
     }
 
-    private static PythonFunctionsProject CreatePreflightOnlyProject(DirectoryInfo directory, PythonProjectStack? stack = null)
-        => new(new SystemFileSystem().GetDirectory(directory.FullName), stack ?? PythonWorkloadTests.Stack, new(), new(), new())
+    private static PythonFunctionsProject CreatePreflightOnlyProject(IDirectory directory, PythonProjectStack? stack = null)
+        => new(directory, stack ?? PythonWorkloadTests.Stack, new(), new(), new())
         {
             FindUv = () => throw new InvalidOperationException("Preparation must stop before looking up uv"),
             RunCreateVenv = (_, _, _, _, _) => throw new InvalidOperationException("Preparation must not create a venv"),
@@ -1376,9 +1388,9 @@ public class PythonFunctionsProjectTests : IDisposable
     private PythonFunctionsProject CreatePipFallbackProject(string envPath)
     {
         CreateUvProjectFiles();
-        File.WriteAllText(RequirementsPath, string.Empty);
+        WriteProjectFile("requirements.txt", string.Empty);
         CreateInterpreter(envPath);
-        return new(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        return new(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             FindUv = () => null,
@@ -1390,17 +1402,16 @@ public class PythonFunctionsProjectTests : IDisposable
         };
     }
 
-    private static void CreateInterpreter(string envPath)
+    private void CreateInterpreter(string envPath)
     {
         string python = PythonFunctionsProject.GetVenvExecutablePath(envPath, "python");
-        Directory.CreateDirectory(Path.GetDirectoryName(python)!);
-        File.WriteAllText(python, string.Empty);
+        _fileSystem.AddEmptyFile(python);
     }
 
     // Lays out `<version>/<os>/<architecture>/worker.py` the way the host expects, plus a decoy folder.
     private string CreateWorkerPayload(string rid, params string[] versions)
     {
-        string workerDir = Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "worker")).FullName;
+        string workerDir = (_workerPayload ??= Directory.CreateTempSubdirectory("func-py-worker-")).FullName;
         (string os, string architecture) = PythonSupportedVersions.GetWorkerPlatform(rid);
         foreach (string version in versions)
         {
@@ -1413,8 +1424,8 @@ public class PythonFunctionsProjectTests : IDisposable
     }
 
     // uv-mode project whose pip/venv seams fail the test if invoked.
-    private PythonFunctionsProject CreateUvProject(string exportOutput = "", DirectoryInfo? directory = null, PythonProjectStack? stack = null)
-        => new(new SystemFileSystem().GetDirectory((directory ?? _projectDir).FullName), stack ?? PythonWorkloadTests.Stack, new(), new(), new())
+    private PythonFunctionsProject CreateUvProject(string exportOutput = "", IDirectory? directory = null, PythonProjectStack? stack = null)
+        => new(directory ?? _projectDir, stack ?? PythonWorkloadTests.Stack, new(), new(), new())
         {
             GetRuntimeIdentifier = () => DefaultRid,
             FindUv = () => FakeUvPath,
@@ -1431,9 +1442,9 @@ public class PythonFunctionsProjectTests : IDisposable
     [InlineData("package @ https://example.com/package.whl")]
     public async Task Offline_fails_before_running_pip_or_creating_venv_when_requirements_exist(string requirement)
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), requirement);
+        WriteProjectFile("requirements.txt", requirement);
         bool invoked = false;
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             RunCreateVenv = (_, _, _, _, _) => { invoked = true; return Task.FromResult(0); },
             RunPipInstall = (_, _, _, _, _, _) => { invoked = true; return Task.FromResult(0); },
@@ -1467,7 +1478,7 @@ public class PythonFunctionsProjectTests : IDisposable
     public async Task Offline_uv_fallback_fails_before_pip_or_venv_creation()
     {
         CreateUvProjectFiles();
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "requirements.txt"), "azure-functions");
+        WriteProjectFile("requirements.txt", "azure-functions");
         PythonFunctionsProject project = CreateUvProject();
         project.FindUv = () => null;
 
@@ -1481,9 +1492,9 @@ public class PythonFunctionsProjectTests : IDisposable
     [Fact]
     public async Task Offline_reuses_local_venv_when_no_requirements_exist()
     {
-        string venv = Path.Combine(_projectDir.FullName, ".venv");
-        Directory.CreateDirectory(venv);
-        var project = new PythonFunctionsProject(new SystemFileSystem().GetDirectory(_projectDir.FullName), PythonWorkloadTests.Stack, new(), new(), new())
+        IDirectory venv = _projectDir.GetDirectory(".venv");
+        venv.Create();
+        var project = new PythonFunctionsProject(_projectDir, PythonWorkloadTests.Stack, new(), new(), new())
         {
             RunPipInstall = (_, _, _, _, _, _) => throw new InvalidOperationException("pip must not run"),
             ReadPythonVersion = (_, _) => Task.FromResult<string?>("3.11"),
@@ -1494,14 +1505,14 @@ public class PythonFunctionsProjectTests : IDisposable
         await project.PrepareForHostRunAsync(context, TestContext.Current.CancellationToken);
 
         context.EnvironmentVariables[PythonFunctionsProject.WorkerExecutablePathEnvVar]
-            .Should().Be(PythonFunctionsProject.GetVenvExecutablePath(venv, "python"));
+            .Should().Be(PythonFunctionsProject.GetVenvExecutablePath(venv.FullName, "python"));
     }
 
-    private FunctionsProjectHostRunContext CreateContext(DirectoryInfo? directory = null, bool offline = false, bool skipBuild = false)
+    private FunctionsProjectHostRunContext CreateContext(IDirectory? directory = null, bool offline = false, bool skipBuild = false)
     {
         IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
         worker.WorkerRuntime.Returns("python");
-        return new(new SystemFileSystem().GetDirectory((directory ?? _projectDir).FullName), worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
+        return new(directory ?? _projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
             skipBuild: skipBuild, offline: offline);
     }
 
