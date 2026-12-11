@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
 using Azure.Functions.Cli.Workloads.Storage;
 using NuGet.Versioning;
 
@@ -31,6 +32,8 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
     private const string RollbackFlag = "rollback";
     private const int IdLength = 32;
     private static readonly TimeSpan _stagingRetention = TimeSpan.FromDays(1);
+    private static readonly TimeSpan _moveRetryLimit = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan _moveRetryDelay = TimeSpan.FromMilliseconds(50);
 
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IWorkloadRegistryLock _registryLock = registryLock ?? throw new ArgumentNullException(nameof(registryLock));
@@ -346,6 +349,43 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
     /// </summary>
     internal void RecordRollback(string installPath, string asidePath)
         => TryWriteMarker(GetMarkerPath(installPath), Path.GetFileName(asidePath), rollback: true);
+
+    /// <summary>
+    /// Moves a staging directory into <paramref name="installPath"/> in one rename.
+    /// </summary>
+    /// <remarks>
+    /// Recovery treats a present install directory as the complete new payload, so the move must never leave a partial
+    /// one; there's no file-by-file fallback. Staging is a sibling, so the rename stays on one volume. On Windows, a file
+    /// briefly held open by a scanner blocks the rename, so it's retried for a short time.
+    /// </remarks>
+    /// <exception cref="IOException">The rename failed.</exception>
+    /// <exception cref="UnauthorizedAccessException">The rename was denied.</exception>
+    public async Task MoveIntoPlaceAsync(string stagingPath, string installPath, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(stagingPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(installPath);
+
+        long start = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                MoveDirectory(stagingPath, installPath);
+                return;
+            }
+            catch (Exception ex) when (OperatingSystem.IsWindows()
+                && (ex is UnauthorizedAccessException || (ex is IOException io && FileContention.IsHeldByAnotherHandle(io)))
+                && Stopwatch.GetElapsedTime(start) < _moveRetryLimit)
+            {
+                await Task.Delay(_moveRetryDelay, cancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Renames a directory. Tests override this to make the rename fail.
+    /// </summary>
+    internal virtual void MoveDirectory(string source, string destination) => Directory.Move(source, destination);
 
     private void WriteMarker(string markerPath, string asideName, bool rollback = false)
     {

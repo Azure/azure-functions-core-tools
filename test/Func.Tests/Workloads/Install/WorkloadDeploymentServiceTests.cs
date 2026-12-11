@@ -851,6 +851,79 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task InstallAsync_PayloadMoveFails_RestoresPreviousPayloadWithoutCopying()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadInstallResult installed = await NewDeployment(store, new WorkloadMetadataReader()).InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        string installPath = installed.Entry.PackageRoot;
+        File.WriteAllText(Path.Combine(installPath, "previous.txt"), "previous");
+        FileWorkloadRegistryLock registryLock = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, store, new WorkloadMetadataReader(), registryLock,
+            new FlakyMoveReplacer(_paths, registryLock, failures: int.MaxValue, new IOException("rename failed")));
+
+        Func<Task> act = () => deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        // A file-by-file fallback could leave a partial payload that recovery would keep in place of the previous one.
+        await act.Should().ThrowExactlyAsync<IOException>();
+        File.ReadAllText(Path.Combine(installPath, "previous.txt")).Should().Be("previous");
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(installPath)!).Should().Equal(installPath);
+    }
+
+    [Fact]
+    public async Task InstallAsync_PayloadMoveBrieflyBlocked_Retries()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows reports a briefly held file as a sharing violation on rename.");
+        FileWorkloadRegistryLock registryLock = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, new WorkloadStore(_paths), new WorkloadMetadataReader(), registryLock,
+            new FlakyMoveReplacer(_paths, registryLock, failures: 3, new IOException("in use", unchecked((int)0x80070020))));
+
+        WorkloadInstallResult result = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        Directory.Exists(result.Entry.PackageRoot).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task InstallAsync_PayloadMoveFailsAfterAnotherWriterCreatedVersion_KeepsTheirDirectory()
+    {
+        string installPath = _paths.GetInstallDirectory("example.workload", "1.0.0");
+        FileWorkloadRegistryLock registryLock = new(_paths);
+        WorkloadDeploymentService deployment = new(_paths, new WorkloadStore(_paths), new WorkloadMetadataReader(), registryLock,
+            new FlakyMoveReplacer(_paths, registryLock, failures: int.MaxValue, new IOException("rename failed"),
+                beforeFailure: () => CreateDirectoryWithFile(Path.GetDirectoryName(installPath)!, "1.0.0")));
+
+        Func<Task> act = () => deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        // An older CLI ignores the lock; a directory this change didn't place must not be removed by its rollback.
+        await act.Should().ThrowExactlyAsync<IOException>();
+        File.ReadAllText(Path.Combine(installPath, "file.txt")).Should().Be("1.0.0");
+    }
+
+    private sealed class FlakyMoveReplacer(IWorkloadPaths paths, IWorkloadRegistryLock registryLock, int failures, IOException failure,
+        Action? beforeFailure = null) : WorkloadDirectoryReplacer(paths, registryLock)
+    {
+        private int _remaining = failures;
+
+        internal override void MoveDirectory(string source, string destination)
+        {
+            if (source.Contains(StagingSeparator, StringComparison.Ordinal) && _remaining-- > 0)
+            {
+                beforeFailure?.Invoke();
+                throw failure;
+            }
+
+            base.MoveDirectory(source, destination);
+        }
+    }
+
+    [Fact]
     public async Task Mutation_DeletesLeftoversInOtherPackages()
     {
         WorkloadDeploymentService deployment = NewDeployment(new WorkloadStore(_paths), new WorkloadMetadataReader());

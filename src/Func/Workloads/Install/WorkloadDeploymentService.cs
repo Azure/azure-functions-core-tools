@@ -166,7 +166,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
                     await _store.SaveWorkloadAsync(entry, cancellationToken);
                     return new WorkloadInstallResult(entry, false);
-                });
+                }, cancellationToken);
             }, cancellationToken);
         }
         finally
@@ -222,7 +222,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                     }
 
                     return moved.Entry;
-                }), cancellationToken);
+                }, cancellationToken), cancellationToken);
         }
         finally
         {
@@ -374,13 +374,16 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
     /// and runs <paramref name="commit"/> to record it. Restores the previous directory if anything fails before the
     /// registry changes.
     /// </summary>
-    private async Task<T> ReplaceAsync<T>(string stagingPath, string installPath, List<string> leftovers, Func<Task<T>> commit)
+    private async Task<T> ReplaceAsync<T>(string stagingPath, string installPath, List<string> leftovers, Func<Task<T>> commit,
+        CancellationToken cancellationToken)
     {
         string? asidePath = _replacer.MoveAside(installPath);
+        bool placed = false;
         T result;
         try
         {
-            MoveDirectory(stagingPath, installPath);
+            await _replacer.MoveIntoPlaceAsync(stagingPath, installPath, cancellationToken);
+            placed = true;
             result = await commit();
         }
         catch
@@ -389,7 +392,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             {
                 leftovers.AddRange(_replacer.Restore(installPath, asidePath));
             }
-            else
+            else if (placed)
             {
                 // Nothing was registered at this path, so the new payload is removed rather than left half-registered.
                 DiscardDirectory(installPath, leftovers);
@@ -768,31 +771,6 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         catch
         {
             // Best-effort cleanup leaves registry ownership intact.
-        }
-    }
-
-    private static void MoveDirectory(string source, string destination)
-    {
-        try
-        {
-            Directory.Move(source, destination);
-        }
-        catch (IOException)
-        {
-            Directory.CreateDirectory(destination);
-            foreach (string directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-            {
-                Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
-            }
-
-            foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-            {
-                string target = Path.Combine(destination, Path.GetRelativePath(source, file));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.Move(file, target, overwrite: true);
-            }
-
-            Directory.Delete(source, recursive: true);
         }
     }
 }
