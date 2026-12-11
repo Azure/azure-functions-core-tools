@@ -29,6 +29,7 @@ public sealed class CliHostFactoryTests : IDisposable
     private const string CommandWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.StubWorkload";
     private const string StackWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.StackWorkload";
     private const string ThrowingWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.ThrowingWorkload";
+    private const string BinaryMismatchWorkloadType = "Azure.Functions.Cli.Workloads.Tests.Fixtures.WithCommand.BinaryMismatchWorkload";
 
     private readonly string _home = Path.Combine(Path.GetTempPath(), "func-cli-tests", Guid.NewGuid().ToString("N"));
 
@@ -302,6 +303,23 @@ public sealed class CliHostFactoryTests : IDisposable
         host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().ContainSingle().Which.PackageVersion.Should().Be("1.0.0");
         interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal), "a usable version replaced the skipped one, so every command would otherwise repeat the warning");
         host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.PackageVersion.Should().Be("2.0.0");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_WorkloadBuiltForADifferentCli_IsSkippedWithCompatibilityMessageInsteadOfCrashing()
+    {
+        StageFixtureWorkload("mismatch.fixture", "1.5.0", BinaryMismatchWorkloadType);
+        WriteRegistry(("mismatch.fixture", "1.5.0", BinaryMismatchWorkloadType));
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+        var rootCommand = Parser.CreateCommand(host.Services);
+
+        rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "version", StringComparison.OrdinalIgnoreCase));
+        interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
+            && l.Contains("mismatch.fixture@1.5.0", StringComparison.Ordinal)
+            && l.Contains("built for a different version of Azure Functions CLI", StringComparison.Ordinal));
+        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.PackageVersion.Should().Be("1.5.0");
     }
 
     [Fact]

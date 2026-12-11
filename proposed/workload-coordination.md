@@ -406,7 +406,11 @@ identifier below are examples; no GA item depends on #6224 merging.
    is deployed. An explicit version or local file that is incompatible fails
    with the reason and changes nothing; `--force` does not bypass it. An
    unpinned install or an update moves on to the newest compatible version
-   and reports the newer version it skipped and why.
+   and reports the newer version it skipped and why. The same rule covers
+   versions the CLI picks itself: `func setup` (within the dependency's range
+   and channel), host and worker auto-install during `func run` (within the
+   profile range), and RID-pointer updates (never a downgrade). An explicit
+   `--host-version` stays exact.
 3. **Checked before load.** At startup the CLI reads the installed
    `workload.json` of each workload it is about to activate (no workload code
    runs) and skips incompatible ones with a warning such as:
@@ -417,8 +421,10 @@ identifier below are examples; no GA item depends on #6224 merging.
    Update the CLI, or install a workload version compatible with this CLI.
    ```
 
-   When an older installed version of the same package is compatible, that
-   version loads instead. This is not a separate scan: the CLI already reads
+   The warning is written only when no installed version of that package is
+   usable. When an older installed version is compatible, it loads instead
+   without a warning on every command, and `func workload list` explains the
+   skipped version (item 5). This is not a separate scan: the CLI already reads
    the registry and loads these workloads on every invocation, and the check
    only adds a read of each activated package's manifest. Other workloads keep
    working, and inventory, uninstall, and update stay available.
@@ -428,11 +434,21 @@ identifier below are examples; no GA item depends on #6224 merging.
    example, the #6224 post-action) names the workload when it can be
    identified, states the running CLI version, and suggests updating the CLI
    or installing a compatible workload version. The original exception stays
-   in `--verbose` output. This covers v1 workloads that declare nothing.
+   in `--verbose` output, and a `func run` initialization step that fails
+   this way says so instead of printing the raw `Method not found` text. This
+   covers v1 workloads that declare nothing.
 5. **`func workload list` shows it.** Skipped workloads appear in the default
    and `--all-versions` views marked `(incompatible)`; the startup warning
    above gives the reason, and the JSON output adds an `incompatibleReason`
-   field. Incompatible rows are never reported as loaded.
+   field. When another version of the package is in use, the list adds:
+
+   ```text
+   Azure.Functions.Cli.Workloads.Node 1.1.0 is not used: requires Azure Functions CLI 5.1.0 or later (running 5.0.0).
+   Using 1.0.0 instead. Run 'func workload uninstall Azure.Functions.Cli.Workloads.Node --version 1.1.0' to remove it.
+   ```
+
+   The summary counts workloads and versions separately (`1 workload,
+   2 versions installed.`). Incompatible rows are never reported as loaded.
 
 ### Waits until after GA
 
@@ -441,7 +457,7 @@ identifier below are examples; no GA item depends on #6224 merging.
 | SDK generation of `minCliVersion` from the resolved Abstractions package version | GA authors set the floor explicitly; generation removes the manual step later without changing the manifest |
 | Abstractions assembly-reference warnings at install, update, and prune | Diagnostic only; `minCliVersion` and `requiredCapabilities` are the enforcement |
 | Provided `capabilities` and an up-front `--port 0` host check (optional) | #5881 shipped `--port 0` with a minimum host version (`4.1055.100-rc.1`) and the `HostListening` event; the check would only turn an older host's missing event into a clear error before launch |
-| Newest-compatible selection for logical (RID-pointer) updates, `func setup`, and host/worker auto-install | GA rejects an incompatible candidate on these paths with the same message; selecting an older one is an improvement |
+
 | Package-level `minCliVersion` search prefilter | Optimization; the manifest stays authoritative |
 | Lazy per-command loading and transactional `Configure` rollback (#4948) | The pre-load gate keeps known-incompatible code from running |
 

@@ -67,6 +67,15 @@ public sealed class ThrowingWorkload : Workloads.Workload
 }
 
 /// <summary>
+/// Simulates a workload built against a newer CLI: Configure hits a member this CLI doesn't have.
+/// </summary>
+public sealed class BinaryMismatchWorkload : Workloads.Workload
+{
+    public override void Configure(FunctionsCliBuilder builder)
+        => throw new MissingMethodException("Method not found: 'System.IO.TextWriter Azure.Functions.Cli.Common.IFunctionsReporter.get_Output()'.");
+}
+
+/// <summary>
 /// Trivial workload-contributed command used by the host-startup smoke test.
 /// Public because the loader instantiates it across the workload ALC
 /// boundary; the test only asserts its presence on the root command tree.
