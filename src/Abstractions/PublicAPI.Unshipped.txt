@@ -110,7 +110,7 @@ abstract Azure.Functions.Cli.Projects.ProjectCreationFailure.<Clone>$() -> Azure
 abstract Azure.Functions.Cli.Projects.ProjectCreationResult.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationResult!
 abstract Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.CanProcess(Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext! context) -> bool
 abstract Azure.Functions.Cli.Templates.PostActions.RestorePostAction.CanProcess(Azure.Functions.Cli.Templates.PostActions.PostActionSelectionContext! context) -> bool
-abstract Azure.Functions.Cli.Templates.PostActions.RestorePostAction.RestoreAsync(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! targetPath, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+abstract Azure.Functions.Cli.Templates.PostActions.RestorePostAction.RestoreAsync(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, Azure.Functions.Cli.IO.IFile! target, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
 abstract Azure.Functions.Cli.Workers.FunctionsWorkerReference.ResolveWorkerAsync(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Azure.Functions.Cli.Workers.FunctionsWorkerResolutionResult!>!
 abstract Azure.Functions.Cli.Workers.FunctionsWorkerReference.WorkerRuntime.get -> string!
 abstract Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.<Clone>$() -> Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure!
@@ -450,9 +450,9 @@ Azure.Functions.Cli.Templates.PostActions.PostActionContext.Outputs.get -> Azure
 Azure.Functions.Cli.Templates.PostActions.PostActionContext.PostActionContext(Azure.Functions.Cli.Templates.PostActions.PostAction! action, Azure.Functions.Cli.Templates.PostActions.PostActionOutputs! outputs, Microsoft.Extensions.Configuration.IConfiguration! configuration, Azure.Functions.Cli.Common.IFunctionsReporter? reporter = null) -> void
 Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions
 Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!)
-Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!).GetConfiguredFiles(string! argumentName, System.Func<string!, bool>? matchCriteria = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!).GetConfiguredFiles(string! argumentName, System.Func<Azure.Functions.Cli.IO.IFile!, bool>? matchCriteria = null) -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.IO.IFile!>!
 Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!).GetConfiguredPaths(string! argumentName) -> System.Collections.Generic.IReadOnlyList<string!>!
-Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!).TryGetConfiguredFiles(string! argumentName, out System.Collections.Generic.IReadOnlyList<string!>! paths, System.Func<string!, bool>? matchCriteria = null) -> bool
+Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.extension(Azure.Functions.Cli.Templates.PostActions.PostActionContext!).TryGetConfiguredFiles(string! argumentName, out System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.IO.IFile!>! files, System.Func<Azure.Functions.Cli.IO.IFile!, bool>? matchCriteria = null) -> bool
 Azure.Functions.Cli.Templates.TemplateFileChange
 Azure.Functions.Cli.Templates.TemplateFileChange.<Clone>$() -> Azure.Functions.Cli.Templates.TemplateFileChange!
 Azure.Functions.Cli.Templates.TemplateFileChange.Equals(Azure.Functions.Cli.Templates.TemplateFileChange? other) -> bool
@@ -468,10 +468,10 @@ Azure.Functions.Cli.Templates.TemplateFileChangeKind.Overwrite = 2 -> Azure.Func
 Azure.Functions.Cli.Templates.ITemplateFileChangeList
 Azure.Functions.Cli.Templates.ITemplateFileChangeList.MatchSourcePattern(string! sourcePattern) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.Templates.TemplateFileChange!>!
 Azure.Functions.Cli.Templates.PostActions.PostActionOutputs
-Azure.Functions.Cli.Templates.PostActions.PostActionOutputs.BasePath.get -> string!
+Azure.Functions.Cli.Templates.PostActions.PostActionOutputs.OutputDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.Templates.PostActions.PostActionOutputs.FileChanges.get -> Azure.Functions.Cli.Templates.ITemplateFileChangeList!
-Azure.Functions.Cli.Templates.PostActions.PostActionOutputs.PostActionOutputs(string! basePath, System.Collections.Generic.IReadOnlyList<string!>! primaryOutputs, Azure.Functions.Cli.Templates.ITemplateFileChangeList! fileChanges) -> void
-Azure.Functions.Cli.Templates.PostActions.PostActionOutputs.PrimaryOutputs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Azure.Functions.Cli.Templates.PostActions.PostActionOutputs.PostActionOutputs(Azure.Functions.Cli.IO.IDirectory! outputDirectory, System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.IO.IFile!>! primaryOutputs, Azure.Functions.Cli.Templates.ITemplateFileChangeList! fileChanges) -> void
+Azure.Functions.Cli.Templates.PostActions.PostActionOutputs.PrimaryOutputs.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.IO.IFile!>!
 Azure.Functions.Cli.Templates.PostActions.PostActionReference
 Azure.Functions.Cli.Templates.PostActions.PostActionReference.PostActionReference() -> void
 Azure.Functions.Cli.Templates.PostActions.PostActionReference.PostActionReference(Azure.Functions.Cli.Templates.PostActions.PostActionReference! original) -> void
@@ -774,9 +774,9 @@ static Azure.Functions.Cli.Projects.StackDescriptor.operator ==(Azure.Functions.
 static Azure.Functions.Cli.Projects.StartHostConfiguration.Empty.get -> Azure.Functions.Cli.Projects.StartHostConfiguration!
 static Azure.Functions.Cli.Projects.StartHostConfiguration.operator !=(Azure.Functions.Cli.Projects.StartHostConfiguration? left, Azure.Functions.Cli.Projects.StartHostConfiguration? right) -> bool
 static Azure.Functions.Cli.Projects.StartHostConfiguration.operator ==(Azure.Functions.Cli.Projects.StartHostConfiguration? left, Azure.Functions.Cli.Projects.StartHostConfiguration? right) -> bool
-static Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.GetConfiguredFiles(this Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! argumentName, System.Func<string!, bool>? matchCriteria = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.GetConfiguredFiles(this Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! argumentName, System.Func<Azure.Functions.Cli.IO.IFile!, bool>? matchCriteria = null) -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.IO.IFile!>!
 static Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.GetConfiguredPaths(this Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! argumentName) -> System.Collections.Generic.IReadOnlyList<string!>!
-static Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.TryGetConfiguredFiles(this Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! argumentName, out System.Collections.Generic.IReadOnlyList<string!>! paths, System.Func<string!, bool>? matchCriteria = null) -> bool
+static Azure.Functions.Cli.Templates.PostActions.PostActionContextExtensions.TryGetConfiguredFiles(this Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! argumentName, out System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.IO.IFile!>! files, System.Func<Azure.Functions.Cli.IO.IFile!, bool>? matchCriteria = null) -> bool
 static Azure.Functions.Cli.Templates.TemplateFileChange.operator !=(Azure.Functions.Cli.Templates.TemplateFileChange? left, Azure.Functions.Cli.Templates.TemplateFileChange? right) -> bool
 static Azure.Functions.Cli.Templates.TemplateFileChange.operator ==(Azure.Functions.Cli.Templates.TemplateFileChange? left, Azure.Functions.Cli.Templates.TemplateFileChange? right) -> bool
 static Azure.Functions.Cli.Templates.PostActions.PostActionReference.operator !=(Azure.Functions.Cli.Templates.PostActions.PostActionReference? left, Azure.Functions.Cli.Templates.PostActions.PostActionReference? right) -> bool
@@ -830,14 +830,14 @@ virtual Azure.Functions.Cli.Projects.ProjectCreationFailure.PrintMembers(System.
 virtual Azure.Functions.Cli.Projects.ProjectCreationResult.EqualityContract.get -> System.Type!
 virtual Azure.Functions.Cli.Projects.ProjectCreationResult.Equals(Azure.Functions.Cli.Projects.ProjectCreationResult? other) -> bool
 virtual Azure.Functions.Cli.Projects.ProjectCreationResult.PrintMembers(System.Text.StringBuilder! builder) -> bool
-virtual Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.ReferenceHandler.Invoke(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! targetPath, TReference! reference, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
-virtual Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.TryFindTargets(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, out System.Collections.Generic.IReadOnlyList<string!>! targets) -> bool
+virtual Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.ReferenceHandler.Invoke(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, Azure.Functions.Cli.IO.IFile! target, TReference! reference, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<bool>!
+virtual Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.TryFindTargets(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, out System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.IO.IFile!>! targets) -> bool
 virtual Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>.TryGetReference(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, string! referenceType, string! referenceValue, out TReference? reference) -> bool
 virtual Azure.Functions.Cli.Templates.PostActions.PostActionReference.<Clone>$() -> Azure.Functions.Cli.Templates.PostActions.PostActionReference!
 virtual Azure.Functions.Cli.Templates.PostActions.PostActionReference.EqualityContract.get -> System.Type!
 virtual Azure.Functions.Cli.Templates.PostActions.PostActionReference.Equals(Azure.Functions.Cli.Templates.PostActions.PostActionReference? other) -> bool
 virtual Azure.Functions.Cli.Templates.PostActions.PostActionReference.PrintMembers(System.Text.StringBuilder! builder) -> bool
-virtual Azure.Functions.Cli.Templates.PostActions.RestorePostAction.TryFindTargets(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, out System.Collections.Generic.IReadOnlyList<string!>! targets) -> bool
+virtual Azure.Functions.Cli.Templates.PostActions.RestorePostAction.TryFindTargets(Azure.Functions.Cli.Templates.PostActions.PostActionContext! context, out System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.IO.IFile!>! targets) -> bool
 virtual Azure.Functions.Cli.Templates.TemplateContext.TryGetHostParamDefault(string! name, out string? value) -> bool
 virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.EqualityContract.get -> System.Type!
 virtual Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure.Equals(Azure.Functions.Cli.Workers.FunctionsWorkerResolutionFailure? other) -> bool

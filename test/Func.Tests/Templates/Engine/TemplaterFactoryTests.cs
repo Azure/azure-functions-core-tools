@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Tests.IO;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using NSubstitute;
@@ -118,7 +119,7 @@ public sealed class TemplaterFactoryTests : IDisposable
         provider.Received(1).Get();
     }
 
-    private static FuncTemplateComponentsProvider Components() => new([], [], Substitute.For<IInteractionService>());
+    private static FuncTemplateComponentsProvider Components() => new([], [], new InMemoryFileSystem(), Substitute.For<IInteractionService>());
 
     private async Task InstallFixturesUnderHomeAsync()
     {

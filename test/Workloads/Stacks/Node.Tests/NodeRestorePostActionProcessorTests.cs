@@ -3,10 +3,12 @@
 
 using System.ComponentModel;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
 
@@ -17,6 +19,7 @@ public sealed class NodeRestorePostActionProcessorTests
 
     private readonly INpmCliRunner _npmCli = Substitute.For<INpmCliRunner>();
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
+    private readonly TestFileSystem _fileSystem = new();
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func node restore tests");
 
     [Theory]
@@ -199,12 +202,15 @@ public sealed class NodeRestorePostActionProcessorTests
         => new(_npmCli, NodeWorkloadTests.Stack);
 
     private PostActionContext Context(IReadOnlyList<string>? outputs = null, IReadOnlyDictionary<string, string>? arguments = null)
-        => Context(new PostActionOutputs(_outputDirectory, outputs ?? ["package.json"], Substitute.For<ITemplateFileChangeList>()), arguments);
+        => Context(Outputs([.. outputs ?? ["package.json"]]), arguments);
 
     private PostActionContext Context(PostActionOutputs outputs, IReadOnlyDictionary<string, string>? arguments = null)
         => new(new PostAction(CreateProcessor().Id, arguments ?? new Dictionary<string, string>()), outputs,
             Substitute.For<IConfiguration>(), _reporter);
 
     private PostActionOutputs Outputs(params string[] primaryOutputs)
-        => new(_outputDirectory, primaryOutputs, Substitute.For<ITemplateFileChangeList>());
+    {
+        IDirectory directory = _fileSystem.GetDirectory(_outputDirectory);
+        return new(directory, [.. primaryOutputs.Select(directory.GetFile)], Substitute.For<ITemplateFileChangeList>());
+    }
 }

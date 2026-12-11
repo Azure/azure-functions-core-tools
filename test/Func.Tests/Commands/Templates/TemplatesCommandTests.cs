@@ -65,6 +65,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .AddTemplateCatalog()
             .AddSingleton(_catalog)
             .AddSingleton(_stacks)
+            .AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider();
         _factory = _services.GetRequiredService<ITemplaterFactory>();

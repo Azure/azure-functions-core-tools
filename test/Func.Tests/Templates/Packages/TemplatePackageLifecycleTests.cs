@@ -843,6 +843,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddTemplateCatalog()
             .AddSingleton<TemplateCatalog>(_catalog)
+            .AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider();
 

@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Tests.Templates;
 using NSubstitute;
 
@@ -74,7 +75,7 @@ public sealed class TemplateArgumentBinderTests : IDisposable
         using Templater templater = new(
             new TemplateEngineContext(WorkingDirectory.FromExplicit(_root)),
             hive,
-            new FuncTemplateComponentsProvider([], [], Substitute.For<IInteractionService>()).Get(),
+            new FuncTemplateComponentsProvider([], [], new InMemoryFileSystem(), Substitute.For<IInteractionService>()).Get(),
             new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
         TemplateResolutionResult result = await templater.ListProjectTemplatesAsync("python", CancellationToken.None);
         return result.Templates.Single(template => template.Identity == TemplateFixtures.InitProjectTemplateIdentity);

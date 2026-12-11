@@ -203,7 +203,7 @@ public sealed class PythonRestorePostActionProcessorTests
 
     private IFile WriteFile(string path, string content) => _fileSystem.AddFile(_root.GetFile(path).FullName, content);
 
-    private PythonRestorePostActionProcessor Processor(PythonProjectStack? stack = null) => new(_runner, stack ?? PythonWorkloadTests.Stack, _fileSystem);
+    private PythonRestorePostActionProcessor Processor(PythonProjectStack? stack = null) => new(_runner, stack ?? PythonWorkloadTests.Stack);
 
     private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
         => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
@@ -211,7 +211,7 @@ public sealed class PythonRestorePostActionProcessorTests
     private PostActionContext Context(string[] primaryOutputs, ITemplateFileChangeList? fileChanges = null)
         => new(
             new PostAction(Processor().Id, fileChanges is null ? [] : new Dictionary<string, string> { ["files"] = "pyproject.toml" }),
-            new PostActionOutputs(_root.FullName, primaryOutputs, fileChanges ?? Substitute.For<ITemplateFileChangeList>()),
+            new PostActionOutputs(_root, [.. primaryOutputs.Select(_root.GetFile)], fileChanges ?? Substitute.For<ITemplateFileChangeList>()),
             Substitute.For<IConfiguration>(),
             _reporter);
 }

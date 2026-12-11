@@ -244,6 +244,7 @@ public sealed class PostActionDispatcherTests : IDisposable
         ServiceCollection services = new();
         services.AddSingleton(_interaction);
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
+        services.AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>();
         services.AddTemplating();
         services.AddSingleton(_processor);
         services.AddTemplateComponent<ICorePostActionProcessor, ICorePostActionProcessor>();

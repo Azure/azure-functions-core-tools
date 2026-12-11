@@ -36,6 +36,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
             .AddSingleton<InstalledProjectStackCatalog>(_ => new(_installedStacks))
+            .AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider();
     }

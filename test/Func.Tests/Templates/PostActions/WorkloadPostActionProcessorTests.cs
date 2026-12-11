@@ -16,6 +16,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
+using Azure.Functions.Cli.Tests.IO;
 using NSubstitute;
 using IPostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 
@@ -370,11 +371,11 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         stack.Should().Be("node");
         captured.TryGetHostParamDefault("missing-parameter", out _).Should().BeFalse();
         captured.Action.Args.Should().Contain("command", "restore");
-        captured.Outputs.BasePath.Should().Be(_root);
+        captured.Outputs.OutputDirectory.FullName.Should().Be(_root);
         captured.Action.Description.Should().Be("Restore dependencies");
         captured.Action.ManualInstructions.Should().Be("Complete this manually.");
         captured.Action.ContinueOnError.Should().BeTrue();
-        captured.Outputs.PrimaryOutputs.Should().Equal("Function.cs");
+        captured.Outputs.PrimaryOutputs.Select(file => file.FullName).Should().Equal(Path.Combine(_root, "Function.cs"));
         TemplateFileChange[] expectedChanges =
         [
             new("./template/Create.txt", "Function.cs", TemplateFileChangeKind.Create),
@@ -552,17 +553,18 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         var configuration = Substitute.For<IConfiguration>();
         PostAction action = new(_actionId, new Dictionary<string, string>());
         var fileChanges = Substitute.For<ITemplateFileChangeList>();
-        PostActionOutputs outputs = new(_root, [], fileChanges);
+        var outputDirectory = new InMemoryFileSystem().GetDirectory(_root);
+        PostActionOutputs outputs = new(outputDirectory, [], fileChanges);
         FluentActions.Invoking(() => new PostAction(_actionId, null!))
             .Should().Throw<ArgumentNullException>().WithParameterName("args");
-        FluentActions.Invoking(() => new PostActionOutputs("", [], fileChanges))
-            .Should().Throw<ArgumentException>().WithParameterName("basePath");
-        FluentActions.Invoking(() => new PostActionOutputs(_root, null!, fileChanges))
+        FluentActions.Invoking(() => new PostActionOutputs(null!, [], fileChanges))
+            .Should().Throw<ArgumentNullException>().WithParameterName("outputDirectory");
+        FluentActions.Invoking(() => new PostActionOutputs(outputDirectory, null!, fileChanges))
             .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new PostActionOutputs(_root, [], null!))
+        FluentActions.Invoking(() => new PostActionOutputs(outputDirectory, [], null!))
             .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new PostActionOutputs(_root, [""], fileChanges))
-            .Should().Throw<ArgumentException>();
+        FluentActions.Invoking(() => new PostActionOutputs(outputDirectory, [null!], fileChanges))
+            .Should().Throw<ArgumentNullException>().WithParameterName("primaryOutputs");
         FluentActions.Invoking(() => new PostActionContext(null!, outputs, configuration))
             .Should().Throw<ArgumentNullException>().WithParameterName("action");
         FluentActions.Invoking(() => new PostActionContext(action, null!, configuration))
@@ -582,7 +584,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     {
         TemplateContext context = new PostActionContext(
             new PostAction(_actionId, new Dictionary<string, string>()),
-            new PostActionOutputs(_root, [], Substitute.For<ITemplateFileChangeList>()), Substitute.For<IConfiguration>());
+            new PostActionOutputs(new InMemoryFileSystem().GetDirectory(_root), [], Substitute.For<ITemplateFileChangeList>()), Substitute.For<IConfiguration>());
 
         Action act = () =>
         {
@@ -599,7 +601,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     {
         TemplateContext context = new PostActionContext(
             new PostAction(_actionId, new Dictionary<string, string>()),
-            new PostActionOutputs(_root, [], Substitute.For<ITemplateFileChangeList>()), Substitute.For<IConfiguration>());
+            new PostActionOutputs(new InMemoryFileSystem().GetDirectory(_root), [], Substitute.For<ITemplateFileChangeList>()), Substitute.For<IConfiguration>());
 
         context.TryGetHostParamDefault("WorkingDirectory", out string? value).Should().BeFalse();
         value.Should().BeNull();
@@ -670,6 +672,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         ServiceCollection services = new();
         services.AddSingleton(_interaction);
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
+        services.AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>();
         services.AddSingleton(new CliConfigurationPathsOptions(_root));
         services.AddTemplating();
         return services;

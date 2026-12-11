@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
+using Azure.Functions.Cli.Tests.IO;
 using NSubstitute;
 using IPostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 
@@ -14,6 +15,8 @@ namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 
 public sealed class EngineWorkloadPostActionContextTests
 {
+    private readonly InMemoryFileSystem _fileSystem = new();
+
     [Fact]
     public void Configuration_SnapshotsEngineEnvironmentWithNormalizedKeys()
     {
@@ -26,9 +29,9 @@ public sealed class EngineWorkloadPostActionContextTests
         var engine = EngineContext(variables);
         var reporter = Substitute.For<IFunctionsReporter>();
 
-        TemplateContext first = new EngineWorkloadPostActionContext(engine, reporter);
+        TemplateContext first = new EngineWorkloadPostActionContext(engine, _fileSystem, reporter);
         variables["FIXTURE:Nested:Value"] = "changed";
-        TemplateContext second = new EngineWorkloadPostActionContext(engine, reporter);
+        TemplateContext second = new EngineWorkloadPostActionContext(engine, _fileSystem, reporter);
 
         first.Configuration.GetSection("fixture:nested")["value"].Should().Be("last");
         first.Configuration.GetSection("fixture").GetChildren().Should().ContainSingle()
@@ -58,7 +61,7 @@ public sealed class EngineWorkloadPostActionContextTests
             call[1] = expected;
             return found;
         });
-        TemplateContext context = new EngineWorkloadPostActionContext(EngineContext(host: host), NullFunctionsReporter.Instance);
+        TemplateContext context = new EngineWorkloadPostActionContext(EngineContext(host: host), _fileSystem, NullFunctionsReporter.Instance);
 
         bool result = context.TryGetHostParamDefault(name, out string? value);
 
@@ -71,7 +74,7 @@ public sealed class EngineWorkloadPostActionContextTests
     [Fact]
     public void TryGetHostParamDefault_NullName_Throws()
     {
-        TemplateContext context = new EngineWorkloadPostActionContext(EngineContext(), NullFunctionsReporter.Instance);
+        TemplateContext context = new EngineWorkloadPostActionContext(EngineContext(), _fileSystem, NullFunctionsReporter.Instance);
 
         Action act = () => context.TryGetHostParamDefault(null!, out _);
 
@@ -81,15 +84,23 @@ public sealed class EngineWorkloadPostActionContextTests
     [Fact]
     public void Constructor_NullContext_Throws()
     {
-        Action act = () => _ = new EngineWorkloadPostActionContext(null!, NullFunctionsReporter.Instance);
+        Action act = () => _ = new EngineWorkloadPostActionContext(null!, _fileSystem, NullFunctionsReporter.Instance);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("context");
     }
 
     [Fact]
+    public void Constructor_NullFileSystem_Throws()
+    {
+        Action act = () => _ = new EngineWorkloadPostActionContext(EngineContext(), null!, NullFunctionsReporter.Instance);
+
+        act.Should().Throw<ArgumentNullException>().WithParameterName("fileSystem");
+    }
+
+    [Fact]
     public void Constructor_NullReporter_Throws()
     {
-        Action act = () => _ = new EngineWorkloadPostActionContext(EngineContext(), null!);
+        Action act = () => _ = new EngineWorkloadPostActionContext(EngineContext(), _fileSystem, null!);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName("reporter");
     }

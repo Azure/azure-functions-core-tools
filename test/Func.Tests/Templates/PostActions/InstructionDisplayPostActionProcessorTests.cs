@@ -131,6 +131,7 @@ public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
         ServiceCollection services = new();
         services.AddSingleton<IInteractionService>(_interaction);
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
+        services.AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>();
         services.AddTemplating();
         await using ServiceProvider provider = services.BuildServiceProvider();
         using Templater templater = new(

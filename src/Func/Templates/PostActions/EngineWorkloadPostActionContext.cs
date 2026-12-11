@@ -12,10 +12,10 @@ namespace Azure.Functions.Cli.Templates.PostActions;
 /// <summary>
 /// Projects an engine post action into the workload contract while retaining host-default lookup.
 /// </summary>
-internal sealed class EngineWorkloadPostActionContext(EnginePostActionContext context, IFunctionsReporter reporter)
+internal sealed class EngineWorkloadPostActionContext(EnginePostActionContext context, IO.IFileSystem fileSystem, IFunctionsReporter reporter)
     : PostActionContext(
         CreateAction(context.Action),
-        CreateOutputs(context.CreationResult),
+        CreateOutputs(context.CreationResult, fileSystem ?? throw new ArgumentNullException(nameof(fileSystem))),
         CreateConfiguration(context.Environment),
         reporter ?? throw new ArgumentNullException(nameof(reporter)))
 {
@@ -39,12 +39,13 @@ internal sealed class EngineWorkloadPostActionContext(EnginePostActionContext co
             action.ContinueOnError);
     }
 
-    private static PostActionOutputs CreateOutputs(ITemplateCreationResult result)
+    private static PostActionOutputs CreateOutputs(ITemplateCreationResult result, IO.IFileSystem fileSystem)
     {
-        string[] primaryOutputs = [.. result.CreationResult!.PrimaryOutputs.Select(output => NormalizePath(output.Path))];
+        IO.IDirectory outputDirectory = fileSystem.GetDirectory(result.OutputBaseDirectory!);
+        IO.IFile[] primaryOutputs = [.. result.CreationResult!.PrimaryOutputs.Select(output => outputDirectory.GetFile(output.Path))];
         var effects = (ICreationEffects2)result.CreationEffects!;
         TemplateFileChange[] fileChanges = effects.FileChanges?.Select(CreateFileChange).ToArray() ?? [];
-        return new PostActionOutputs(result.OutputBaseDirectory!, primaryOutputs, new TemplateFileChangeList(fileChanges));
+        return new PostActionOutputs(outputDirectory, primaryOutputs, new TemplateFileChangeList(fileChanges));
     }
 
     private static TemplateFileChange CreateFileChange(IFileChange2 change)

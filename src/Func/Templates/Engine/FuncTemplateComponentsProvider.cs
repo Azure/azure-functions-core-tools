@@ -14,16 +14,19 @@ namespace Azure.Functions.Cli.Templates.Engine;
 /// </summary>
 /// <param name="components">The core CLI component registrations.</param>
 /// <param name="workloadComponents">The components registered by workloads.</param>
+/// <param name="fileSystem">The filesystem used to resolve template outputs for workload processors.</param>
 /// <param name="interaction">The service used for workload processor diagnostics.</param>
 internal sealed class FuncTemplateComponentsProvider(
     IEnumerable<ICoreTemplateComponent> components,
     IEnumerable<WorkloadTemplateComponentRegistration> workloadComponents,
+    IO.IFileSystem fileSystem,
     IInteractionService interaction) : IFuncTemplateComponentProvider
 {
     private readonly IEnumerable<ICoreTemplateComponent> _components = components
         ?? throw new ArgumentNullException(nameof(components));
     private readonly IEnumerable<WorkloadTemplateComponentRegistration> _workloadComponents = workloadComponents
         ?? throw new ArgumentNullException(nameof(workloadComponents));
+    private readonly IO.IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
 
     /// <inheritdoc />
@@ -62,7 +65,7 @@ internal sealed class FuncTemplateComponentsProvider(
             ..processors.GroupBy(registration => registration.Processor.Id).Select(group =>
                 (ICoreTemplateComponent)new CoreTemplateComponent(
                     typeof(ICorePostActionProcessor),
-                    new WorkloadPostActionProcessor(group.Key, [.. group], _interaction))),
+                    new WorkloadPostActionProcessor(group.Key, [.. group], _fileSystem, _interaction))),
         ];
     }
 
