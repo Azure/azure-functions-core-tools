@@ -72,6 +72,14 @@ Non-root uv workspace members and unreadable manifests fail before host
 startup; use an independent project or exclude the app from workspace
 membership.
 
+On Windows, the Python 3.15 worker needs the base interpreter's
+`python315.dll`. For each run, func adds the selected environment's base Python
+folder (`sys.base_prefix`) to the host's `PATH`, so uv-managed Python or Python
+installed without "Add to PATH" works without manual `PATH` changes. Your shell
+`PATH` is unchanged. If func warns that it could not find `python315.dll`,
+check that `<environment>\Scripts\python.exe -c "import sys; print(sys.base_prefix)"`
+prints a folder that contains `python315.dll`, or recreate the environment.
+
 The stack's `IProjectStack.ReadProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
 when project manifests or lock files establish the manager, `uvWorkspace` as
 `member` for a non-root workspace app, and `programmingModel` as `v2` when
