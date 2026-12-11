@@ -82,6 +82,89 @@ The published CLI is staged beside the harness, uploaded without rebuilding,
 and launched by the harness from its exact path. Linux executable permissions
 are restored in unmeasured setup before the benchmark.
 
+## ReadyToRun comparison
+
+CLI publishes enable `PublishReadyToRun` by default while retaining the
+self-contained, single-file distribution. Pass `-p:PublishReadyToRun=false`
+to opt out. Workload publishing is unchanged.
+
+Run this separate paired comparison with PowerShell 7 on Windows, Linux, or
+macOS x64/arm64:
+
+```powershell
+pwsh ./perf/EndToEnd/compare-ready-to-run.ps1 -Iterations 40 -OutputDirectory ./out/r2r
+```
+
+Choose a new output directory. The script publishes Release builds with R2R
+disabled and enabled, packs and installs the repository's Python stack into an
+isolated workload home, and measures:
+
+- `func version`, with the same installed Python workload for both variants.
+- `func init --stack python --language python --name PerfProject --allow-scripts no --package-manager pip`,
+  creating a new project every time. This template needs neither Python execution
+  nor a dependency restore, keeping package-manager and network costs out of the
+  measurement. Generated project files and the persisted stack are validated.
+
+Each invocation has a fresh process, CLI home, and project directory. Telemetry
+is disabled, the update cache is seeded to keep the update advisory offline,
+and I/O is redirected and drained. Preparation, validation, and cleanup are
+outside the measured interval. Five unmeasured warmups precede each variant's
+samples, and paired samples alternate which variant runs first.
+
+These are **process-cold, warm-filesystem-cache** timings, not reboot-cold,
+OS-cache-cold, or interactive-terminal measurements. The script never clears
+shared OS caches. Fresh homes include rebuilding the template cache on every
+`init`, unlike the existing Crank harness's reused home. The single first
+observation per case/variant is recorded separately, is order-dependent, and
+is not evidence of a cold-cache improvement.
+
+`comparison.json` preserves all samples, mean/median/sample standard deviation/
+p95, commands, build properties, binary hashes, SDK/OS information, commit and
+working-tree diff. It also records executable and ZIP sizes. ZIPs contain only
+the shipped executable, excluding PDBs and workload packages; they are unsigned,
+so final signed distribution sizes may differ. Published binaries, archives,
+and the workload fixture remain in the output directory for inspection.
+
+### Initial observations
+
+Measured on Windows x64 with SDK 11.0.101, 40 samples per variant, using the
+command above. Lower times are better; results are observations on one shared
+machine, not regression thresholds or guarantees for other platforms.
+
+| Command | Baseline mean | R2R mean | Reduction |
+| --- | ---: | ---: | ---: |
+| `version` | 521.66 ms | 270.73 ms | 48.10% |
+| `init` (Python, pip) | 1138.68 ms | 446.62 ms | 60.78% |
+
+All six supported RIDs were published on Windows using `PublishAllRids` with
+R2R both disabled and enabled. Only Windows x64 was executed. Sizes below are
+MiB (1,048,576 bytes), measured from the single executable and an
+optimal-compression ZIP containing that executable.
+
+| RID | Baseline | R2R | Increase | Baseline ZIP | R2R ZIP | ZIP increase |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| win-x64 | 88.31 | 129.36 | 46.48% | 38.43 | 54.47 | 41.73% |
+| win-arm64 | 96.76 | 147.69 | 52.63% | 36.83 | 51.37 | 39.51% |
+| linux-x64 | 85.19 | 126.69 | 48.72% | 37.78 | 54.06 | 43.12% |
+| linux-arm64 | 92.06 | 142.78 | 55.09% | 35.75 | 50.19 | 40.37% |
+| osx-x64 | 85.58 | 127.39 | 48.85% | 38.01 | 54.61 | 43.66% |
+| osx-arm64 | 91.56 | 142.35 | 55.48% | 35.33 | 49.85 | 41.09% |
+
+To reproduce all-RID publishing, use absolute output roots so MSBuild does not
+resolve them relative to the CLI project:
+
+```powershell
+$baseline = Join-Path (Get-Location) 'out/r2r-baseline-all'
+$readyToRun = Join-Path (Get-Location) 'out/r2r-enabled-all'
+dotnet build ./src/Func/Func.csproj -c Release -t:PublishAllRids -p:CI=true `
+    -p:PublishReadyToRun=false "-p:AllRuntimesPublishRoot=$baseline"
+dotnet build ./src/Func/Func.csproj -c Release -t:PublishAllRids -p:CI=true `
+    -p:PublishReadyToRun=true "-p:AllRuntimesPublishRoot=$readyToRun"
+```
+
+Cross-publishing depends on the SDK's host/target crossgen support. Successful
+publishing alone does not validate startup performance on the target OS.
+
 ## CI registration
 
 Create an Azure DevOps pipeline pointing to `eng/ci/performance.yml` on `vnext`,
