@@ -5,8 +5,8 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
+using Azure.Functions.Cli.Tests.IO;
 using Microsoft.TemplateEngine.Abstractions;
-using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.Engine;
@@ -64,6 +64,18 @@ public sealed class TemplaterFactoryTests : IDisposable
         TemplateResolutionResult result = await second.ListAsync(CancellationToken.None);
 
         result.Templates.Should().Contain(template => template.Identity == TemplateFixtures.ItemTemplateIdentity);
+    }
+
+    [Fact]
+    public void Create_HostFileSystemForwardsToInjectedFileSystem()
+    {
+        InMemoryFileSystem fileSystem = new();
+        TemplaterFactory factory = new(new CliConfigurationPathsOptions(Home), Components(), fileSystem);
+
+        using Templater templater = factory.Create(Context("command"));
+
+        templater.Settings.Host.FileSystem.Should().BeOfType<TemplateEngineFileSystem>()
+            .Which.FileSystem.Should().BeSameAs(fileSystem);
     }
 
     [Fact]
@@ -129,5 +141,5 @@ public sealed class TemplaterFactoryTests : IDisposable
     private TemplateEngineContext Context(string directory)
         => new(WorkingDirectory.FromExplicit(Path.Combine(_root, directory)));
 
-    private static IPhysicalFileSystem EngineFileSystem() => new Microsoft.TemplateEngine.Utils.PhysicalFileSystem();
+    private static Cli.IO.IFileSystem EngineFileSystem() => new Cli.IO.SystemFileSystem();
 }

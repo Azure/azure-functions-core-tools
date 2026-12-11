@@ -48,6 +48,7 @@ public sealed class FuncTemplateComponentsProviderTests
         ServiceCollection services = new();
         services.AddSingleton(Substitute.For<IInteractionService>());
         services.AddSingleton(Substitute.For<IWorkloadTemplateSource>());
+        services.AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>();
         services.AddTemplating();
         await using ServiceProvider provider = services.BuildServiceProvider();
 

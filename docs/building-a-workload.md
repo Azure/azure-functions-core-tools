@@ -391,12 +391,14 @@ exceptions propagate; they are not converted into successful actions.
 metadata: `ActionId`, `Args`, `Description`, `ManualInstructions`, and
 `ContinueOnError`. The CLI supplies a `PostAction` using the action's
 argument dictionary directly; key comparison follows that dictionary's comparer.
-`context.Outputs` is a `PostActionOutputs` containing `BasePath`,
+`context.Outputs` is a `PostActionOutputs` containing `OutputDirectory`,
 `PrimaryOutputs`, and `FileChanges`; output collections are independent,
-immutable snapshots. Each `TemplateFileChange` carries the template's
-`SourceRelativePath`, generated `TargetRelativePath`, and `Kind`.
-Both primary outputs and file-change target paths use `/` directory separators
-on all platforms. File changes describe effects evaluated by the engine, not a
+immutable snapshots. `OutputDirectory` is an `IDirectory` and each primary
+output is an `IFile` from the same `IFileSystem`; use those entries (and their
+`FileSystem`) for file access rather than raw paths. Each `TemplateFileChange`
+carries the template's `SourceRelativePath`, generated `TargetRelativePath`,
+and `Kind`. File-change target paths are relative to `OutputDirectory` and use
+`/` directory separators on all platforms. File changes describe effects evaluated by the engine, not a
 filesystem audit.
 Workloads need only the `Abstractions` reference: no `Microsoft.TemplateEngine`
 types, engine settings, or engine service providers cross the boundary.
@@ -421,8 +423,9 @@ When constructing `PostActionContext` in tests, pass a `PostAction` (for example
 `new PostAction(actionId, arguments)`), a `PostActionOutputs`, and the required
 `IConfiguration`, followed by the optional reporter. The old flat
 properties and constructors have been removed; use `context.Action.Args`
-instead of `context.Arguments`, and `context.Outputs.BasePath` instead of
-`context.OutputBasePath`.
+instead of `context.Arguments`, and `context.Outputs.OutputDirectory` instead of
+`context.OutputBasePath`. Use an in-memory `IFileSystem` to build the output
+directory and primary output files in tests.
 A directly constructed context returns false for host-default lookups; derive
 a test context and override `TryGetHostParamDefault` when needed. Reporter
 defaults to a no-op sink. The CLI and SDK share configuration abstractions and
@@ -431,13 +434,14 @@ change-token contracts with workloads; do not ship private copies of them.
 `context.Outputs.FileChanges` is an `ITemplateFileChangeList`.
 `context.Outputs.FileChanges.MatchSourcePattern(pattern)` applies template
 glob semantics to source-relative paths and returns the matching
-`TemplateFileChange` items. Use each item's `TargetRelativePath` to resolve its
-generated path. In tests, substitute `ITemplateFileChangeList` to control matches.
+`TemplateFileChange` items. Use `context.Outputs.OutputDirectory.GetFile(item.TargetRelativePath)`
+to resolve its generated file. In tests, substitute `ITemplateFileChangeList` to control matches.
 
 `context.GetConfiguredFiles("files")` resolves the named argument's source
-patterns to absolute generated paths. It supports semicolon-delimited strings
-or JSON arrays and accepts an optional target-path predicate.
-`context.TryGetConfiguredFiles("files", out var paths)` returns false when the
+patterns to generated `IFile` entries under `OutputDirectory`. It supports
+semicolon-delimited strings or JSON arrays and accepts an optional
+`Func<IFile, bool>` predicate.
+`context.TryGetConfiguredFiles("files", out var files)` returns false when the
 argument is absent or blank. It returns true with an empty list when no files
 match or source matching is unavailable.
 
@@ -446,7 +450,7 @@ the action ID, selects configured `files`, and attempts each unique target.
 Configured patterns that match no files fail without falling back. When `files`
 is absent or blank, `TryFindTargets` defaults to primary outputs; override it to
 choose different targets or report a discovery failure. Implement `CanProcess`
-for the supported template tags and `RestoreAsync` for one target; return false
+for the supported template tags and `RestoreAsync(context, IFile target, cancellationToken)` for one target; return false
 for expected restore failures.
 
 For the standard add-reference action (`B17581D1-C5C9-4489-8F0A-004BE667B814`),
@@ -456,7 +460,7 @@ workload's `PostActionReference` subtype. It validates the required `reference` 
 `targetFiles`. If that argument is absent or blank, it calls the virtual
 `TryFindTargets`, which finds nothing by default. If configured patterns match
 no generated files, processing fails rather than discovering a different
-target. Duplicate target paths are processed once. Targets are processed in
+target. Duplicate targets (by full path) are processed once. Targets are processed in
 order, stopping at the first failure. In the workload processor's constructor,
 declare supported reference types and their methods:
 
@@ -466,8 +470,8 @@ RegisterReferenceHandlers(
     ("project", AddProjectReferenceAsync));
 ```
 
-Each method takes `(PostActionContext context, string targetPath,
-PostActionReference reference, CancellationToken cancellationToken)` and returns
+Each method takes `(PostActionContext context, IFile target,
+TReference reference, CancellationToken cancellationToken)` and returns
 `Task<bool>`. Type names are matched case-insensitively; blank names, null
 handlers, and duplicate names are rejected. The base class defines no reference
 types. Unregistered types report an unsupported-reference error. Handlers own

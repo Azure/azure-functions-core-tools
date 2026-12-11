@@ -25,7 +25,16 @@ internal sealed partial class SystemFileSystem
         public bool Exists => File.Exists(FullName);
 
         /// <inheritdoc />
-        public DateTime LastWriteTimeUtc => File.GetLastWriteTimeUtc(FullName);
+        public DateTime LastWriteTimeUtc
+        {
+            get => File.GetLastWriteTimeUtc(FullName);
+            set
+            {
+                // File.SetLastWriteTimeUtc creates a missing file on some platforms.
+                ThrowIfMissing();
+                File.SetLastWriteTimeUtc(FullName, value);
+            }
+        }
 
         /// <inheritdoc />
         public FileAttributes Attributes
@@ -149,6 +158,21 @@ internal sealed partial class SystemFileSystem
             {
                 // Best-effort cleanup: the original write failure is the one worth surfacing.
             }
+        }
+
+        private void ThrowIfMissing()
+        {
+            if (File.Exists(FullName))
+            {
+                return;
+            }
+
+            if (Path.GetDirectoryName(FullName) is { Length: > 0 } parent && !System.IO.Directory.Exists(parent))
+            {
+                throw new DirectoryNotFoundException($"Could not find directory '{parent}'.");
+            }
+
+            throw new FileNotFoundException($"Could not find file '{FullName}'.", FullName);
         }
     }
 }

@@ -1,7 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.IO.Compression;
+using System.Diagnostics.CodeAnalysis;using System.IO.Compression;
+using System.Runtime.Versioning;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -10,7 +11,6 @@ using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions.Installer;
-using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using NSubstitute;
 using NuGet.Versioning;
@@ -521,7 +521,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
             }
 
             IFileSystem fileSystem = CreateReadOnlyFileSystem();
-            ReadOnlyTrackingPhysicalFileSystem engineFileSystem = new();
+            ReadOnlyTrackingFileSystem engineFileSystem = new();
             await using ServiceProvider checkServices = CreateServices(_root, fileSystem, engineFileSystem);
             ITemplaterFactory factory = checkServices.GetRequiredService<ITemplaterFactory>();
             using Templater check = factory.CreateForCheckOnly(new(WorkingDirectory.FromExplicit(_root)));
@@ -549,7 +549,7 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     public async Task Update_CheckOnlyDoesNotCreateAMissingHive()
     {
         IFileSystem fileSystem = CreateReadOnlyFileSystem();
-        ReadOnlyTrackingPhysicalFileSystem engineFileSystem = new();
+        ReadOnlyTrackingFileSystem engineFileSystem = new();
         await using ServiceProvider checkServices = CreateServices(_root, fileSystem, engineFileSystem);
         ITemplaterFactory factory = checkServices.GetRequiredService<ITemplaterFactory>();
         using Templater check = factory.CreateForCheckOnly(new(WorkingDirectory.FromExplicit(_root)));
@@ -834,10 +834,10 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     }
 
     private ServiceProvider CreateServices(
-        string home, IFileSystem? fileSystem = null, IPhysicalFileSystem? templateFileSystem = null)
+        string home, IFileSystem? fileSystem = null, Cli.IO.IFileSystem? templateFileSystem = null)
         => new ServiceCollection()
             .AddSingleton(fileSystem ?? _fileSystem)
-            .AddSingleton<IPhysicalFileSystem>(templateFileSystem ?? new Microsoft.TemplateEngine.Utils.PhysicalFileSystem())
+            .AddSingleton(templateFileSystem ?? new Cli.IO.SystemFileSystem())
             .AddSingleton(_workloads)
             .AddSingleton(new CliConfigurationPathsOptions(home))
             .AddSingleton(Substitute.For<IInteractionService>())
@@ -955,49 +955,117 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
         }
     }
 
-    private sealed class ReadOnlyTrackingPhysicalFileSystem : IPhysicalFileSystem
+    private sealed class ReadOnlyTrackingFileSystem : Cli.IO.IFileSystem
     {
-        private readonly IPhysicalFileSystem _inner = new Microsoft.TemplateEngine.Utils.PhysicalFileSystem();
+        private readonly Cli.IO.IFileSystem _inner = new Cli.IO.SystemFileSystem();
 
         internal List<string> WriteAttempts { get; } = [];
 
-        public bool DirectoryExists(string directory) => _inner.DirectoryExists(directory);
-        public bool FileExists(string file) => _inner.FileExists(file);
-        public string GetCurrentDirectory() => _inner.GetCurrentDirectory();
-        public IEnumerable<string> EnumerateFileSystemEntries(string directoryName, string pattern, SearchOption searchOption)
-            => _inner.EnumerateFileSystemEntries(directoryName, pattern, searchOption);
-        public string ReadAllText(string path) => _inner.ReadAllText(path);
-        public byte[] ReadAllBytes(string path) => _inner.ReadAllBytes(path);
-        public IEnumerable<string> EnumerateDirectories(string path, string pattern, SearchOption searchOption)
-            => _inner.EnumerateDirectories(path, pattern, searchOption);
-        public IEnumerable<string> EnumerateFiles(string path, string pattern, SearchOption searchOption)
-            => _inner.EnumerateFiles(path, pattern, searchOption);
-        public Stream OpenRead(string path) => _inner.OpenRead(path);
-        public FileAttributes GetFileAttributes(string file) => _inner.GetFileAttributes(file);
-        public IDisposable WatchFileChanges(string filePath, FileSystemEventHandler fileChanged)
-            => _inner.WatchFileChanges(filePath, fileChanged);
-        public DateTime GetLastWriteTimeUtc(string file) => _inner.GetLastWriteTimeUtc(file);
-        public string PathRelativeTo(string target, string relativeTo) => _inner.PathRelativeTo(target, relativeTo);
+        public Cli.IO.IDirectory CurrentDirectory => Wrap(_inner.CurrentDirectory);
 
-        public Stream CreateFile(string path) => RejectWrite("CreateFile");
-        public void CreateDirectory(string path) => RejectWriteVoid("CreateDirectory");
-        public void FileCopy(string sourcePath, string targetPath, bool overwrite) => RejectWriteVoid("FileCopy");
-        public void DirectoryDelete(string path, bool recursive) => RejectWriteVoid("DirectoryDelete");
-        public void WriteAllText(string path, string value) => RejectWriteVoid("WriteAllText");
-        public void FileDelete(string path) => RejectWriteVoid("FileDelete");
-        public void SetFileAttributes(string file, FileAttributes attributes) => RejectWriteVoid("SetFileAttributes");
-        public void SetLastWriteTimeUtc(string file, DateTime lastWriteTimeUtc) => RejectWriteVoid("SetLastWriteTimeUtc");
+        public Cli.IO.IDirectory TempDirectory => Wrap(_inner.TempDirectory);
 
-        private Stream RejectWrite(string operation)
+        public Cli.IO.IFile GetFile(string path) => Wrap(_inner.GetFile(path));
+
+        public Cli.IO.IDirectory GetDirectory(string path) => Wrap(_inner.GetDirectory(path));
+
+        [return: NotNullIfNotNull(nameof(file))]
+        private TrackingFile? Wrap(Cli.IO.IFile? file) => file is null ? null : new(this, file);
+
+        [return: NotNullIfNotNull(nameof(directory))]
+        private TrackingDirectory? Wrap(Cli.IO.IDirectory? directory) => directory is null ? null : new(this, directory);
+
+        private InvalidOperationException RejectWrite(string operation)
         {
             WriteAttempts.Add(operation);
-            throw new InvalidOperationException($"Unexpected template hive write: {operation}.");
+            return new InvalidOperationException($"Unexpected template hive write: {operation}.");
         }
 
-        private void RejectWriteVoid(string operation)
+        private abstract class TrackingEntry(ReadOnlyTrackingFileSystem fileSystem, Cli.IO.IFileSystemEntry inner)
         {
-            WriteAttempts.Add(operation);
-            throw new InvalidOperationException($"Unexpected template hive write: {operation}.");
+            protected ReadOnlyTrackingFileSystem Owner { get; } = fileSystem;
+
+            public Cli.IO.IFileSystem FileSystem => Owner;
+
+            public string FullName => inner.FullName;
+
+            public string Name => inner.Name;
+
+            public bool Exists => inner.Exists;
+
+            public DateTime LastWriteTimeUtc
+            {
+                get => inner.LastWriteTimeUtc;
+                set => throw Owner.RejectWrite("SetLastWriteTimeUtc");
+            }
+
+            public FileAttributes Attributes
+            {
+                get => inner.Attributes;
+                set => throw Owner.RejectWrite("SetAttributes");
+            }
+
+            [UnsupportedOSPlatform("windows")]
+            public UnixFileMode UnixFileMode
+            {
+                get => inner.UnixFileMode;
+                set => throw Owner.RejectWrite("SetUnixFileMode");
+            }
+        }
+
+        private sealed class TrackingFile(ReadOnlyTrackingFileSystem fileSystem, Cli.IO.IFile inner)
+            : TrackingEntry(fileSystem, inner), Cli.IO.IFile
+        {
+            public long Length => inner.Length;
+
+            public Cli.IO.IDirectory? Directory => Owner.Wrap(inner.Directory);
+
+            public Stream Create(bool overwrite = true) => throw Owner.RejectWrite("CreateFile");
+
+            public Stream Open(FileStreamOptions options) => options.Access == FileAccess.Read && options.Mode == FileMode.Open
+                ? inner.Open(options)
+                : throw Owner.RejectWrite("OpenWrite");
+
+            public Task<string> ReadAllTextAsync(CancellationToken cancellationToken = default) => inner.ReadAllTextAsync(cancellationToken);
+
+            public Task WriteAllTextAsync(string contents, bool overwrite, CancellationToken cancellationToken)
+                => throw Owner.RejectWrite("WriteAllText");
+
+            public Cli.IO.IFile CopyTo(string destinationPath, bool overwrite = false) => throw Owner.RejectWrite("FileCopy");
+
+            public Cli.IO.IFile MoveTo(string destinationPath, bool overwrite = false) => throw Owner.RejectWrite("FileMove");
+
+            public Cli.IO.IFile? ResolveFinalLinkTarget() => Owner.Wrap(inner.ResolveFinalLinkTarget());
+
+            public void Delete() => throw Owner.RejectWrite("FileDelete");
+        }
+
+        private sealed class TrackingDirectory(ReadOnlyTrackingFileSystem fileSystem, Cli.IO.IDirectory inner)
+            : TrackingEntry(fileSystem, inner), Cli.IO.IDirectory
+        {
+            public Cli.IO.IDirectory? Parent => Owner.Wrap(inner.Parent);
+
+            public Cli.IO.IFile GetFile(string relativePath) => Owner.Wrap(inner.GetFile(relativePath));
+
+            public Cli.IO.IDirectory GetDirectory(string relativePath) => Owner.Wrap(inner.GetDirectory(relativePath));
+
+            public void Create() => throw Owner.RejectWrite("CreateDirectory");
+
+            public void Create(UnixFileMode unixCreateMode) => throw Owner.RejectWrite("CreateDirectory");
+
+            public Cli.IO.IDirectory? ResolveFinalLinkTarget() => Owner.Wrap(inner.ResolveFinalLinkTarget());
+
+            public Cli.IO.IDirectory MoveTo(string destinationPath) => throw Owner.RejectWrite("DirectoryMove");
+
+            public void Delete(bool recursive = false) => throw Owner.RejectWrite("DirectoryDelete");
+
+            public IEnumerable<Cli.IO.IFile> EnumerateFiles(
+                string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly)
+                => inner.EnumerateFiles(searchPattern, searchOption).Select(file => (Cli.IO.IFile)Owner.Wrap(file));
+
+            public IEnumerable<Cli.IO.IDirectory> EnumerateDirectories(
+                string searchPattern = "*", SearchOption searchOption = SearchOption.TopDirectoryOnly)
+                => inner.EnumerateDirectories(searchPattern, searchOption).Select(directory => (Cli.IO.IDirectory)Owner.Wrap(directory));
         }
     }
 }
