@@ -5,6 +5,7 @@ using System.Text;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Profiles;
 using Microsoft.Extensions.Configuration;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Profiles;
 
@@ -43,7 +44,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
             }
             """);
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
         var setup = new ProjectProfileOptionsSetup(defaultConfiguration, configurationProvider);
         ProjectProfileOptions options = new();
 
@@ -64,7 +65,7 @@ public sealed class ProjectProfileOptionsSetupTests : IDisposable
             }
             """);
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _userDir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _userDir);
         var setup = new ProjectProfileOptionsSetup(defaultConfiguration, configurationProvider);
         ProjectProfileOptions options = new();
 

@@ -19,6 +19,8 @@ using Azure.Functions.Cli.Workers;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using NSubstitute;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -135,6 +137,28 @@ public sealed class NewCommandTests : IDisposable
         await _projectResolver.Received(1).ResolveProjectAsync(
             Arg.Is<ProjectResolutionContext>(context => context.WorkingDirectory.Info.FullName == _project),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Output_PreservesExplicitPathInTemplateProjectContext()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string suppliedPath = Path.Combine(_project, ".");
+        TemplateEngineContext? capturedContext = null;
+        ITemplaterFactory actualFactory = TemplateFixtures.CreateTemplaterFactory(_home);
+        ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
+        templaterFactory.Create(Arg.Do<TemplateEngineContext>(context => capturedContext = context))
+            .Returns(callInfo => actualFactory.Create(callInfo.Arg<TemplateEngineContext>()));
+        NewCommand command = CreateCommand(templaterFactory: templaterFactory);
+
+        int exitCode = await InvokeAsync(command, ["--output", suppliedPath, "http", "--name", "Orders"]);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        TemplateEngineContext context = capturedContext!;
+        context.Project!.RootDirectory.OriginalPath.Should().Be(suppliedPath);
+        context.Project.RootDirectory.WasExplicit.Should().BeTrue();
     }
 
     [Fact]
@@ -1146,7 +1170,7 @@ public sealed class NewCommandTests : IDisposable
         WriteConstrainedTemplate();
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(detected is null
                 ? [] : new Dictionary<string, string> { ["programmingModel"] = detected }));
         File.WriteAllText(Path.Combine(_project, ".func", "config.json"),
@@ -1170,7 +1194,7 @@ public sealed class NewCommandTests : IDisposable
         }
 
         await stack.Received(1).ReadProjectAttributesAsync(
-            Arg.Is<DirectoryInfo>(directory => directory.FullName == _project), Arg.Any<CancellationToken>());
+            Arg.Is<IDirectory>(directory => directory.FullName == _project), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1205,7 +1229,7 @@ public sealed class NewCommandTests : IDisposable
         IProjectStack stack = ResolveAttributeProject();
         string modelFile = Path.Combine(_project, "model.txt");
         File.WriteAllText(modelFile, "v4");
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>()).Returns(_ =>
             new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
                 new Dictionary<string, string> { ["programmingModel"] = File.ReadAllText(modelFile) }));
         NewCommand command = CreateConstraintCommand();
@@ -1219,7 +1243,7 @@ public sealed class NewCommandTests : IDisposable
         refused.Should().Be(1);
         command.FailureMessage.Should().Contain("this project has 'v3'");
         File.Exists(Path.Combine(_project, "Refused.cs")).Should().BeFalse();
-        await stack.Received(2).ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>());
+        await stack.Received(2).ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -1230,7 +1254,7 @@ public sealed class NewCommandTests : IDisposable
         WriteConstrainedTemplate();
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns<IEnumerable<KeyValuePair<string, string>>>(_ =>
                 throw new ProjectAttributeResolutionException("Cannot read model.txt."));
         NewCommand command = CreateConstraintCommand();
@@ -1251,7 +1275,7 @@ public sealed class NewCommandTests : IDisposable
         WriteConstrainedTemplate();
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
                 new Dictionary<string, string> { ["programming model"] = "v4" }));
         NewCommand command = CreateConstraintCommand();
@@ -1271,7 +1295,7 @@ public sealed class NewCommandTests : IDisposable
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
         KeyValuePair<string, string>[] attributes = [new("programmingModel", "v4"), new("programmingModel", "v4")];
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(attributes));
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(attributes));
         NewCommand command = CreateConstraintCommand();
 
         int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders");
@@ -1291,7 +1315,7 @@ public sealed class NewCommandTests : IDisposable
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(call =>
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             CancellationToken commandToken = call.Arg<CancellationToken>();
             commandToken.CanBeCanceled.Should().BeTrue();
@@ -1318,7 +1342,7 @@ public sealed class NewCommandTests : IDisposable
     public async Task UnexpectedAttributeFailure_PropagatesWithoutWriting()
     {
         IProjectStack stack = ResolveAttributeProject();
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns<IEnumerable<KeyValuePair<string, string>>>(_ => throw new InvalidOperationException("Workload defect."));
         NewCommand command = CreateConstraintCommand();
 
@@ -1457,7 +1481,7 @@ public sealed class NewCommandTests : IDisposable
     private sealed class StubFunctionsProject(string directory, IProjectStack stack, LanguageDescriptor? language)
         : FunctionsProject
     {
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(directory);
 
         public override IProjectStack Stack { get; } = stack;
 

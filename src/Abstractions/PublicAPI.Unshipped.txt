@@ -104,7 +104,7 @@ abstract Azure.Functions.Cli.Commands.FuncCommandOption.ValueType.get -> System.
 abstract Azure.Functions.Cli.Projects.FunctionsProject.Stack.get -> Azure.Functions.Cli.Projects.IProjectStack!
 abstract Azure.Functions.Cli.Projects.FunctionsProject.SupportsExtensionBundles.get -> bool
 abstract Azure.Functions.Cli.Projects.FunctionsProject.WorkerReference.get -> Azure.Functions.Cli.Workers.FunctionsWorkerReference!
-abstract Azure.Functions.Cli.Projects.FunctionsProject.WorkingDirectory.get -> Azure.Functions.Cli.Common.WorkingDirectory!
+abstract Azure.Functions.Cli.Projects.FunctionsProject.WorkingDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
 abstract Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome.<Clone>$() -> Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome!
 abstract Azure.Functions.Cli.Projects.ProjectCreationFailure.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationFailure!
 abstract Azure.Functions.Cli.Projects.ProjectCreationResult.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationResult!
@@ -255,19 +255,6 @@ Azure.Functions.Cli.Common.IFunctionsReporter.WriteLog(string! line, Azure.Funct
 Azure.Functions.Cli.Common.NullFunctionsReporter
 Azure.Functions.Cli.Common.NullFunctionsReporter.ReportStatus(string! message) -> void
 Azure.Functions.Cli.Common.NullFunctionsReporter.WriteLog(string! line, Azure.Functions.Cli.Common.FunctionsReportSeverity severity = Azure.Functions.Cli.Common.FunctionsReportSeverity.Info) -> void
-Azure.Functions.Cli.Common.WorkingDirectory
-Azure.Functions.Cli.Common.WorkingDirectory.<Clone>$() -> Azure.Functions.Cli.Common.WorkingDirectory!
-Azure.Functions.Cli.Common.WorkingDirectory.CreateIfNotExists() -> void
-Azure.Functions.Cli.Common.WorkingDirectory.Deconstruct(out System.IO.DirectoryInfo! Info, out bool WasExplicit, out string? OriginalPath) -> void
-Azure.Functions.Cli.Common.WorkingDirectory.Equals(Azure.Functions.Cli.Common.WorkingDirectory? other) -> bool
-Azure.Functions.Cli.Common.WorkingDirectory.Exists.get -> bool
-Azure.Functions.Cli.Common.WorkingDirectory.Info.get -> System.IO.DirectoryInfo!
-Azure.Functions.Cli.Common.WorkingDirectory.Info.init -> void
-Azure.Functions.Cli.Common.WorkingDirectory.OriginalPath.get -> string?
-Azure.Functions.Cli.Common.WorkingDirectory.OriginalPath.init -> void
-Azure.Functions.Cli.Common.WorkingDirectory.WasExplicit.get -> bool
-Azure.Functions.Cli.Common.WorkingDirectory.WasExplicit.init -> void
-Azure.Functions.Cli.Common.WorkingDirectory.WorkingDirectory(System.IO.DirectoryInfo! Info, bool WasExplicit, string? OriginalPath = null) -> void
 Azure.Functions.Cli.Projects.BundleChannel
 Azure.Functions.Cli.Projects.BundleChannel.Experimental = 3 -> Azure.Functions.Cli.Projects.BundleChannel
 Azure.Functions.Cli.Projects.BundleChannel.Preview = 2 -> Azure.Functions.Cli.Projects.BundleChannel
@@ -287,14 +274,14 @@ Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.RunContext
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.RunContext.init -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.EnvironmentVariables.get -> System.Collections.Generic.IDictionary<string!, string!>!
-Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.FunctionsProjectHostRunContext(System.IO.DirectoryInfo! startupDirectory, Azure.Functions.Cli.Workers.IFunctionsWorker! worker, System.Collections.Generic.IDictionary<string!, string!>! environmentVariables, bool skipBuild = false, bool offline = false) -> void
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.FunctionsProjectHostRunContext(Azure.Functions.Cli.IO.IDirectory! startupDirectory, Azure.Functions.Cli.Workers.IFunctionsWorker! worker, System.Collections.Generic.IDictionary<string!, string!>! environmentVariables, bool skipBuild = false, bool offline = false) -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Items.get -> Azure.Functions.Cli.Projects.FunctionsProjectItems!
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Items.init -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Offline.get -> bool
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Reporter.get -> Azure.Functions.Cli.Common.IFunctionsReporter!
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Reporter.set -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.SkipBuild.get -> bool
-Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.StartupDirectory.get -> System.IO.DirectoryInfo!
+Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.StartupDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.StartupDirectory.set -> void
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunContext.Worker.get -> Azure.Functions.Cli.Workers.IFunctionsWorker!
 Azure.Functions.Cli.Projects.FunctionsProjectHostRunOutcome
@@ -339,7 +326,7 @@ Azure.Functions.Cli.Projects.IHostOutputInterceptor.TryIntercept(string! line) -
 Azure.Functions.Cli.Projects.IProjectStack
 Azure.Functions.Cli.Projects.IProjectStack.Descriptor.get -> Azure.Functions.Cli.Projects.StackDescriptor!
 Azure.Functions.Cli.Projects.IProjectStack.GetInitTemplateAsync(Azure.Functions.Cli.Projects.ProjectInitContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
-Azure.Functions.Cli.Projects.IProjectStack.ReadProjectAttributesAsync(System.IO.DirectoryInfo! projectDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>!>
+Azure.Functions.Cli.Projects.IProjectStack.ReadProjectAttributesAsync(Azure.Functions.Cli.IO.IDirectory! projectDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>!>
 Azure.Functions.Cli.Projects.IProjectStack.SupportedLanguages.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Projects.LanguageDescriptor!>!
 Azure.Functions.Cli.Projects.IStartHostOptionContributor
 Azure.Functions.Cli.Projects.IStartHostOptionContributor.Configure(System.CommandLine.ParseResult! parseResult) -> Azure.Functions.Cli.Projects.StartHostConfiguration!
@@ -355,10 +342,10 @@ Azure.Functions.Cli.Projects.LanguageDescriptor.LanguageDescriptor(string! langu
 Azure.Functions.Cli.Projects.LanguageDescriptor.LanguageIdentifier.get -> string!
 Azure.Functions.Cli.Projects.ProjectCreationContext
 Azure.Functions.Cli.Projects.ProjectCreationContext.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectCreationContext!
-Azure.Functions.Cli.Projects.ProjectCreationContext.Deconstruct(out Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory) -> void
+Azure.Functions.Cli.Projects.ProjectCreationContext.Deconstruct(out Azure.Functions.Cli.IO.IDirectory! WorkingDirectory) -> void
 Azure.Functions.Cli.Projects.ProjectCreationContext.Equals(Azure.Functions.Cli.Projects.ProjectCreationContext? other) -> bool
-Azure.Functions.Cli.Projects.ProjectCreationContext.ProjectCreationContext(Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory) -> void
-Azure.Functions.Cli.Projects.ProjectCreationContext.WorkingDirectory.get -> Azure.Functions.Cli.Common.WorkingDirectory!
+Azure.Functions.Cli.Projects.ProjectCreationContext.ProjectCreationContext(Azure.Functions.Cli.IO.IDirectory! WorkingDirectory) -> void
+Azure.Functions.Cli.Projects.ProjectCreationContext.WorkingDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.Projects.ProjectCreationContext.WorkingDirectory.init -> void
 Azure.Functions.Cli.Projects.ProjectCreationFailure
 Azure.Functions.Cli.Projects.ProjectCreationFailure.Message.get -> string!
@@ -395,16 +382,16 @@ Azure.Functions.Cli.Projects.ProjectCreationResult.ProjectCreationResult(Azure.F
 Azure.Functions.Cli.Projects.ProjectCreationResults
 Azure.Functions.Cli.Projects.ProjectInitContext
 Azure.Functions.Cli.Projects.ProjectInitContext.<Clone>$() -> Azure.Functions.Cli.Projects.ProjectInitContext!
-Azure.Functions.Cli.Projects.ProjectInitContext.Deconstruct(out Azure.Functions.Cli.Projects.ProjectInitOperation Operation, out Azure.Functions.Cli.Projects.LanguageDescriptor! Language, out Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory, out string? ProjectName) -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.Deconstruct(out Azure.Functions.Cli.Projects.ProjectInitOperation Operation, out Azure.Functions.Cli.Projects.LanguageDescriptor! Language, out Azure.Functions.Cli.IO.IDirectory! WorkingDirectory, out string? ProjectName) -> void
 Azure.Functions.Cli.Projects.ProjectInitContext.Equals(Azure.Functions.Cli.Projects.ProjectInitContext? other) -> bool
 Azure.Functions.Cli.Projects.ProjectInitContext.Language.get -> Azure.Functions.Cli.Projects.LanguageDescriptor!
 Azure.Functions.Cli.Projects.ProjectInitContext.Language.init -> void
 Azure.Functions.Cli.Projects.ProjectInitContext.Operation.get -> Azure.Functions.Cli.Projects.ProjectInitOperation
 Azure.Functions.Cli.Projects.ProjectInitContext.Operation.init -> void
-Azure.Functions.Cli.Projects.ProjectInitContext.ProjectInitContext(Azure.Functions.Cli.Projects.ProjectInitOperation Operation, Azure.Functions.Cli.Projects.LanguageDescriptor! Language, Azure.Functions.Cli.Common.WorkingDirectory! WorkingDirectory, string? ProjectName) -> void
+Azure.Functions.Cli.Projects.ProjectInitContext.ProjectInitContext(Azure.Functions.Cli.Projects.ProjectInitOperation Operation, Azure.Functions.Cli.Projects.LanguageDescriptor! Language, Azure.Functions.Cli.IO.IDirectory! WorkingDirectory, string? ProjectName) -> void
 Azure.Functions.Cli.Projects.ProjectInitContext.ProjectName.get -> string?
 Azure.Functions.Cli.Projects.ProjectInitContext.ProjectName.init -> void
-Azure.Functions.Cli.Projects.ProjectInitContext.WorkingDirectory.get -> Azure.Functions.Cli.Common.WorkingDirectory!
+Azure.Functions.Cli.Projects.ProjectInitContext.WorkingDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
 Azure.Functions.Cli.Projects.ProjectInitContext.WorkingDirectory.init -> void
 Azure.Functions.Cli.Projects.ProjectInitOperation
 Azure.Functions.Cli.Projects.ProjectInitOperation.Adopt = 1 -> Azure.Functions.Cli.Projects.ProjectInitOperation
@@ -616,9 +603,6 @@ override Azure.Functions.Cli.Bundles.InstalledBundleWorkload.GetHashCode() -> in
 override Azure.Functions.Cli.Bundles.InstalledBundleWorkload.ToString() -> string!
 override Azure.Functions.Cli.Commands.FuncCommandArgument<T>.ValueType.get -> System.Type!
 override Azure.Functions.Cli.Commands.FuncCommandOption<T>.ValueType.get -> System.Type!
-override Azure.Functions.Cli.Common.WorkingDirectory.Equals(object? obj) -> bool
-override Azure.Functions.Cli.Common.WorkingDirectory.GetHashCode() -> int
-override Azure.Functions.Cli.Common.WorkingDirectory.ToString() -> string!
 override Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.Equals(object? obj) -> bool
 override Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.GetHashCode() -> int
 override Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.ToString() -> string!
@@ -749,10 +733,6 @@ static Azure.Functions.Cli.Bundles.ExtensionBundleSupportedRuntimeWarning.operat
 static Azure.Functions.Cli.Bundles.InstalledBundleWorkload.operator !=(Azure.Functions.Cli.Bundles.InstalledBundleWorkload? left, Azure.Functions.Cli.Bundles.InstalledBundleWorkload? right) -> bool
 static Azure.Functions.Cli.Bundles.InstalledBundleWorkload.operator ==(Azure.Functions.Cli.Bundles.InstalledBundleWorkload? left, Azure.Functions.Cli.Bundles.InstalledBundleWorkload? right) -> bool
 static Azure.Functions.Cli.Common.NullFunctionsReporter.Instance.get -> Azure.Functions.Cli.Common.NullFunctionsReporter!
-static Azure.Functions.Cli.Common.WorkingDirectory.FromCwd() -> Azure.Functions.Cli.Common.WorkingDirectory!
-static Azure.Functions.Cli.Common.WorkingDirectory.FromExplicit(string! path) -> Azure.Functions.Cli.Common.WorkingDirectory!
-static Azure.Functions.Cli.Common.WorkingDirectory.operator !=(Azure.Functions.Cli.Common.WorkingDirectory? left, Azure.Functions.Cli.Common.WorkingDirectory? right) -> bool
-static Azure.Functions.Cli.Common.WorkingDirectory.operator ==(Azure.Functions.Cli.Common.WorkingDirectory? left, Azure.Functions.Cli.Common.WorkingDirectory? right) -> bool
 static Azure.Functions.Cli.Projects.ExtensionBundle.IdFor(Azure.Functions.Cli.Projects.BundleChannel channel) -> string!
 static Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.operator !=(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? right) -> bool
 static Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext.operator ==(Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? left, Azure.Functions.Cli.Projects.FunctionsProjectHostRunCompletionContext? right) -> bool

@@ -1,8 +1,9 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using static Azure.Functions.Cli.Workloads.Python.PythonTomlStatements;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
+using static Azure.Functions.Cli.Workloads.Python.PythonTomlStatements;
 
 namespace Azure.Functions.Cli.Workloads.Python;
 
@@ -18,17 +19,17 @@ internal enum PythonPackageManager
 /// <summary>
 /// Classifies a Python project as uv- or pip-managed from files at the project root.
 /// </summary>
-internal sealed class PythonPackageManagerDetector(Func<string, TextReader> openManifest)
+internal sealed class PythonPackageManagerDetector(Func<IFile, TextReader> openManifest)
 {
     internal const string UvLockFileName = "uv.lock";
     internal const string PoetryLockFileName = "poetry.lock";
     internal const string PyProjectFileName = "pyproject.toml";
     internal const string RequirementsFileName = "requirements.txt";
 
-    private readonly Func<string, TextReader> _openManifest = openManifest ?? throw new ArgumentNullException(nameof(openManifest));
+    private readonly Func<IFile, TextReader> _openManifest = openManifest ?? throw new ArgumentNullException(nameof(openManifest));
 
     internal PythonPackageManagerDetector()
-        : this(File.OpenText)
+        : this(static file => new StreamReader(file.OpenRead()))
     {
     }
 
@@ -37,17 +38,17 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
     /// </summary>
     /// <exception cref="PythonManifestReadException">A project or required ancestor manifest could not be read.</exception>
     /// <exception cref="ProjectAttributeResolutionException">Conflicting lockfiles do not identify a package manager.</exception>
-    internal (PythonPackageManager? Manager, bool WorkspaceMember) Inspect(DirectoryInfo projectDirectory)
+    internal (PythonPackageManager? Manager, bool WorkspaceMember) Inspect(IDirectory projectDirectory)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
-        ManifestSettings? project = ReadManifest(projectDirectory.FullName);
-        return (Classify(projectDirectory.FullName, project), IsWorkspaceMember(projectDirectory, project));
+        ManifestSettings? project = ReadManifest(projectDirectory.GetFile(PyProjectFileName));
+        return (Classify(projectDirectory, project), IsWorkspaceMember(projectDirectory, project));
     }
 
-    private static PythonPackageManager? Classify(string projectRoot, ManifestSettings? project)
+    private static PythonPackageManager? Classify(IDirectory projectDirectory, ManifestSettings? project)
     {
-        bool hasUvLock = File.Exists(Path.Combine(projectRoot, UvLockFileName));
-        bool hasPoetryLock = File.Exists(Path.Combine(projectRoot, PoetryLockFileName));
+        bool hasUvLock = projectDirectory.GetFile(UvLockFileName).Exists;
+        bool hasPoetryLock = projectDirectory.GetFile(PoetryLockFileName).Exists;
 
         // `managed = false` opts out of uv's project locking and syncing; `uv sync` rejects such projects.
         if (project?.IsUnmanaged == true)
@@ -60,7 +61,7 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
             return PythonPackageManager.Uv;
         }
 
-        if (project is not { HasProject: true } && File.Exists(Path.Combine(projectRoot, RequirementsFileName)))
+        if (project is not { HasProject: true } && projectDirectory.GetFile(RequirementsFileName).Exists)
         {
             return PythonPackageManager.Pip;
         }
@@ -82,19 +83,19 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
             return PythonPackageManager.Pip;
         }
 
-        return project is not null || File.Exists(Path.Combine(projectRoot, RequirementsFileName)) ? PythonPackageManager.Pip : null;
+        return project is not null || projectDirectory.GetFile(RequirementsFileName).Exists ? PythonPackageManager.Pip : null;
     }
 
-    private bool IsWorkspaceMember(DirectoryInfo projectDirectory, ManifestSettings? project)
+    private bool IsWorkspaceMember(IDirectory projectDirectory, ManifestSettings? project)
     {
         if (project is not { HasProject: true, IsWorkspaceUnmanaged: false, HasWorkspace: false })
         {
             return false;
         }
 
-        for (DirectoryInfo? ancestor = projectDirectory.Parent; ancestor is not null; ancestor = ancestor.Parent)
+        for (IDirectory? ancestor = projectDirectory.Parent; ancestor is not null; ancestor = ancestor.Parent)
         {
-            ManifestSettings? manifest = ReadManifest(ancestor.FullName);
+            ManifestSettings? manifest = ReadManifest(ancestor.GetFile(PyProjectFileName));
             if (manifest is null)
             {
                 continue;
@@ -109,15 +110,14 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
         return false;
     }
 
-    private ManifestSettings? ReadManifest(string directory)
+    private ManifestSettings? ReadManifest(IFile manifest)
     {
-        string path = Path.Combine(directory, PyProjectFileName);
         try
         {
             TextReader reader;
             try
             {
-                reader = _openManifest(path);
+                reader = _openManifest(manifest);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
@@ -132,11 +132,11 @@ internal sealed class PythonPackageManagerDetector(Func<string, TextReader> open
         }
         catch (IOException ex)
         {
-            throw new PythonManifestReadException(path, ex);
+            throw new PythonManifestReadException(manifest.FullName, ex);
         }
         catch (UnauthorizedAccessException ex)
         {
-            throw new PythonManifestReadException(path, ex);
+            throw new PythonManifestReadException(manifest.FullName, ex);
         }
     }
 

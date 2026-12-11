@@ -259,7 +259,8 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 
 ## Step 3: Select init templates on IProjectStack
 
-Override `IProjectStack.ReadProjectAttributesAsync` to read attributes from the existing project files in the directory.
+Override `IProjectStack.ReadProjectAttributesAsync` to read attributes from the existing project files in the supplied `IDirectory`.
+Use `projectDirectory.GetFile(...)`, `projectDirectory.GetDirectory(...)`, or `projectDirectory.FileSystem` for filesystem operations. Do not reopen the same paths through the physical filesystem.
 Don't infer values from CLI options, defaults, or the selected language, and don't modify the directory.
 The CLI validates and snapshots them for constraints and bindings on every project template run, including
 explicit templates and adoption. The default returns no attributes. Omit uncertain facts, including those not
@@ -270,7 +271,7 @@ an unreadable or malformed project file); the CLI shows its message and stops. T
 deriving facts from project files so manual project changes are reflected on the next run.
 
 Implement `GetInitTemplateAsync` as shown above. `ProjectInitContext` contains the operation
-(`Create` or `Adopt`), resolved language, target working directory, and optional project name.
+(`Create` or `Adopt`), resolved language, target working directory (`IDirectory`), and optional project name.
 Missing-language completion uses `Adopt`; forced reinitialization uses `Create`.
 Selection must not modify the project. Return the exact `template.json` identity,
 not a short name; the CLI resolves it among installed project templates for the language.
@@ -610,6 +611,8 @@ alphabetical order; options within each group retain their registration order.
 Return canonical options from the start registry so shared options remain general.
 
 In `IStartHostOptionContributor.Configure`, add values needed for project preparation to `StartHostConfiguration.Items`. The CLI copies only the matching stack's entries to `FunctionsProjectHostRunContext.Items` for `PrepareForHostRunAsync`; it does not add them to the host or worker environment. Only one start option contributor may register for a given stack ID.
+
+Project factories receive `ProjectCreationContext.WorkingDirectory` as an `IDirectory`; return that entry from `FunctionsProject.WorkingDirectory`. If preparation changes `FunctionsProjectHostRunContext.StartupDirectory` (for example, to a build output directory), resolve that entry through the project's filesystem. Workloads that used `WorkingDirectory.Info` or `DirectoryInfo` in these contracts must update their implementations and rebuild.
 
 Use `Items.Add<IMyOptions>(value)` and `Items.Get<IMyOptions>()` when both sides share the same contract type. Otherwise, agree on a case-sensitive string key and a value both sides can read, for example `Items.Add("my-stack:sync-mode", "local")` and `Items.Get<string>("my-stack:sync-mode")`. Type keys and string keys are distinct. Adding a duplicate key throws rather than replacing the original value. Keep payloads free of `System.CommandLine` types.
 
