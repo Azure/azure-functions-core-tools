@@ -16,6 +16,7 @@ using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Tests.Templates.Packages;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
@@ -27,8 +28,18 @@ namespace Azure.Functions.Cli.Tests.Commands.Templates;
 public sealed class TemplatesCommandTests : IAsyncDisposable
 {
     private const string Feed = "https://feed.test/v3/index.json";
+    private static readonly TemplateSearchResult _timerTemplate = new(
+        "Contoso.Functions.Templates", "1.2.0", "Contoso.Timer", "Timer trigger", ["timer"], null, null, ["Trigger"])
+    {
+        Tags = new Dictionary<string, string> { ["language"] = "C#" },
+        Parameters = [new("schedule", "choice", null, [new("hourly", "Hourly", null)])],
+        Stacks = ["dotnet", "python"],
+    };
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-templates-command-" + Guid.NewGuid().ToString("N"));
     private readonly TestInteractionService _interaction = new();
+    private readonly TemplateSearch _search = Substitute.For<TemplateSearch>(
+        Substitute.For<IHttpClientFactory>(), Options.Create(new TemplateSearchOptions()), Substitute.For<ITemplateSearchCache>(), NullLogger<TemplateSearch>.Instance);
     private readonly TemplateCatalog _catalog = Substitute.For<TemplateCatalog>(
         Options.Create(new TemplateCatalogOptions()), (Func<PackageSource, NuGetProtocolSourceClient>)(_ => null!));
     private readonly ServiceProvider _services;
@@ -73,8 +84,13 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         services.Where(d => d.ServiceType == typeof(FuncCliCommand)).Should()
             .Contain(d => d.ImplementationType == typeof(TemplatesCommand))
             .And.NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand)
-                || d.ImplementationType == typeof(TemplatesUninstallCommand) || d.ImplementationType == typeof(TemplatesListCommand)
-                || d.ImplementationType == typeof(TemplatesUpdateCommand) || d.ImplementationType == typeof(TemplatesDetailsCommand));
+                || d.ImplementationType == typeof(TemplatesUninstallCommand)
+                || d.ImplementationType == typeof(TemplatesSearchCommand)
+                || d.ImplementationType == typeof(TemplatesListCommand)
+                || d.ImplementationType == typeof(TemplatesDetailsCommand)
+                || d.ImplementationType == typeof(TemplatesUpdateCommand));
+        services.Should().Contain(d => d.ServiceType == typeof(TemplatesSearchCommand)
+            && d.ImplementationType == typeof(TemplatesSearchCommand));
         services.Should().Contain(d => d.ServiceType == typeof(TemplatesDetailsCommand)
             && d.ImplementationType == typeof(TemplatesDetailsCommand));
         services.Should().Contain(d => d.ServiceType == typeof(TemplatesListCommand)
@@ -968,6 +984,65 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Should().ThrowExactly<ArgumentNullException>().WithParameterName("parseResult");
     }
 
+    [Theory]
+    [InlineData(true, "templates", "search", "timer", "--format", "json")]
+    [InlineData(true, "templates", "search", "timer", "--format=JSON")]
+    [InlineData(true, "templates", "search", "timer", "--format=json", "--bad-option")]
+    [InlineData(false, "templates", "search", "timer")]
+    [InlineData(false, "templates", "search", "timer", "--format", "table")]
+    [InlineData(false, "templates", "search", "timer", "--format", "jsonl")]
+    [InlineData(false, "templates", "search", "timer", "--format", "1")]
+    [InlineData(false, "templates", "list", "--format", "json")]
+    [InlineData(false, "templates", "search", "timer", "--format")]
+    [InlineData(false, "--version", "templates", "search", "timer", "--format")]
+    [InlineData(false, "--version", "templates", "search", "timer", "--format=1")]
+    [InlineData(false, "--version", "templates", "search", "timer", "--format=json", "--format=table")]
+    public void Search_AdvisoryPolicyUsesParsedFormatWithoutChangingParserState(bool expected, params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+        var parsed = root.Parse(args, new ParserConfiguration { EnablePosixBundling = false });
+        var action = parsed.Action;
+        var errors = parsed.Errors.ToArray();
+
+        bool suppress = TemplatesSearchCommand.ShouldSuppressAdvisories(parsed);
+
+        suppress.Should().Be(expected);
+        parsed.Action.Should().BeSameAs(action);
+        parsed.Errors.Should().Equal(errors);
+    }
+
+    [Theory]
+    [InlineData("--format")]
+    [InlineData("--format=1")]
+    [InlineData("--format=json", "--format=table")]
+    public async Task Search_AdvisoryPolicyPreservesVersionActionForMalformedOptions(params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+        var parsed = root.Parse(["--version", "templates", "search", "timer", .. args], new ParserConfiguration { EnablePosixBundling = false });
+        var action = parsed.Action;
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+
+        TemplatesSearchCommand.ShouldSuppressAdvisories(parsed).Should().BeFalse();
+        int exitCode = await parsed.InvokeAsync(new InvocationConfiguration
+        {
+            EnableDefaultExceptionHandler = false,
+            Output = stdout,
+            Error = stderr,
+        }, TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        parsed.Action.Should().BeSameAs(action);
+        stderr.ToString().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Search_AdvisoryPolicyRejectsNullParseResult()
+    {
+        FluentActions.Invoking(() => TemplatesSearchCommand.ShouldSuppressAdvisories(null!))
+            .Should().ThrowExactly<ArgumentNullException>().WithParameterName("parseResult");
+    }
+
     [Fact]
     public void List_NullDependenciesAreRejected()
     {
@@ -1030,6 +1105,122 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         noFactory.Should().Throw<ArgumentNullException>().WithParameterName("templaterFactory");
         noInteraction.Should().Throw<ArgumentNullException>().WithParameterName("interaction");
+    }
+
+    [Fact]
+    public async Task Search_RendersTemplatesWithOwningPackageAndInstallHint()
+    {
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]")
+            .And.Contain("  ROW: [Timer trigger, timer, C#, dotnet, python, Contoso.Functions.Templates, 1.2.0]")
+            .And.Contain(l => l.Contains("Showing 1 template."))
+            .And.Contain(l => l.Contains("func templates install <package-id>"));
+    }
+
+    [Fact]
+    public async Task Search_DefaultFormatAliasRendersTable()
+    {
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--format", "default");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]");
+    }
+
+    [Fact]
+    public async Task Search_ForceRefreshBypassesCache()
+    {
+        _search.SearchAsync("timer", true, Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--force-refresh");
+
+        exitCode.Should().Be(0);
+        await _search.Received(1).SearchAsync("timer", true, Arg.Any<CancellationToken>());
+        await _search.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Search_MissingOrBlankNameIsRejectedBeforeSearching(string? name)
+    {
+        string[] arguments = name is null ? [] : [name];
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), arguments);
+
+        exitCode.Should().NotBe(0);
+        await _search.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("json")]
+    [InlineData("JSON")]
+    public async Task Search_JsonFormatEmitsTemplateAndPackageFields(string format)
+    {
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--format", format);
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().ContainSingle().Which.Should().Be(
+            "JSON: [{\"name\":\"Timer trigger\",\"identity\":\"Contoso.Timer\",\"precedence\":0,\"shortNames\":[\"timer\"],\"classifications\":[\"Trigger\"]," +
+            "\"tags\":{\"language\":\"C#\"},\"stacks\":[\"dotnet\",\"python\"]," +
+            "\"parameters\":[{\"name\":\"schedule\",\"dataType\":\"choice\",\"choices\":[{\"value\":\"hourly\",\"displayName\":\"Hourly\"}]}]," +
+            "\"packageId\":\"Contoso.Functions.Templates\",\"packageVersion\":\"1.2.0\"}]");
+    }
+
+    [Fact]
+    public void Search_InvalidFormatIsRejectedByParser()
+    {
+        var root = new RootCommand();
+        root.Subcommands.Add(new TemplatesSearchCommand(_search, _interaction));
+
+        ParseResult result = root.Parse(["search", "timer", "--format", "yaml"]);
+
+        result.Errors.Should().ContainSingle().Which.Message.Should().Contain("yaml");
+    }
+
+    [Theory]
+    [InlineData("search", "timer", "--format", "1")]
+    [InlineData("search", "timer", "--format=0")]
+    public void Search_FormatNumericValuesAreRejectedByParser(params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = root.Parse(["templates", .. args]);
+
+        result.Errors.Should().ContainSingle().Which.Message.Should().Contain("Use one of:").And.Contain("json");
+    }
+
+    [Fact]
+    public async Task Search_NoMatchesWarnsAndSucceeds()
+    {
+        _search.SearchAsync("missing", Arg.Any<CancellationToken>()).Returns([]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "missing");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Equal("WARNING: No templates match 'missing'.");
+    }
+
+    [Fact]
+    public async Task Search_IndexFailureIsUserError()
+    {
+        var failure = new TemplateSearchException("Template search is not configured.");
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+
+        Func<Task> act = () => InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
+
+        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Be(failure.Message);
+        error.InnerException.Should().BeSameAs(failure);
     }
 
     [Fact]
@@ -1237,14 +1428,15 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(false, "templates", "details", "timer", "--format")]
     [InlineData(false, "--version", "templates", "details", "timer", "--format")]
     [InlineData(false, "--version", "templates", "details", "timer", "--format", "1")]
-    [InlineData(false, "templates", "list", "--format", "json")]
     public void Details_AdvisoryPolicyUsesParsedFormat(bool expected, params string[] args)
     {
         var parsed = TestParser.CreateRoot(_interaction).Parse(args, new ParserConfiguration { EnablePosixBundling = false });
         var action = parsed.Action;
         var errors = parsed.Errors.ToArray();
 
-        TemplatesDetailsCommand.ShouldSuppressAdvisories(parsed).Should().Be(expected);
+        var command = parsed.CommandResult.Command.Should().BeOfType<TemplatesDetailsCommand>().Subject;
+        command.SuppressAdvisories(parsed).Should().Be(expected);
+        command.ReservesStandardOutput(parsed).Should().BeFalse();
         parsed.Action.Should().BeSameAs(action);
         parsed.Errors.Should().Equal(errors);
     }
@@ -1285,11 +1477,14 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public void Parent_ContainsOnlyApprovedSubcommandsWithoutProjectPath()
     {
         var parent = new TemplatesCommand(
-            new TemplatesInstallCommand(_catalog, _factory, _interaction), new TemplatesUninstallCommand(_factory, _interaction),
-            new TemplatesListCommand(_factory, _interaction), new TemplatesDetailsCommand(_factory, _interaction),
+            new TemplatesSearchCommand(_search, _interaction),
+            new TemplatesInstallCommand(_catalog, _factory, _interaction),
+            new TemplatesUninstallCommand(_factory, _interaction),
+            new TemplatesListCommand(_factory, _interaction),
+            new TemplatesDetailsCommand(_factory, _interaction),
             new TemplatesUpdateCommand(_factory, _interaction));
 
-        parent.Subcommands.Select(c => c.Name).Should().Equal("install", "uninstall", "list", "details", "update");
+        parent.Subcommands.Select(c => c.Name).Should().Equal("search", "install", "uninstall", "list", "details", "update");
         parent.Arguments.Should().BeEmpty();
         parent.Subcommands.SelectMany(c => c.Options).Should().NotContain(o => o.Name == "--stack" || o.Name == "--skip");
     }

@@ -10,15 +10,18 @@ namespace Azure.Functions.Cli.Commands.Templates;
 /// </summary>
 internal sealed class TemplatesCommand : FuncCliCommand, IBuiltInCommand
 {
-    public TemplatesCommand(TemplatesInstallCommand install, TemplatesUninstallCommand uninstall, TemplatesListCommand list, TemplatesDetailsCommand details,
-        TemplatesUpdateCommand update)
-        : base("templates", "List templates and manage template packages.")
+    public TemplatesCommand(
+        TemplatesSearchCommand search, TemplatesInstallCommand install, TemplatesUninstallCommand uninstall,
+        TemplatesListCommand list, TemplatesDetailsCommand details, TemplatesUpdateCommand update)
+        : base("templates", "Search and list templates and manage template packages.")
     {
+        ArgumentNullException.ThrowIfNull(search);
         ArgumentNullException.ThrowIfNull(install);
         ArgumentNullException.ThrowIfNull(uninstall);
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(details);
         ArgumentNullException.ThrowIfNull(update);
+        Subcommands.Add(search);
         Subcommands.Add(install);
         Subcommands.Add(uninstall);
         Subcommands.Add(list);

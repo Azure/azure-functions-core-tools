@@ -1,4 +1,98 @@
 #nullable enable
+Azure.Functions.Cli.IO.IDirectory
+Azure.Functions.Cli.IO.IDirectory.Create() -> void
+Azure.Functions.Cli.IO.IDirectory.Create(System.IO.UnixFileMode unixCreateMode) -> void
+Azure.Functions.Cli.IO.IDirectory.Delete(bool recursive = false) -> void
+Azure.Functions.Cli.IO.IDirectory.EnumerateDirectories(string! searchPattern = "*", System.IO.SearchOption searchOption = System.IO.SearchOption.TopDirectoryOnly) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IDirectory!>!
+Azure.Functions.Cli.IO.IDirectory.EnumerateFiles(string! searchPattern = "*", System.IO.SearchOption searchOption = System.IO.SearchOption.TopDirectoryOnly) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
+Azure.Functions.Cli.IO.IDirectory.GetDirectory(string! relativePath) -> Azure.Functions.Cli.IO.IDirectory!
+Azure.Functions.Cli.IO.IDirectory.GetFile(string! relativePath) -> Azure.Functions.Cli.IO.IFile!
+Azure.Functions.Cli.IO.IDirectory.Parent.get -> Azure.Functions.Cli.IO.IDirectory?
+Azure.Functions.Cli.IO.IDirectory.MoveTo(string! destinationPath) -> Azure.Functions.Cli.IO.IDirectory!
+Azure.Functions.Cli.IO.IFile
+Azure.Functions.Cli.IO.IFile.CopyTo(string! destinationPath, bool overwrite = false) -> Azure.Functions.Cli.IO.IFile!
+Azure.Functions.Cli.IO.IFile.Create(bool overwrite = true) -> System.IO.Stream!
+Azure.Functions.Cli.IO.IFile.ResolveFinalLinkTarget() -> Azure.Functions.Cli.IO.IFile?
+Azure.Functions.Cli.IO.IDirectory.ResolveFinalLinkTarget() -> Azure.Functions.Cli.IO.IDirectory?
+Azure.Functions.Cli.IO.IFile.Delete() -> void
+Azure.Functions.Cli.IO.IFile.Directory.get -> Azure.Functions.Cli.IO.IDirectory?
+Azure.Functions.Cli.IO.IFile.Length.get -> long
+Azure.Functions.Cli.IO.IFile.MoveTo(string! destinationPath, bool overwrite = false) -> Azure.Functions.Cli.IO.IFile!
+Azure.Functions.Cli.IO.IFile.ReadAllTextAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+Azure.Functions.Cli.IO.IFile.WriteAllTextAsync(string! contents, bool overwrite, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Azure.Functions.Cli.IO.IFileSystem
+Azure.Functions.Cli.IO.IFileSystem.CurrentDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
+Azure.Functions.Cli.IO.IFileSystem.GetDirectory(string! path) -> Azure.Functions.Cli.IO.IDirectory!
+Azure.Functions.Cli.IO.IFileSystem.GetFile(string! path) -> Azure.Functions.Cli.IO.IFile!
+Azure.Functions.Cli.IO.IFileSystem.TempDirectory.get -> Azure.Functions.Cli.IO.IDirectory!
+Azure.Functions.Cli.IO.IFileSystemEntry
+Azure.Functions.Cli.IO.IFileSystemEntry.Attributes.get -> System.IO.FileAttributes
+Azure.Functions.Cli.IO.IFileSystemEntry.Attributes.set -> void
+Azure.Functions.Cli.IO.IFileSystemEntry.Exists.get -> bool
+Azure.Functions.Cli.IO.IFileSystemEntry.FileSystem.get -> Azure.Functions.Cli.IO.IFileSystem!
+Azure.Functions.Cli.IO.IFileSystemEntry.FullName.get -> string!
+Azure.Functions.Cli.IO.IFileSystemEntry.LastWriteTimeUtc.get -> System.DateTime
+Azure.Functions.Cli.IO.IFileSystemEntry.Name.get -> string!
+Azure.Functions.Cli.IO.IFileSystemEntry.UnixFileMode.get -> System.IO.UnixFileMode
+Azure.Functions.Cli.IO.IFileSystemEntry.UnixFileMode.set -> void
+Azure.Functions.Cli.IO.IFile.Open(System.IO.FileStreamOptions! options) -> System.IO.Stream!
+Azure.Functions.Cli.IO.FileSystemExtensions
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!)
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).FindFileUpward(string! relativePath) -> Azure.Functions.Cli.IO.IFile?
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).Glob(System.Collections.Generic.IEnumerable<string!>! include, System.Collections.Generic.IEnumerable<string!>? exclude = null) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).Glob(string! pattern) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).GetRelativePath(Azure.Functions.Cli.IO.IFileSystemEntry! entry) -> string!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IDirectory!).IsEmpty() -> bool
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystemEntry!)
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystemEntry!).IsWithin(Azure.Functions.Cli.IO.IDirectory! directory) -> bool
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!)
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).Open(System.IO.FileMode mode) -> System.IO.Stream!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).Open(System.IO.FileMode mode, System.IO.FileAccess access) -> System.IO.Stream!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).Open(System.IO.FileMode mode, System.IO.FileAccess access, System.IO.FileShare share) -> System.IO.Stream!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).OpenRead() -> System.IO.Stream!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).OpenWrite() -> System.IO.Stream!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).EnsureDirectory() -> Azure.Functions.Cli.IO.IFile!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).GetHashAsync() -> System.Threading.Tasks.Task<byte[]!>!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).GetHashAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<byte[]!>!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).GetHashAsync(System.Security.Cryptography.HashAlgorithmName algorithm, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).OpenReadIfExists() -> System.IO.Stream?
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).ReadAllTextIfExistsAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string?>!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAllTextAsync(string! contents) -> System.Threading.Tasks.Task!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAllTextAsync(string! contents, bool overwrite) -> System.Threading.Tasks.Task!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAllTextAsync(string! contents, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content) -> System.Threading.Tasks.Task!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content, bool overwrite) -> System.Threading.Tasks.Task!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content, bool overwrite, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFile!).WriteAsync(System.IO.Stream! content, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystem!)
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystem!).DirectoryExists(string? path) -> bool
+Azure.Functions.Cli.IO.FileSystemExtensions.extension(Azure.Functions.Cli.IO.IFileSystem!).FileExists(string? path) -> bool
+static Azure.Functions.Cli.IO.FileSystemExtensions.DirectoryExists(this Azure.Functions.Cli.IO.IFileSystem! fileSystem, string? path) -> bool
+static Azure.Functions.Cli.IO.FileSystemExtensions.FileExists(this Azure.Functions.Cli.IO.IFileSystem! fileSystem, string? path) -> bool
+static Azure.Functions.Cli.IO.FileSystemExtensions.FindFileUpward(this Azure.Functions.Cli.IO.IDirectory! directory, string! relativePath) -> Azure.Functions.Cli.IO.IFile?
+static Azure.Functions.Cli.IO.FileSystemExtensions.Glob(this Azure.Functions.Cli.IO.IDirectory! directory, System.Collections.Generic.IEnumerable<string!>! include, System.Collections.Generic.IEnumerable<string!>? exclude = null) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
+static Azure.Functions.Cli.IO.FileSystemExtensions.Glob(this Azure.Functions.Cli.IO.IDirectory! directory, string! pattern) -> System.Collections.Generic.IEnumerable<Azure.Functions.Cli.IO.IFile!>!
+static Azure.Functions.Cli.IO.FileSystemExtensions.GetRelativePath(this Azure.Functions.Cli.IO.IDirectory! directory, Azure.Functions.Cli.IO.IFileSystemEntry! entry) -> string!
+static Azure.Functions.Cli.IO.FileSystemExtensions.IsEmpty(this Azure.Functions.Cli.IO.IDirectory! directory) -> bool
+static Azure.Functions.Cli.IO.FileSystemExtensions.IsWithin(this Azure.Functions.Cli.IO.IFileSystemEntry! entry, Azure.Functions.Cli.IO.IDirectory! directory) -> bool
+static Azure.Functions.Cli.IO.FileSystemExtensions.EnsureDirectory(this Azure.Functions.Cli.IO.IFile! file) -> Azure.Functions.Cli.IO.IFile!
+static Azure.Functions.Cli.IO.FileSystemExtensions.GetHashAsync(this Azure.Functions.Cli.IO.IFile! file) -> System.Threading.Tasks.Task<byte[]!>!
+static Azure.Functions.Cli.IO.FileSystemExtensions.GetHashAsync(this Azure.Functions.Cli.IO.IFile! file, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<byte[]!>!
+static Azure.Functions.Cli.IO.FileSystemExtensions.GetHashAsync(this Azure.Functions.Cli.IO.IFile! file, System.Security.Cryptography.HashAlgorithmName algorithm, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]!>!
+static Azure.Functions.Cli.IO.FileSystemExtensions.OpenReadIfExists(this Azure.Functions.Cli.IO.IFile! file) -> System.IO.Stream?
+static Azure.Functions.Cli.IO.FileSystemExtensions.ReadAllTextIfExistsAsync(this Azure.Functions.Cli.IO.IFile! file, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string?>!
+static Azure.Functions.Cli.IO.FileSystemExtensions.WriteAllTextAsync(this Azure.Functions.Cli.IO.IFile! file, string! contents) -> System.Threading.Tasks.Task!
+static Azure.Functions.Cli.IO.FileSystemExtensions.WriteAllTextAsync(this Azure.Functions.Cli.IO.IFile! file, string! contents, bool overwrite) -> System.Threading.Tasks.Task!
+static Azure.Functions.Cli.IO.FileSystemExtensions.WriteAllTextAsync(this Azure.Functions.Cli.IO.IFile! file, string! contents, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+static Azure.Functions.Cli.IO.FileSystemExtensions.WriteAsync(this Azure.Functions.Cli.IO.IFile! file, System.IO.Stream! content) -> System.Threading.Tasks.Task!
+static Azure.Functions.Cli.IO.FileSystemExtensions.WriteAsync(this Azure.Functions.Cli.IO.IFile! file, System.IO.Stream! content, bool overwrite) -> System.Threading.Tasks.Task!
+static Azure.Functions.Cli.IO.FileSystemExtensions.WriteAsync(this Azure.Functions.Cli.IO.IFile! file, System.IO.Stream! content, bool overwrite, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static Azure.Functions.Cli.IO.FileSystemExtensions.WriteAsync(this Azure.Functions.Cli.IO.IFile! file, System.IO.Stream! content, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+static Azure.Functions.Cli.IO.FileSystemExtensions.Open(this Azure.Functions.Cli.IO.IFile! file, System.IO.FileMode mode) -> System.IO.Stream!
+static Azure.Functions.Cli.IO.FileSystemExtensions.Open(this Azure.Functions.Cli.IO.IFile! file, System.IO.FileMode mode, System.IO.FileAccess access) -> System.IO.Stream!
+static Azure.Functions.Cli.IO.FileSystemExtensions.Open(this Azure.Functions.Cli.IO.IFile! file, System.IO.FileMode mode, System.IO.FileAccess access, System.IO.FileShare share) -> System.IO.Stream!
+static Azure.Functions.Cli.IO.FileSystemExtensions.OpenRead(this Azure.Functions.Cli.IO.IFile! file) -> System.IO.Stream!
+static Azure.Functions.Cli.IO.FileSystemExtensions.OpenWrite(this Azure.Functions.Cli.IO.IFile! file) -> System.IO.Stream!
 abstract Azure.Functions.Cli.Bundles.ExtensionBundleResolution.<Clone>$() -> Azure.Functions.Cli.Bundles.ExtensionBundleResolution!
 abstract Azure.Functions.Cli.Commands.FuncCommand.Description.get -> string!
 abstract Azure.Functions.Cli.Commands.FuncCommand.ExecuteAsync(Azure.Functions.Cli.Commands.FuncCommandInvocationContext! context, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<int>!

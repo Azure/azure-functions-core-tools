@@ -44,19 +44,20 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         Options.Add(IgnoreConstraintsOption);
     }
 
-    internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
+    internal override bool WritesJsonOutput(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
 
-        if (parseResult.CommandResult.Command is not TemplatesListCommand list)
-        {
-            return false;
-        }
-
-        OptionResult? format = parseResult.GetResult(list.FormatOption);
+        OptionResult? format = parseResult.GetResult(FormatOption);
         // Avoid changing parser errors or preempting help/version actions for malformed options.
         return format is not null && !format.Errors.Any() && format.Tokens.Count == 1
             && string.Equals(format.Tokens[0].Value, nameof(ListFormat.Json), StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
+    {
+        ArgumentNullException.ThrowIfNull(parseResult);
+        return parseResult.CommandResult.Command is TemplatesListCommand command && command.WritesJsonOutput(parseResult);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
