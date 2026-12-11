@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
@@ -655,13 +656,21 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             unloaded = Unload(loadContext);
         }
 
-        for (int attempt = 0; unloaded.IsAlive && attempt < 10; attempt++)
+        // Unloading finishes on the finalizer thread, which can lag behind under parallel test load; the timeout is a liveness
+        // guard. Only Windows needs it, because Unix deletes files that are still open.
+        long start = Stopwatch.GetTimestamp();
+        while (unloaded.IsAlive && Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(10))
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
+            await Task.Delay(20, TestContext.Current.CancellationToken);
         }
 
-        unloaded.IsAlive.Should().BeFalse("the assembly must be unloaded before checking deferred cleanup");
+        if (OperatingSystem.IsWindows())
+        {
+            unloaded.IsAlive.Should().BeFalse("the assembly must be unloaded before checking deferred cleanup");
+        }
+
         (await deployment.UninstallAsync("example.workload", "1.0.0", WorkloadOwnershipKind.Explicit,
             TestContext.Current.CancellationToken)).Should().BeTrue();
         Directory.EnumerateFileSystemEntries(packageDirectory).Should().BeEmpty("a later change deletes the aside directory once nothing holds it open");
