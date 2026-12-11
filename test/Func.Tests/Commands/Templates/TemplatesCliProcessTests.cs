@@ -158,6 +158,76 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         }
     }
 
+    [Theory]
+    [InlineData(true, "--format", "json")]
+    [InlineData(true, "--format=JSON")]
+    [InlineData(false)]
+    [InlineData(false, "--format=table")]
+    public async Task Search_CachedVersionNoticeDoesNotCorruptJson(bool json, params string[] options)
+    {
+        const string cachedVersion = "9999.0.0";
+        string home = Path.Combine(_root, "search-advisory-home");
+        Directory.CreateDirectory(home);
+        CliConfigurationPathsOptions paths = new(home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, cachedVersion, TestContext.Current.CancellationToken);
+        await using LoopbackTemplateFeed feed = new();
+        Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL"] = feed.SearchIndexUrl };
+
+        var result = await RunCliAsync(home, ["templates", "search", "TiMeR", .. options], environment);
+
+        result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
+        result.StandardError.Should().BeEmpty();
+        if (json)
+        {
+            result.StandardOutput.Should().NotContain("A newer version").And.NotContain(cachedVersion);
+            using var document = JsonDocument.Parse(result.StandardOutput);
+            var template = document.RootElement.EnumerateArray().Should().ContainSingle().Subject;
+            template.GetProperty("identity").GetString().Should().Be("Test.Timer");
+            template.GetProperty("packageId").GetString().Should().Be("test.templates");
+        }
+        else
+        {
+            result.StandardOutput.Should().Contain("Timer trigger").And.Contain("test.templates")
+                .And.Contain("A newer version").And.Contain(cachedVersion);
+        }
+    }
+
+    [Fact]
+    public async Task Search_JsonFailureSuppressesCachedVersionNotice()
+    {
+        const string cachedVersion = "9999.0.0";
+        string home = Path.Combine(_root, "search-failure-advisory-home");
+        Directory.CreateDirectory(home);
+        CliConfigurationPathsOptions paths = new(home);
+        await File.WriteAllTextAsync(paths.VersionCachePath, cachedVersion, TestContext.Current.CancellationToken);
+        await using LoopbackTemplateFeed feed = new();
+        Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL"] = feed.SearchIndexUrl + "-missing" };
+
+        var result = await RunCliAsync(home, ["templates", "search", "timer", "--format=json"], environment);
+
+        result.ExitCode.Should().Be(1);
+        result.StandardError.Should().Contain("HTTP 404")
+            .And.NotContain("A newer version").And.NotContain(cachedVersion);
+        using var document = JsonDocument.Parse(result.StandardOutput);
+        document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+        document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(1);
+        document.RootElement.GetProperty("error").GetString().Should().Contain("HTTP 404");
+    }
+
+    [Fact]
+    public async Task Search_JsonMissingNameWritesParseErrorAsJson()
+    {
+        var result = await RunCliAsync(Path.Combine(_root, "search-missing-name-home"), ["templates", "search", "--format", "json"]);
+
+        result.ExitCode.Should().Be(1);
+        using var document = JsonDocument.Parse(result.StandardOutput);
+        document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+        document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(1);
+        document.RootElement.GetProperty("error").GetString().Should().Contain("missing");
+        result.StandardOutput.Should().NotContain("Usage:");
+        result.StandardError.Should().NotContain("Usage:");
+    }
+
     [Fact]
     public async Task Update_UsesRecordedFeedReportsNoOpAndFailedReplacementWithoutRollback()
     {
@@ -285,7 +355,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
     }
 
     /// <summary>
-    /// Serves one package's V3 service index, registration, and flat-container resources over loopback HTTP.
+    /// Serves a test package feed and template search index over loopback HTTP.
     /// </summary>
     private sealed class LoopbackTemplateFeed : IAsyncDisposable
     {
@@ -305,6 +375,8 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         }
 
         public string Source => _address + "index.json";
+
+        public string SearchIndexUrl => _address + "search.json";
 
         public void Add(string version, byte[] package)
         {
@@ -340,6 +412,12 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
                 {
                     return Encoding.UTF8.GetBytes(
                         $$"""{"version":"3.0.0","resources":[{"@id":"{{_address}}flat/","@type":"PackageBaseAddress/3.0.0"},{"@id":"{{_address}}registration/","@type":"RegistrationsBaseUrl/3.6.0"}]}""");
+                }
+
+                if (path == "/search.json")
+                {
+                    return Encoding.UTF8.GetBytes(
+                        """{"TemplatePackages":[{"Name":"test.templates","Version":"1.0.0","Templates":[{"Identity":"Test.Timer","Name":"Timer trigger","ShortNameList":["timer"]}]}]}""");
                 }
 
                 if (path == $"/registration/{PackageId}/index.json")
