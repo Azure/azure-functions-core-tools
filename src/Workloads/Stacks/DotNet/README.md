@@ -45,6 +45,12 @@ fail. Processing stops at the first failure. Framework references are unsupporte
 Template-based `func init` and `func new` both run these post actions after the
 template's files are created.
 
+The workload locates `dotnet` using `DOTNET_HOST_PATH`, the current process when
+it is the `dotnet` host, `DOTNET_ROOT`, and platform-default installation paths,
+in that order. If none is found, it searches absolute directories on `PATH`.
+This also supports distribution-installed SDKs when the CLI runs as a global tool
+and no `DOTNET_ROOT` is set.
+
 F# item templates emit `.fs` files and declare `.fsproj` package
 references. Add each generated file to a `Compile` item before `Program.fs`;
 the item template prints this instruction after creation.
