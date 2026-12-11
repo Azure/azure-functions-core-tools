@@ -65,7 +65,7 @@ internal static class CliTelemetry
     /// </summary>
     public static ResourceBuilder CreateResourceBuilder()
     {
-        return ResourceBuilder.CreateDefault()
+        return ResourceBuilder.CreateEmpty()
             .AddService(serviceName: SourceName, serviceVersion: CliVersion)
             .AddAttributes(GetResourceAttributes());
     }

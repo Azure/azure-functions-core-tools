@@ -188,6 +188,37 @@ public class TelemetryTests
         attrs.ContainsKey("process.runtime.description").Should().BeTrue();
     }
 
+    [Fact]
+    public void CreateResourceBuilder_IgnoresOpenTelemetryEnvironmentResourceAttributes()
+    {
+        const string serviceNameVariable = "OTEL_SERVICE_NAME";
+        const string resourceAttributesVariable = "OTEL_RESOURCE_ATTRIBUTES";
+        string? originalServiceName = Environment.GetEnvironmentVariable(serviceNameVariable);
+        string? originalResourceAttributes = Environment.GetEnvironmentVariable(resourceAttributesVariable);
+
+        try
+        {
+            Environment.SetEnvironmentVariable(serviceNameVariable, "functions-app-service");
+            Environment.SetEnvironmentVariable(
+                resourceAttributesVariable,
+                "system.name=functions-app,app.only.marker=private,service.namespace=functions,deployment.environment=production");
+
+            var resource = CliTelemetry.CreateResourceBuilder().Build();
+            var attrs = resource.Attributes.ToDictionary(kv => kv.Key, kv => kv.Value);
+
+            attrs["service.name"].Should().Be(CliTelemetry.SourceName);
+            attrs.Should().NotContainKey("system.name");
+            attrs.Should().NotContainKey("app.only.marker");
+            attrs.Should().NotContainKey("service.namespace");
+            attrs.Should().NotContainKey("deployment.environment");
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(serviceNameVariable, originalServiceName);
+            Environment.SetEnvironmentVariable(resourceAttributesVariable, originalResourceAttributes);
+        }
+    }
+
     private static ActivityListener SubscribeListener()
     {
         var listener = new ActivityListener
