@@ -79,7 +79,8 @@ internal static class TestParser
         services.AddSingleton<ITemplaterFactory>(provider =>
             new TemplaterFactory(
                 provider.GetRequiredService<CliConfigurationPathsOptions>(),
-                new FuncTemplateComponentsProvider([], [], provider.GetRequiredService<IInteractionService>())));
+                new FuncTemplateComponentsProvider([], [], provider.GetRequiredService<IInteractionService>()),
+                new Microsoft.TemplateEngine.Utils.PhysicalFileSystem()));
         services.AddProfiles();
         services.AddSingleton(Substitute.For<Cli.Projects.IFunctionsProjectResolver>());
         services.AddSingleton<Cli.Projects.InstalledProjectStackCatalog>();
@@ -136,6 +137,7 @@ internal static class TestParser
         services.AddSingleton(Substitute.For<TemplateSearch>(
             Substitute.For<IHttpClientFactory>(),
             Options.Create(new TemplateSearchOptions()),
+            Substitute.For<ITemplateSearchCache>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TemplateSearch>.Instance));
 
         // Update: stub network, installation metadata, and updater boundaries.

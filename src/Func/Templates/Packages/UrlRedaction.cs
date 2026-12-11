@@ -8,10 +8,13 @@ namespace Azure.Functions.Cli.Templates.Packages;
 /// <summary>
 /// Removes user information, query strings, and fragments from URLs embedded in diagnostic text.
 /// </summary>
-internal static class UrlRedaction
+internal static partial class UrlRedaction
 {
+    [GeneratedRegex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+""")]
+    private static partial Regex UrlPattern();
+
     public static string RedactUrls(string value)
-        => Regex.Replace(value, """[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+""", match =>
+        => UrlPattern().Replace(value, match =>
         {
             string candidate = match.Value;
             int end = candidate.Length;
@@ -29,7 +32,7 @@ internal static class UrlRedaction
 
             if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
             {
-                return url;
+                return "[unparseable URL]";
             }
 
             var builder = new UriBuilder(uri)

@@ -22,31 +22,38 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         Description = "Case-insensitive text to match in template names or short names.",
     };
 
-    private Option<TemplatesSearchFormat> FormatOption { get; } = new("--format") { Description = "Output mode: table or json. Default: table." };
+    private Option<TemplatesSearchFormat> FormatOption { get; } = new("--format") { Description = "Output format: default (table) or json." };
+
+    private Option<bool> ForceRefreshOption { get; } = new("--force-refresh")
+    {
+        Description = "Download a fresh search index, bypassing cached content and validators.",
+    };
 
     public TemplatesSearchCommand(TemplateSearch search, IInteractionService interaction)
         : base("search", "Search templates in the template index.")
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
-        NameArgument.Validators.Add(result =>
-        {
-            if (string.IsNullOrWhiteSpace(result.GetValue(NameArgument)))
-            {
-                result.AddError("A template name or short name is required.");
-            }
-        });
-        TemplatesCommand.RequireNamedValues(FormatOption);
+        NameArgument.RequireNotEmpty("A template name or short name is required.");
+        FormatOption.AcceptStringsOnly();
         Arguments.Add(NameArgument);
         Options.Add(FormatOption);
+        Options.Add(ForceRefreshOption);
+    }
+
+    internal override bool WritesJsonOutput(ParseResult parseResult)
+    {
+        ArgumentNullException.ThrowIfNull(parseResult);
+        // --version can clear validation errors, so check the name before reading the enum.
+        return parseResult.GetResult(FormatOption) is { } format && CanReadValue(format) && format.Tokens.Count == 1
+            && Enum.GetNames<TemplatesSearchFormat>().Contains(format.Tokens[0].Value, StringComparer.OrdinalIgnoreCase)
+            && format.GetValueOrDefault<TemplatesSearchFormat>() == TemplatesSearchFormat.Json;
     }
 
     internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
-
-        return parseResult.CommandResult.Command is TemplatesSearchCommand search
-            && TemplatesCommand.IsJsonFormat(parseResult.GetResult(search.FormatOption));
+        return parseResult.CommandResult.Command is TemplatesSearchCommand command && command.WritesJsonOutput(parseResult);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
@@ -56,7 +63,9 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         IReadOnlyList<TemplateSearchResult> results;
         try
         {
-            results = await _search.SearchAsync(name, cancellationToken);
+            results = parseResult.GetValue(ForceRefreshOption)
+                ? await _search.SearchAsync(name, forceRefresh: true, cancellationToken)
+                : await _search.SearchAsync(name, cancellationToken);
         }
         catch (TemplateSearchException ex)
         {
@@ -112,6 +121,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
     internal enum TemplatesSearchFormat
     {
         Table,
+        Default = Table,
         Json,
     }
 }

@@ -14,11 +14,11 @@ resolve project compatibility, or acquire workloads automatically.
 ## Command surface
 
 ```text
-func templates search <name> [--format table|json]
+func templates search <name> [--format <table|default|json>] [--force-refresh]
 func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
 func templates uninstall <package-id>
 func templates list [filter] [--format <table|default|json>]
-func templates update [<package-id>]
+func templates update [<package-id>] [--check-only|--dry-run]
 ```
 
 The initial surface excludes folder and local archive installation, batch
@@ -55,7 +55,7 @@ contact or resolve a feed.
 
 ## Search
 
-`func templates search` downloads a JSON index published to a CDN. A separate
+`func templates search` reads a remotely hosted JSON index. A separate
 producer scans NuGet template packages and indexes the individual templates
 inside them. Users search individual templates; each result names the owning
 NuGet package ID and indexed version so users know what to install.
@@ -74,8 +74,7 @@ Set `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` to an absolute HTTP(S) URL to use a
 different index; this variable is independent of the install feed. A blank
 value uses the default. URLs with userinfo or a fragment are rejected without
 echoing the value. Query strings, such as SAS tokens, are sent but omitted from
-messages. The index is downloaded on every search, with no local cache; GitHub
-may serve the raw file up to a few minutes stale.
+messages.
 
 The temporary index is a copy of the manifest produced by the CDN index
 producer; replace it with their latest output rather than editing it by hand.
@@ -85,14 +84,42 @@ which is not the default install feed. Install them with
 `--source <feed>` or `FUNC_CLI_TEMPLATES_SOURCE`. The producer fills `Stacks`
 from each template's `tags.stack`, because search does not read stacks from tags.
 
+The CLI stores the original UTF-8 index bytes and `ETag` and/or `Last-Modified`
+validators under the CLI home directory. It hashes URLs so query credentials
+are not written to disk. Redirects are followed by the HTTP handler, which keeps
+the validators; a `304` counts only when its final URL is the one that supplied
+the cached body, otherwise the CLI retries without validators. Searches use a validated local
+index for up to one hour without making a network request. After that, a
+conditional request revalidates the entry; `304 Not Modified` reuses the body
+and starts another freshness window without rewriting the index file.
+Responses without validators are also cached for an hour, then downloaded
+again. Conditional-request savings depend on the index host honoring ETag or
+Last-Modified validators; without them, searches download the index again after
+the freshness window. Server `no-cache` and shorter `max-age` directives reduce
+the freshness window; `no-store` responses are not retained. Cached
+content is hash-checked and parsed before use. If a `304` points to invalid
+cached content, the CLI discards it and retries without validators. Cache
+read/write failures do not fail a successful network search. A fresh `200`
+invalidates the prior entry and is cached only after the new index validates;
+network failures do not silently fall back to stale results.
+
+To bypass the local cache and validators and request a full download, run:
+
+```text
+func templates search timer --force-refresh
+```
+
+This sends `Cache-Control: no-cache` to require intermediary revalidation and
+updates the local cache after the new index validates. It does not purge the CDN.
+
 ### Index format
 
-The index uses the version `2.0` search cache format that `dotnet new search`
-reads (`Microsoft.TemplateSearch.Common` in the .NET SDK, matching the pinned
-Microsoft.TemplateEngine 11.0.100), plus a Functions-specific template `Stacks`
-list. The CLI reads it with `System.Text.Json` because the SDK's reader is
-internal and tied to its own providers. Compatibility is provisional until the
-Functions index producer is published. Expected shape:
+The index is a JSON object containing a `TemplatePackages` array. Package
+entries identify their NuGet package and contain its templates; template entries
+contain searchable names and optional metadata, including a Functions-specific
+`Stacks` list. No top-level schema or version is currently defined. The CLI
+reads the index with `System.Text.Json`. The expected shape is based on the
+current manifest sample and may evolve with the index producer:
 
 ```json
 {
@@ -140,24 +167,20 @@ Functions index producer is published. Expected shape:
         }
       ]
     }
-  ],
-  "Version": "2.0"
+  ]
 }
 ```
 
 - Property names are case-insensitive, so properties whose names differ only
   by case are duplicates and reject the index. Property order does not matter.
-  Unknown properties, such as the SDK's `TotalDownloads`, `Owners`,
-  `Reserved`, `IconUrl`, `ThirdPartyNotices`, `BaselineInfo`, and
-  `PostActions`, are ignored.
-- `Version` must be exactly `2.0`. Legacy `1.0.0.x` caches, a non-object root,
-  invalid JSON, or a missing `TemplatePackages` array are rejected.
+  Unknown properties are ignored.
+- A non-object root, invalid JSON, or a missing `TemplatePackages` array is
+  rejected.
 - A package needs `Name` (its NuGet package ID) and a `Templates` array;
   `Version` and `Description` are optional. A template needs `Identity`,
-  `Name`, and at least one `ShortNameList` entry. Matching the SDK reader, a
-  bare-string `ShortNameList` is also accepted. Search skips malformed package
-  or template entries, as the SDK reader does, and logs the skipped count at
-  debug level.
+  `Name`, and at least one `ShortNameList` entry. A bare-string
+  `ShortNameList` is also accepted. Search skips malformed package or template
+  entries and logs the skipped count at debug level.
 - Optional template properties are `GroupIdentity`, `Precedence` (an integer,
   default `0`), `Author`, `Description`, `Classifications` (string array),
   `TagsCollection` (object of string values), `Parameters`, and `Stacks`
@@ -172,7 +195,9 @@ The required name is trimmed and matched as a case-insensitive substring of
 the template name or any short name. Missing, empty, or whitespace-only names
 are rejected before downloading the index. Matching does not consider package
 IDs, classifications, languages, stacks, authors, or other metadata; additional
-filters are deferred.
+filters are deferred. The parser still validates the full index, including
+duplicate properties in ignored entries, but materializes full result objects
+only for matching templates.
 Results are one row per template, sorted by template name and then package ID,
 and show the template, short names, language, stacks, package ID, and version
 with an install hint. No matches produce a warning and exit code 0.
@@ -181,8 +206,8 @@ with an install hint. No matches produce a warning and exit code 0.
 (each with `name` and `choices`, plus `dataType` and `description`), and
 `packageId`, plus `groupIdentity`, `author`, `description`, `packageVersion`,
 and `packageDescription` when the index provides them (null values are
-omitted); it is `[]` when nothing matches. `--format table` is the default; any
-other value is rejected by the parser. JSON output suppresses CLI version and
+omitted); it is `[]` when nothing matches. `--format table` (also available as
+`--format default`) is the default. JSON output suppresses CLI version and
 alias advisories. Search does not check project compatibility, filter by stack,
 or install packages.
 
@@ -326,9 +351,16 @@ Each package is checked against its recorded `NuGetSource`, not the current
 `FUNC_CLI_TEMPLATES_SOURCE`. The engine's installer chooses the latest listed
 stable version for an installed stable package, and includes prereleases when
 the installed version is a prerelease. It never downgrades a newer installed
-version. There is no `--prerelease` override, `--source`, or check-only mode.
+version. There is no `--prerelease` override or `--source` option.
 Use `install --prerelease` to opt a stable package into previews, or
 `install --version` for an exact version.
+
+With `--check-only` (or `--dry-run`), report available updates without changing
+the template hive or repairing missing archives. The check reads existing
+package registrations and uses an in-memory version-specific engine settings
+directory, so it does not create or rewrite hive files. Each check reports the
+current and available version, an up-to-date package, or a failure. Any check
+failure produces exit code 1, but other packages are still checked.
 
 The command reports updated, repaired, up-to-date, or failed as each package
 finishes. If an installed archive is missing, it first attempts to restore the

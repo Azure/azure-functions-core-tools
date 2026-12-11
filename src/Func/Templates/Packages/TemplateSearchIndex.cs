@@ -2,33 +2,21 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Azure.Functions.Cli.Templates.Packages;
 
 /// <summary>
-/// Reads the Functions template search index: the version 2.0 <c>dotnet new search</c> cache format plus a template <c>Stacks</c> list.
+/// Reads package and template metadata from the Functions template search index.
 /// </summary>
-/// <remarks>
-/// Property names are case-insensitive, so names differing only by case are duplicates and reject the index.
-/// Malformed package or template entries are skipped, as the .NET SDK reader does;
-/// a malformed root, missing package list, or any other cache version is rejected.
-/// </remarks>
 internal sealed class TemplateSearchIndex
 {
-    internal const string SupportedVersion = "2.0";
+    private int _skippedEntryCount;
 
-    private static readonly JsonNodeOptions _nodeOptions = new() { PropertyNameCaseInsensitive = true };
+    public List<JsonElement>? TemplatePackages { get; set; }
 
-    private TemplateSearchIndex(IReadOnlyList<TemplateSearchResult> templates, int skippedEntryCount)
-    {
-        Templates = templates;
-        SkippedEntryCount = skippedEntryCount;
-    }
+    public IReadOnlyList<TemplateSearchResult> Templates { get; private set; } = [];
 
-    public IReadOnlyList<TemplateSearchResult> Templates { get; }
-
-    public int SkippedEntryCount { get; }
+    public int SkippedEntryCount => _skippedEntryCount;
 
     /// <summary>
     /// Parses an index from a JSON stream.
@@ -37,25 +25,59 @@ internal sealed class TemplateSearchIndex
     public static async Task<TemplateSearchIndex> ReadAsync(Stream stream, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(stream);
-        JsonNode? root;
+
+        JsonDocument document;
         try
         {
-            root = await JsonNode.ParseAsync(stream, _nodeOptions, default, cancellationToken);
+            document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
         }
         catch (JsonException ex)
         {
             throw new InvalidDataException("The index is not valid JSON.", ex);
         }
 
-        try
+        using (document)
         {
+            JsonElement root = document.RootElement;
+            if (root.ValueKind is not JsonValueKind.Object)
+            {
+                throw new InvalidDataException("The index must be a JSON object.");
+            }
+
             EnsureUniquePropertyNames(root);
-            return Parse(root);
+            if (!root.EnumerateObject().Any(property =>
+                string.Equals(property.Name, "TemplatePackages", StringComparison.OrdinalIgnoreCase)
+                && property.Value.ValueKind is JsonValueKind.Array))
+            {
+                throw new InvalidDataException("The index has no 'TemplatePackages' array.");
+            }
+
+            try
+            {
+                TemplateSearchIndex index = root.Deserialize(TemplateSearchJsonContext.Default.TemplateSearchIndex)
+                    ?? throw new InvalidDataException("The index must be a JSON object.");
+                index.ReadTemplates();
+                return index;
+            }
+            catch (JsonException ex)
+            {
+                throw new InvalidDataException(
+                    "The index is not valid JSON, contains a duplicate property, or has a string that cannot be decoded.",
+                    ex);
+            }
         }
-        catch (ArgumentException ex)
-        {
-            throw new InvalidDataException("The index contains a duplicate property name.", ex);
-        }
+    }
+
+    /// <summary>
+    /// Parses an index and returns only templates matching the supplied name or short name.
+    /// </summary>
+    public static async Task<TemplateSearchIndex> ReadMatchingAsync(Stream stream, string name, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        TemplateSearchIndex index = await ReadAsync(stream, cancellationToken);
+        string searchText = name.Trim();
+        index.Templates = [.. index.Templates.Where(template => Matches(template, searchText))];
+        return index;
     }
 
     /// <summary>
@@ -67,205 +89,180 @@ internal sealed class TemplateSearchIndex
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         string text = name.Trim();
-        IEnumerable<TemplateSearchResult> matches = Templates.Where(t => Matches(t, text));
-        return [.. matches
-            .OrderBy(t => t.Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(t => t.PackageId, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(t => t.Identity, StringComparer.OrdinalIgnoreCase)];
+        return [.. Templates
+            .Where(template => Matches(template, text))
+            .OrderBy(template => template.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(template => template.PackageId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(template => template.Identity, StringComparer.OrdinalIgnoreCase)];
     }
 
-    /// <summary>
-    /// Materializes every object, including ones the parser ignores, so duplicate property names are always rejected.
-    /// </summary>
-    /// <remarks>
-    /// JsonObject reads its properties lazily and throws <see cref="ArgumentException"/> for duplicates only when first accessed.
-    /// </remarks>
-    private static void EnsureUniquePropertyNames(JsonNode? root)
+    private void ReadTemplates()
     {
-        Stack<JsonNode> pending = [];
-        if (root is not null)
-        {
-            pending.Push(root);
-        }
-
-        while (pending.TryPop(out JsonNode? node))
-        {
-            IEnumerable<JsonNode?> children = node switch
-            {
-                JsonObject obj => obj.Select(p => p.Value),
-                JsonArray array => array,
-                _ => [],
-            };
-
-            foreach (JsonNode? child in children)
-            {
-                if (child is not null)
-                {
-                    pending.Push(child);
-                }
-            }
-        }
-    }
-
-    private static TemplateSearchIndex Parse(JsonNode? root)
-    {
-        if (root is not JsonObject index)
-        {
-            throw new InvalidDataException("The index must be a JSON object.");
-        }
-
-        string? version = GetString(index, "Version");
-        if (version is null)
-        {
-            throw new InvalidDataException($"The index has no 'Version'. Expected version '{SupportedVersion}'.");
-        }
-
-        if (!string.Equals(version, SupportedVersion, StringComparison.Ordinal))
-        {
-            throw new InvalidDataException($"Index version '{version}' is not supported. Expected version '{SupportedVersion}'.");
-        }
-
-        if (index["TemplatePackages"] is not JsonArray packages)
-        {
-            throw new InvalidDataException("The index has no 'TemplatePackages' array.");
-        }
-
         List<TemplateSearchResult> templates = [];
-        int skipped = 0;
-        foreach (JsonNode? packageNode in packages)
+        foreach (JsonElement packageElement in TemplatePackages!)
         {
-            if (packageNode is not JsonObject package
-                || GetString(package, "Name") is not { } packageId
-                || string.IsNullOrWhiteSpace(packageId)
-                || package["Templates"] is not JsonArray packageTemplates)
+            if (packageElement.ValueKind is not JsonValueKind.Object)
             {
-                skipped++;
+                _skippedEntryCount++;
                 continue;
             }
 
-            string? packageVersion = GetString(package, "Version");
-            string? packageDescription = GetString(package, "Description");
-            foreach (JsonNode? templateNode in packageTemplates)
+            TemplateSearchPackage package = packageElement.Deserialize(TemplateSearchJsonContext.Default.TemplateSearchPackage)!;
+            if (string.IsNullOrWhiteSpace(package.Name) || package.Templates.ValueKind is not JsonValueKind.Array)
             {
-                if (TryReadTemplate(templateNode, packageId, packageVersion, packageDescription) is { } template)
+                _skippedEntryCount++;
+                continue;
+            }
+
+            foreach (JsonElement templateElement in package.Templates.EnumerateArray())
+            {
+                if (templateElement.ValueKind is not JsonValueKind.Object)
                 {
-                    templates.Add(template);
+                    _skippedEntryCount++;
+                    continue;
                 }
-                else
+
+                TemplateSearchTemplate template = templateElement.Deserialize(TemplateSearchJsonContext.Default.TemplateSearchTemplate)!;
+                if (string.IsNullOrWhiteSpace(template.Identity)
+                    || string.IsNullOrWhiteSpace(template.Name)
+                    || template.ShortNameList is not { Count: > 0 } shortNames)
                 {
-                    skipped++;
+                    _skippedEntryCount++;
+                    continue;
                 }
+
+                templates.Add(new TemplateSearchResult(
+                    package.Name,
+                    package.Version,
+                    template.Identity,
+                    template.Name,
+                    shortNames,
+                    template.Author,
+                    template.Description,
+                    template.Classifications ?? [])
+                {
+                    PackageDescription = package.Description,
+                    GroupIdentity = template.GroupIdentity,
+                    Precedence = template.Precedence,
+                    Tags = ReadTags(template.TagsCollection),
+                    Parameters = ReadParameters(template.Parameters),
+                    Stacks = template.Stacks ?? [],
+                });
             }
         }
 
-        return new TemplateSearchIndex(templates, skipped);
+        Templates = templates;
+        TemplatePackages = null;
     }
 
-    private static TemplateSearchResult? TryReadTemplate(JsonNode? node, string packageId, string? packageVersion, string? packageDescription)
+    // The serializer option does not inspect unknown properties or raw JsonElement fields.
+    private static void EnsureUniquePropertyNames(JsonElement root)
     {
-        if (node is not JsonObject template
-            || GetString(template, "Identity") is not { } identity
-            || string.IsNullOrWhiteSpace(identity)
-            || GetString(template, "Name") is not { } name
-            || string.IsNullOrWhiteSpace(name)
-            || GetShortNames(template) is not { Count: > 0 } shortNames)
+        Stack<JsonElement> pending = new();
+        pending.Push(root);
+        while (pending.TryPop(out JsonElement element))
         {
-            return null;
-        }
-
-        return new TemplateSearchResult(
-            packageId,
-            packageVersion,
-            identity,
-            name,
-            shortNames,
-            GetString(template, "Author"),
-            GetString(template, "Description"),
-            GetStrings(template, "Classifications"))
-        {
-            PackageDescription = packageDescription,
-            GroupIdentity = GetString(template, "GroupIdentity"),
-            Precedence = template["Precedence"] is JsonValue precedence && precedence.TryGetValue(out int value) ? value : 0,
-            Tags = ReadTags(template["TagsCollection"]),
-            Parameters = ReadParameters(template["Parameters"]),
-            Stacks = GetStrings(template, "Stacks"),
-        };
-    }
-
-    private static bool Matches(TemplateSearchResult template, string text)
-        => template.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
-            || template.ShortNames.Any(s => s.Contains(text, StringComparison.OrdinalIgnoreCase));
-
-    private static string? GetString(JsonObject node, string propertyName)
-        => node[propertyName] is JsonValue value && value.TryGetValue(out string? text) ? text : null;
-
-    private static IReadOnlyList<string> GetStrings(JsonObject node, string propertyName)
-        => node[propertyName] is JsonArray array ? ReadStrings(array) : [];
-
-    // Tag values that are not strings are ignored, as the SDK reader does.
-    private static Dictionary<string, string> ReadTags(JsonNode? node)
-    {
-        Dictionary<string, string> tags = [with(StringComparer.OrdinalIgnoreCase)];
-        if (node is JsonObject tagsObject)
-        {
-            foreach ((string key, JsonNode? tagValue) in tagsObject)
+            if (element.ValueKind is JsonValueKind.Object)
             {
-                if (tagValue is JsonValue value && value.TryGetValue(out string? text) && !string.IsNullOrWhiteSpace(text))
+                HashSet<string> propertyNames = [with(StringComparer.OrdinalIgnoreCase)];
+                foreach (JsonProperty property in element.EnumerateObject())
                 {
-                    tags[key] = text;
+                    if (!propertyNames.Add(property.Name))
+                    {
+                        throw new InvalidDataException("The index contains a duplicate property name.");
+                    }
+
+                    pending.Push(property.Value);
+                }
+            }
+            else if (element.ValueKind is JsonValueKind.Array)
+            {
+                foreach (JsonElement item in element.EnumerateArray())
+                {
+                    pending.Push(item);
                 }
             }
         }
-
-        return tags;
     }
 
-    private static IReadOnlyList<TemplateSearchParameter> ReadParameters(JsonNode? node)
+    private static IReadOnlyDictionary<string, string> ReadTags(JsonElement tagsElement)
     {
-        if (node is not JsonArray array)
+        if (tagsElement.ValueKind is not JsonValueKind.Object)
+        {
+            return new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        TemplateSearchJsonValues tags = tagsElement.Deserialize(TemplateSearchJsonContext.Default.TemplateSearchJsonValues)!;
+        Dictionary<string, string> stringTags = [with(StringComparer.OrdinalIgnoreCase)];
+        foreach ((string key, JsonElement value) in tags)
+        {
+            if (value.ValueKind is JsonValueKind.String && ReadString(value) is { } text && !string.IsNullOrWhiteSpace(text))
+            {
+                stringTags[key] = text;
+            }
+        }
+
+        return stringTags;
+    }
+
+    private static IReadOnlyList<TemplateSearchParameter> ReadParameters(JsonElement parametersElement)
+    {
+        if (parametersElement.ValueKind is not JsonValueKind.Array)
         {
             return [];
         }
 
         List<TemplateSearchParameter> parameters = [];
-        foreach (JsonObject parameter in array.OfType<JsonObject>())
+        foreach (JsonElement parameterElement in parametersElement.EnumerateArray())
         {
-            if (GetString(parameter, "Name") is not { } name || string.IsNullOrWhiteSpace(name))
+            if (parameterElement.ValueKind is not JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            TemplateSearchParameterMetadata parameter =
+                parameterElement.Deserialize(TemplateSearchJsonContext.Default.TemplateSearchParameterMetadata)!;
+            if (string.IsNullOrWhiteSpace(parameter.Name))
             {
                 continue;
             }
 
             List<TemplateSearchParameterChoice> choices = [];
-            if (parameter["Choices"] is JsonObject choicesObject)
+            if (parameter.Choices.ValueKind is JsonValueKind.Object)
             {
-                foreach ((string value, JsonNode? choiceNode) in choicesObject)
+                TemplateSearchJsonValues choiceElements =
+                    parameter.Choices.Deserialize(TemplateSearchJsonContext.Default.TemplateSearchJsonValues)!;
+                foreach ((string value, JsonElement choiceElement) in choiceElements)
                 {
-                    var choice = choiceNode as JsonObject;
+                    TemplateSearchChoiceMetadata? choice = choiceElement.ValueKind is JsonValueKind.Object
+                        ? choiceElement.Deserialize(TemplateSearchJsonContext.Default.TemplateSearchChoiceMetadata)
+                        : null;
                     choices.Add(new TemplateSearchParameterChoice(
                         value,
-                        choice is null ? null : GetString(choice, "DisplayName"),
-                        choice is null ? null : GetString(choice, "Description")));
+                        choice?.DisplayName,
+                        choice?.Description));
                 }
             }
 
-            parameters.Add(new TemplateSearchParameter(name, GetString(parameter, "DataType"), GetString(parameter, "Description"), choices));
+            parameters.Add(new TemplateSearchParameter(parameter.Name, parameter.DataType, parameter.Description, choices));
         }
 
         return parameters;
     }
 
-    // The SDK writes ShortNameList as an array but its reader also accepts a bare string.
-    private static IReadOnlyList<string>? GetShortNames(JsonObject template)
-        => template["ShortNameList"] switch
+    private static string? ReadString(JsonElement value)
+    {
+        try
         {
-            JsonValue value when value.TryGetValue(out string? text) => string.IsNullOrWhiteSpace(text) ? [] : [text],
-            JsonArray array => ReadStrings(array),
-            _ => null,
-        };
+            return value.GetString();
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidDataException("The index contains a string that cannot be decoded.", ex);
+        }
+    }
 
-    private static IReadOnlyList<string> ReadStrings(JsonArray array)
-        => [.. array.OfType<JsonValue>()
-            .Select(v => v.TryGetValue(out string? item) ? item : null)
-            .Where(item => !string.IsNullOrWhiteSpace(item))
-            .Select(item => item!)];
+    private static bool Matches(TemplateSearchResult template, string text)
+        => template.Name.Contains(text, StringComparison.OrdinalIgnoreCase)
+            || template.ShortNames.Any(shortName => shortName.Contains(text, StringComparison.OrdinalIgnoreCase));
 }

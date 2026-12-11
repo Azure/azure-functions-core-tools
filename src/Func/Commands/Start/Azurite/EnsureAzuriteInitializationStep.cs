@@ -48,7 +48,12 @@ internal sealed class EnsureAzuriteInitializationStep(
             StorageConnectionString: connectionString,
             ProjectRoot: project.WorkingDirectory.Info.FullName,
             Disabled: context.Options.NoAzurite,
-            StartupTimeout: ManagedAzuriteRequest.DefaultStartupTimeout);
+            StartupTimeout: ManagedAzuriteRequest.DefaultStartupTimeout)
+        {
+            HasIdentityBasedStorageSettings = string.IsNullOrWhiteSpace(connectionString)
+                && _processEnvironment.GetNames().Concat(hostRunContext.EnvironmentVariables.Keys)
+                    .Any(static name => name.StartsWith(AzureWebJobsStorageName + "__", StringComparison.OrdinalIgnoreCase)),
+        };
 
         // Forward orchestrator phase messages through the step's progress
         // channel so dashboards can surface them as sub-status while the
