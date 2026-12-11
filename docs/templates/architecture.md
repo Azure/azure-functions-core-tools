@@ -423,7 +423,9 @@ Creation proceeds as follows:
    function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the
    Template Engine unchanged, clearing the choice; when preflight rejects a choice value, the error lists the template's
    valid values.
-5. Run native template dry-run preflight before creation. Without `--force`, any existing item-template output blocks
+5. Run native template dry-run preflight before creation. Planned output outside the project folder or under `.func/`
+   exits 1 before any file is written, for any template and name and even with `--force`; `func init` shares this check.
+   Without `--force`, any existing item-template output blocks
    creation. With `--force`, only files the item template changes may be overwritten; the project directory is never
    cleared.
 6. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed,
