@@ -186,7 +186,9 @@ internal static class WorkloadRegistration
 
     /// <summary>
     /// Drops entries whose installed <c>workload.json</c> requires a newer CLI or a capability this CLI lacks.
-    /// Reads manifests only; no workload code runs.
+    /// Reads manifests only; no workload code runs. Every skipped version is recorded for <c>func workload list</c>,
+    /// but the warning is written only when no other installed version of that package remains usable, so a
+    /// skipped newer version that an older one replaces does not warn on every command.
     /// </summary>
     private static IReadOnlyList<WorkloadEntry> SelectCliCompatibleEntries(
         IReadOnlyList<WorkloadEntry> entries,
@@ -196,6 +198,7 @@ internal static class WorkloadRegistration
     {
         var reader = new WorkloadMetadataReader();
         List<WorkloadEntry> compatible = [];
+        List<IncompatibleWorkload> skippedHere = [];
         foreach (WorkloadEntry entry in entries)
         {
             // Registries written by tests or older CLIs may point at roots without a manifest; nothing is declared there.
@@ -225,7 +228,15 @@ internal static class WorkloadRegistration
             }
 
             skipped.Add(new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, reason));
-            interaction.WriteWarning(WorkloadCompatibilityMessages.Skipped(entry.PackageId, entry.PackageVersion, reason));
+            skippedHere.Add(new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, reason));
+        }
+
+        foreach (IncompatibleWorkload workload in skippedHere)
+        {
+            if (!compatible.Any(e => string.Equals(e.PackageId, workload.PackageId, StringComparison.OrdinalIgnoreCase)))
+            {
+                interaction.WriteWarning(WorkloadCompatibilityMessages.Skipped(workload.PackageId, workload.PackageVersion, workload.Reason));
+            }
         }
 
         return compatible;

@@ -230,6 +230,7 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
         }
     }
 
+    // Must accept what the CLI's NuGetVersion.TryParse accepts for minCliVersion (WorkloadCompatibilityChecker).
     private static bool IsSemanticVersion(string value)
     {
         string core = value.Split('+')[0];
@@ -244,6 +245,7 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
     private static bool IsPrereleaseLabel(string label)
         => label.Length > 0 && label.Split('.').All(s => s.Length > 0 && s.All(c => IsAsciiLetterOrDigit(c) || c == '-'));
 
+    // Keep in sync with src/Func/Workloads/Compatibility/WorkloadCapabilityName.cs; the CLI rejects at install what it rejects.
     private static bool IsCapabilityName(string value)
     {
         if (value.Length == 0 || !IsLowerAlphanumeric(value[0]) || !IsLowerAlphanumeric(value[value.Length - 1]) || !HasVersionSegment(value))

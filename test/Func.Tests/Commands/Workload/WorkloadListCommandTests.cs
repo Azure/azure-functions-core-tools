@@ -348,6 +348,24 @@ public class WorkloadListCommandTests
     }
 
     [Fact]
+    public async Task List_SkippedVersionReplacedByOlderOne_ExplainsWhyAndCountsOneWorkload()
+    {
+        var store = Substitute.For<IWorkloadStore>();
+        store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadEntry { PackageId = "Pkg.Node", PackageVersion = "1.0.0", Aliases = ["node"], InstallRefCount = 1 },
+            new WorkloadEntry { PackageId = "Pkg.Node", PackageVersion = "2.0.0", Aliases = ["node"], InstallRefCount = 1 },
+        ]);
+        var incompatible = new IncompatibleWorkloads([new IncompatibleWorkload("Pkg.Node", "2.0.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)")]);
+
+        var cmd = new WorkloadListCommand(_interaction, Provider([NewInfo("Node", "Pkg.Node", "1.0.0", ["node"])]), store, incompatible);
+        await InvokeAsync(cmd);
+
+        _interaction.Lines.Should().Contain("HINT: Pkg.Node 2.0.0 is not used: requires Azure Functions CLI 99.0.0 or later (running 5.0.0). Using 1.0.0 instead. Run 'func workload uninstall Pkg.Node --version 2.0.0' to remove it.");
+        _interaction.Lines.Should().Contain("HINT: 1 workload, 2 versions installed.");
+    }
+
+    [Fact]
     public async Task List_HasFormatAndAllVersionsOptions()
     {
         var cmd = new WorkloadListCommand(_interaction, Provider(), Substitute.For<IWorkloadStore>());

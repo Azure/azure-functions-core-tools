@@ -71,23 +71,35 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         }
         catch (IncompatibleWorkloadException newest) when (version is null)
         {
-            return await InstallNewestCompatibleAsync(
-                resolved, newest, source, includePrerelease, force, progress, allowUntrusted, requiredStack, cancellationToken);
+            return await InstallOlderCompatibleCoreAsync(
+                resolved.PackageId, resolved.Version, static _ => true, newest, source, includePrerelease, force, progress, allowUntrusted, requiredStack, cancellationToken);
         }
     }
 
-    /// <summary>
-    /// Installs the newest version older than <paramref name="newest"/> that this CLI can use.
-    /// Explicit version requests never reach here: a pinned version is exact.
-    /// </summary>
-    private async Task<WorkloadInstallResult> InstallNewestCompatibleAsync(ResolvedPackage newest, IncompatibleWorkloadException newestFailure,
-        string? source, bool? includePrerelease, bool force, IProgress<WorkloadInstallProgress>? progress, bool allowUntrusted,
-        WorkloadStackRequirement? requiredStack, CancellationToken cancellationToken)
+    public async Task<WorkloadInstallResult> InstallOlderCompatibleAsync(string packageId, NuGetVersion newestVersion, Func<NuGetVersion, bool> isCandidate,
+        IncompatibleWorkloadException newestFailure, string? source, bool? includePrerelease, bool force, IProgress<WorkloadInstallProgress>? progress = null,
+        WorkloadStackRequirement? requiredStack = null, CancellationToken cancellationToken = default)
     {
-        IReadOnlyList<NuGetVersion> candidates = await _packageSource.ListVersionsAsync(newest.PackageId, source, includePrerelease, cancellationToken);
-        foreach (NuGetVersion candidate in candidates.Where(v => v < newest.Version).OrderByDescending(v => v))
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        ArgumentNullException.ThrowIfNull(newestVersion);
+        ArgumentNullException.ThrowIfNull(isCandidate);
+        ArgumentNullException.ThrowIfNull(newestFailure);
+        return await InstallOlderCompatibleCoreAsync(packageId, newestVersion, isCandidate, newestFailure, source, includePrerelease, force, progress, allowUntrusted: false, requiredStack, cancellationToken);
+    }
+
+    /// <summary>
+    /// Installs the newest version older than <paramref name="newestVersion"/> that <paramref name="isCandidate"/> accepts and
+    /// this CLI can use. Explicit version requests never reach here: a pinned version is exact.
+    /// </summary>
+    /// <exception cref="IncompatibleWorkloadException">No candidate is compatible; <paramref name="newestFailure"/> is rethrown.</exception>
+    private async Task<WorkloadInstallResult> InstallOlderCompatibleCoreAsync(string packageId, NuGetVersion newestVersion, Func<NuGetVersion, bool> isCandidate,
+        IncompatibleWorkloadException newestFailure, string? source, bool? includePrerelease, bool force, IProgress<WorkloadInstallProgress>? progress,
+        bool allowUntrusted, WorkloadStackRequirement? requiredStack, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<NuGetVersion> candidates = await _packageSource.ListVersionsAsync(packageId, source, includePrerelease, cancellationToken);
+        foreach (NuGetVersion candidate in candidates.Where(v => v < newestVersion && isCandidate(v)).OrderByDescending(v => v))
         {
-            ResolvedPackage resolved = await _packageSource.ResolveAsync(newest.PackageId, candidate, source, includePrerelease, exact: true, cancellationToken);
+            ResolvedPackage resolved = await _packageSource.ResolveAsync(packageId, candidate, source, includePrerelease, exact: true, cancellationToken);
             try
             {
                 WorkloadInstallResult result = await InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken);
@@ -286,6 +298,39 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             return new WorkloadUpdateResult(currentEntry, currentLogical.PackageVersion, true);
         }
 
+        try
+        {
+            return await UpdateLogicalToAsync(currentEntry, currentVersion, pointerResolved, progress, allowUntrusted, cancellationToken);
+        }
+        catch (IncompatibleWorkloadException newest) when (pointerResolved.Version > currentVersion)
+        {
+            // Same rule as explicit updates: take the newest compatible pointer newer than the installed one, never downgrade.
+            string skipped = DescribeSkipped(newest);
+            IReadOnlyList<NuGetVersion> candidates = await _packageSource.ListVersionsAsync(currentLogical.PackageId, effectiveSource, includePrerelease, cancellationToken);
+            foreach (NuGetVersion candidate in candidates
+                .Where(v => v < pointerResolved.Version && v > currentVersion && (allowMajor || v.Major == currentVersion.Major))
+                .OrderByDescending(v => v))
+            {
+                ResolvedPackage older = await _packageSource.ResolveAsync(currentLogical.PackageId, candidate, effectiveSource, includePrerelease, exact: true, cancellationToken);
+                try
+                {
+                    WorkloadUpdateResult result = await UpdateLogicalToAsync(currentEntry, currentVersion, older, progress, allowUntrusted, cancellationToken);
+                    return result with { SkippedIncompatibleVersion = skipped };
+                }
+                catch (IncompatibleWorkloadException)
+                {
+                    // Expected until a candidate predates the requirement; the newest failure is what gets reported.
+                }
+            }
+
+            return new WorkloadUpdateResult(currentEntry, currentLogical.PackageVersion, true) { SkippedIncompatibleVersion = skipped };
+        }
+    }
+
+    private async Task<WorkloadUpdateResult> UpdateLogicalToAsync(WorkloadEntry currentEntry, NuGetVersion currentVersion, ResolvedPackage pointerResolved,
+        IProgress<WorkloadInstallProgress>? progress, bool allowUntrusted, CancellationToken cancellationToken)
+    {
+        LogicalPackage currentLogical = currentEntry.LogicalPackage!;
         using TemporaryWorkloadPackageFile pointerDownload = await _packageSource.DownloadAsync(pointerResolved, progress, cancellationToken);
         using WorkloadPackageSnapshot pointerSnapshot = await _packageTrust.AcquireAsync(pointerDownload.Path, allowUntrusted, cancellationToken);
         InspectedWorkloadPackage pointer = await InspectCompatibleAsync(pointerSnapshot.Path, cancellationToken);

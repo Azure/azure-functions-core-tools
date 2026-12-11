@@ -5,6 +5,7 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 
 /// <summary>
 /// Syntax rules for capability identifiers such as <c>functions-reporter.raw-writers.v1</c>.
+/// The Workloads SDK applies the same rules when packing (src/Workloads/Sdk/Tasks/WriteWorkloadJson.cs); change both together.
 /// </summary>
 internal static class WorkloadCapabilityName
 {

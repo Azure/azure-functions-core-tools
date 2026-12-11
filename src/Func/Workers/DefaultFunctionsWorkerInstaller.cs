@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -56,15 +57,24 @@ internal sealed class DefaultFunctionsWorkerInstaller(
             source = package.Source.Source;
         }
 
-        WorkloadInstallResult result = await _workloadInstaller.InstallFromCatalogAsync(
-            packageId,
-            version,
-            source,
-            includePrerelease: null,
-            exact: true,
-            force: false,
-            progress: null,
-            cancellationToken: cancellationToken);
+        WorkloadInstallResult result;
+        try
+        {
+            result = await _workloadInstaller.InstallFromCatalogAsync(
+                packageId,
+                version,
+                source,
+                includePrerelease: null,
+                exact: true,
+                force: false,
+                progress: null,
+                cancellationToken: cancellationToken);
+        }
+        catch (IncompatibleWorkloadException ex) when (version is not null && versionRange is not null)
+        {
+            // The newest version in the profile range needs a newer CLI; an older one in the same range is acceptable.
+            result = await _workloadInstaller.InstallOlderCompatibleAsync(packageId, version, versionRange.Satisfies, ex, source, includePrerelease: null, force: false, cancellationToken: cancellationToken);
+        }
 
         IFunctionsWorker worker = ResolveInstalledWorker(workerId, packageId, versionRange, result, cancellationToken);
         return new FunctionsWorkerInstallResult(worker, result);

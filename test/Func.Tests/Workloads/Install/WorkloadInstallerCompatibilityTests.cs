@@ -60,6 +60,56 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
         await Catalog.DidNotReceive().ListVersionsAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task InstallOlderCompatible_SkipsVersionsTheCallerExcludes_AndRethrowsWhenNoneFit()
+    {
+        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: null);
+        ResolvedPackage v15 = Publish("1.5.0", minCliVersion: null);
+        ResolvedPackage v2 = Publish("2.0.0", minCliVersion: "99.0.0");
+        Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v15.Version, v2.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+        var newestFailure = new IncompatibleWorkloadException("Test.Workload", "2.0.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+
+        WorkloadInstallResult result = await installer.InstallOlderCompatibleAsync(
+            "test.workload", v2.Version, v => v < v15.Version, newestFailure, source: null, includePrerelease: false, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Func<Task> none = () => installer.InstallOlderCompatibleAsync(
+            "test.workload", v2.Version, static _ => false, newestFailure, source: null, includePrerelease: false, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.PackageVersion.Should().Be("1.0.0", "1.5.0 is newer but outside the caller's range");
+        result.SkippedIncompatibleVersion.Should().Contain("Test.Workload@2.0.0");
+        (await none.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Should().BeSameAs(newestFailure);
+    }
+
+    [Fact]
+    public async Task UpdateLogical_NewestPointerNeedsNewerCli_KeepsInstalledVersionAndSaysWhy()
+    {
+        const string source = "https://example.test/v3/index.json";
+        WorkloadEntry current = new()
+        {
+            PackageId = "test.workload.win-x64",
+            PackageVersion = "1.0.0",
+            RuntimeIdentifier = "win-x64",
+            Source = source,
+            IsImplicitlyInstalled = true,
+            LogicalPackage = new LogicalPackage { PackageId = "test.workload", PackageVersion = "1.0.0", Source = source },
+        };
+        Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([current]);
+        ResolvedPackage v2 = Publish("2.0.0", minCliVersion: "99.0.0");
+        Catalog.ResolveLatestVersionAsync("test.workload", false, NuGetVersion.Parse("1.0.0"), false, source, Arg.Any<CancellationToken>()).Returns(v2);
+        Catalog.ListVersionsAsync("test.workload", source, Arg.Any<CancellationToken>()).Returns([NuGetVersion.Parse("1.0.0"), v2.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+
+        WorkloadUpdateResult result = await installer.UpdateAsync(
+            "test.workload", targetInstalledVersion: null, source: null, includePrerelease: false, allowMajor: false, WorkloadOwnershipKind.Logical,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.NoUpdateAvailable.Should().BeTrue();
+        result.Entry.Should().BeSameAs(current);
+        result.SkippedIncompatibleVersion.Should().Be("Skipped 'Test.Workload@2.0.0': requires Azure Functions CLI 99.0.0 or later (running 5.0.0).");
+    }
+
     private ResolvedPackage Publish(string version, string? minCliVersion)
     {
         string nupkg = BuildManifestNupkg(version, minCliVersion);

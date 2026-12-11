@@ -18,6 +18,11 @@ internal static class WorkloadCompatibilityMessages
         + "Run 'func workload list --all-versions' to check, then update the CLI or the workload.";
 
     /// <summary>
+    /// Short failure text for a step that hit a missing-member or type-load failure; the command error that follows names the workload.
+    /// </summary>
+    public const string BinaryMismatchStepFailure = "an installed workload is not compatible with this CLI (details below)";
+
+    /// <summary>
     /// Formats the startup warning for a workload that was not activated.
     /// </summary>
     public static string Skipped(string packageId, string packageVersion, string reason)

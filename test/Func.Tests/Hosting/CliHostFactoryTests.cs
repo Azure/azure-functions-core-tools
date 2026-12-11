@@ -300,7 +300,8 @@ public sealed class CliHostFactoryTests : IDisposable
 
         rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().ContainSingle().Which.PackageVersion.Should().Be("1.0.0");
-        interaction.Lines.Should().Contain(l => l.Contains("Skipped workload 'withcommand.fixture@2.0.0'", StringComparison.Ordinal));
+        interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal), "a usable version replaced the skipped one, so every command would otherwise repeat the warning");
+        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.PackageVersion.Should().Be("2.0.0");
     }
 
     [Fact]

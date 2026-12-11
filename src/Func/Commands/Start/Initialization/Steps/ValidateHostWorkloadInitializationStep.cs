@@ -86,7 +86,7 @@ internal sealed class ValidateHostWorkloadInitializationStep(
             throw new GracefulException(message, isUserError: true);
         }
 
-        var installStep = new InstallHostWorkloadInitializationStep(_installer, installRequired.PackageId, installRequired.HostVersion);
+        var installStep = new InstallHostWorkloadInitializationStep(_installer, installRequired.PackageId, installRequired.HostVersion, installRequired.AllowOlderCompatible, installRequired.AllowedRange);
         context.AddNext(installStep);
 
         return StartInitializationStepResult.Completed(installRequired.Message);

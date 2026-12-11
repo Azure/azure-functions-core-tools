@@ -87,7 +87,8 @@ internal sealed class WorkloadListCommand : FuncCliCommand
             RenderLoadedTable(rows);
         }
 
-        // Startup already warned with the reason for each skipped workload; rows only carry the marker.
+        // Startup warned only for packages left with no usable version; explain the rest here.
+        RenderReplacedVersions(rows);
         RenderSummary(rows, allVersions);
         return 0;
     }
@@ -194,18 +195,36 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         }
     }
 
+    private void RenderReplacedVersions(IReadOnlyList<ListRow> rows)
+    {
+        foreach (ListRow skipped in rows.Where(r => r.IncompatibleReason is not null))
+        {
+            ListRow? replacement = rows
+                .Where(r => r.IncompatibleReason is null && string.Equals(r.PackageId, skipped.PackageId, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(r => r.Loaded == true)
+                .ThenByDescending(r => ParseVersion(r.PackageVersion))
+                .FirstOrDefault();
+            if (replacement is not null)
+            {
+                _interaction.WriteHint(
+                    $"{skipped.PackageId} {skipped.PackageVersion} is not used: {skipped.IncompatibleReason}. Using {replacement.PackageVersion} instead. "
+                    + $"Run 'func workload uninstall {skipped.PackageId} --version {skipped.PackageVersion}' to remove it.");
+            }
+        }
+    }
+
     private void RenderSummary(IReadOnlyList<ListRow> rows, bool allVersions)
     {
         _interaction.WriteBlankLine();
 
-        if (allVersions)
+        int packageCount = rows
+            .Select(r => r.PackageId)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+        if (allVersions || packageCount != rows.Count)
         {
-            int workloadCount = rows
-                .Select(r => r.PackageId)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Count();
             _interaction.WriteHint(
-                $"{workloadCount} {Plural(workloadCount, "workload")}, " +
+                $"{packageCount} {Plural(packageCount, "workload")}, " +
                 $"{rows.Count} {Plural(rows.Count, "version")} installed.");
             return;
         }

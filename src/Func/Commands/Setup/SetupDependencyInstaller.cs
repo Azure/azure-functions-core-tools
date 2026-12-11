@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -143,32 +144,30 @@ internal sealed class SetupDependencyInstaller(
         try
         {
             WorkloadStackRequirement? requiredStack = dependency.Kind == SetupDependencyKind.Stack ? new(dependency.Name, _runtimeIdentifierProvider.Current) : null;
-            WorkloadInstallResult installResult = options.OutputMode == SetupOutputMode.Json
-                ? await _workloadInstaller.InstallFromCatalogAsync(
-                    package.PackageId,
-                    package.Version,
-                    options.Source,
-                    includePrerelease: options.IncludePrerelease,
-                    exact: true,
-                    force: false,
-                    progress: null,
-                    requiredStack: requiredStack,
-                    cancellationToken: cancellationToken)
-                : await _interaction.RunWithProgressAsync(
-                    $"Installing {dependency.DisplayName} {targetVersion}",
-                    async (ctx, ct) => await _workloadInstaller.InstallFromCatalogAsync(
-                        package.PackageId,
-                        package.Version,
-                        options.Source,
-                        includePrerelease: options.IncludePrerelease,
-                        exact: true,
-                        force: false,
-                        new WorkloadInstallProgressAdapter(ctx),
-                        requiredStack: requiredStack,
-                        cancellationToken: ct),
-                    cancellationToken,
-                    writeCompletion: false);
+            Func<IProgress<WorkloadInstallProgress>?, CancellationToken, Task<WorkloadInstallResult>> installNewest = (progress, ct) => _workloadInstaller.InstallFromCatalogAsync(
+                package.PackageId,
+                package.Version,
+                options.Source,
+                includePrerelease: options.IncludePrerelease,
+                exact: true,
+                force: false,
+                progress,
+                requiredStack: requiredStack,
+                cancellationToken: ct);
+            WorkloadInstallResult installResult;
+            try
+            {
+                installResult = await InstallWithProgressAsync(dependency, targetVersion, options, installNewest, cancellationToken);
+            }
+            catch (IncompatibleWorkloadException ex)
+            {
+                // Setup picked the newest version itself; an older one from the same range and channel is acceptable.
+                Func<NuGetVersion, bool> isCandidate = CreateOlderVersionFilter(dependency, package.Version, options.IncludePrerelease);
+                installResult = await InstallWithProgressAsync(dependency, targetVersion, options, (progress, ct) => _workloadInstaller.InstallOlderCompatibleAsync(
+                    package.PackageId, package.Version, isCandidate, ex, options.Source, options.IncludePrerelease, force: false, progress, requiredStack, ct), cancellationToken);
+            }
 
+            channelWarning = JoinWarnings(channelWarning, installResult.SkippedIncompatibleVersion);
             string installedVersion = installResult.Entry.PackageVersion;
             return installResult.AlreadyInstalled
                 ? SetupDependencyResult.Satisfied(
@@ -203,6 +202,29 @@ internal sealed class SetupDependencyInstaller(
             return SetupDependencyResult.Failed(dependency, ex.Message);
         }
     }
+
+    private Task<WorkloadInstallResult> InstallWithProgressAsync(SetupDependency dependency, string targetVersion, SetupCommandOptions options,
+        Func<IProgress<WorkloadInstallProgress>?, CancellationToken, Task<WorkloadInstallResult>> install, CancellationToken cancellationToken)
+        => options.OutputMode == SetupOutputMode.Json
+            ? install(null, cancellationToken)
+            : _interaction.RunWithProgressAsync(
+                $"Installing {dependency.DisplayName} {targetVersion}",
+                async (ctx, ct) => await install(new WorkloadInstallProgressAdapter(ctx), ct),
+                cancellationToken,
+                writeCompletion: false);
+
+    // Only versions in the dependency's range and on the resolved version's channel (stable after a channel fallback).
+    private static Func<NuGetVersion, bool> CreateOlderVersionFilter(SetupDependency dependency, NuGetVersion resolvedVersion, bool includePrerelease)
+    {
+        BundleChannel? channel = dependency.Channel is { } requested
+            ? (BundleHelpers.MatchesChannel(resolvedVersion, requested, includePrerelease) ? requested : BundleChannel.Stable)
+            : null;
+        return version => (dependency.VersionRange is null || dependency.VersionRange.Satisfies(version))
+            && (channel is null || BundleHelpers.MatchesChannel(version, channel.Value, includePrerelease));
+    }
+
+    private static string? JoinWarnings(string? first, string? second)
+        => first is null ? second : second is null ? first : $"{first} {second}";
 
     private async Task<CatalogResolution> ResolveLatestFromCatalogAsync(
         SetupDependency dependency,
