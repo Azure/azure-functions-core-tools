@@ -6,18 +6,22 @@ using Azure.Functions.Cli.Telemetry;
 
 namespace Azure.Functions.Cli.Tests.Telemetry;
 
+[CollectionDefinition("Telemetry", DisableParallelization = true)]
+public sealed class TelemetryTestCollection;
+
+[Collection("Telemetry")]
 public class TelemetryTests
 {
-    private const string InstrumentationKey = "11111111-1111-1111-1111-111111111111";
-    private const string ExpectedConnectionString = "InstrumentationKey=11111111-1111-1111-1111-111111111111";
+    private const string ConnectionString =
+        "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/";
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
-    [InlineData("00000000-0000-0000-0000-000000000000")]
+    [InlineData(TelemetryConfiguration.EmptyConnectionString)]
     public void TryGetConnectionString_UnconfiguredKey_ReturnsFalse(string? key)
     {
-        bool result = CliTelemetry.TryGetConnectionString(key, null, null, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(key, null, null, null, out var connectionString);
 
         result.Should().BeFalse();
         connectionString.Should().BeNull();
@@ -30,10 +34,10 @@ public class TelemetryTests
     [InlineData("", "")]
     public void TryGetConnectionString_OptOutUnsetOrEmpty_ReturnsConnectionString(string? optOutValue, string? legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, null, out var connectionString);
 
         result.Should().BeTrue();
-        connectionString.Should().Be(ExpectedConnectionString);
+        connectionString.Should().Be(ConnectionString);
     }
 
     [Theory]
@@ -56,19 +60,19 @@ public class TelemetryTests
     [InlineData("false", "off")]
     public void TryGetConnectionString_OptOutFalseSentinels_ReturnsConnectionString(string? optOutValue, string? legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, null, out var connectionString);
 
         result.Should().BeTrue();
-        connectionString.Should().Be(ExpectedConnectionString);
+        connectionString.Should().Be(ConnectionString);
     }
 
     [Fact]
     public void TryGetConnectionString_TabAndNewlinePaddedFalseSentinels_ReturnsConnectionString()
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, "\tFALSE\n", "\r\nOff\t", out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, "\tFALSE\n", "\r\nOff\t", null, out var connectionString);
 
         result.Should().BeTrue();
-        connectionString.Should().Be(ExpectedConnectionString);
+        connectionString.Should().Be(ConnectionString);
     }
 
     [Theory]
@@ -86,7 +90,7 @@ public class TelemetryTests
     [InlineData(null, " ")]
     public void TryGetConnectionString_OptOutTruthyValues_ReturnsFalse(string? optOutValue, string? legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, null, out var connectionString);
 
         result.Should().BeFalse();
         connectionString.Should().BeNull();
@@ -98,7 +102,7 @@ public class TelemetryTests
     [InlineData("true", "true")]
     public void TryGetConnectionString_EitherVariableOptsOut_ReturnsFalse(string optOutValue, string legacyOptOutValue)
     {
-        bool result = CliTelemetry.TryGetConnectionString(InstrumentationKey, optOutValue, legacyOptOutValue, out var connectionString);
+        bool result = TelemetryConfiguration.TryGetConnectionString(ConnectionString, optOutValue, legacyOptOutValue, null, out var connectionString);
 
         result.Should().BeFalse();
         connectionString.Should().BeNull();
@@ -161,7 +165,7 @@ public class TelemetryTests
     }
 
     [Fact]
-    public void Fail_RecordsExceptionAndSetsErrorStatus()
+    public void Fail_RecordsOnlyErrorTypeAndStatus()
     {
         using var listener = SubscribeListener();
 
@@ -172,13 +176,30 @@ public class TelemetryTests
         activity.Fail(ex);
 
         activity.Status.Should().Be(ActivityStatusCode.Error);
-        activity.StatusDescription.Should().Be("boom");
+        activity.StatusDescription.Should().BeNull();
+        activity.GetTagItem(TelemetryConventions.ErrorType).Should().Be(typeof(InvalidOperationException).FullName);
+        activity.Events.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Fail_WithStableErrorType_RecordsOnlyErrorTypeAndStatus()
+    {
+        using var listener = SubscribeListener();
+        using var activity = CliTelemetry.Trace.StartCommandActivity();
+        activity.Should().NotBeNull();
+
+        activity.Fail(TelemetryConventions.CommandFailureErrorType);
+
+        activity.Status.Should().Be(ActivityStatusCode.Error);
+        activity.StatusDescription.Should().BeNull();
+        activity.GetTagItem(TelemetryConventions.ErrorType).Should().Be(TelemetryConventions.CommandFailureErrorType);
+        activity.Events.Should().BeEmpty();
     }
 
     [Fact]
     public void CreateResourceBuilder_IncludesServiceAndOsAttributes()
     {
-        var resource = CliTelemetry.CreateResourceBuilder().Build();
+        var resource = CliTelemetry.CreateResourceBuilder("installation").Build();
         var attrs = resource.Attributes.ToDictionary(kv => kv.Key, kv => kv.Value);
 
         attrs["service.name"].Should().Be(CliTelemetry.SourceName);
@@ -186,6 +207,7 @@ public class TelemetryTests
         attrs.ContainsKey("os.type").Should().BeTrue();
         attrs.ContainsKey("os.architecture").Should().BeTrue();
         attrs.ContainsKey("process.runtime.description").Should().BeTrue();
+        attrs[TelemetryResourceAttributes.InstallationId].Should().Be("installation");
     }
 
     private static ActivityListener SubscribeListener()

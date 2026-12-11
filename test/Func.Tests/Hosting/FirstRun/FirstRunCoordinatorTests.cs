@@ -23,11 +23,16 @@ public sealed class FirstRunCoordinatorTests
 {
     private readonly IFirstRunStateStore _stateStore = Substitute.For<IFirstRunStateStore>();
     private readonly ISetupRunner _setupRunner = Substitute.For<ISetupRunner>();
+    private readonly ITelemetryNoticeStore _telemetryNoticeStore = Substitute.For<ITelemetryNoticeStore>();
+    private readonly ITelemetryNoticePolicy _telemetryNoticePolicy = Substitute.For<ITelemetryNoticePolicy>();
     private readonly PromptingInteractionService _interaction = new();
+    private readonly CliConfigurationPathsOptions _paths = new();
 
     public FirstRunCoordinatorTests()
     {
         _stateStore.GetStateAsync(Arg.Any<CancellationToken>()).Returns(FirstRunState.NeverPrompted);
+        _telemetryNoticeStore.IsRecorded(Arg.Any<string>()).Returns(true);
+        _telemetryNoticePolicy.ShouldShowNotice().Returns(true);
     }
 
     [Fact]
@@ -388,7 +393,75 @@ public sealed class FirstRunCoordinatorTests
         _interaction.Lines.Should().NotContain(l => l.Contains("`func setup`"));
     }
 
-    private FirstRunCoordinator CreateCoordinator() => new(_interaction, _stateStore, _setupRunner, Options.Create(new WorkloadCatalogOptions()));
+    [Fact]
+    public async Task FirstInteractiveCommand_ShowsAndRecordsTelemetryNotice()
+    {
+        _telemetryNoticeStore.IsRecorded(_paths.Home).Returns(false);
+        _stateStore.GetStateAsync(Arg.Any<CancellationToken>()).Returns(FirstRunState.WorkloadsInstalled);
+        FirstRunCoordinator coordinator = CreateCoordinator();
+
+        int? result = await coordinator.EnsureFirstRunPromptedAsync("start", Parse("start"), CancellationToken.None);
+
+        result.Should().BeNull();
+        _interaction.Lines.Should().Contain(line => line.Contains("anonymous usage data", StringComparison.Ordinal));
+        await _telemetryNoticeStore.Received(1).RecordAsync(_paths.Home, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FirstInteractiveCommand_NoticeMarkerWriteFails_CommandContinues()
+    {
+        _telemetryNoticeStore.IsRecorded(_paths.Home).Returns(false);
+        _telemetryNoticeStore.RecordAsync(_paths.Home, Arg.Any<CancellationToken>())
+            .Returns(Task.FromException(new IOException("read-only home")));
+        _stateStore.GetStateAsync(Arg.Any<CancellationToken>()).Returns(FirstRunState.WorkloadsInstalled);
+        FirstRunCoordinator coordinator = CreateCoordinator();
+
+        int? result = await coordinator.EnsureFirstRunPromptedAsync("init", Parse("init"), CancellationToken.None);
+
+        result.Should().BeNull();
+        await _stateStore.Received(1).GetStateAsync(CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FirstInteractiveCommand_TelemetryDisabled_DoesNotShowNotice()
+    {
+        _telemetryNoticePolicy.ShouldShowNotice().Returns(false);
+        _telemetryNoticeStore.IsRecorded(_paths.Home).Returns(false);
+        _stateStore.GetStateAsync(Arg.Any<CancellationToken>()).Returns(FirstRunState.WorkloadsInstalled);
+        FirstRunCoordinator coordinator = CreateCoordinator();
+
+        int? result = await coordinator.EnsureFirstRunPromptedAsync("init", Parse("init"), CancellationToken.None);
+
+        result.Should().BeNull();
+        _interaction.Lines.Should().NotContain(line => line.Contains("anonymous usage data", StringComparison.Ordinal));
+        await _telemetryNoticeStore.DidNotReceive().RecordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("start --format json")]
+    [InlineData("start --format=json")]
+    public async Task JsonCommand_DoesNotShowNoticeOrPrompt(string arguments)
+    {
+        _telemetryNoticeStore.IsRecorded(_paths.Home).Returns(false);
+        FirstRunCoordinator coordinator = CreateCoordinator();
+
+        int? result = await coordinator.EnsureFirstRunPromptedAsync("start", Parse(arguments), CancellationToken.None);
+
+        result.Should().BeNull();
+        _interaction.Lines.Should().BeEmpty();
+        await _telemetryNoticeStore.DidNotReceive().RecordAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+        await _stateStore.DidNotReceive().GetStateAsync(Arg.Any<CancellationToken>());
+    }
+
+    private FirstRunCoordinator CreateCoordinator() =>
+        new(
+            _interaction,
+            _stateStore,
+            _setupRunner,
+            _telemetryNoticeStore,
+            _telemetryNoticePolicy,
+            _paths,
+            Options.Create(new WorkloadCatalogOptions()));
 
     private static ParseResult Parse(string args)
     {
@@ -398,7 +471,9 @@ public sealed class FirstRunCoordinatorTests
         root.Subcommands.Add(new Command("setup"));
         root.Subcommands.Add(new Command("help"));
         root.Subcommands.Add(new Command("version"));
-        root.Subcommands.Add(new Command("start"));
+        var start = new Command("start");
+        start.Options.Add(new Option<string?>("--format"));
+        root.Subcommands.Add(start);
         root.Subcommands.Add(new Command("init"));
         root.Subcommands.Add(new Command("new"));
         root.Subcommands.Add(new Command("run"));

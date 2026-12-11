@@ -1,25 +1,28 @@
 <Project>
 
   <PropertyGroup>
-    <!-- Default value; overridden in CI via /p:TelemetryInstrumentationKey -->
-    <TelemetryInstrumentationKey>00000000-0000-0000-0000-000000000000</TelemetryInstrumentationKey>
+    <TelemetryConnectionString Condition="'$(TelemetryConnectionString)' == '' AND '$(TelemetryInstrumentationKey)' != ''">InstrumentationKey=$(TelemetryInstrumentationKey);IngestionEndpoint=https://dc.services.visualstudio.com/</TelemetryConnectionString>
+    <!-- Default value; overridden in CI via /p:TelemetryConnectionString or /p:TelemetryInstrumentationKey. -->
+    <TelemetryConnectionString Condition="'$(TelemetryConnectionString)' == ''">InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://dc.services.visualstudio.com/</TelemetryConnectionString>
   </PropertyGroup>
 
   <ItemGroup>
-    <AssemblyAttribute Include="Azure.Functions.Cli.Common.TelemetryInstrumentationKeyAttribute">
-      <_Parameter1>$(TelemetryInstrumentationKey)</_Parameter1>
+    <AssemblyAttribute Include="Azure.Functions.Cli.Common.TelemetryConnectionStringAttribute">
+      <_Parameter1>$(TelemetryConnectionString)</_Parameter1>
     </AssemblyAttribute>
   </ItemGroup>
 
-  <Target Name="ValidateReleaseTelemetryInstrumentationKey"
+  <Target Name="ValidateReleaseTelemetryConnectionString"
           BeforeTargets="GetAssemblyAttributes"
           Condition="'$(IsReleaseCI)' == 'true'">
-    <Error Condition="'$(TelemetryInstrumentationKey)' == ''"
-           Text="A telemetry instrumentation key is required for release builds." />
-    <Error Condition="'$(TelemetryInstrumentationKey)' == '00000000-0000-0000-0000-000000000000'"
-           Text="The telemetry instrumentation key cannot use the development sentinel for release builds." />
-    <Error Condition="'$(TelemetryInstrumentationKey)' != '' AND '$(TelemetryInstrumentationKey)' != '00000000-0000-0000-0000-000000000000' AND !$([System.Text.RegularExpressions.Regex]::IsMatch('$(TelemetryInstrumentationKey)', '^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$'))"
-           Text="The telemetry instrumentation key must be a valid GUID for release builds." />
+    <Error Condition="'$(TelemetryConnectionString)' == ''"
+           Text="A telemetry connection string is required for release builds." />
+    <Error Condition="$([System.String]::Copy('$(TelemetryConnectionString)').Contains('00000000-0000-0000-0000-000000000000'))"
+           Text="The telemetry connection string cannot use the development sentinel for release builds." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(TelemetryConnectionString)', '(?i)(^|;)\s*InstrumentationKey\s*=\s*[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\s*(;|$)'))"
+           Text="The telemetry connection string must include a valid InstrumentationKey GUID." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(TelemetryConnectionString)', '(?i)(^|;)\s*IngestionEndpoint\s*=\s*https://[^;\s]+\s*(;|$)'))"
+           Text="The telemetry connection string must include an HTTPS IngestionEndpoint." />
   </Target>
 
 </Project>
