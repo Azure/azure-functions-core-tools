@@ -13,4 +13,7 @@ namespace Azure.Functions.Cli.Workloads.Install;
 /// <see langword="true"/> when the same (<c>packageId</c>, <c>version</c>)
 /// was already installed and the call was a no-op.
 /// </param>
-internal sealed record WorkloadInstallResult(WorkloadEntry Entry, bool AlreadyInstalled);
+/// <param name="SkippedIncompatibleVersion">
+/// Why a newer version was passed over for this CLI, when an unpinned install fell back to an older version.
+/// </param>
+internal sealed record WorkloadInstallResult(WorkloadEntry Entry, bool AlreadyInstalled, string? SkippedIncompatibleVersion = null);

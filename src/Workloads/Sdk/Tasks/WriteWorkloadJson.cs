@@ -9,6 +9,8 @@ namespace Azure.Functions.Cli.Workloads.Sdk.Tasks;
 
 public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
 {
+    private const string PackageManifestV2Schema = "https://aka.ms/func-workloads/package/v2/schema.json";
+
     [Required]
     public string OutputPath { get; set; } = string.Empty;
 
@@ -36,6 +38,16 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
     public string EntryPointType { get; set; } = string.Empty;
 
     public string TemplateRoot { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Lowest CLI version that can use the package. Setting it, or any <see cref="RequiredCapabilities"/>, writes the v2 schema.
+    /// </summary>
+    public string MinCliVersion { get; set; } = string.Empty;
+
+    /// <summary>
+    /// CLI capabilities the workload needs, written to <c>requiredCapabilities</c>.
+    /// </summary>
+    public ITaskItem[] RequiredCapabilities { get; set; } = [];
 
     [Required]
     public ITaskItem[] InnerPackages { get; set; } = [];
@@ -67,9 +79,11 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             }
         }
 
+        bool hasRequirements = !string.IsNullOrEmpty(MinCliVersion) || RequiredCapabilities.Length > 0;
         WorkloadJsonModel model = new()
         {
-            Schema = Schema,
+            // Older CLIs ignore unknown properties, so requirements must travel under a schema they reject.
+            Schema = hasRequirements ? PackageManifestV2Schema : Schema,
             Kind = Kind,
             DisplayName = string.IsNullOrEmpty(DisplayName) ? null : DisplayName,
             Description = string.IsNullOrEmpty(Description) ? null : Description,
@@ -84,6 +98,8 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             EntryPoint = entryPoint,
             TemplateRoot = string.IsNullOrEmpty(TemplateRoot) ? null : TemplateRoot,
             Packages = packages,
+            MinCliVersion = string.IsNullOrEmpty(MinCliVersion) ? null : MinCliVersion,
+            RequiredCapabilities = RequiredCapabilities.Length == 0 ? null : [.. RequiredCapabilities.Select(c => c.ItemSpec)],
         };
 
         byte[] content = JsonSerializer.SerializeToUtf8Bytes(
@@ -189,8 +205,67 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             ValidateInnerPackages();
         }
 
+        ValidateRequirements();
         return !Log.HasLoggedErrors;
     }
+
+    private void ValidateRequirements()
+    {
+        if (!string.IsNullOrEmpty(MinCliVersion) && !IsSemanticVersion(MinCliVersion))
+        {
+            Log.LogError($"WorkloadMinCliVersion '{MinCliVersion}' is not a valid semantic version.");
+        }
+
+        HashSet<string> seen = [with(StringComparer.Ordinal)];
+        foreach (ITaskItem capability in RequiredCapabilities)
+        {
+            if (!IsCapabilityName(capability.ItemSpec))
+            {
+                Log.LogError($"WorkloadRequiredCapability '{capability.ItemSpec}' is invalid. Use lowercase letters, digits, '.', and '-'.");
+            }
+            else if (!seen.Add(capability.ItemSpec))
+            {
+                Log.LogError($"WorkloadRequiredCapability '{capability.ItemSpec}' is listed more than once.");
+            }
+        }
+    }
+
+    private static bool IsSemanticVersion(string value)
+    {
+        string core = value.Split('+')[0];
+        int dash = core.IndexOf('-');
+        string release = dash < 0 ? core : core.Substring(0, dash);
+        string[] parts = release.Split('.');
+        return parts.Length >= 2 && parts.Length <= 4
+            && parts.All(p => p.Length > 0 && p.All(c => c >= '0' && c <= '9'))
+            && (dash < 0 || IsPrereleaseLabel(core.Substring(dash + 1)));
+    }
+
+    private static bool IsPrereleaseLabel(string label)
+        => label.Length > 0 && label.Split('.').All(s => s.Length > 0 && s.All(c => IsAsciiLetterOrDigit(c) || c == '-'));
+
+    private static bool IsCapabilityName(string value)
+    {
+        if (value.Length == 0 || !IsLowerAlphanumeric(value[0]) || !IsLowerAlphanumeric(value[value.Length - 1]))
+        {
+            return false;
+        }
+
+        for (int i = 1; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (!IsLowerAlphanumeric(c) && (c is not ('.' or '-') || !IsLowerAlphanumeric(value[i - 1])))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsLowerAlphanumeric(char c) => c is (>= 'a' and <= 'z') or (>= '0' and <= '9');
+
+    private static bool IsAsciiLetterOrDigit(char c) => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9');
 
     private void ValidateInnerPackages()
     {
@@ -279,6 +354,12 @@ internal sealed class WorkloadJsonModel
 
     [JsonPropertyName("packages")]
     public IDictionary<string, string>? Packages { get; set; }
+
+    [JsonPropertyName("minCliVersion")]
+    public string? MinCliVersion { get; set; }
+
+    [JsonPropertyName("requiredCapabilities")]
+    public IList<string>? RequiredCapabilities { get; set; }
 }
 
 internal sealed class EntryPointModel

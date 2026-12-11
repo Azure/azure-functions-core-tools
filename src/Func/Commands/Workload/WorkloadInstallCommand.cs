@@ -156,6 +156,11 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
                 writeCompletion: false);
 
             string message = BuildSuccessMessage(result);
+            if (result.SkippedIncompatibleVersion is { } skipped)
+            {
+                _interaction.WriteWarning($"{skipped} Installed the newest compatible version instead.");
+            }
+
             if (result.AlreadyInstalled)
             {
                 _interaction.WriteWarning(message);

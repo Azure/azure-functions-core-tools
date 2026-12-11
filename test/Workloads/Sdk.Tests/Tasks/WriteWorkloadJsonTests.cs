@@ -365,6 +365,36 @@ public sealed class WriteWorkloadJsonTests : IDisposable
         JsonDocument.Parse(json);
     }
 
+    [Fact]
+    public void Execute_WithRequirements_WritesThemUnderTheV2Schema()
+    {
+        string outputPath = Path.Combine(_tempDir, "workload.json");
+        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
+        task.MinCliVersion = "5.1.0-preview.2";
+        task.RequiredCapabilities = [CreateTaskItem("functions-reporter.raw-writers.v1", string.Empty)];
+
+        task.Execute().Should().BeTrue();
+
+        using JsonDocument doc = ParseOutput(outputPath);
+        doc.RootElement.GetProperty("$schema").GetString().Should().Be("https://aka.ms/func-workloads/package/v2/schema.json");
+        doc.RootElement.GetProperty("minCliVersion").GetString().Should().Be("5.1.0-preview.2");
+        doc.RootElement.GetProperty("requiredCapabilities").EnumerateArray().Select(e => e.GetString()).Should().Equal("functions-reporter.raw-writers.v1");
+    }
+
+    [Theory]
+    [InlineData("five", "a.v1")]
+    [InlineData("5.1.0", "Bad Name")]
+    [InlineData("5", "a.v1")]
+    public void Execute_InvalidRequirements_Fails(string minCliVersion, string capability)
+    {
+        string outputPath = Path.Combine(_tempDir, "workload.json");
+        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
+        task.MinCliVersion = minCliVersion;
+        task.RequiredCapabilities = [CreateTaskItem(capability, string.Empty)];
+
+        task.Execute().Should().BeFalse();
+    }
+
     private static WriteWorkloadJson CreateTask(
         string outputPath,
         string kind,

@@ -6,6 +6,8 @@ using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Compatibility;
+using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -245,6 +247,64 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateHostAsync_WorkloadNeedingNewerCli_IsSkippedWithReasonInsteadOfLoaded()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "minCliVersion": "99.0.0", "requiredCapabilities": ["future.contract.v1"]""");
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+        var rootCommand = Parser.CreateCommand(host.Services);
+
+        rootCommand.Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "version", StringComparison.OrdinalIgnoreCase));
+        interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
+            && l.Contains("Skipped workload 'withcommand.fixture@1.0.0'", StringComparison.Ordinal)
+            && l.Contains("requires Azure Functions CLI 99.0.0 or later", StringComparison.Ordinal)
+            && l.Contains("'future.contract.v1'", StringComparison.Ordinal)
+            && l.Contains("Update the CLI", StringComparison.Ordinal));
+        host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().BeEmpty();
+        IncompatibleWorkload skipped = host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Subject;
+        skipped.PackageId.Should().Be("withcommand.fixture");
+        skipped.PackageVersion.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_NewestVersionIncompatible_OlderCompatibleVersionLoads()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        StageFixtureWorkload("withcommand.fixture", "2.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType), ("withcommand.fixture", "2.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "minCliVersion": "99.0.0" """);
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+        var rootCommand = Parser.CreateCommand(host.Services);
+
+        rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().ContainSingle().Which.PackageVersion.Should().Be("1.0.0");
+        interaction.Lines.Should().Contain(l => l.Contains("Skipped workload 'withcommand.fixture@2.0.0'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_TodaysV1ManifestWithoutRequirements_StillLoads()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+        var rootCommand = Parser.CreateCommand(host.Services);
+
+        rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task CreateHostAsync_WhenWorkloadConfigureThrows_WarnsAndContinues()
     {
         StageFixtureWorkload("throwing.fixture", "1.0.0", ThrowingWorkloadType);
@@ -384,6 +444,17 @@ public sealed class CliHostFactoryTests : IDisposable
             File.Copy(file, dest, overwrite: true);
         }
     }
+
+    private void WriteManifest(string packageId, string version, string schema, string extraProperties)
+        => File.WriteAllText(
+            Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory(packageId, version), WorkloadMetadataReader.MetadataFileName),
+            $$"""
+            {
+              "$schema": "{{schema}}",
+              "kind": "workload",
+              "entryPoint": { "assemblyPath": "{{FixtureAssembly}}", "type": "{{CommandWorkloadType}}" }{{extraProperties}}
+            }
+            """);
 
     private void WriteRegistry(params (string PackageId, string Version, string TypeName)[] entries)
         => WriteRegistry([.. entries.Select(e => (

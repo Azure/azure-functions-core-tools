@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
 using NuGet.Versioning;
@@ -9,7 +10,8 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Workloads.Install;
 
 internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IWorkloadPackageInspector packageInspector,
-    WorkloadRidPackageSelector ridPackageSelector, IWorkloadDeploymentService deploymentService, IWorkloadPackageTrust packageTrust) : IWorkloadInstaller
+    WorkloadRidPackageSelector ridPackageSelector, IWorkloadDeploymentService deploymentService, IWorkloadPackageTrust packageTrust,
+    WorkloadCompatibilityChecker compatibility) : IWorkloadInstaller
 {
     private readonly IWorkloadPackageSource _packageSource =
         packageSource ?? throw new ArgumentNullException(nameof(packageSource));
@@ -21,6 +23,8 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         deploymentService ?? throw new ArgumentNullException(nameof(deploymentService));
     private readonly IWorkloadPackageTrust _packageTrust =
         packageTrust ?? throw new ArgumentNullException(nameof(packageTrust));
+    private readonly WorkloadCompatibilityChecker _compatibility =
+        compatibility ?? throw new ArgumentNullException(nameof(compatibility));
 
     public async Task<WorkloadInstallResult> InstallFromPackageAsync(string nupkgPath, bool force = false,
         IProgress<WorkloadInstallProgress>? progress = null, bool allowUntrusted = false, CancellationToken cancellationToken = default)
@@ -34,7 +38,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
 
         string fullPath = Path.GetFullPath(nupkgPath);
         using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(fullPath, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage package = await _packageInspector.InspectAsync(snapshot.Path, cancellationToken);
+        InspectedWorkloadPackage package = await InspectCompatibleAsync(snapshot.Path, cancellationToken);
 
         if (package.Role != WorkloadPackageRole.Pointer)
         {
@@ -46,7 +50,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         LogicalPackage logicalPackage = CreateLogicalPackage(package, fullPath);
         string implementationPath = _packageSource.FindLocalImplementation(fullPath, selection.PackageId, package.Identity.Version, selection.RuntimeIdentifier);
         using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(implementationPath, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage implementation = await _packageInspector.InspectAsync(implementationSnapshot.Path, cancellationToken);
+        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, cancellationToken);
         _ridPackageSelector.ValidateImplementation(package, selection, implementation);
 
         return await _deploymentService.InstallAsync(implementation, implementationPath, WorkloadOwnershipKind.Logical, logicalPackage, force, progress, cancellationToken);
@@ -61,7 +65,41 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             WorkloadInstallPhase.Resolving, $"Resolving workload '{packageId}'"));
 
         ResolvedPackage resolved = await _packageSource.ResolveAsync(packageId, version, source, includePrerelease, exact, cancellationToken);
-        return await InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken);
+        try
+        {
+            return await InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken);
+        }
+        catch (IncompatibleWorkloadException newest) when (version is null)
+        {
+            return await InstallNewestCompatibleAsync(
+                resolved, newest, source, includePrerelease, force, progress, allowUntrusted, requiredStack, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Installs the newest version older than <paramref name="newest"/> that this CLI can use.
+    /// Explicit version requests never reach here: a pinned version is exact.
+    /// </summary>
+    private async Task<WorkloadInstallResult> InstallNewestCompatibleAsync(ResolvedPackage newest, IncompatibleWorkloadException newestFailure,
+        string? source, bool? includePrerelease, bool force, IProgress<WorkloadInstallProgress>? progress, bool allowUntrusted,
+        WorkloadStackRequirement? requiredStack, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<NuGetVersion> candidates = await _packageSource.ListVersionsAsync(newest.PackageId, source, includePrerelease, cancellationToken);
+        foreach (NuGetVersion candidate in candidates.Where(v => v < newest.Version).OrderByDescending(v => v))
+        {
+            ResolvedPackage resolved = await _packageSource.ResolveAsync(newest.PackageId, candidate, source, includePrerelease, exact: true, cancellationToken);
+            try
+            {
+                WorkloadInstallResult result = await InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken);
+                return result with { SkippedIncompatibleVersion = DescribeSkipped(newestFailure) };
+            }
+            catch (IncompatibleWorkloadException)
+            {
+                // Expected until a candidate predates the requirement; the newest failure is what gets reported.
+            }
+        }
+
+        throw newestFailure;
     }
 
     public async Task<string?> FindNewerVersionAsync(string packageId, NuGetVersion version, string? source,
@@ -97,7 +135,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
 
         using TemporaryWorkloadPackageFile packageDownload = await _packageSource.DownloadAsync(resolved, progress, cancellationToken);
         using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(packageDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage package = await _packageInspector.InspectAsync(snapshot.Path, cancellationToken);
+        InspectedWorkloadPackage package = await InspectCompatibleAsync(snapshot.Path, cancellationToken);
         ValidateResolvedIdentity(resolved, package.Identity);
         requiredStack?.ValidateManifest(package.Identity.PackageId, package.Metadata);
 
@@ -122,7 +160,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         ResolvedPackage implementationResolved = await _packageSource.ResolveImplementationAsync(package, selection, resolved.Source.Source, cancellationToken);
         using TemporaryWorkloadPackageFile implementationDownload = await _packageSource.DownloadAsync(implementationResolved, progress, cancellationToken);
         using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(implementationDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage implementation = await _packageInspector.InspectAsync(implementationSnapshot.Path, cancellationToken);
+        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, cancellationToken);
 
         ValidateResolvedIdentity(implementationResolved, implementation.Identity);
 
@@ -179,9 +217,41 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             return new WorkloadUpdateResult(currentEntry, currentEntry.PackageVersion, true);
         }
 
+        try
+        {
+            return await UpdateExplicitToAsync(currentEntry, resolved, progress, allowUntrusted, cancellationToken);
+        }
+        catch (IncompatibleWorkloadException newest)
+        {
+            string skipped = DescribeSkipped(newest);
+            IReadOnlyList<NuGetVersion> candidates = await _packageSource.ListVersionsAsync(currentEntry.PackageId, source, includePrerelease, cancellationToken);
+            foreach (NuGetVersion candidate in candidates
+                .Where(v => v < resolved.Version && v > currentVersion && (allowMajor || v.Major == currentVersion.Major))
+                .OrderByDescending(v => v))
+            {
+                ResolvedPackage older = await _packageSource.ResolveAsync(currentEntry.PackageId, candidate, source, includePrerelease, exact: true, cancellationToken);
+                try
+                {
+                    WorkloadUpdateResult result = await UpdateExplicitToAsync(currentEntry, older, progress, allowUntrusted, cancellationToken);
+                    return result with { SkippedIncompatibleVersion = skipped };
+                }
+                catch (IncompatibleWorkloadException)
+                {
+                    // Expected until a candidate predates the requirement; the newest failure is what gets reported.
+                }
+            }
+
+            // Never downgrade: keep the installed version and say why nothing newer was taken.
+            return new WorkloadUpdateResult(currentEntry, currentEntry.PackageVersion, true) { SkippedIncompatibleVersion = skipped };
+        }
+    }
+
+    private async Task<WorkloadUpdateResult> UpdateExplicitToAsync(WorkloadEntry currentEntry, ResolvedPackage resolved,
+        IProgress<WorkloadInstallProgress>? progress, bool allowUntrusted, CancellationToken cancellationToken)
+    {
         using TemporaryWorkloadPackageFile download = await _packageSource.DownloadAsync(resolved, progress, cancellationToken);
         using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(download.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage package = await _packageInspector.InspectAsync(snapshot.Path, cancellationToken);
+        InspectedWorkloadPackage package = await InspectCompatibleAsync(snapshot.Path, cancellationToken);
         ValidateResolvedIdentity(resolved, package.Identity);
         WorkloadEntry newEntry = await _deploymentService.UpdateAsync(currentEntry, package, resolved.Source.Source, WorkloadOwnershipKind.Explicit, logicalPackage: null, progress, cancellationToken);
 
@@ -218,7 +288,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
 
         using TemporaryWorkloadPackageFile pointerDownload = await _packageSource.DownloadAsync(pointerResolved, progress, cancellationToken);
         using WorkloadPackageSnapshot pointerSnapshot = await _packageTrust.AcquireAsync(pointerDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage pointer = await _packageInspector.InspectAsync(pointerSnapshot.Path, cancellationToken);
+        InspectedWorkloadPackage pointer = await InspectCompatibleAsync(pointerSnapshot.Path, cancellationToken);
 
         ValidateResolvedIdentity(pointerResolved, pointer.Identity);
 
@@ -249,7 +319,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         ResolvedPackage implementationResolved = await _packageSource.ResolveImplementationAsync(pointer, selection, pointerResolved.Source.Source, cancellationToken);
         using TemporaryWorkloadPackageFile implementationDownload = await _packageSource.DownloadAsync(implementationResolved, progress, cancellationToken);
         using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(implementationDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage implementation = await _packageInspector.InspectAsync(implementationSnapshot.Path, cancellationToken);
+        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, cancellationToken);
         ValidateResolvedIdentity(implementationResolved, implementation.Identity);
         _ridPackageSelector.ValidateImplementation(pointer, selection, implementation);
         WorkloadEntry newEntry = await _deploymentService.UpdateAsync(currentEntry, implementation, implementationResolved.Source.Source, WorkloadOwnershipKind.Logical, newLogical, progress, cancellationToken);
@@ -270,6 +340,20 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
 
     private void ValidateResolvedIdentity(ResolvedPackage resolved, WorkloadPackageIdentity identity)
         => _packageInspector.ValidateIdentity(identity, resolved.PackageId, resolved.Version.ToNormalizedString());
+
+    /// <summary>
+    /// Inspects a package and rejects it before deployment when this CLI can't use it.
+    /// </summary>
+    /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI or a capability this CLI lacks.</exception>
+    private async Task<InspectedWorkloadPackage> InspectCompatibleAsync(string path, CancellationToken cancellationToken)
+    {
+        InspectedWorkloadPackage package = await _packageInspector.InspectAsync(path, cancellationToken);
+        _compatibility.EnsureCompatible(package.Identity.PackageId, package.Identity.Version, package.Metadata);
+        return package;
+    }
+
+    private static string DescribeSkipped(IncompatibleWorkloadException skipped)
+        => $"Skipped '{skipped.PackageId}@{skipped.PackageVersion}': {skipped.Reason}.";
 
     private static string GetDisplayName(WorkloadMetadata metadata, string? nuspecTitle, string packageId)
         => !string.IsNullOrWhiteSpace(metadata.DisplayName)

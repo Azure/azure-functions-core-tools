@@ -23,6 +23,12 @@ internal static class WorkloadManifestSchema
     public const string PackageManifestV1Schema = "https://aka.ms/func-workloads/package/v1/schema.json";
 
     /// <summary>
+    /// v2 schema URL for the per-package manifest. Adds <c>minCliVersion</c> and <c>requiredCapabilities</c>,
+    /// which older CLIs must not silently ignore.
+    /// </summary>
+    public const string PackageManifestV2Schema = "https://aka.ms/func-workloads/package/v2/schema.json";
+
+    /// <summary>
     /// Current schema URL written into newly-saved registries.
     /// </summary>
     public const string CurrentRegistrySchema = RegistryV1Schema;
@@ -40,7 +46,7 @@ internal static class WorkloadManifestSchema
     /// <summary>
     /// Per-package manifest schemas this CLI knows how to read.
     /// </summary>
-    public static IReadOnlyList<string> SupportedPackageManifestSchemas { get; } = [PackageManifestV1Schema];
+    public static IReadOnlyList<string> SupportedPackageManifestSchemas { get; } = [PackageManifestV1Schema, PackageManifestV2Schema];
 
     /// <summary>
     /// Returns <c>true</c> if this CLI understands the supplied registry schema URL.

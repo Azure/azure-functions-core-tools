@@ -62,4 +62,14 @@ internal sealed class WorkloadMetadata
     /// One-line workload description for inventory and list output.
     /// </summary>
     public string Description { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Lowest CLI version that can use this package. Only allowed by the v2 package schema.
+    /// </summary>
+    public string? MinCliVersion { get; init; }
+
+    /// <summary>
+    /// CLI capabilities this package needs; an unknown identifier is unmet. Only allowed by the v2 package schema.
+    /// </summary>
+    public IReadOnlyList<string>? RequiredCapabilities { get; init; }
 }

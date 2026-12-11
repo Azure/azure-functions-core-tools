@@ -5,6 +5,7 @@ using System.CommandLine;
 using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
 
@@ -327,6 +328,23 @@ public class WorkloadListCommandTests
         jsonLine.Should().Contain("\"runtimeIdentifier\":\"win-x64\"");
         jsonLine.Should().Contain("\"ownership\":\"logical:Pkg.Pointer\"");
         jsonLine.Should().Contain("\"isExplicitlyInstalled\":false");
+    }
+
+    [Fact]
+    public async Task List_SkippedIncompatibleWorkload_IsShownWithItsReason()
+    {
+        var entry = new WorkloadEntry { PackageId = "Pkg.Node", PackageVersion = "2.0.0", Aliases = ["node"], InstallRefCount = 1 };
+        var store = Substitute.For<IWorkloadStore>();
+        store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([entry]);
+        var incompatible = new IncompatibleWorkloads([new IncompatibleWorkload("Pkg.Node", "2.0.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)")]);
+
+        var cmd = new WorkloadListCommand(_interaction, Provider(), store, incompatible);
+        await InvokeAsync(cmd);
+        await InvokeAsync(cmd, "--format", "json");
+
+        _interaction.Lines.Should().Contain(l => l.StartsWith("  ROW:", StringComparison.Ordinal) && l.Contains("2.0.0 (incompatible)", StringComparison.Ordinal));
+        _interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(l => l.StartsWith("JSON:", StringComparison.Ordinal) && l.Contains("\"incompatibleReason\":\"requires Azure Functions CLI 99.0.0", StringComparison.Ordinal));
     }
 
     [Fact]

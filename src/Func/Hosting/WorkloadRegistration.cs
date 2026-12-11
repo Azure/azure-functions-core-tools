@@ -2,10 +2,13 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Compatibility;
+using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Invocation;
 using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -28,7 +31,9 @@ namespace Azure.Functions.Cli.Hosting;
 /// throw becomes a stderr warning and the remaining workloads still load.
 /// Only the highest installed semver per <c>packageId</c> goes live; older
 /// versions stay in the on-disk registry for rollback but aren't loaded into
-/// the process. Content-only entries are added to the provider inventory;
+/// the process. Versions whose <c>workload.json</c> requires a newer CLI or a
+/// capability this CLI lacks are skipped first, so an older compatible version
+/// goes live instead. Content-only entries are added to the provider inventory;
 /// meta entries are skipped.
 /// <para>
 /// Boot duration is captured by the <c>cli.workload.boot</c> activity opened
@@ -53,10 +58,23 @@ internal static class WorkloadRegistration
         WorkloadPathsOptions paths,
         IInteractionService interaction,
         CancellationToken cancellationToken = default)
+        => await RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), cancellationToken);
+
+    /// <summary>
+    /// Same as <see cref="RegisterWorkloadsAsync(IServiceCollection, WorkloadPathsOptions, IInteractionService, CancellationToken)"/>,
+    /// with the checker that decides which installed workloads this CLI can activate.
+    /// </summary>
+    public static async Task RegisterWorkloadsAsync(
+        IServiceCollection services,
+        WorkloadPathsOptions paths,
+        IInteractionService interaction,
+        WorkloadCompatibilityChecker compatibility,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(interaction);
+        ArgumentNullException.ThrowIfNull(compatibility);
 
         // The activity name doubles as the metric scope: WorkloadBootMetricListener
         // translates the stop event into cli.workload.boot_duration with the
@@ -64,7 +82,7 @@ internal static class WorkloadRegistration
         using Activity? activity = CliTelemetry.Trace.StartWorkloadBootActivity();
         try
         {
-            int loadedCount = await RegisterCoreAsync(services, paths, interaction, cancellationToken);
+            int loadedCount = await RegisterCoreAsync(services, paths, interaction, compatibility, cancellationToken);
             activity?.SetTag(TelemetryConventions.CliWorkloadCount, loadedCount);
         }
         catch (Exception ex)
@@ -78,17 +96,22 @@ internal static class WorkloadRegistration
         IServiceCollection services,
         WorkloadPathsOptions paths,
         IInteractionService interaction,
+        WorkloadCompatibilityChecker compatibility,
         CancellationToken cancellationToken)
     {
         var store = new WorkloadStore(paths);
         var runtimeIdentifierProvider = new WorkloadRuntimeIdentifierProvider();
         var loader = new WorkloadLoader(runtimeIdentifierProvider);
+        List<IncompatibleWorkload> skipped = [];
 
         IReadOnlyList<WorkloadEntry> allEntries = await store.GetWorkloadsAsync(cancellationToken);
-        IReadOnlyList<WorkloadEntry> compatibleEntries = SelectRuntimeCompatibleEntries(
+        IReadOnlyList<WorkloadEntry> runtimeCompatibleEntries = SelectRuntimeCompatibleEntries(
             allEntries,
             runtimeIdentifierProvider.Current,
             interaction);
+
+        // Filter before picking the live version so an older compatible version takes over from a skipped newer one.
+        IReadOnlyList<WorkloadEntry> compatibleEntries = SelectCliCompatibleEntries(runtimeCompatibleEntries, compatibility, interaction, skipped);
         IReadOnlyList<WorkloadEntry> liveEntries = WorkloadActivation.SelectLiveRuntimeEntries(compatibleEntries);
         IReadOnlyList<ContentWorkloadInfo> contentWorkloads = CreateContentWorkloads(compatibleEntries);
 
@@ -105,7 +128,7 @@ internal static class WorkloadRegistration
             catch (Exception ex)
             {
                 interaction.WriteWarning(
-                    $"Workload '{entry.PackageId}@{entry.PackageVersion}' could not be loaded: {ex.Message}");
+                    DescribeFailure(entry.PackageId, entry.PackageVersion, ex, "could not be loaded", compatibility, skipped));
             }
         }
 
@@ -141,7 +164,7 @@ internal static class WorkloadRegistration
                 // Not transactional: services registered before the throw
                 // remain in the collection. Tracked in #4948.
                 interaction.WriteWarning(
-                    $"Workload '{workload.PackageId}@{workload.PackageVersion}' failed to initialize: {ex.Message}");
+                    DescribeFailure(workload.PackageId, workload.PackageVersion, ex, "failed to initialize", compatibility, skipped));
             }
 
             foreach (ServiceDescriptor registration in services.Where(IsProjectStack).Except(existingStacks))
@@ -149,6 +172,8 @@ internal static class WorkloadRegistration
                 stackOwners[registration] = workload;
             }
         }
+
+        services.AddSingleton(new IncompatibleWorkloads(skipped));
 
         // DI resolves IEnumerable<IProjectStack> in registration order. Read the final order without
         // activating factories early or replacing registrations and changing their lifetimes.
@@ -158,6 +183,71 @@ internal static class WorkloadRegistration
     }
 
     private static bool IsProjectStack(ServiceDescriptor registration) => !registration.IsKeyedService && registration.ServiceType == typeof(IProjectStack);
+
+    /// <summary>
+    /// Drops entries whose installed <c>workload.json</c> requires a newer CLI or a capability this CLI lacks.
+    /// Reads manifests only; no workload code runs.
+    /// </summary>
+    private static IReadOnlyList<WorkloadEntry> SelectCliCompatibleEntries(
+        IReadOnlyList<WorkloadEntry> entries,
+        WorkloadCompatibilityChecker compatibility,
+        IInteractionService interaction,
+        List<IncompatibleWorkload> skipped)
+    {
+        var reader = new WorkloadMetadataReader();
+        List<WorkloadEntry> compatible = [];
+        foreach (WorkloadEntry entry in entries)
+        {
+            // Registries written by tests or older CLIs may point at roots without a manifest; nothing is declared there.
+            if (entry.Kind == WorkloadKind.Meta
+                || string.IsNullOrWhiteSpace(entry.PackageRoot)
+                || !File.Exists(Path.Combine(entry.PackageRoot, WorkloadMetadataReader.MetadataFileName)))
+            {
+                compatible.Add(entry);
+                continue;
+            }
+
+            string? reason;
+            try
+            {
+                reason = compatibility.GetIncompatibilityReason(reader.Read(entry.PackageRoot));
+            }
+            catch (InvalidWorkloadException ex)
+            {
+                // For example, a manifest schema written by a newer CLI.
+                reason = ex.Message.TrimEnd('.');
+            }
+
+            if (reason is null)
+            {
+                compatible.Add(entry);
+                continue;
+            }
+
+            skipped.Add(new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, reason));
+            interaction.WriteWarning(WorkloadCompatibilityMessages.Skipped(entry.PackageId, entry.PackageVersion, reason));
+        }
+
+        return compatible;
+    }
+
+    private static string DescribeFailure(
+        string packageId,
+        string packageVersion,
+        Exception exception,
+        string verb,
+        WorkloadCompatibilityChecker compatibility,
+        List<IncompatibleWorkload> skipped)
+    {
+        if (WorkloadBinaryMismatch.Find(exception) is not { } mismatch)
+        {
+            return $"Workload '{packageId}@{packageVersion}' {verb}: {exception.Message}";
+        }
+
+        string reason = WorkloadCompatibilityMessages.BinaryMismatchReason(compatibility.CliVersion, mismatch.Message);
+        skipped.Add(new IncompatibleWorkload(packageId, packageVersion, reason));
+        return WorkloadCompatibilityMessages.Skipped(packageId, packageVersion, reason);
+    }
 
     private static IReadOnlyList<WorkloadEntry> SelectRuntimeCompatibleEntries(
         IReadOnlyList<WorkloadEntry> entries,

@@ -14,6 +14,12 @@ internal interface IWorkloadPackageSource
     public Task<ResolvedPackage?> ResolveLatestVersionAsync(string packageId, bool? includePrerelease, NuGetVersion currentVersion,
         bool allowMajor, string? source, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Lists available versions of <paramref name="packageId"/>, newest first, honoring the prerelease policy.
+    /// </summary>
+    public Task<IReadOnlyList<NuGetVersion>> ListVersionsAsync(string packageId, string? source, bool? includePrerelease,
+        CancellationToken cancellationToken = default);
+
     public Task<ResolvedPackage> ResolveImplementationAsync(InspectedWorkloadPackage pointer,
         WorkloadPointerSelection selection, string source, CancellationToken cancellationToken = default);
 

@@ -1,0 +1,77 @@
+// Copyright (c) .NET Foundation. All rights reserved.
+// Licensed under the MIT License. See LICENSE in the project root for license information.
+
+using Azure.Functions.Cli.Common;
+using NuGet.Versioning;
+
+namespace Azure.Functions.Cli.Workloads.Compatibility;
+
+/// <summary>
+/// Decides whether this CLI meets a package's <c>minCliVersion</c> and <c>requiredCapabilities</c>.
+/// Reads only manifest metadata; never loads workload code.
+/// </summary>
+internal sealed class WorkloadCompatibilityChecker
+{
+    private readonly ICliVersionProvider _cliVersion;
+    private readonly HashSet<string> _capabilities;
+    private readonly NuGetVersion? _parsedCliVersion;
+
+    public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion)
+        : this(cliVersion, CliCapabilities.Supported)
+    {
+    }
+
+    public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion, IEnumerable<string> supportedCapabilities)
+    {
+        _cliVersion = cliVersion ?? throw new ArgumentNullException(nameof(cliVersion));
+        ArgumentNullException.ThrowIfNull(supportedCapabilities);
+        _capabilities = new HashSet<string>(supportedCapabilities, StringComparer.Ordinal);
+
+        // Builds without a SemVer version (for example "unknown") can't be compared; only capabilities apply to them.
+        _ = NuGetVersion.TryParse(_cliVersion.Version, out _parsedCliVersion);
+    }
+
+    /// <summary>
+    /// Version of the running CLI, as shown to users.
+    /// </summary>
+    public string CliVersion => _cliVersion.Version;
+
+    /// <summary>
+    /// Returns why this CLI cannot use the package, or <see langword="null"/> when it can.
+    /// Manifests that declare no requirements are always compatible.
+    /// </summary>
+    public string? GetIncompatibilityReason(WorkloadMetadata metadata)
+    {
+        ArgumentNullException.ThrowIfNull(metadata);
+
+        List<string> reasons = [];
+        if (_parsedCliVersion is not null
+            && metadata.MinCliVersion is { } minimum
+            && NuGetVersion.TryParse(minimum, out NuGetVersion? minimumVersion)
+            && _parsedCliVersion < minimumVersion)
+        {
+            reasons.Add($"requires Azure Functions CLI {minimumVersion.ToNormalizedString()} or later (running {CliVersion})");
+        }
+
+        string[] missing = [.. (metadata.RequiredCapabilities ?? []).Where(c => !_capabilities.Contains(c))];
+        if (missing.Length > 0)
+        {
+            string noun = missing.Length == 1 ? "capability" : "capabilities";
+            reasons.Add($"requires CLI {noun} {string.Join(", ", missing.Select(c => $"'{c}'"))}, which Azure Functions CLI {CliVersion} does not provide");
+        }
+
+        return reasons.Count == 0 ? null : string.Join("; ", reasons);
+    }
+
+    /// <summary>
+    /// Throws when this CLI cannot use the package.
+    /// </summary>
+    /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI or a capability this CLI lacks.</exception>
+    public void EnsureCompatible(string packageId, string packageVersion, WorkloadMetadata metadata)
+    {
+        if (GetIncompatibilityReason(metadata) is { } reason)
+        {
+            throw new IncompatibleWorkloadException(packageId, packageVersion, reason);
+        }
+    }
+}

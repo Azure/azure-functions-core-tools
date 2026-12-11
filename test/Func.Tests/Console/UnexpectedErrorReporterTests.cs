@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Reflection;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using NSubstitute;
 
@@ -53,5 +55,49 @@ public sealed class UnexpectedErrorReporterTests
         Action action = () => _ = new UnexpectedErrorReporter(null!);
 
         action.Should().Throw<ArgumentNullException>().WithParameterName("interaction");
+    }
+
+    [Fact]
+    public void Report_MissingMethodFromWorkloadCode_NamesTheWorkloadInsteadOfAnUnexpectedError()
+    {
+        // Mirrors RC1 + #6224: the Node workload calls IFunctionsReporter.Output, which RC1's Abstractions lacks.
+        var interaction = Substitute.For<IInteractionService>();
+        var version = Substitute.For<ICliVersionProvider>();
+        version.Version.Returns("5.0.0-rc.1");
+        Assembly workloadAssembly = typeof(UnexpectedErrorReporterTests).Assembly;
+        var reporter = new UnexpectedErrorReporter(interaction, version, a => a == workloadAssembly ? "Azure.Functions.Cli.Workloads.Node@5.0.0" : null);
+        Exception exception = Capture(() => throw new MissingMethodException("Method not found: 'System.IO.TextWriter IFunctionsReporter.get_Output()'."));
+
+        string reported = reporter.Report(new InvalidOperationException("wrapped", exception), verbose: false);
+
+        reported.Should().Be("Workload 'Azure.Functions.Cli.Workloads.Node@5.0.0' is not compatible with this CLI: it was built for a different version of Azure Functions CLI than 5.0.0-rc.1 (Method not found: 'System.IO.TextWriter IFunctionsReporter.get_Output()'). Update the CLI, or install a workload version compatible with this CLI.");
+        interaction.DidNotReceive().WriteHint(Arg.Any<string>());
+    }
+
+    [Fact]
+    public void Report_TypeLoadNotTracedToAWorkload_KeepsUnexpectedErrorAndAddsHint()
+    {
+        var interaction = Substitute.For<IInteractionService>();
+        var reporter = new UnexpectedErrorReporter(interaction, identifyWorkload: _ => null);
+        Exception exception = Capture(() => throw new TypeLoadException("Could not load type 'X'."));
+
+        string reported = reporter.Report(exception, verbose: false);
+
+        reported.Should().Be("An unexpected error occurred: Could not load type 'X'.");
+        interaction.Received().WriteHint(Arg.Is<string>(h => h.Contains("func workload list --all-versions", StringComparison.Ordinal)));
+    }
+
+    private static Exception Capture(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            return ex;
+        }
+
+        throw new InvalidOperationException("Expected an exception.");
     }
 }

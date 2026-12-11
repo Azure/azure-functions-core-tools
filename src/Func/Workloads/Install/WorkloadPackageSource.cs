@@ -52,6 +52,16 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
         return _catalog.ResolveLatestVersionAsync(packageId, IncludePrerelease(includePrerelease), currentVersion, allowMajor, source, cancellationToken);
     }
 
+    public async Task<IReadOnlyList<NuGetVersion>> ListVersionsAsync(string packageId, string? source, bool? includePrerelease,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+
+        bool prerelease = IncludePrerelease(includePrerelease);
+        IReadOnlyList<NuGetVersion> versions = await _catalog.ListVersionsAsync(packageId, source, cancellationToken);
+        return [.. versions.Where(v => prerelease || !v.IsPrerelease).OrderByDescending(v => v)];
+    }
+
     public async Task<ResolvedPackage> ResolveImplementationAsync(InspectedWorkloadPackage pointer,
         WorkloadPointerSelection selection, string source, CancellationToken cancellationToken = default)
     {
