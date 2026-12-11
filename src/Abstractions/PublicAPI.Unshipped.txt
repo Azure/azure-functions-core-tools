@@ -32,6 +32,7 @@ Azure.Functions.Cli.IO.IFileSystemEntry.Exists.get -> bool
 Azure.Functions.Cli.IO.IFileSystemEntry.FileSystem.get -> Azure.Functions.Cli.IO.IFileSystem!
 Azure.Functions.Cli.IO.IFileSystemEntry.FullName.get -> string!
 Azure.Functions.Cli.IO.IFileSystemEntry.LastWriteTimeUtc.get -> System.DateTime
+Azure.Functions.Cli.IO.IFileSystemEntry.LastWriteTimeUtc.set -> void
 Azure.Functions.Cli.IO.IFileSystemEntry.Name.get -> string!
 Azure.Functions.Cli.IO.IFileSystemEntry.UnixFileMode.get -> System.IO.UnixFileMode
 Azure.Functions.Cli.IO.IFileSystemEntry.UnixFileMode.set -> void

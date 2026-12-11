@@ -122,4 +122,15 @@ public sealed class InMemoryFileSystemTests
 
         ((Action)(() => file.ResolveFinalLinkTarget())).Should().Throw<FileNotFoundException>();
     }
+
+    [Fact]
+    public void LastWriteTimeUtc_SetOnMissingFile_ThrowsWithoutCreatingFile()
+    {
+        InMemoryFileSystem fileSystem = new();
+        IFile file = fileSystem.GetFile("missing.txt");
+
+        ((Action)(() => file.LastWriteTimeUtc = DateTime.UtcNow)).Should().Throw<FileNotFoundException>();
+
+        file.Exists.Should().BeFalse();
+    }
 }
