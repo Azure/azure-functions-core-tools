@@ -210,7 +210,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         string outputPath = project.WorkingDirectory.FullName;
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
             workingDirectory,
-            new TemplateEngineProjectContext(WorkingDirectory.FromExplicit(outputPath), stack.Descriptor.Identifier, language, attributes)));
+            new TemplateEngineProjectContext(workingDirectory, stack.Descriptor.Identifier, language, attributes)));
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
         if (template is null)

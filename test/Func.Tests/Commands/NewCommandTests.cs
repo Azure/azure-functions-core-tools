@@ -140,6 +140,28 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task Output_PreservesExplicitPathInTemplateProjectContext()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string suppliedPath = Path.Combine(_project, ".");
+        TemplateEngineContext? capturedContext = null;
+        ITemplaterFactory actualFactory = TemplateFixtures.CreateTemplaterFactory(_home);
+        ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
+        templaterFactory.Create(Arg.Do<TemplateEngineContext>(context => capturedContext = context))
+            .Returns(callInfo => actualFactory.Create(callInfo.Arg<TemplateEngineContext>()));
+        NewCommand command = CreateCommand(templaterFactory: templaterFactory);
+
+        int exitCode = await InvokeAsync(command, ["--output", suppliedPath, "http", "--name", "Orders"]);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        TemplateEngineContext context = capturedContext!;
+        context.Project!.RootDirectory.OriginalPath.Should().Be(suppliedPath);
+        context.Project.RootDirectory.WasExplicit.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task PositionalPath_IsRejectedWithoutWriting()
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
