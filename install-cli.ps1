@@ -5,11 +5,14 @@
 .DESCRIPTION
     Checks for a .NET SDK that can install the tool, then runs
     'dotnet tool install' (or 'dotnet tool update') for Azure.Functions.Cli from
-    the nightly feed, then sets the environment variables the bug bash needs
-    (FUNC_CLI_WORKLOADS_SOURCE, FUNC_CLI_QUICKSTART_MANIFEST_URL and
-    FUNC_CLI_WORKLOADS_PRERELEASE) in the current PowerShell session. Nothing is
-    written to your profile or to your user environment, so close the terminal
-    to discard the settings. Works in Windows PowerShell 5.1 and PowerShell 7+.
+    the nightly feed. The nightly CLI already uses the nightly feed for workloads
+    and allows prerelease workloads, so no FUNC_CLI_* variables are set. With
+    -AddAlias or -Python, it sets an alias or Python index variables in the
+    current PowerShell session only. Nothing is written to your profile or to
+    your user environment. Works in Windows PowerShell 5.1 and PowerShell 7+.
+
+    If FUNC_CLI_WORKLOADS_SOURCE is already set, it overrides the nightly feed,
+    so the script warns about it (and leaves it set).
 
     Run it in the terminal you will use for CLI commands, from a raw GitHub URL
     (not with 'pwsh -File', which would discard the settings when it exits):
@@ -50,8 +53,6 @@ function Install-FuncNightly {
     # The tool ships self-contained, per-platform packages (tool format 2), which need the .NET 10 SDK or later.
     $minSdkMajor = 10
     $dotnetDownload = 'https://dotnet.microsoft.com/download/dotnet'
-    $workloadsSource = 'https://pkgs.dev.azure.com/azfunc/public/_packaging/pre-release/nuget/v3/index.json'
-    $quickstartManifestUrl = 'https://raw.githubusercontent.com/Azure/azure-functions-templates/dev/Functions.Templates/Template-Manifest/manifest.json'
     $pythonIndex = 'https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/'
 
     $onWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
@@ -114,37 +115,44 @@ function Install-FuncNightly {
     $shim = Join-Path $toolsDir $shimName
 
     # These apply to this PowerShell session only; nothing is written to a profile or to the user's environment.
-    $settings = [ordered]@{
-        FUNC_CLI_WORKLOADS_SOURCE        = $workloadsSource
-        FUNC_CLI_QUICKSTART_MANIFEST_URL = $quickstartManifestUrl
-        FUNC_CLI_WORKLOADS_PRERELEASE    = 'true'
-    }
+    $settings = [ordered]@{}
     if ($Python) {
         $settings['UV_DEFAULT_INDEX'] = $pythonIndex
         $settings['PIP_INDEX_URL'] = $pythonIndex
     }
 
-    Write-Host ''
-    Write-Host 'Set for this PowerShell session only (nothing was written to your profile):'
-    foreach ($name in $settings.Keys) {
-        Set-Item -Path "Env:$name" -Value $settings[$name]
-        Write-Host "  `$env:$name = '$($settings[$name])'"
+    if ($settings.Count -gt 0 -or $AddAlias) {
+        Write-Host ''
+        Write-Host 'Set for this PowerShell session only (nothing was written to your profile):'
+        foreach ($name in $settings.Keys) {
+            Set-Item -Path "Env:$name" -Value $settings[$name]
+            Write-Host "  `$env:$name = '$($settings[$name])'"
+        }
+
+        if ($AddAlias) {
+            Set-Alias -Name func -Value $shim -Scope Global
+            Write-Host "  func = $shim (alias)"
+        }
     }
 
-    if ($AddAlias) {
-        Set-Alias -Name func -Value $shim -Scope Global
-        Write-Host "  func = $shim (alias)"
+    if ($env:FUNC_CLI_WORKLOADS_SOURCE) {
+        Write-Host ''
+        Write-Warning "FUNC_CLI_WORKLOADS_SOURCE is set ($env:FUNC_CLI_WORKLOADS_SOURCE), so it overrides the nightly feed and func gets older workloads. Remove it with: Remove-Item Env:FUNC_CLI_WORKLOADS_SOURCE"
     }
-    else {
+
+    if (-not $AddAlias) {
         Write-Host ''
         Write-Host 'No alias was set. To run this nightly when another func (for example Core Tools v4) is earlier on PATH, run this script again with -AddAlias, or run:'
         Write-Host "  $shim"
     }
 
+    if ($settings.Count -gt 0 -or $AddAlias) {
+        Write-Host ''
+        Write-Host 'To use the same settings in another terminal, run this script there too.'
+    }
+
     Write-Host ''
-    Write-Host 'To use the same settings in another terminal, run this script there too.'
-    Write-Host ''
-    Write-Host 'This is a nightly build. Each nightly install has its own workloads and templates, so dotnet tool update resets them.'
+    Write-Host 'This is a nightly build. It uses the nightly feed for workloads by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them.'
     Write-Host ''
     Write-Host 'Next steps:'
     Write-Host '  func --version'

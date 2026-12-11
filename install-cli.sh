@@ -2,11 +2,13 @@
 # Installs or updates the nightly Azure Functions CLI as a .NET global tool (Linux and macOS).
 #
 # Checks for a .NET SDK that can install the tool, then runs 'dotnet tool install' (or
-# 'dotnet tool update') for Azure.Functions.Cli from the nightly feed, then sets the
-# environment variables the bug bash needs (FUNC_CLI_WORKLOADS_SOURCE,
-# FUNC_CLI_QUICKSTART_MANIFEST_URL and FUNC_CLI_WORKLOADS_PRERELEASE) in the current shell.
-# Nothing is written to your profile or to your user environment, so close the terminal to
-# discard the settings.
+# 'dotnet tool update') for Azure.Functions.Cli from the nightly feed. The nightly CLI already
+# uses the nightly feed for workloads and allows prerelease workloads, so no FUNC_CLI_* variables
+# are set. With --add-alias or --python, it sets an alias or Python index variables in the current
+# shell only. Nothing is written to your profile or to your user environment.
+#
+# If FUNC_CLI_WORKLOADS_SOURCE is already set, it overrides the nightly feed, so the script warns
+# about it (and leaves it set).
 #
 # Source it in the terminal you will use for CLI commands, from a raw GitHub URL. A script run
 # with 'bash' or 'curl | bash' can't change its parent shell, so it can only print the settings.
@@ -90,8 +92,6 @@ func_nightly_install() (
 
 func_nightly_main() {
     local add_alias="no" python="no"
-    local workloads_source="https://pkgs.dev.azure.com/azfunc/public/_packaging/pre-release/nuget/v3/index.json"
-    local quickstart_manifest_url="https://raw.githubusercontent.com/Azure/azure-functions-templates/dev/Functions.Templates/Template-Manifest/manifest.json"
     local python_index="https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/"
 
     while [ $# -gt 0 ]; do
@@ -100,8 +100,9 @@ func_nightly_main() {
             --python) python="yes" ;;
             -h|--help)
                 cat <<'EOF'
-Installs or updates the nightly Azure Functions CLI as a .NET global tool and sets the
-bug bash environment variables in the current shell (nothing is written to your profile).
+Installs or updates the nightly Azure Functions CLI as a .NET global tool. The nightly CLI uses
+the nightly feed for workloads by default, so no FUNC_CLI_* variables are set. Options set an
+alias or Python index variables in the current shell (nothing is written to your profile).
 
 Source it so the settings reach your shell:
   source <(curl -fsSL https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly-build/install-cli.sh) [options]
@@ -137,12 +138,9 @@ EOF
     esac
     local shim="${cli_home}/.dotnet/tools/${shim_name}"
 
-    local settings="export FUNC_CLI_WORKLOADS_SOURCE='${workloads_source}'
-export FUNC_CLI_QUICKSTART_MANIFEST_URL='${quickstart_manifest_url}'
-export FUNC_CLI_WORKLOADS_PRERELEASE='true'"
+    local settings=""
     if [ "$python" = "yes" ]; then
-        settings="${settings}
-export UV_DEFAULT_INDEX='${python_index}'
+        settings="export UV_DEFAULT_INDEX='${python_index}'
 export PIP_INDEX_URL='${python_index}'"
     fi
     if [ "$add_alias" = "yes" ]; then
@@ -151,19 +149,26 @@ export PIP_INDEX_URL='${python_index}'"
         local shim_word shim_quoted
         shim_word="$(printf '%q' "$shim")"
         shim_quoted="$(printf '%s' "$shim_word" | sed "s/'/'\\\\''/g")"
-        settings="${settings}
-alias func='${shim_quoted}'"
+        settings="${settings:+${settings}
+}alias func='${shim_quoted}'"
     fi
 
-    echo
-    if [ "$func_nightly_sourced" = "1" ]; then
-        eval "$settings"
-        echo "Set for this shell session only (nothing was written to your profile):"
-        printf '%s\n' "$settings" | sed 's/^/  /'
-    else
-        echo "This script ran in its own process, so it can't change your current shell. To apply the settings, run these lines in it,"
-        echo "or source this script instead of running it:"
-        printf '%s\n' "$settings" | sed 's/^/  /'
+    if [ -n "$settings" ]; then
+        echo
+        if [ "$func_nightly_sourced" = "1" ]; then
+            eval "$settings"
+            echo "Set for this shell session only (nothing was written to your profile):"
+            printf '%s\n' "$settings" | sed 's/^/  /'
+        else
+            echo "This script ran in its own process, so it can't change your current shell. To apply the settings, run these lines in it,"
+            echo "or source this script instead of running it:"
+            printf '%s\n' "$settings" | sed 's/^/  /'
+        fi
+    fi
+
+    if [ -n "${FUNC_CLI_WORKLOADS_SOURCE:-}" ]; then
+        echo
+        echo "Warning: FUNC_CLI_WORKLOADS_SOURCE is set (${FUNC_CLI_WORKLOADS_SOURCE}), so it overrides the nightly feed and func gets older workloads. Remove it with: unset FUNC_CLI_WORKLOADS_SOURCE" >&2
     fi
 
     if [ "$add_alias" != "yes" ]; then
@@ -172,10 +177,12 @@ alias func='${shim_quoted}'"
         echo "  ${shim}"
     fi
 
+    if [ -n "$settings" ]; then
+        echo
+        echo "To use the same settings in another terminal, run this script there too."
+    fi
     echo
-    echo "To use the same settings in another terminal, run this script there too."
-    echo
-    echo "This is a nightly build. Each nightly install has its own workloads and templates, so dotnet tool update resets them."
+    echo "This is a nightly build. It uses the nightly feed for workloads by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them."
     echo
     echo "Next steps:"
     echo "  func --version"
