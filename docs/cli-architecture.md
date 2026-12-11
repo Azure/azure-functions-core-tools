@@ -87,6 +87,7 @@ adds a top-level group separate from function generation:
 ```text
 func templates
 ├── search <name> [--force-refresh]  Search templates and show the package that provides each one
+├── details <template> [--format <table|default|json>]  Show a template's details and providing package
 ├── install <package-id>  Install a template NuGet package
 ├── list [filter] [--format <table|default|json>]  List installed templates
 ├── uninstall <package-id>  Uninstall a managed template package
@@ -112,13 +113,16 @@ is a no-op regardless of feed. List discovers individual visible templates from
 managed packages and active workloads, optionally filtering by name or short
 name, without contacting template package feeds. `--format json` emits an array
 (empty when no templates match), while `table` and its `default` alias select table
-output. The normal CLI version advisory is separate and may contact GitHub for table output when its
-cache is absent or expired; search and list JSON output suppress version and
-alias advisories to keep standard output machine-readable. Update checks each managed NuGet package against
+output. The normal CLI version advisory may contact GitHub for table output when its
+cache is absent or expired. Search, list, and details suppress the advisory in JSON
+mode. Details resolves a template by identity (including hidden
+templates) or by visible name or short name and shows its metadata, options, and the
+template package or workload that provides it.
+Update checks each managed NuGet package against
 its recorded feed and uses the managed provider's update path, reporting
 per-package results and continuing after failures. Stable packages select
 stable updates; installed prerelease packages include prereleases. Workload
-template roots are not updated. Search, install, uninstall, list, and update do not require an initialized Functions
+template roots are not updated. Search, install, uninstall, list, details, and update do not require an initialized Functions
 project and skip first-run workload setup. The NuGet acquisition, package
 lifecycle, search, and CLI integration layers are implemented.
 
@@ -372,6 +376,7 @@ The CLI persists configuration, profiles, caches, the version-check stamp, workl
 - **Override**: set `FUNC_CLI_HOME` to an absolute path to relocate the entire home (handy for sandboxed CI, devcontainers, or per-user installs that can't write the user profile).
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
 - `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
+- **Build-time**: `-p:FuncHomeBesideBinary=true` changes the default to the `func` executable's own directory (the .NET tool already installs each version into an isolated folder). Nightly builds use this so each installed version keeps isolated workloads and state, and `dotnet tool update` / `uninstall` removes them with the old version.
 
 ## Version Upgrade Check
 
@@ -454,7 +459,8 @@ selection is `--features go`, and the profile worker key remains `go`.
 2. Filter installed item templates by language and item type, then select the positional template reference by
    identity, then short name, or by interactive prompt.
 3. Bind template-owned options and require a nonblank function name.
-4. Run native dry-run preflight and create only the selected item's files.
+4. Run native dry-run preflight, refuse planned output outside the project folder or under `.func/`, and create only
+   the selected item's files.
 5. Dispatch merged post actions and report plain or JSON output, retaining created files if an action fails.
 ```
 

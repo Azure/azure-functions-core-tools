@@ -39,7 +39,8 @@ internal sealed class HostStructuredLoggerProvider : ILoggerProvider, ISupportEx
     {
         ArgumentNullException.ThrowIfNull(formatter);
 
-        string message = formatter(state, exception);
+        // The WebJobs SDK logs function results (Host.Results) with a formatter that returns null.
+        string message = formatter(state, exception) ?? string.Empty;
         if (string.IsNullOrWhiteSpace(message) && exception is null)
         {
             return;

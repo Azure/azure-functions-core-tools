@@ -20,6 +20,9 @@ internal static class HostStructuredLoggingBuilderExtensions
         new("Azure.", LogLevel.Error),
         new("Yarp.", LogLevel.None),
         new("Microsoft.AspNetCore.", LogLevel.None),
+
+        // Function result telemetry for Application Insights; the Function.<name> "Executed" record already carries the failure.
+        new(LogCategories.Results, LogLevel.None),
         new("Microsoft.Azure.WebJobs.Hosting.OptionsLoggingService", LogLevel.None),
         new("Microsoft.Azure.WebJobs.Script.DependencyInjection.ScriptStartupTypeLocator", LogLevel.Error),
         new("Microsoft.Azure.WebJobs.Script.Workers.SharedMemoryDataTransfer.MemoryMappedFileAccessor", LogLevel.Error),

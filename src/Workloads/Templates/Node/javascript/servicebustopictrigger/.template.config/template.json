@@ -3,8 +3,8 @@
   "author": "Microsoft",
   "classifications": [ "Azure Functions", "Service Bus" ],
   "identity": "Azure.Functions.Cli.Node.ServiceBusTopicTrigger.JavaScript",
-  "groupIdentity": "Azure.Functions.Cli.Node.ServiceBusTopicTrigger",
-  "name": "Azure Functions Service Bus topic trigger (JavaScript)",
+  "groupIdentity": "Azure.Functions.Cli.ServiceBusTopicTrigger",
+  "name": "Azure Functions Service Bus topic trigger",
   "description": "A Service Bus trigger that runs when a message is published to a topic subscription.",
   "shortName": "servicebustopictrigger",
   "tags": {

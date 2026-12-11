@@ -1,0 +1,5 @@
+param($QueueItem, $TriggerMetadata)
+
+Write-Host "PowerShell queue trigger function processed message: $($TriggerMetadata.Id)"
+Write-Host "Dequeue count: $($TriggerMetadata.DequeueCount)"
+Write-Host "Queue item insertion time: $($TriggerMetadata.InsertionTime)"

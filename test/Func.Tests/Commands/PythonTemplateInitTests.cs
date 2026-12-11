@@ -157,7 +157,7 @@ public sealed class PythonTemplateInitTests
 
             string[] options = choice is null ? [] : ["--package-manager", choice];
             string[] force = expected == "invalid" || reinitialize ? ["--force"] : [];
-            string[] selection = named ? ["func-python"] : ["--stack", "python"];
+            string[] selection = named ? ["func-proj"] : ["--stack", "python"];
             string[] versionOption = pythonVersion is null ? [] : ["--python-version", pythonVersion];
             int exit = await command.Parse(["init", .. selection, "--output", output, .. force, .. options, .. versionOption])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);

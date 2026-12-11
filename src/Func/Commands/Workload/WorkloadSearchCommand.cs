@@ -38,7 +38,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
 
     public Option<string?> SourceOption { get; } = new("--source")
     {
-        Description = "NuGet feed URI to search.",
+        Description = "Package source URL to search.",
     };
 
     public Option<bool?> IncludePrereleaseOption { get; } = new("--prerelease")

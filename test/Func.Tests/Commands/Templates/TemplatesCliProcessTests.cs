@@ -11,6 +11,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
+using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Tests.Templates.Packages;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.DependencyInjection;
@@ -90,12 +91,37 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
     }
 
     [Fact]
+    public async Task List_ConstraintsHideUnavailableStacksAndIgnoreRestoresJson()
+    {
+        string home = Path.Combine(_root, "constrained-home");
+        string package = Path.Combine(_root, "constrained-templates");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Unavailable", "Unavailable", ["unavailable"], stack: "unavailable");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Hidden", "Hidden", ["hidden"],
+            constraints: """{"unknown":{"type":"unregistered"}}""");
+        await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
+
+        var filtered = await RunCliAsync(home, ["templates", "list", "--format", "json"]);
+        var hint = await RunCliAsync(home, ["templates", "list", "Unavailable"]);
+        var ignored = await RunCliAsync(home, ["templates", "list", "--ignore-constraints", "--format", "json"]);
+
+        filtered.ExitCode.Should().Be(0, filtered.StandardOutput + filtered.StandardError);
+        filtered.StandardOutput.Trim().Should().Be("[]");
+        hint.ExitCode.Should().Be(0, hint.StandardOutput + hint.StandardError);
+        hint.StandardOutput.Should().Contain("1 template(s)").And.Contain("--ignore-constraints");
+        ignored.ExitCode.Should().Be(0, ignored.StandardOutput + ignored.StandardError);
+        using var document = JsonDocument.Parse(ignored.StandardOutput);
+        document.RootElement.EnumerateArray().Select(template => template.GetProperty("identity").GetString())
+            .Should().Equal("Test.Hidden", "Test.Unavailable");
+    }
+
+    [Fact]
     public async Task List_HelpDescribesTableAndJsonFormats()
     {
         var result = await RunCliAsync(Path.Combine(_root, "help-home"), ["templates", "list", "--help"]);
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
-        result.StandardOutput.Should().Contain("Output format: default (table) or json.").And.NotContain("plain");
+        result.StandardOutput.Should().Contain("Output format: default (table) or json.")
+            .And.Contain("--ignore-constraints").And.NotContain("plain");
     }
 
     [Theory]

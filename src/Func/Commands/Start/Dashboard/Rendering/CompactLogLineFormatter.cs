@@ -85,7 +85,7 @@ internal sealed class CompactLogLineFormatter(ITheme theme, FunctionPalette pale
 
                     return CreateSingleLine(
                         string.Create(CultureInfo.InvariantCulture,
-                            $" [{MutedTag}]{ts}[/]  [{color}]{LogText.EscapeMarkup(inv.Function)}[/]  [{SuccessTag}]→[/]  {LogText.EscapeMarkup(detail)}"),
+                            $" [{MutedTag}]{ts}[/]  [{color}]{LogText.EscapeMarkup(inv.Function)}[/]  [{SuccessTag}]→[/]  {LogText.EscapeMarkup(detail)}{FormatInvocationId(inv.InvocationId, detail.Length > 0)}"),
                         functionName,
                         isError,
                         effectiveLogLevel);
@@ -102,7 +102,7 @@ internal sealed class CompactLogLineFormatter(ITheme theme, FunctionPalette pale
 
                     return CreateSingleLine(
                         string.Create(CultureInfo.InvariantCulture,
-                            $" [{MutedTag}]{ts}[/]  [{color}]{LogText.EscapeMarkup(inv.Function)}[/]  {arrow}  {suffix}"),
+                            $" [{MutedTag}]{ts}[/]  [{color}]{LogText.EscapeMarkup(inv.Function)}[/]  {arrow}  {suffix}{FormatInvocationId(inv.InvocationId, hasPrecedingText: failed ? !string.IsNullOrEmpty(inv.ErrorSummary) : inv.DurationMs.HasValue)}"),
                         functionName,
                         isError,
                         effectiveLogLevel);
@@ -139,6 +139,18 @@ internal sealed class CompactLogLineFormatter(ITheme theme, FunctionPalette pale
         }
 
         return CreateWrappedLine(prefix, prefixWidth, FormatMessage(entry), functionName, isError, effectiveLogLevel);
+    }
+
+    private string FormatInvocationId(string invocationId, bool hasPrecedingText)
+    {
+        if (string.IsNullOrEmpty(invocationId))
+        {
+            return string.Empty;
+        }
+
+        string shortId = invocationId.Length > 8 ? invocationId[..8] : invocationId;
+        string separator = hasPrecedingText ? "  " : string.Empty;
+        return $"{separator}[{MutedTag}]id={LogText.EscapeMarkup(shortId)}[/]";
     }
 
     private static CompactLogLine CreateSingleLine(string markup, string? functionName, bool isError, LogLevel level)

@@ -48,6 +48,8 @@ internal sealed class WorkloadTemplatePackageProviderFactory(IWorkloadTemplateSo
 
     internal sealed class Package(WorkloadTemplateRoot root, ITemplatePackageProvider provider) : ITemplatePackage
     {
+        public WorkloadTemplateRoot Root => root;
+
         /// <inheritdoc />
         public string MountPointUri => root.Path;
 

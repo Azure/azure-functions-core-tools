@@ -17,7 +17,8 @@ public sealed class GoTemplateTests : IAsyncLifetime
     public ValueTask DisposeAsync() => _host.DisposeAsync();
 
     [Theory]
-    [InlineData("func-go", "project", "Azure.Functions.Cli.Go.Project")]
+    [InlineData("func-proj", "project", "Azure.Functions.Cli.Go.Project")]
+    [InlineData("go", "project", "Azure.Functions.Cli.Go.Project")]
     [InlineData("httptrigger", "item", "Azure.Functions.Cli.Go.HttpTrigger")]
     [InlineData("timertrigger", "item", "Azure.Functions.Cli.Go.TimerTrigger")]
     [InlineData("blobtrigger", "item", "Azure.Functions.Cli.Go.BlobTrigger")]
@@ -70,7 +71,7 @@ public sealed class GoTemplateTests : IAsyncLifetime
     [InlineData(true, "example.com/team/functions", "example.com/team/functions")]
     public async Task Project_Options_GenerateUsableProject(bool noHttp, string? modulePath, string expectedModule)
     {
-        ITemplateInfo template = await GetTemplateAsync("func-go");
+        ITemplateInfo template = await GetTemplateAsync("func-proj");
         Dictionary<string, string?> parameters = [];
         if (noHttp)
         {
@@ -269,7 +270,7 @@ public sealed class GoTemplateTests : IAsyncLifetime
     [Fact]
     public async Task ProjectAndItems_CoexistWithoutOverwritingFunctions()
     {
-        ITemplateInfo project = await GetTemplateAsync("func-go");
+        ITemplateInfo project = await GetTemplateAsync("func-proj");
         ITemplateInfo http = await GetTemplateAsync("httptrigger");
         ITemplateInfo timer = await GetTemplateAsync("timertrigger");
         ITemplateCreationResult projectResult = await GenerateAsync(project, "App");
