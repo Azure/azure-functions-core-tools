@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
+using EnginePostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 
 namespace Azure.Functions.Cli.Templates.PostActions;
 
@@ -35,7 +36,7 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
     /// </param>
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>
-    /// The combined status. A failed or declined action with <see cref="IPostAction.ContinueOnError"/> doesn't stop
+    /// The combined status. A failed or declined action with <see cref="EnginePostAction.ContinueOnError"/> doesn't stop
     /// processing of later actions, but still contributes its status. A declined 'Run script' action contributes
     /// <see cref="PostActionExecutionStatus.Cancelled"/>.
     /// </returns>
@@ -63,7 +64,7 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
             throw new ArgumentException("An output base directory is required.", nameof(creationResult));
         }
 
-        IReadOnlyList<IPostAction> postActions = isDryRun
+        IReadOnlyList<EnginePostAction> postActions = isDryRun
             ? creationEffects.CreationResult.PostActions
             : result!.PostActions;
 
@@ -77,7 +78,7 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
 
         IEngineEnvironmentSettings environment = templater.Settings;
         PostActionExecutionStatus status = PostActionExecutionStatus.Success;
-        foreach (IPostAction action in postActions)
+        foreach (EnginePostAction action in postActions)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (isDryRun)
@@ -102,7 +103,7 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
             }
             else
             {
-                EnginePostActionContext context = new(environment, action, creationEffects, result!, creationResult.OutputBaseDirectory, template);
+                EnginePostActionContext context = new(environment, action, creationResult, template);
                 if (!await processor.ProcessAsync(context, cancellationToken))
                 {
                     _interaction.WriteError("Post action failed.");
@@ -128,7 +129,7 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
     /// Applies <paramref name="allowRunScripts"/> to a 'Run script' action, reporting a declined action with the
     /// command and manual instructions.
     /// </summary>
-    private async Task<bool> AuthorizeRunScriptAsync(IPostAction action, AllowRunScripts? allowRunScripts, CancellationToken cancellationToken)
+    private async Task<bool> AuthorizeRunScriptAsync(EnginePostAction action, AllowRunScripts? allowRunScripts, CancellationToken cancellationToken)
     {
         switch (allowRunScripts ?? AllowRunScripts.Prompt)
         {
@@ -168,7 +169,7 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
         return false;
     }
 
-    private void WriteDescription(IPostAction action)
+    private void WriteDescription(EnginePostAction action)
     {
         if (!string.IsNullOrWhiteSpace(action.Description))
         {
@@ -176,7 +177,7 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
         }
     }
 
-    private void WriteManualInstructions(IPostAction action)
+    private void WriteManualInstructions(EnginePostAction action)
     {
         if (string.IsNullOrWhiteSpace(action.ManualInstructions))
         {
@@ -187,7 +188,7 @@ internal sealed class PostActionDispatcher(IInteractionService interaction) : II
         WriteCommand(action);
     }
 
-    private void WriteCommand(IPostAction action)
+    private void WriteCommand(EnginePostAction action)
     {
         if (action.ActionId == RunScriptActionId
             && action.Args is not null

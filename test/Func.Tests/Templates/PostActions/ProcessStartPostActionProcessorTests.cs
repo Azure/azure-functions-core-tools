@@ -6,7 +6,9 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
+using IPostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 using NSubstitute.ExceptionExtensions;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
@@ -262,12 +264,14 @@ public sealed class ProcessStartPostActionProcessorTests
         IPostAction action = Substitute.For<IPostAction>();
         action.ActionId.Returns(ProcessStartPostActionProcessor.ActionProcessorId);
         action.Args.Returns(args);
+        ITemplateCreationResult result = Substitute.For<ITemplateCreationResult>();
+        result.CreationEffects.Returns(Substitute.For<ICreationEffects>());
+        result.CreationResult.Returns(Substitute.For<ICreationResult>());
+        result.OutputBaseDirectory.Returns(outputBasePath ?? _outputPath);
         return new(
             Substitute.For<IEngineEnvironmentSettings>(),
             action,
-            Substitute.For<ICreationEffects>(),
-            Substitute.For<ICreationResult>(),
-            outputBasePath ?? _outputPath,
+            result,
             Substitute.For<ITemplateInfo>());
     }
 }
@@ -326,12 +330,14 @@ public sealed class WindowsProcessStartPostActionIntegrationTests
             IPostAction action = Substitute.For<IPostAction>();
             action.ActionId.Returns(ProcessStartPostActionProcessor.ActionProcessorId);
             action.Args.Returns(new Dictionary<string, string> { ["executable"] = executable, ["args"] = arguments });
+            ITemplateCreationResult result = Substitute.For<ITemplateCreationResult>();
+            result.CreationEffects.Returns(Substitute.For<ICreationEffects>());
+            result.CreationResult.Returns(Substitute.For<ICreationResult>());
+            result.OutputBaseDirectory.Returns(output);
             EnginePostActionContext context = new(
                 Substitute.For<IEngineEnvironmentSettings>(),
                 action,
-                Substitute.For<ICreationEffects>(),
-                Substitute.For<ICreationResult>(),
-                output,
+                result,
                 Substitute.For<ITemplateInfo>());
             TestInteractionService interaction = new();
             ProcessStartPostActionProcessor processor = new(new ProcessRunner(), new PhysicalFileSystem(), interaction);

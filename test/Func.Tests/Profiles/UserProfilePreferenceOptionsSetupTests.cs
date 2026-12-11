@@ -4,6 +4,7 @@
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Profiles;
 using Microsoft.Extensions.Configuration;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Profiles;
 
@@ -23,7 +24,7 @@ public sealed class UserProfilePreferenceOptionsSetupTests : IDisposable
     {
         WriteUserConfig("""{"defaultProfile":" flex "}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _dir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _dir);
         var setup = new UserProfilePreferenceOptionsSetup(defaultConfiguration, configurationProvider);
         UserProfilePreferenceOptions options = new();
 
@@ -38,7 +39,7 @@ public sealed class UserProfilePreferenceOptionsSetupTests : IDisposable
         WriteUserConfig("""{"defaultProfile":""}""");
         WriteProjectConfig("""{"defaultProfile":"project-profile"}""");
         IConfigurationRoot defaultConfiguration = new ConfigurationBuilder().Build();
-        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(), _dir);
+        var configurationProvider = new CliConfigurationProvider(new LocalSettingsProvider(new SystemFileSystem()), _dir);
         var setup = new UserProfilePreferenceOptionsSetup(defaultConfiguration, configurationProvider);
         UserProfilePreferenceOptions options = new();
 

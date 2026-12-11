@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using static Azure.Functions.Cli.Projects.ProjectCreationResults;
 
@@ -22,7 +23,7 @@ internal sealed class PythonProjectFactory(
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = context.WorkingDirectory.Info;
+        IDirectory workingDirectory = context.WorkingDirectory;
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));
@@ -38,10 +39,10 @@ internal sealed class PythonProjectFactory(
         return Task.FromResult(Created(project, reason));
     }
 
-    private static string? TryGetReason(DirectoryInfo workingDirectory)
+    private static string? TryGetReason(IDirectory workingDirectory)
     {
         // v2 programming model entry point: strongest signal.
-        if (File.Exists(Path.Combine(workingDirectory.FullName, "function_app.py")))
+        if (workingDirectory.GetFile("function_app.py").Exists)
         {
             return "found function_app.py";
         }
@@ -56,7 +57,7 @@ internal sealed class PythonProjectFactory(
         }
 
         // Fallback: any *.py at the project root.
-        if (Directory.EnumerateFiles(workingDirectory.FullName, "*.py", SearchOption.TopDirectoryOnly).Any())
+        if (workingDirectory.EnumerateFiles("*.py").Any())
         {
             return "found *.py file";
         }
@@ -64,11 +65,11 @@ internal sealed class PythonProjectFactory(
         return null;
     }
 
-    private static string? FirstExisting(DirectoryInfo directory, params string[] fileNames)
+    private static string? FirstExisting(IDirectory directory, params string[] fileNames)
     {
         foreach (string name in fileNames)
         {
-            if (File.Exists(Path.Combine(directory.FullName, name)))
+            if (directory.GetFile(name).Exists)
             {
                 return name;
             }

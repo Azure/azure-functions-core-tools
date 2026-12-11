@@ -118,7 +118,7 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
         Dictionary<string, string> arguments;
         try
         {
-            arguments = context.Arguments.ToDictionary(
+            arguments = context.Action.Args.ToDictionary(
                 pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
         }
         catch (ArgumentException)
@@ -202,7 +202,7 @@ public abstract class AddReferencePostAction<TReference> : IPostActionProcessor
     private static bool TryGetRequiredArgument(
         PostActionContext context, string name, [NotNullWhen(true)] out string? value)
     {
-        if (context.Arguments.TryGetValue(name, out value) && !string.IsNullOrWhiteSpace(value))
+        if (context.Action.Args.TryGetValue(name, out value) && !string.IsNullOrWhiteSpace(value))
         {
             return true;
         }

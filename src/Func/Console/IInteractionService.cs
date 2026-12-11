@@ -35,7 +35,7 @@ internal interface IInteractionService
     /// <summary>
     /// True when stdout is reserved for a machine-readable result, so text output goes to stderr.
     /// </summary>
-    public bool IsStandardOutputReserved => false;
+    public bool IsStandardOutputReserved { get; }
 
     /// <summary>
     /// Checks full-screen capability without acquiring terminal ownership.

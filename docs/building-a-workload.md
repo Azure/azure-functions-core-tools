@@ -274,7 +274,8 @@ Language descriptors are ordered. Give each a stable CLI ID, a display label, an
 
 ## Step 3: Select init templates on IProjectStack
 
-Override `IProjectStack.ReadProjectAttributesAsync` to read attributes from the existing project files in the directory.
+Override `IProjectStack.ReadProjectAttributesAsync` to read attributes from the existing project files in the supplied `IDirectory`.
+Use `projectDirectory.GetFile(...)`, `projectDirectory.GetDirectory(...)`, or `projectDirectory.FileSystem` for filesystem operations. Do not reopen the same paths through the physical filesystem.
 Don't infer values from CLI options, defaults, or the selected language, and don't modify the directory.
 The CLI validates and snapshots them for constraints and bindings on every project template run, including
 explicit templates and adoption. The default returns no attributes. Omit uncertain facts, including those not
@@ -285,7 +286,7 @@ an unreadable or malformed project file); the CLI shows its message and stops. T
 deriving facts from project files so manual project changes are reflected on the next run.
 
 Implement `GetInitTemplateAsync` as shown above. `ProjectInitContext` contains the operation
-(`Create` or `Adopt`), resolved language, target working directory, and optional project name.
+(`Create` or `Adopt`), resolved language, target working directory (`IDirectory`), and optional project name.
 Missing-language completion uses `Adopt`; forced reinitialization uses `Create`.
 Selection must not modify the project. Return the exact `template.json` identity,
 not a short name; the CLI resolves it among installed project templates for the language.
@@ -401,19 +402,52 @@ returns `true` on success or `false` when the action failed and manual instructi
 should be displayed. Forward cancellation to any asynchronous work. Unexpected
 exceptions propagate; they are not converted into successful actions.
 
-The context contains the action ID, read-only arguments, description, manual
-instructions, `ContinueOnError`, output directory, relative primary output paths,
-file-change metadata, a source-file matcher, and a `Reporter`. Collections are
-independent, immutable snapshots.
+`context.Action` is a CLI-owned `PostAction` record with the engine's action
+metadata: `ActionId`, `Args`, `Description`, `ManualInstructions`, and
+`ContinueOnError`. The CLI supplies a `PostAction` using the action's
+argument dictionary directly; key comparison follows that dictionary's comparer.
+`context.Outputs` is a `PostActionOutputs` containing `BasePath`,
+`PrimaryOutputs`, and `FileChanges`; output collections are independent,
+immutable snapshots. Each `TemplateFileChange` carries the template's
+`SourceRelativePath`, generated `TargetRelativePath`, and `Kind`.
 Both primary outputs and file-change target paths use `/` directory separators
 on all platforms. File changes describe effects evaluated by the engine, not a
 filesystem audit.
 Workloads need only the `Abstractions` reference: no `Microsoft.TemplateEngine`
 types, engine settings, or engine service providers cross the boundary.
 
-When available, `context.FileMatcher.MatchTargetPaths(pattern)` applies template
-glob semantics to source-relative paths and returns the corresponding generated
-target paths. `FileMatcher` is null when source-path metadata is unavailable.
+`PostActionContext` inherits `TemplateContext`, which provides `Configuration`,
+`Reporter`, and `TryGetHostParamDefault(name, out value)`. Read environment
+configuration with `context.Configuration["MySetting"]` or
+`context.Configuration.GetSection("MySection")["Child"]`. Configuration is a
+per-action snapshot of the engine environment, including its overrides; keys
+are case-insensitive and `MySection__Child` maps to `MySection:Child`. If keys
+normalize to the same name, the last enumerated value wins. Changing this
+configuration does not modify the engine environment or another action's snapshot.
+It is not the generated project's configuration.
+
+Host defaults are separate: use
+`context.TryGetHostParamDefault("WorkingDirectory", out string? directory)` or
+`context.TryGetHostParamDefault("func:stack", out string? stack)`. The bool result
+distinguishes an unavailable parameter from a supplied null value. Lookups
+delegate to the current host; do not retain the context beyond post-action execution.
+
+When constructing `PostActionContext` in tests, pass a `PostAction` (for example,
+`new PostAction(actionId, arguments)`), a `PostActionOutputs`, and the required
+`IConfiguration`, followed by the optional reporter. The old flat
+properties and constructors have been removed; use `context.Action.Args`
+instead of `context.Arguments`, and `context.Outputs.BasePath` instead of
+`context.OutputBasePath`.
+A directly constructed context returns false for host-default lookups; derive
+a test context and override `TryGetHostParamDefault` when needed. Reporter
+defaults to a no-op sink. The CLI and SDK share configuration abstractions and
+change-token contracts with workloads; do not ship private copies of them.
+
+`context.Outputs.FileChanges` is an `ITemplateFileChangeList`.
+`context.Outputs.FileChanges.MatchSourcePattern(pattern)` applies template
+glob semantics to source-relative paths and returns the matching
+`TemplateFileChange` items. Use each item's `TargetRelativePath` to resolve its
+generated path. In tests, substitute `ITemplateFileChangeList` to control matches.
 
 `context.GetConfiguredFiles("files")` resolves the named argument's source
 patterns to absolute generated paths. It supports semicolon-delimited strings
@@ -570,8 +604,16 @@ propagate just like unexpected execution exceptions.
 
 `func init` and `func new` dispatch post actions after successful template
 creation; registering a processor makes it available to both commands. Dry runs
-never evaluate predicates or execute processors. Script permission policy remains
-deferred.
+never evaluate predicates or execute processors.
+
+Both commands take `--allow-scripts yes|no|prompt` for 'Run script' post actions:
+`yes` runs them without asking, `no` skips them, and `prompt` asks before each
+script. Without the option, the CLI prompts on interactive consoles and skips
+otherwise; `func new` also skips with `--non-interactive` or `--format json`. A
+skipped script shows its manual instructions and command, keeps the created files,
+and fails neither command. The CLI applies this policy whichever processor handles
+the action; it is consent, not a sandbox, so an allowed script runs with the
+user's permissions.
 
 ## Reading Workload-Specific Options
 
@@ -584,6 +626,8 @@ alphabetical order; options within each group retain their registration order.
 Return canonical options from the start registry so shared options remain general.
 
 In `IStartHostOptionContributor.Configure`, add values needed for project preparation to `StartHostConfiguration.Items`. The CLI copies only the matching stack's entries to `FunctionsProjectHostRunContext.Items` for `PrepareForHostRunAsync`; it does not add them to the host or worker environment. Only one start option contributor may register for a given stack ID.
+
+Project factories receive `ProjectCreationContext.WorkingDirectory` as an `IDirectory`; return that entry from `FunctionsProject.WorkingDirectory`. If preparation changes `FunctionsProjectHostRunContext.StartupDirectory` (for example, to a build output directory), resolve that entry through the project's filesystem. Workloads that used `WorkingDirectory.Info` or `DirectoryInfo` in these contracts must update their implementations and rebuild.
 
 Use `Items.Add<IMyOptions>(value)` and `Items.Get<IMyOptions>()` when both sides share the same contract type. Otherwise, agree on a case-sensitive string key and a value both sides can read, for example `Items.Add("my-stack:sync-mode", "local")` and `Items.Get<string>("my-stack:sync-mode")`. Type keys and string keys are distinct. Adding a duplicate key throws rather than replacing the original value. Keep payloads free of `System.CommandLine` types.
 

@@ -84,6 +84,8 @@ internal sealed class WorkloadLoadContext : AssemblyLoadContext
     /// </summary>
     private static bool IsHostContractAssembly(AssemblyName assemblyName) =>
         assemblyName.Name is "Azure.Functions.Cli.Abstractions"
+                          or "Microsoft.Extensions.Configuration.Abstractions"
                           or "Microsoft.Extensions.DependencyInjection.Abstractions"
+                          or "Microsoft.Extensions.Primitives"
                           or "System.CommandLine";
 }

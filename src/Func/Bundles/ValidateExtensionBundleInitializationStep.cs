@@ -50,7 +50,7 @@ internal sealed class ValidateExtensionBundleInitializationStep : FuncStartIniti
         HostJsonBundleSection? section;
         try
         {
-            section = await _bundleSectionReader.ReadAsync(project.WorkingDirectory.Info, cancellationToken);
+            section = await _bundleSectionReader.ReadAsync(project.WorkingDirectory, cancellationToken);
         }
         catch (ExtensionBundleConfigurationException ex)
         {

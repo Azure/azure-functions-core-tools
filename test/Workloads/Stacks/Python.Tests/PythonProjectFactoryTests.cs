@@ -1,38 +1,25 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Tests.IO;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.Python.Tests;
 
-public class PythonProjectFactoryTests : IDisposable
+public class PythonProjectFactoryTests
 {
-    private readonly DirectoryInfo _projectDir;
+    private readonly InMemoryFileSystem _fileSystem = new();
+    private readonly IDirectory _projectDir;
     private readonly IFunctionsWorkerResolver _workerResolver = Substitute.For<IFunctionsWorkerResolver>();
 
     public PythonProjectFactoryTests()
     {
-        _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-python-resolver-" + Guid.NewGuid().ToString("N")));
+        _projectDir = _fileSystem.AddDirectory("project");
         _workerResolver.ResolveWorkerAsync(Arg.Any<FunctionsWorkerId>(), Arg.Any<CancellationToken>())
             .Returns(FunctionsWorkerResolutionResults.Resolved(CreateWorker("python", "python")));
-    }
-
-    public void Dispose()
-    {
-        try
-        {
-            if (_projectDir.Exists)
-            {
-                _projectDir.Delete(recursive: true);
-            }
-        }
-        catch (IOException)
-        {
-            // Best-effort cleanup; CI runners may hold file handles briefly.
-        }
     }
 
     [Fact]
@@ -48,7 +35,7 @@ public class PythonProjectFactoryTests : IDisposable
     [Fact]
     public async Task NonExistent_directory_does_not_match()
     {
-        DirectoryInfo missing = new(Path.Combine(_projectDir.FullName, "does-not-exist"));
+        IDirectory missing = _projectDir.GetDirectory("does-not-exist");
 
         ProjectCreationResult result = await new PythonProjectFactory(PythonWorkloadTests.Stack, new(), new(), new()).TryCreateProjectAsync(
             CreateContext(missing), TestContext.Current.CancellationToken);
@@ -199,10 +186,10 @@ public class PythonProjectFactoryTests : IDisposable
     }
 
     private void WriteFile(string name, string contents)
-        => File.WriteAllText(Path.Combine(_projectDir.FullName, name), contents);
+        => _fileSystem.AddFile(_projectDir.GetFile(name).FullName, contents);
 
-    private ProjectCreationContext CreateContext(DirectoryInfo? directory = null)
-        => new(WorkingDirectory.FromExplicit((directory ?? _projectDir).FullName));
+    private ProjectCreationContext CreateContext(IDirectory? directory = null)
+        => new(directory ?? _projectDir);
 
     private async Task<IFunctionsWorker> ResolveWorkerAsync(FunctionsProject project)
     {

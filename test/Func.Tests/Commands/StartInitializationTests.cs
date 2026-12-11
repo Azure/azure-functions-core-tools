@@ -30,6 +30,8 @@ using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NuGet.Versioning;
 using Spectre.Console;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -127,7 +129,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(_tempDir));
-        DirectoryInfo startupDirectory = new(Path.Combine(_tempDir, "bin"));
+        IDirectory startupDirectory = new SystemFileSystem().GetDirectory(Path.Combine(_tempDir, "bin"));
         project.PrepareAction = context => context.StartupDirectory = startupDirectory;
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(project, "found .csproj"));
@@ -205,7 +207,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(_tempDir));
-        DirectoryInfo startupDirectory = new(Path.Combine(_tempDir, "bin"));
+        IDirectory startupDirectory = new SystemFileSystem().GetDirectory(Path.Combine(_tempDir, "bin"));
         project.PrepareAction = context =>
         {
             context.StartupDirectory = startupDirectory;
@@ -1227,7 +1229,7 @@ public class StartInitializationTests : IDisposable
 
     private static FunctionsProjectHostRunContext CreateHostRunContext(WorkingDirectory workingDirectory)
         => new(
-            workingDirectory.Info,
+            new SystemFileSystem().GetDirectory(workingDirectory.Info.FullName),
             CreateWorker("dotnet-isolated", "dotnet-isolated"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -1330,7 +1332,7 @@ public class StartInitializationTests : IDisposable
             .Returns(true);
         hostProcessRunner ??= CreateSuccessfulHostProcessRunner();
         IExtensionBundleResolver bundleResolver = Substitute.For<IExtensionBundleResolver>();
-        var bundleSectionReader = new HostJsonBundleSectionReader();
+        var bundleSectionReader = new HostJsonBundleSectionReader(new SystemFileSystem());
 
         return new DemoStartInitializationRunner(
             projectResolver,
@@ -1342,7 +1344,7 @@ public class StartInitializationTests : IDisposable
             workerInstaller,
             workloadInstaller,
             interaction,
-            new LocalSettingsProvider(),
+            new LocalSettingsProvider(new SystemFileSystem()),
             hostProcessRunner,
             new ProcessEnvironment(),
             CreateDisabledAzuriteOrchestrator(),
@@ -1621,7 +1623,7 @@ public class StartInitializationTests : IDisposable
 
         public Action<FunctionsProjectHostRunContext>? PrepareAction { get; set; }
 
-        public override WorkingDirectory WorkingDirectory => workingDirectory;
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(workingDirectory.Info.FullName);
 
         public override IProjectStack Stack { get; } = new TestProjectStack(stackName, stackDisplayName);
 
