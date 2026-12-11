@@ -88,48 +88,15 @@ CLI publishes enable `PublishReadyToRun` by default while retaining the
 self-contained, single-file distribution. Pass `-p:PublishReadyToRun=false`
 to opt out. Workload publishing is unchanged.
 
-Run this separate paired comparison with PowerShell 7 on Windows, Linux, or
-macOS x64/arm64:
-
-```powershell
-pwsh ./perf/EndToEnd/compare-ready-to-run.ps1 -Iterations 40 -OutputDirectory ./out/r2r
-```
-
-Choose a new output directory. The script publishes Release builds with R2R
-disabled and enabled, packs and installs the repository's Python stack into an
-isolated workload home, and measures:
-
-- `func version`, with the same installed Python workload for both variants.
-- `func init --stack python --language python --name PerfProject --allow-scripts no --package-manager pip`,
-  creating a new project every time. This template needs neither Python execution
-  nor a dependency restore, keeping package-manager and network costs out of the
-  measurement. Generated project files and the persisted stack are validated.
-
-Each invocation has a fresh process, CLI home, and project directory. Telemetry
-is disabled, the update cache is seeded to keep the update advisory offline,
-and I/O is redirected and drained. Preparation, validation, and cleanup are
-outside the measured interval. Five unmeasured warmups precede each variant's
-samples, and paired samples alternate which variant runs first.
-
-These are **process-cold, warm-filesystem-cache** timings, not reboot-cold,
-OS-cache-cold, or interactive-terminal measurements. The script never clears
-shared OS caches. Fresh homes include rebuilding the template cache on every
-`init`, unlike the existing Crank harness's reused home. The single first
-observation per case/variant is recorded separately, is order-dependent, and
-is not evidence of a cold-cache improvement.
-
-`comparison.json` preserves all samples, mean/median/sample standard deviation/
-p95, commands, build properties, binary hashes, SDK/OS information, commit and
-working-tree diff. It also records executable and ZIP sizes. ZIPs contain only
-the shipped executable, excluding PDBs and workload packages; they are unsigned,
-so final signed distribution sizes may differ. Published binaries, archives,
-and the workload fixture remain in the output directory for inspection.
-
 ### Initial observations
 
 Measured on Windows x64 with SDK 11.0.101, 40 samples per variant, using the
-command above. Lower times are better; results are observations on one shared
-machine, not regression thresholds or guarantees for other platforms.
+same installed Python workload for both variants. Each sample used a fresh
+process, CLI home, and project directory. These are **process-cold,
+warm-filesystem-cache** timings, not reboot-cold, OS-cache-cold, or
+interactive-terminal measurements. Lower times are better; results are
+observations on one shared machine, not regression thresholds or guarantees
+for other platforms.
 
 | Command | Baseline mean | R2R mean | Reduction |
 | --- | ---: | ---: | ---: |
