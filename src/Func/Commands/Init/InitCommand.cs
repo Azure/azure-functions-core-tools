@@ -26,7 +26,7 @@ namespace Azure.Functions.Cli.Commands;
 /// </para>
 /// <para>
 /// <c>init</c> adopts a project with <c>host.json</c> but no CLI config, or fills in a missing language for a
-/// multi-language stack. <c>--force</c> skips adoption and repair and reinitializes the directory instead.
+/// multi-language stack.
 /// </para>
 /// </remarks>
 internal class InitCommand : TemplateCommand, IBuiltInCommand
@@ -39,12 +39,6 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
     };
 
     public Option<string?> LanguageOption { get; } = new("--language", "-l");
-
-    public Option<bool> ForceOption { get; } = new("--force")
-    {
-        Description = "Re-initialize the directory: deletes its contents (except a .git file or directory) " +
-            "before scaffolding the new project."
-    };
 
     public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
 
@@ -94,7 +88,6 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         Options.Add(StackOption);
         Options.Add(NameOption);
         Options.Add(LanguageOption);
-        Options.Add(ForceOption);
         Options.Add(AllowScriptsOption);
     }
 
@@ -130,7 +123,6 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             parseResult.GetValue(NameOption),
             parseResult.GetValue(StackOption),
             parseResult.GetValue(LanguageOption),
-            parseResult.GetValue(ForceOption),
             parseResult.GetValue(AllowScriptsOption),
             GetReservedOptions([]),
             GetTemplateTokens(parseResult, []));

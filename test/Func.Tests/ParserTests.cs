@@ -73,25 +73,24 @@ public class ParserTests
     }
 
     [Theory]
-    [InlineData("--force=invalid", "--force")]
-    [InlineData("--force:invalid", "--force")]
-    [InlineData("--force=", "--force")]
-    [InlineData("--verbose=invalid", "--verbose")]
-    public void Parse_InitRejectsInvalidInlineBooleanValue(string argument, string option)
+    [InlineData("--verbose=invalid")]
+    [InlineData("--verbose:invalid")]
+    [InlineData("--verbose=")]
+    public void Parse_InitRejectsInvalidInlineBooleanValue(string argument)
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
         Action parse = () => Parser.Parse(root, ["init", argument, "--output", "target"]);
 
         parse.Should().ThrowExactly<CommandParsingException>()
-            .WithMessage($"Invalid value '*' for option '{option}'. Expected 'true' or 'false'.");
+            .WithMessage("Invalid value '*' for option '--verbose'. Expected 'true' or 'false'.");
     }
 
     [Theory]
-    [InlineData("--force", true)]
-    [InlineData("--force=true", true)]
-    [InlineData("--force=false", false)]
-    public void Parse_InitAllowsForceBeforeTemplateName(string argument, bool force)
+    [InlineData("--verbose", true)]
+    [InlineData("--verbose=true", true)]
+    [InlineData("--verbose=false", false)]
+    public void Parse_InitAllowsVerboseBeforeTemplateName(string argument, bool verbose)
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
         InitCommand init = root.Subcommands.OfType<InitCommand>().Single();
@@ -100,7 +99,7 @@ public class ParserTests
 
         result.Errors.Should().BeEmpty();
         result.GetValue(init.TemplateArgument).Should().Be("custom");
-        result.GetValue(init.ForceOption).Should().Be(force);
+        result.GetValue(root.VerboseOption).Should().Be(verbose);
     }
 
     [Fact]
@@ -108,7 +107,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        ParseResult result = Parser.Parse(root, ["init", "--force=invalid", "--help"]);
+        ParseResult result = Parser.Parse(root, ["init", "--verbose=invalid", "--help"]);
 
         result.Errors.Should().BeEmpty();
     }
@@ -118,7 +117,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        ParseResult result = Parser.Parse(root, ["init", "--force", "custom", "--", "--force=invalid"]);
+        ParseResult result = Parser.Parse(root, ["init", "--verbose", "custom", "--", "--verbose=invalid"]);
 
         result.Errors.Should().BeEmpty();
     }
