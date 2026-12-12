@@ -13,6 +13,7 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads;
+using CommandParsingException = Azure.Functions.Cli.Common.CommandParsingException;
 
 namespace Azure.Functions.Cli.Commands;
 
@@ -26,7 +27,7 @@ namespace Azure.Functions.Cli.Commands;
 /// </para>
 /// <para>
 /// <c>init</c> adopts a project with <c>host.json</c> but no CLI config, or fills in a missing language for a
-/// multi-language stack. <c>--force</c> skips adoption and repair and reinitializes the directory instead.
+/// multi-language stack.
 /// </para>
 /// </remarks>
 internal class InitCommand : TemplateCommand, IBuiltInCommand
@@ -39,12 +40,6 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
     };
 
     public Option<string?> LanguageOption { get; } = new("--language", "-l");
-
-    public Option<bool> ForceOption { get; } = new("--force")
-    {
-        Description = "Re-initialize the directory: deletes its contents (except a .git file or directory) " +
-            "before scaffolding the new project."
-    };
 
     public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
 
@@ -94,13 +89,26 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         Options.Add(StackOption);
         Options.Add(NameOption);
         Options.Add(LanguageOption);
-        Options.Add(ForceOption);
         Options.Add(AllowScriptsOption);
     }
 
     protected override string HelpFooterHint =>
         "Specify the template name before template options: `func init [template-name] [template options]`. " +
         "Looking for more stacks? Run `func workload search --stack` to list installable stack workloads.";
+
+    internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
+    {
+        // Unknown options are passed to templates. Reject the retired switch before first-run setup can run.
+        if (GetTemplateTokens(parseResult, []).Any(token => token == "--force"
+            || token.StartsWith("--force=", StringComparison.Ordinal)
+            || token.StartsWith("--force:", StringComparison.Ordinal)))
+        {
+            throw new CommandParsingException(
+                "Option '--force' is not supported by 'func init'. Use --output <empty-directory> to create a fresh project.");
+        }
+
+        base.ValidateParseResult(parseResult, originalTokens);
+    }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
@@ -130,7 +138,6 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             parseResult.GetValue(NameOption),
             parseResult.GetValue(StackOption),
             parseResult.GetValue(LanguageOption),
-            parseResult.GetValue(ForceOption),
             parseResult.GetValue(AllowScriptsOption),
             GetReservedOptions([]),
             GetTemplateTokens(parseResult, []));

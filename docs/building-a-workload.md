@@ -264,22 +264,21 @@ Use `projectDirectory.GetFile(...)`, `projectDirectory.GetDirectory(...)`, or `p
 Don't infer values from CLI options, defaults, or the selected language, and don't modify the directory.
 The CLI validates and snapshots them for constraints and bindings on every project template run, including
 explicit templates and adoption. The default returns no attributes. Omit uncertain facts, including those not
-yet established in an empty directory. Detection runs before forced cleanup, so templates can use facts from the
-current project when evaluating constraints.
+yet established in an empty directory.
 Throw `ProjectAttributeResolutionException` when the project's current state prevents detection (for example,
 an unreadable or malformed project file); the CLI shows its message and stops. The CLI never persists attributes in `.func/config.json`; prefer
 deriving facts from project files so manual project changes are reflected on the next run.
 
 Implement `GetInitTemplateAsync` as shown above. `ProjectInitContext` contains the operation
 (`Create` or `Adopt`), resolved language, target working directory (`IDirectory`), and optional project name.
-Missing-language completion uses `Adopt`; forced reinitialization uses `Create`.
+Missing-language completion uses `Adopt`.
 Selection must not modify the project. Return the exact `template.json` identity,
 not a short name; the CLI resolves it among installed project templates for the language.
 
 Creation requires an identity. Adoption may return null for configuration-only adoption,
 or an operation-specific identity to add missing files. Adoption templates cannot overwrite
 or delete existing files. Invalid identities, unavailable templates, and preflight conflicts
-fail before configuration changes or force cleanup.
+fail before configuration changes or template generation.
 
 Project files, parameter definitions, aliases, and setup belong to templates and native
 post-actions. There is no stack option registry, handwritten scaffolding fallback, or

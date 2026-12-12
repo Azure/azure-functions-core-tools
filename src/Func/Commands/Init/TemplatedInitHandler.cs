@@ -151,13 +151,11 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         }
 
         IProjectStack stack = resolution.Stack;
-        bool force = creating && request.Force;
         string outputPath = request.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
-            request.ProjectName, outputPath, parameters, force, dryRun: true, cancellationToken);
+            request.ProjectName, outputPath, parameters, force: false, dryRun: true, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // The CLI owns .func/ and template output must stay in the project folder, even with --force.
         if (TemplateOutputGuard.DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
         {
             _workflow.Interaction.WriteError(
@@ -165,15 +163,13 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return 1;
         }
 
-        if ((preflight.Status != CreationResultStatus.Success
-                && !(force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
-            || (!force && HasExistingFileChanges(preflight)))
+        if (preflight.Status != CreationResultStatus.Success || HasExistingFileChanges(preflight))
         {
             _workflow.Interaction.WriteError(DescribeCreationFailure(resolution, template, preflight, parameters));
             return 1;
         }
 
-        if (creating && !await _workflow.PrepareDestinationAsync(request, cancellationToken))
+        if (creating && !_workflow.PrepareDestination(request))
         {
             return 1;
         }
@@ -187,7 +183,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         try
         {
             result = await template.InstantiateAsync(
-                request.ProjectName, outputPath, parameters, force, dryRun: false, cancellationToken);
+                request.ProjectName, outputPath, parameters, force: false, dryRun: false, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -247,7 +243,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
                 + (resolution.Mode == InitMode.Create
-                    ? "Use --force to replace the directory contents."
+                    ? "Use --output <empty-directory> to create a fresh project."
                     : "Choose an adoption template that only adds new files; existing project files must be preserved.");
         }
 

@@ -252,7 +252,7 @@ interaction.WriteLine(l => l
 
 `RunWithProgressAsync` exposes an `IProgressContext` to the action, which long-running operations can use to update the description, set/report numeric progress, or increment. The Spectre implementation renders a live progress bar; in non-interactive mode each description change is written as a separate line so logs remain readable.
 
-Confirmation prompts use stdout input and do not require ANSI or stderr capabilities. Init uses an interactive default of No and an unavailable-input fallback of Yes only for explicit `--force` operations. Cancellation and input errors propagate rather than approving the operation.
+Confirmation prompts use stdout input and do not require ANSI or stderr capabilities. Cancellation and input errors propagate rather than approving the operation.
 
 ### `IsInteractive` Property
 
@@ -407,7 +407,7 @@ If a newer version is found, a notice is printed after the command completes.
    ├── .func/config.json present → complete a missing language on a multi-language stack; otherwise refuse
    ├── host.json only            → adopt; optional adoption template
    └── new project              → require a creation template
-4. Without a template name, ask GetInitTemplateAsync before writes; completion maps to Adopt, forced reinitialization to Create.
+4. Without a template name, ask GetInitTemplateAsync before writes; completion maps to Adopt.
 5. Resolve the exact template identity and preflight its arguments/effects, then persist CLI config and generate.
    A null adoption selection skips the engine and only creates/completes CLI config.
 ```
@@ -418,11 +418,11 @@ If a newer version is found, a notice is printed after the command completes.
 `FUNCTIONS_WORKER_RUNTIME` in `local.settings.json`, on the other hand, matches only the descriptor's `WorkerRuntime`.
 For example `native` matches Go; the config stores `"runtime": "go"`. If several stacks share a worker runtime, specify the matching `--stack` ID. An unknown or conflicting value is an error, not a fallback. With no signal, select a stack interactively or supply `--stack`.
 
-The CLI compares the selected stack and language with the detected project's descriptors before writing. Language inputs match a language ID or explicit alias in that stack; the file records the canonical `LanguageIdentifier` only for a multi-language stack. Once `.func/config.json` exists it is authoritative: project resolution does not reinterpret local settings as a CLI ID, implicitly adopt the directory, or rewrite its configuration. `--force` explicitly requests a new scaffold rather than adoption.
+The CLI compares the selected stack and language with the detected project's descriptors before writing. Language inputs match a language ID or explicit alias in that stack; the file records the canonical `LanguageIdentifier` only for a multi-language stack. Once `.func/config.json` exists it is authoritative: project resolution does not reinterpret local settings as a CLI ID, implicitly adopt the directory, or rewrite its configuration.
 
 If a multi-language project has no language fingerprint, adoption prompts for the language before creating `.func/config.json`. In a noninteractive session, pass `--language <id>`; without it, init reports the supported IDs and leaves the project untouched. A single-language stack needs no prompt.
 
-Template metadata owns init parameters and aliases; there is no stack option registry or handwritten fallback. Use `func init [template-name] [--output <path>] [options]`; the name must precede template-specific options, while built-in options can appear on either side. An omitted output defaults to the current directory. A positional value selects a template rather than a directory; use `func init --output my-app` instead of `func init my-app` to target that directory. Named templates bypass the stack's default selector and cannot be used for adoption or repair without `--force`. Unnamed adoption templates can add files but cannot replace existing content. See [Templates Architecture](templates/architecture.md#func-init).
+Template metadata owns init parameters and aliases; there is no stack option registry or handwritten fallback. Use `func init [template-name] [--output <path>] [options]`; the name must precede template-specific options, while built-in options can appear on either side. An omitted output defaults to the current directory. A positional value selects a template rather than a directory; use `func init --output my-app` to scaffold into a new or empty `my-app` directory. Named templates bypass the stack's default selector and cannot be used for adoption or repair. Unnamed adoption templates can add files but cannot replace existing content. See [Templates Architecture](templates/architecture.md#func-init).
 
 Init help lists CLI-owned options, not legacy stack options. `func run` (alias `start`) still groups its contributed options by the owning descriptor's `DisplayName`; built-in/shared options remain general. Stack IDs are matched case-insensitively.
 

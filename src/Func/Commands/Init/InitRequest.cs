@@ -15,7 +15,6 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// <param name="ProjectName">The requested project name, if any.</param>
 /// <param name="RequestedStack">The requested stack, if any.</param>
 /// <param name="Language">The requested language as given, if any; resolved against the stack's languages.</param>
-/// <param name="Force">Whether the directory may be re-initialized.</param>
 /// <param name="AllowScripts">The script consent policy, or null to use the dispatcher's console-dependent default.</param>
 /// <param name="ReservedOptions">Options owned by <c>func init</c> that a template may not redefine.</param>
 /// <param name="UnmatchedTokens">
@@ -27,7 +26,6 @@ internal sealed record InitRequest(
     string? ProjectName,
     string? RequestedStack,
     string? Language,
-    bool Force,
     AllowRunScripts? AllowScripts,
     IReadOnlyList<Option> ReservedOptions,
     IReadOnlyList<string> UnmatchedTokens);

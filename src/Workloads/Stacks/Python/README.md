@@ -42,9 +42,10 @@ before `uv sync`; use an independent project or exclude the app from workspace
 membership. Scaffolded files remain in the destination if restore fails.
 The template pins Python 3.15 by default, which is supported on all platforms.
 These are template-owned options, not initializer options.
-Initialization refuses to overwrite existing files; `--force` clears the
-destination's non-Git contents. Retained lock files can still affect restoration
-and later package-manager detection; reconcile them when switching managers.
+Initialization refuses to overwrite existing files. To scaffold a fresh app,
+use `--output` with a new or empty directory. Existing lock files can affect
+restoration and later package-manager detection; reconcile them when switching
+managers.
 
 `func run` (or `func start`) detects uv projects from `uv.lock` or uv project
 configuration and syncs them with `uv sync --project <project-directory>`
