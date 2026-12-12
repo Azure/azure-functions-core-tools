@@ -142,7 +142,6 @@ public class InitCommandTests : IAsyncLifetime
         optionNames.Should().Contain("--stack");
         optionNames.Should().Contain("--name");
         optionNames.Should().Contain("--language");
-        optionNames.Should().NotContain("--force");
     }
 
     [Fact]
@@ -3283,7 +3282,7 @@ public class InitCommandTests : IAsyncLifetime
         if (conflict)
         {
             SnapshotTree(output).Should().BeEquivalentTo(before);
-            _interaction.AllOutput.Should().Contain("existing project files must be preserved").And.NotContain("Use --force");
+            _interaction.AllOutput.Should().Contain("existing project files must be preserved");
         }
         else
         {
@@ -3299,7 +3298,7 @@ public class InitCommandTests : IAsyncLifetime
             if (actionFailure)
             {
                 _interaction.AllOutput.Should().Contain("post-creation actions did not complete successfully")
-                    .And.NotContain("Existing project adopted").And.NotContain("Existing project completed").And.NotContain("--force");
+                    .And.NotContain("Existing project adopted").And.NotContain("Existing project completed");
             }
         }
     }
@@ -3320,7 +3319,7 @@ public class InitCommandTests : IAsyncLifetime
         exitCode.Should().Be(1);
         SnapshotTree(directory.Path).Should().BeEquivalentTo(before);
         stack.Selections.Should().ContainSingle().Which.Operation.Should().Be(ProjectInitOperation.Adopt);
-        _interaction.AllOutput.Should().Contain("Install a compatible").And.NotContain("--force");
+        _interaction.AllOutput.Should().Contain("Install a compatible");
     }
 
     [Theory]
@@ -3593,39 +3592,6 @@ public class InitCommandTests : IAsyncLifetime
 
         result.GetValue(command.TemplateArgument).Should().Be("my-app");
         result.GetValue(command.OutputOption)!.WasExplicit.Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData("--force", true, null)]
-    [InlineData("--force=true", true, "custom")]
-    [InlineData("--force:false", false, null)]
-    [InlineData("--force=invalid", false, null)]
-    public void Init_RejectsRemovedForceOptionBeforeChangingOutput(string option, bool existingOutput, string? templateName)
-    {
-        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
-        string output = Path.Combine(directory.Path, "App");
-        if (existingOutput)
-        {
-            Directory.CreateDirectory(Path.Combine(output, ".func"));
-            File.WriteAllText(Path.Combine(output, ".func", "config.json"), """{"stack":{"runtime":"python"}}""");
-            File.WriteAllText(Path.Combine(output, "host.json"), "{}");
-            File.WriteAllText(Path.Combine(output, "keep.txt"), "keep");
-        }
-
-        Dictionary<string, byte[]> before = SnapshotTree(output);
-        FakeProjectStack stack = new("python", [_python]);
-        ITemplaterFactory factory = Substitute.For<ITemplaterFactory>();
-        RootCommand root = [CreateCommand([stack], factory)];
-        string[] selection = templateName is null ? [] : [templateName];
-
-        Action parse = () => Parser.Parse(root, ["init", .. selection, "--output", output, "--stack", "python", option]);
-
-        parse.Should().ThrowExactly<CommandParsingException>()
-            .WithMessage("Option '--force' is not supported by 'func init'. Use --output <empty-directory> to create a fresh project.");
-        Directory.Exists(output).Should().Be(existingOutput);
-        SnapshotTree(output).Should().BeEquivalentTo(before);
-        factory.DidNotReceiveWithAnyArgs().Create(default!);
-        stack.Selections.Should().BeEmpty();
     }
 
     [Theory]

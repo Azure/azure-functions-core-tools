@@ -394,7 +394,7 @@ The proposed template-based path for creating a project for a selected Stack and
 
 An occupied directory that is **not** already a Functions project can be scaffolded if the template does not conflict with existing files. A complete existing Functions project is not reinitialized. Adoption and repair preserve unrelated configuration keys and the existing single-language omission behavior.
 
-Invalid CLI configuration is reported without replacing it. `func init` rejects `--force` without changing the destination.
+Invalid CLI configuration is reported without replacing it.
 
 ## `func new`
 

@@ -13,7 +13,6 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads;
-using CommandParsingException = Azure.Functions.Cli.Common.CommandParsingException;
 
 namespace Azure.Functions.Cli.Commands;
 
@@ -95,20 +94,6 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
     protected override string HelpFooterHint =>
         "Specify the template name before template options: `func init [template-name] [template options]`. " +
         "Looking for more stacks? Run `func workload search --stack` to list installable stack workloads.";
-
-    internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
-    {
-        // Unknown options are passed to templates. Reject the retired switch before first-run setup can run.
-        if (GetTemplateTokens(parseResult, []).Any(token => token == "--force"
-            || token.StartsWith("--force=", StringComparison.Ordinal)
-            || token.StartsWith("--force:", StringComparison.Ordinal)))
-        {
-            throw new CommandParsingException(
-                "Option '--force' is not supported by 'func init'. Use --output <empty-directory> to create a fresh project.");
-        }
-
-        base.ValidateParseResult(parseResult, originalTokens);
-    }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {

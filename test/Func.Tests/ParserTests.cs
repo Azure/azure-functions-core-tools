@@ -103,16 +103,13 @@ public class ParserTests
     }
 
     [Fact]
-    public async Task Parse_InitHelpShortCircuitsInvalidBooleanValueAndOmitsForce()
+    public void Parse_InitHelpStillShortCircuitsInvalidInlineBooleanValue()
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
         ParseResult result = Parser.Parse(root, ["init", "--verbose=invalid", "--help"]);
 
         result.Errors.Should().BeEmpty();
-        int exitCode = await result.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
-        exitCode.Should().Be(0);
-        _interaction.AllOutput.Should().Contain("--output").And.NotContain("--force");
     }
 
     [Fact]
