@@ -5,4 +5,5 @@
 - Group template list results and evaluate template constraints before displaying or creating templates. (#6213, #6221)
 - Support stable and staging CDN channels for workload installations. (#6217)
 - `func new` refuses to write template output outside the project folder or under `.func/`, for example `--name ../x`, and exits 1 without writing files. (#6149)
+- Publish the CLI with ReadyToRun for faster startup at the cost of a larger download. Workload packages are unchanged. (#6255)
 - **Compatibility:** This release includes breaking project and post-action context changes; workloads must be rebuilt against the matching RC.2 Abstractions package. (#6175, #6178)
