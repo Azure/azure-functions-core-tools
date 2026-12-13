@@ -1,31 +1,30 @@
 #!/usr/bin/env bash
-# Installs or updates the nightly Azure Functions CLI as a .NET global tool (Linux and macOS).
+# Installs or updates the nightly Azure Functions CLI as a .NET global tool (Linux, macOS, and Git Bash on Windows).
 #
-# Checks for a .NET SDK that can install the tool, then runs 'dotnet tool install' (or
-# 'dotnet tool update') for Azure.Functions.Cli from the nightly feed. The nightly CLI already
-# uses the nightly feed for workloads and allows prerelease workloads, so no FUNC_CLI_* variables
-# are set. With --add-alias or --python, it sets an alias or Python index variables in the current
-# shell only. Nothing is written to your profile or to your user environment.
+# Checks for a .NET SDK that can install the tool, reads the newest nightly version from the nightly feed, then
+# installs or updates Azure.Functions.Cli to exactly that version. If that version is already installed, it isn't
+# reinstalled, so its workloads and templates are kept. The nightly CLI already uses the nightly feed for workloads
+# and allows prerelease workloads, so no FUNC_CLI_* variables are set.
 #
-# If FUNC_CLI_WORKLOADS_SOURCE is already set, it overrides the nightly feed, so the script warns
-# about it (and leaves it set).
+# The script runs in bash and never reads or writes your shell startup files. With --add-alias, it prints the line
+# that creates 'func5' for the current terminal only, pointing at the installed nightly CLI. 'func' is not changed,
+# so Core Tools v4 keeps working. With --python, it also prints export lines for UV_DEFAULT_INDEX and PIP_INDEX_URL.
+# Those lines are the only output on stdout; everything else goes to stderr. Run the script inside eval so your
+# terminal (bash or zsh) applies them:
+#   eval "$(curl -fsSL https://aka.ms/func-cli/nightly/install.sh | bash -s -- --add-alias)"
+#   eval "$(curl -fsSL https://aka.ms/func-cli/nightly/install.sh | bash -s -- --add-alias --python)"
 #
-# Source it in the terminal you will use for CLI commands, from a raw GitHub URL. A script run
-# with 'bash' or 'curl | bash' can't change its parent shell, so it can only print the settings.
-#   source <(curl -fsSL https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly-build/install-cli.sh)
-#   source <(curl -fsSL https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly-build/install-cli.sh) --add-alias --python
+# The first time the .NET SDK runs, it may add its tools folder to your user PATH; this script doesn't.
+# If FUNC_CLI_WORKLOADS_SOURCE is already set, it overrides the nightly feed, so the script warns about it (and
+# leaves it set).
 #
 # Options:
-#   --add-alias   Set a 'func' alias for the current shell so this build runs even when another
-#                 func (for example Core Tools v4) is earlier on PATH. By default, no alias is set.
-#   --python      Also set UV_DEFAULT_INDEX and PIP_INDEX_URL, for testing the Python stack.
+#   --add-alias   Print the line that creates 'func5' for the current terminal only.
+#   --python      Also print export lines for UV_DEFAULT_INDEX and PIP_INDEX_URL, for testing the Python stack.
 #   -h, --help    Show this help.
 
-# True when this file is sourced, which lets it set variables and an alias in the caller's shell.
-if (return 0 2>/dev/null); then func_nightly_sourced=1; else func_nightly_sourced=0; fi
-
-# Runs in a subshell so strict mode and 'exit' can't affect a shell that sourced this file.
-func_nightly_install() (
+# Runs in a subshell so strict mode and 'exit' can't affect a shell that sources this file by mistake.
+func_nightly_main() (
     set -euo pipefail
 
     PACKAGE_ID="Azure.Functions.Cli"
@@ -33,14 +32,51 @@ func_nightly_install() (
     # The tool ships self-contained, per-platform packages (tool format 2), which need the .NET 10 SDK or later.
     MIN_SDK_MAJOR=10
     DOTNET_DOWNLOAD="https://dotnet.microsoft.com/download/dotnet"
+    PYTHON_INDEX="https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/"
+
+    # stdout carries only the lines for eval; everything else goes to stderr.
+    say() {
+        printf '%s\n' "$*" >&2
+    }
 
     fail() {
-        echo "Error: $*" >&2
+        say "Error: $*"
         exit 1
     }
 
+    add_alias="no"
+    python="no"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --add-alias) add_alias="yes" ;;
+            --python) python="yes" ;;
+            -h|--help)
+                cat >&2 <<'EOF'
+Installs or updates the newest nightly Azure Functions CLI as a .NET global tool. If that version is already
+installed, it isn't reinstalled, so its workloads and templates are kept. No FUNC_CLI_* variables are set, and your
+shell startup files are never read or written.
+
+Run it inside eval so your terminal (bash or zsh) applies the printed lines:
+  eval "$(curl -fsSL https://aka.ms/func-cli/nightly/install.sh | bash -s -- --add-alias)"
+
+Options:
+  --add-alias   Print the line that creates 'func5' for the current terminal only, pointing at the installed
+                nightly CLI. 'func' is not changed.
+  --python      Also print export lines for UV_DEFAULT_INDEX and PIP_INDEX_URL, for testing the Python stack.
+  -h, --help    Show this help.
+
+The first time the .NET SDK runs, it may add its tools folder to your user PATH; this script doesn't.
+EOF
+                exit 0
+                ;;
+            *) fail "Unknown option '$1'. Run with --help for usage." ;;
+        esac
+        shift
+    done
+
     command -v dotnet >/dev/null 2>&1 \
         || fail "The .NET SDK was not found. Install the .NET ${MIN_SDK_MAJOR} SDK or later from ${DOTNET_DOWNLOAD}, then run this script again."
+    command -v curl >/dev/null 2>&1 || fail "curl was not found. Install curl, then run this script again."
 
     # Run dotnet from a neutral folder so a global.json in the current directory can't pin an older SDK.
     work_dir="$(mktemp -d)"
@@ -55,9 +91,22 @@ func_nightly_install() (
     if [ "$sdk_major" -lt "$MIN_SDK_MAJOR" ]; then
         fail "The Azure Functions CLI nightly needs the .NET ${MIN_SDK_MAJOR} SDK or later (found: ${sdk_version:-none}). Install it from ${DOTNET_DOWNLOAD}, then run this script again."
     fi
-    echo "Using .NET SDK ${sdk_version}."
+    say "Using .NET SDK ${sdk_version}."
 
     package_lower="$(printf '%s' "$PACKAGE_ID" | tr '[:upper:]' '[:lower:]')"
+
+    # Read the feed without a cache, so a build published minutes ago is found.
+    index_json="$(curl -fsSL -H 'Cache-Control: no-cache' "$FEED")" || fail "Couldn't read the nightly feed ${FEED}."
+    base="$(printf '%s' "$index_json" | tr -d '\r\n' | tr '{}' '\n\n' | grep '"PackageBaseAddress/3.0.0"' \
+        | sed -n 's/.*"@id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1 || true)"
+    [ -n "$base" ] || fail "Couldn't find the package address in ${FEED}."
+    versions_json="$(curl -fsSL -H 'Cache-Control: no-cache' "${base}${package_lower}/index.json")" \
+        || fail "Couldn't read the ${PACKAGE_ID} versions from ${FEED}."
+    # Sort by each dot or dash separated part, numbers padded, so rc.2.ci.26612.0 sorts above rc.1.ci.26611.0.
+    version="$(printf '%s' "$versions_json" | grep -o '"[^"]*\.ci\.[^"]*"' | tr -d '"' \
+        | awk '{ n = split($0, p, /[.-]/); k = ""; for (i = 1; i <= n; i++) k = k (p[i] ~ /^[0-9]+$/ ? sprintf("%012d", p[i]) : p[i]) "."; print k "\t" $0 }' \
+        | sort | tail -n 1 | cut -f 2 || true)"
+    [ -n "$version" ] || fail "No nightly build of ${PACKAGE_ID} was found in ${FEED}."
 
     # 'dotnet tool list --global' prints rows like: azure.functions.cli  5.0.0-rc.1.ci.26610.1  func
     installed_version() {
@@ -66,10 +115,14 @@ func_nightly_install() (
 
     before="$(installed_version || true)"
     install_status=0
-    if [ -n "$before" ]; then
-        dotnet tool update --global "$PACKAGE_ID" --prerelease --source "$FEED" || install_status=$?
+    if [ "$before" = "$version" ]; then
+        # Reinstalling would reset the workloads and templates that live inside this install.
+        say "${PACKAGE_ID} ${version}, the newest nightly, is already installed. It wasn't reinstalled, so its workloads and templates are kept."
+    elif [ -n "$before" ]; then
+        # --add-source keeps the user's feeds, so the .NET SDK can still restore packs it needs from nuget.org.
+        dotnet tool update --global "$PACKAGE_ID" --version "$version" --add-source "$FEED" --ignore-failed-sources >&2 || install_status=$?
     else
-        dotnet tool install --global "$PACKAGE_ID" --prerelease --source "$FEED" || install_status=$?
+        dotnet tool install --global "$PACKAGE_ID" --version "$version" --add-source "$FEED" --ignore-failed-sources >&2 || install_status=$?
     fi
 
     after="$(installed_version || true)"
@@ -86,115 +139,79 @@ func_nightly_install() (
     fi
 
     if [ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ]; then
-        echo "Warning: Updated ${PACKAGE_ID} from ${before} to ${after}. Workloads and templates were reset." >&2
+        say "Warning: Updated ${PACKAGE_ID} from ${before} to ${after}. Workloads and templates were reset."
     fi
-)
 
-func_nightly_main() {
-    local add_alias="no" python="no"
-    local python_index="https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/"
-
-    while [ $# -gt 0 ]; do
-        case "$1" in
-            --add-alias) add_alias="yes" ;;
-            --python) python="yes" ;;
-            -h|--help)
-                cat <<'EOF'
-Installs or updates the nightly Azure Functions CLI as a .NET global tool. The nightly CLI uses
-the nightly feed for workloads by default, so no FUNC_CLI_* variables are set. Options set an
-alias or Python index variables in the current shell (nothing is written to your profile).
-
-Source it so the settings reach your shell:
-  source <(curl -fsSL https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly-build/install-cli.sh) [options]
-
-Options:
-  --add-alias   Set a 'func' alias for the current shell so this build runs even when another
-                func (for example Core Tools v4) is earlier on PATH. By default, no alias is set.
-  --python      Also set UV_DEFAULT_INDEX and PIP_INDEX_URL, for testing the Python stack.
-  -h, --help    Show this help.
-EOF
-                return 0
-                ;;
-            *)
-                echo "Error: Unknown option '$1'. Run with --help for usage." >&2
-                return 1
-                ;;
-        esac
-        shift
-    done
-
-    func_nightly_install || return 1
-
-    local cli_home="${DOTNET_CLI_HOME:-$HOME}"
-    local shim_name="func"
+    cli_home="${DOTNET_CLI_HOME:-$HOME}"
     case "$(uname -s)" in
         MINGW*|MSYS*|CYGWIN*)
-            # Git Bash and similar shells run the Windows dotnet, whose shim is func.cmd; DOTNET_CLI_HOME may be a Windows path.
-            shim_name="func.cmd"
+            # Git Bash and similar shells run the Windows dotnet; DOTNET_CLI_HOME may be a Windows path.
             if command -v cygpath >/dev/null 2>&1; then
                 cli_home="$(cygpath -m "$cli_home")"
             fi
+            # Point at func.exe in the tool store, not the func.cmd shim, so Ctrl+C doesn't ask "Terminate batch job (Y/N)?".
+            alias_target="$(find "${cli_home}/.dotnet/tools/.store/${package_lower}/${after}" -type f -name func.exe 2>/dev/null | head -n 1 || true)"
+            if [ -z "$alias_target" ]; then
+                alias_target="${cli_home}/.dotnet/tools/func.cmd"
+            fi
+            ;;
+        *)
+            alias_target="${cli_home}/.dotnet/tools/func"
             ;;
     esac
-    local shim="${cli_home}/.dotnet/tools/${shim_name}"
 
-    local settings=""
+    # Bash and zsh re-parse an alias value when it expands, so quote the path as a shell word (spaces, quotes), then
+    # escape single quotes for the single-quoted alias line.
+    target_word="$(printf '%q' "$alias_target")"
+    alias_line="alias func5='$(printf '%s' "$target_word" | sed "s/'/'\\\\''/g")'"
+
+    eval_lines=""
     if [ "$python" = "yes" ]; then
-        settings="export UV_DEFAULT_INDEX='${python_index}'
-export PIP_INDEX_URL='${python_index}'"
+        eval_lines="export UV_DEFAULT_INDEX='${PYTHON_INDEX}'
+export PIP_INDEX_URL='${PYTHON_INDEX}'"
     fi
     if [ "$add_alias" = "yes" ]; then
-        # Bash re-parses an alias value when it expands, so quote the path as a shell word (spaces, quotes), then
-        # escape single quotes for the single-quoted alias line.
-        local shim_word shim_quoted
-        shim_word="$(printf '%q' "$shim")"
-        shim_quoted="$(printf '%s' "$shim_word" | sed "s/'/'\\\\''/g")"
-        settings="${settings:+${settings}
-}alias func='${shim_quoted}'"
+        eval_lines="${eval_lines:+${eval_lines}
+}${alias_line}"
     fi
 
-    if [ -n "$settings" ]; then
-        echo
-        if [ "$func_nightly_sourced" = "1" ]; then
-            eval "$settings"
-            echo "Set for this shell session only (nothing was written to your profile):"
-            printf '%s\n' "$settings" | sed 's/^/  /'
-        else
-            echo "This script ran in its own process, so it can't change your current shell. To apply the settings, run these lines in it,"
-            echo "or source this script instead of running it:"
-            printf '%s\n' "$settings" | sed 's/^/  /'
-        fi
+    if [ -n "$eval_lines" ]; then
+        printf '%s\n' "$eval_lines"
+        say ""
+        say "For this terminal only (nothing was written to your startup files):"
+        printf '%s\n' "$eval_lines" | sed 's/^/  /' >&2
+        say "If you didn't run this script inside eval \"\$(...)\", run those lines yourself to apply them."
     fi
 
     if [ -n "${FUNC_CLI_WORKLOADS_SOURCE:-}" ]; then
-        echo
-        echo "Warning: FUNC_CLI_WORKLOADS_SOURCE is set (${FUNC_CLI_WORKLOADS_SOURCE}), so it overrides the nightly feed and func gets older workloads. Remove it with: unset FUNC_CLI_WORKLOADS_SOURCE" >&2
+        say ""
+        say "Warning: FUNC_CLI_WORKLOADS_SOURCE is set (${FUNC_CLI_WORKLOADS_SOURCE}), so it overrides the nightly feed and func gets older workloads. Remove it with: unset FUNC_CLI_WORKLOADS_SOURCE"
     fi
 
     if [ "$add_alias" != "yes" ]; then
-        echo
-        echo "No alias was set. To run this nightly when another func (for example Core Tools v4) is earlier on PATH, run this script again with --add-alias, or run:"
-        echo "  ${shim}"
+        say ""
+        say "No alias was set, and 'func' was not changed. To run this nightly, run this script again with --add-alias inside eval (it creates 'func5'), or run:"
+        say "  ${target_word}"
     fi
 
-    if [ -n "$settings" ]; then
-        echo
-        echo "To use the same settings in another terminal, run this script there too."
+    say ""
+    say "This is a nightly build. It uses the nightly feed for workloads by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them."
+    say ""
+    say "Next steps:"
+    if [ "$add_alias" = "yes" ]; then
+        say "  func5 --version"
+        say "  func5 setup"
+    else
+        say "  ${target_word} --version"
+        say "  ${target_word} setup"
     fi
-    echo
-    echo "This is a nightly build. It uses the nightly feed for workloads by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them."
-    echo
-    echo "Next steps:"
-    echo "  func --version"
-    echo "  func setup"
-}
+
+    say ""
+    say "To set func5 in another terminal without reinstalling, run:"
+    say "  ${alias_line}"
+    if [ "$python" = "yes" ]; then
+        say "For the Python settings there too, run this script again with --python inside eval. If no newer nightly is out, it doesn't reinstall."
+    fi
+)
 
 func_nightly_main "$@"
-func_nightly_status=$?
-unset -f func_nightly_main func_nightly_install
-
-if [ "$func_nightly_sourced" = "1" ]; then
-    unset func_nightly_sourced
-    return "$func_nightly_status"
-fi
-exit "$func_nightly_status"

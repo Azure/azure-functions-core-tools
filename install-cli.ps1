@@ -3,26 +3,34 @@
     Installs or updates the nightly Azure Functions CLI as a .NET global tool.
 
 .DESCRIPTION
-    Checks for a .NET SDK that can install the tool, then runs
-    'dotnet tool install' (or 'dotnet tool update') for Azure.Functions.Cli from
-    the nightly feed. The nightly CLI already uses the nightly feed for workloads
-    and allows prerelease workloads, so no FUNC_CLI_* variables are set. With
-    -AddAlias or -Python, it sets an alias or Python index variables in the
-    current PowerShell session only. Nothing is written to your profile or to
-    your user environment. Works in Windows PowerShell 5.1 and PowerShell 7+.
+    Checks for a .NET SDK that can install the tool, reads the newest nightly
+    version from the nightly feed, then installs or updates Azure.Functions.Cli
+    to exactly that version. If that version is already installed, it isn't
+    reinstalled, so its workloads and templates are kept. The nightly CLI
+    already uses the nightly feed for workloads and allows prerelease workloads,
+    so no FUNC_CLI_* variables are set.
+
+    With -AddAlias, it creates a 'func5' alias for the current PowerShell
+    session only, pointing at the installed nightly CLI. 'func' is not changed,
+    so Core Tools v4 keeps working. With -Python, it sets UV_DEFAULT_INDEX and
+    PIP_INDEX_URL for the current session. The script never reads or writes your
+    PowerShell profile. The first time the .NET SDK runs, it may add its tools
+    folder to your user PATH; this script doesn't. Works in Windows PowerShell
+    5.1 and PowerShell 7+.
 
     If FUNC_CLI_WORKLOADS_SOURCE is already set, it overrides the nightly feed,
     so the script warns about it (and leaves it set).
 
-    Run it in the terminal you will use for CLI commands, from a raw GitHub URL
-    (not with 'pwsh -File', which would discard the settings when it exits):
-        irm https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly-build/install-cli.ps1 | iex
-        iex "& { $(irm https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly-build/install-cli.ps1) } -AddAlias -Python"
+    Run it in the terminal you will use for CLI commands (not with 'pwsh -File',
+    which would discard the alias when it exits):
+        iex "& { $(irm https://aka.ms/func-cli/nightly/install.ps1) } -AddAlias"
+        iex "& { $(irm https://aka.ms/func-cli/nightly/install.ps1) } -AddAlias -Python"
 
 .PARAMETER AddAlias
-    Set a 'func' alias for the current session so this build runs even when
-    another func (for example Core Tools v4) is earlier on PATH. By default, no
-    alias is set.
+    Create a 'func5' alias for this PowerShell session only, pointing at the
+    installed nightly CLI. 'func' is not changed. The alias is gone when the
+    terminal closes; to set it in another terminal without reinstalling, run the
+    Set-Alias line the script prints at the end.
 
 .PARAMETER Python
     Also set UV_DEFAULT_INDEX and PIP_INDEX_URL for the current session, for
@@ -42,6 +50,19 @@ function Get-InstalledToolVersion {
     $row = (& dotnet tool list --global 2>$null) -match ('^' + [regex]::Escape($PackageId.ToLowerInvariant()) + '\s') | Select-Object -First 1
     if ($row) { return ($row -split '\s+')[1] }
     return $null
+}
+
+function Get-NewestNightlyVersion {
+    param([string] $Feed, [string] $PackageId)
+
+    # Read the feed without a cache, so a build published minutes ago is found.
+    $noCache = @{ 'Cache-Control' = 'no-cache' }
+    $index = Invoke-RestMethod -Uri $Feed -Headers $noCache -UseBasicParsing -ErrorAction Stop
+    $base = ($index.resources | Where-Object { $_.'@type' -eq 'PackageBaseAddress/3.0.0' } | Select-Object -First 1).'@id'
+    $versions = (Invoke-RestMethod -Uri ($base + $PackageId.ToLowerInvariant() + '/index.json') -Headers $noCache -UseBasicParsing -ErrorAction Stop).versions
+    # Sort by each dot or dash separated part, numbers padded, so rc.2.ci.26612.0 sorts above rc.1.ci.26611.0.
+    $sortKey = { (($_ -split '[.-]') | ForEach-Object { if ($_ -match '^\d+$') { $_.PadLeft(12, '0') } else { $_ } }) -join '.' }
+    return $versions | Where-Object { $_.Contains('.ci.') } | Sort-Object -Property $sortKey | Select-Object -Last 1
 }
 
 function Install-FuncNightly {
@@ -77,16 +98,36 @@ function Install-FuncNightly {
         }
         Write-Host "Using .NET SDK $sdkVersion."
 
-        $toolArgs = @('--global', $packageId, '--prerelease', '--source', $feed)
-        $before = Get-InstalledToolVersion $packageId
-        if ($before) {
-            & dotnet tool update @toolArgs
+        try {
+            $version = Get-NewestNightlyVersion $feed $packageId
         }
-        else {
-            & dotnet tool install @toolArgs
+        catch {
+            throw "Couldn't read the newest nightly version from $feed. $($_.Exception.Message)"
         }
 
-        $exitCode = $LASTEXITCODE
+        if (-not $version) {
+            throw "No nightly build of $packageId was found in $feed."
+        }
+
+        $before = Get-InstalledToolVersion $packageId
+        if ($before -eq $version) {
+            # Reinstalling would reset the workloads and templates that live inside this install.
+            Write-Host "$packageId $version, the newest nightly, is already installed. It wasn't reinstalled, so its workloads and templates are kept."
+            $exitCode = 0
+        }
+        else {
+            # --add-source keeps the user's feeds, so the .NET SDK can still restore packs it needs from nuget.org.
+            $toolArgs = @('--global', $packageId, '--version', $version, '--add-source', $feed, '--ignore-failed-sources')
+            if ($before) {
+                & dotnet tool update @toolArgs
+            }
+            else {
+                & dotnet tool install @toolArgs
+            }
+
+            $exitCode = $LASTEXITCODE
+        }
+
         $after = Get-InstalledToolVersion $packageId
         # dotnet tool update won't move to a lower version, so a newer release (for example from nuget.org) stays installed.
         if ($after -and -not $after.Contains('.ci.')) {
@@ -110,11 +151,19 @@ function Install-FuncNightly {
     $cliHome = $env:DOTNET_CLI_HOME
     if (-not $cliHome) { $cliHome = $HOME }
     $toolsDir = Join-Path (Join-Path $cliHome '.dotnet') 'tools'
-    $shimName = 'func'
-    if ($onWindows) { $shimName = 'func.cmd' }
-    $shim = Join-Path $toolsDir $shimName
+    if ($onWindows) {
+        # Point at func.exe in the tool store, not the func.cmd shim, so Ctrl+C doesn't ask "Terminate batch job (Y/N)?".
+        $storeDir = Join-Path (Join-Path (Join-Path $toolsDir '.store') $packageId.ToLowerInvariant()) $after
+        $aliasTarget = Get-ChildItem -Path $storeDir -Recurse -Filter 'func.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+        if (-not $aliasTarget) { $aliasTarget = Join-Path $toolsDir 'func.cmd' }
+    }
+    else {
+        $aliasTarget = Join-Path $toolsDir 'func'
+    }
 
-    # These apply to this PowerShell session only; nothing is written to a profile or to the user's environment.
+    $aliasLine = "Set-Alias -Name func5 -Value '$($aliasTarget -replace "'", "''")' -Scope Global"
+
+    # These apply to this PowerShell session only; nothing is written to a profile.
     $settings = [ordered]@{}
     if ($Python) {
         $settings['UV_DEFAULT_INDEX'] = $pythonIndex
@@ -130,8 +179,8 @@ function Install-FuncNightly {
         }
 
         if ($AddAlias) {
-            Set-Alias -Name func -Value $shim -Scope Global
-            Write-Host "  func = $shim (alias)"
+            Set-Alias -Name func5 -Value $aliasTarget -Scope Global
+            Write-Host "  func5 = $aliasTarget (alias; 'func' is not changed)"
         }
     }
 
@@ -142,21 +191,29 @@ function Install-FuncNightly {
 
     if (-not $AddAlias) {
         Write-Host ''
-        Write-Host 'No alias was set. To run this nightly when another func (for example Core Tools v4) is earlier on PATH, run this script again with -AddAlias, or run:'
-        Write-Host "  $shim"
-    }
-
-    if ($settings.Count -gt 0 -or $AddAlias) {
-        Write-Host ''
-        Write-Host 'To use the same settings in another terminal, run this script there too.'
+        Write-Host "No alias was set, and 'func' was not changed. To run this nightly, run this script again with -AddAlias (it creates 'func5'), or run:"
+        Write-Host "  & '$($aliasTarget -replace "'", "''")'"
     }
 
     Write-Host ''
     Write-Host 'This is a nightly build. It uses the nightly feed for workloads by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them.'
     Write-Host ''
     Write-Host 'Next steps:'
-    Write-Host '  func --version'
-    Write-Host '  func setup'
+    if ($AddAlias) {
+        Write-Host '  func5 --version'
+        Write-Host '  func5 setup'
+    }
+    else {
+        Write-Host "  & '$($aliasTarget -replace "'", "''")' --version"
+        Write-Host "  & '$($aliasTarget -replace "'", "''")' setup"
+    }
+
+    Write-Host ''
+    Write-Host 'To set func5 in another terminal without reinstalling, run:'
+    Write-Host "  $aliasLine"
+    if ($Python) {
+        Write-Host 'For the Python settings there too, run this script again with -Python. If no newer nightly is out, it doesn''t reinstall.'
+    }
 }
 
 Install-FuncNightly -AddAlias $AddAlias.IsPresent -Python $Python.IsPresent
