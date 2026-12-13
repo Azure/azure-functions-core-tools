@@ -22,7 +22,8 @@ workload with a clear message instead of crashing.
   can't run, with a clear message. `func workload list` shows why.
 - A missing-member or type-load error from workload code gets a compatibility
   message instead of a crash.
-- Our six stacks declare `minCliVersion` `5.0.0-rc.3`.
+- Our six stacks declare `minCliVersion` `5.0.0-rc.2` for release candidates
+  and `5.0.0` at GA.
 
 **After GA:** SDK-generated minimums, Abstractions reference warnings,
 workload-provided capabilities, a `--port 0` host check, the release-pipeline
@@ -38,13 +39,13 @@ The last column is the RC3 scope of the draft prototype,
 
 | Decision | Question | Recommendation | Why | Other options | What #6245 does (RC3 scope) |
 | --- | --- | --- | --- | --- | --- |
-| D1 | Must a v2 workload that loads into the CLI declare `minCliVersion`? | Yes, from GA. The CLI rejects a v2 `kind: workload` manifest without it, and packing fails if a required capability is set without it. Our six stacks set it starting in RC3 (#6245). The SDK can generate it after GA. | Without it, a workload can call an API the CLI lacks and crash mid-command (the RC1 + #6224 case). Requiring it now means SDK generation later needs no schema change. | Optional minimum. Required only after GA, which would need schema v3. | Rejects a missing minimum at pack and when reading a manifest. The six stacks set `5.0.0-rc.3` (D7). |
+| D1 | Must a v2 workload that loads into the CLI declare `minCliVersion`? | Yes, from GA. The CLI rejects a v2 `kind: workload` manifest without it, and packing fails if a required capability is set without it. Our six stacks set it starting in RC3 (#6245). The SDK can generate it after GA. | Without it, a workload can call an API the CLI lacks and crash mid-command (the RC1 + #6224 case). Requiring it now means SDK generation later needs no schema change. | Optional minimum. Required only after GA, which would need schema v3. | Rejects a missing minimum at pack and when reading a manifest. The six stacks set `5.0.0-rc.2` now, with `5.0.0` at GA (D7). |
 | D2 | Which paths pick the newest compatible version? | Unpinned install and update, `func setup`, host and worker auto-install, and RID-pointer updates, at GA. Pinned versions stay exact. Updates never downgrade. | Users get a working version instead of an error. Pinned requests still fail, so nobody gets a version they didn't ask for. | Fail instead of falling back. Fall back only in `func workload install`. | Falls back on all these paths. Also skips a newer version with an unknown schema, and checks an installed copy before reusing it. |
 | D3 | Which errors after load become compatibility errors? | Missing-member and type-load errors raised from workload code (`MissingMethodException`, `MissingFieldException`, `TypeLoadException`). Other errors keep today's behavior. | The RC1 Node failure happens after load. Unrelated failures must keep their meaning. | Reclassify every error after load. Change nothing, which keeps the RC1 crash. | Matches the wider family (`MissingMemberException`, `TypeLoadException`, `ReflectionTypeLoadException`), but reports a compatibility error only when a workload assembly is on the stack. Otherwise it keeps the unexpected-error message and adds a hint. This is fine for GA. |
 | D4 | What does startup read? | The manifests of installed versions that can run on this machine, before it picks the live version. No package scan, no network. Warnings go to stderr. | An installation can outlive the CLI that checked it. | Query the package source at startup. Trust the install-time check only. | Same. 20-run medians, vnext vs #6245: `func --version` 557.9 vs 569.2 ms (+2.0%), `func workload list` 569.0 vs 579.0 ms (+1.8%). |
 | D5 | Ship `requiredCapabilities` before the CLI provides any? | Yes. The field is optional. Every listed capability must be present. | Adding it later would need schema v3, because CLIs that read v2 could ignore a safety requirement. | Add it in schema v3 later. Leave capabilities out. | Implemented. `CliCapabilities.Supported` is empty, so any listed capability is unmet. |
-| D6 (open for the CLI owner) | How do local builds work with a workload whose minimum is newer than the CLI? | Same check as release builds. `--force` never bypasses it. Bump the version label right after each release, so local builds sort above it. | A dev build or a forced reinstall doesn't prove the API exists. | A development-only override switch. Let `--force` bypass the check. | Same check. `--force` doesn't bypass it. A CLI whose own version can't be parsed refuses a workload that sets a minimum. See [local development](#local-development-d6). |
-| D7 | Which minimum do our six stacks declare, and what happens to RC1 and RC2? | `5.0.0-rc.3` for RC3 and GA. Raise it only when a stack needs a newer API. | Stacks built after #6256 (the post-action API change for #6251) need the RC3 API. `5.0.0` would make RC3 reject its own stacks, because a prerelease sorts below the release. | `5.0.0`, which RC3 would reject. No minimum: the stacks stay v1, and RC2 installs them and crashes at the post action. | One shared props file under `src/Workloads/Stacks` sets `5.0.0-rc.3` for the six stacks. |
+| D6 (open for the CLI owner) | How do local builds work with a workload whose minimum is newer than the CLI? | Same check as release builds. `--force` never bypasses it. At GA, bump the version prefix the same day, before the next scheduled CI build. | A dev build or a forced reinstall doesn't prove the API exists. | A development-only override switch. Let `--force` bypass the check. | Same check. `--force` doesn't bypass it. A CLI whose own version can't be parsed refuses a workload that sets a minimum. See [local development](#local-development-d6). |
+| D7 | Which minimum do our six stacks declare? | `5.0.0-rc.2` for the release candidates; `5.0.0` at GA. | Any minimum makes the manifest v2, which RC1 and RC2 reject with update guidance before the #6256 post-action can crash. RC3 and current `5.0.0-rc.2.*` builds satisfy this floor. At GA, the stable floor excludes release candidates, a pair we do not qualify. | `5.0.0-rc.3` now: testing and merging would wait for its version bump. `5.0.0` now: RC3 would refuse its own stacks. Keep `5.0.0-rc.2` at GA: previews keep installing untested GA stacks. No minimum: contradicts D1 and leaves the RC2 post-action crash. | One shared props file under `src/Workloads/Stacks` sets `5.0.0-rc.2` for all six stacks. The GA floor changes there in one line, together with the CLI's GA version. No rc.3 build override is needed. |
 
 **What D7 means for RC1 and RC2.** Once v2 stacks are on the package source,
 RC1 and RC2 can't install or update to the newest stacks. They fail with an
@@ -54,6 +55,20 @@ Without D1 the RC3 stacks would stay v1. An RC2 CLI would install them and fail
 at the post action with a missing-method error, which is the RC1 + #6224
 failure. See [Release order](#release-order) and
 [Known limitation](#known-limitation-clis-released-without-the-gate).
+
+**Why this floor works for previews.** A released RC2 CLI does not understand
+v2, even though its version meets the declared minimum. It refuses the schema
+with update guidance. A current local or CI build includes the gate and can
+read v2; its `5.0.0-rc.2.*` version meets the preview floor. This is acceptable
+for release candidates and lets the change be tested and merged now.
+
+**At GA and after.** The six GA stacks require CLI `5.0.0` or later.
+Gate-aware release candidates fall back to an older compatible stack, or tell
+the user to update the CLI. Earlier stacks they already installed keep working.
+After GA, compatibility changes must not strand an older CLI: it skips schemas
+it cannot read and selects the newest compatible version (D1, D2). Raise a
+stack's minimum only when it starts using a newer CLI API, and only to a CLI
+version that is already released. Older CLIs keep the newest stack they can run.
 
 ## Current state and motivation
 
@@ -438,7 +453,8 @@ for workloads that cannot be loaded.
 **Release rule:** no workload package may set `minCliVersion` above the newest
 released CLI. If a workload needs an unreleased CLI, release the CLI first
 or hold the workload; do not lower its declared minimum to publish it.
-Our six stacks set their minimum starting in RC3 (#6245): `5.0.0-rc.3` (D7).
+Our six stacks set their minimum starting in RC3 (#6245): `5.0.0-rc.2` for
+release candidates, then `5.0.0` at GA (D7).
 
 **How the rule is checked.** At GA it is a manual step in each workload's
 release checklist. The workload's release owner confirms that the required CLI
@@ -449,19 +465,28 @@ packed `workload.json` and fails the release if the rule is broken.
 
 **RC3 order:**
 
-1. Bump the CLI's version label on vnext to `rc.3` before the stacks are
-   stamped, so CLI builds from then on satisfy `5.0.0-rc.3`.
-2. Publish the RC3 CLI.
-3. Publish the RC3 stacks. They are v2 manifests with `minCliVersion`
-   `5.0.0-rc.3`.
-4. The RC3 release notes tell RC1 and RC2 users to update the CLI before they
+1. Publish the RC3 CLI.
+2. Publish the RC3 stacks. They are v2 manifests with `minCliVersion`
+   `5.0.0-rc.2`.
+3. The RC3 release notes tell RC1 and RC2 users to update the CLI before they
    install or update stacks.
 
-**After every CLI release,** bump the version prefix or label on vnext in the
-same week, so local and CI builds sort above the released version. For
-example, if vnext keeps `5.0.0` with no label after GA, local builds are
-`5.0.0-dev` and CI builds are `5.0.0-ci.<n>`. Both sort below `5.0.0-rc.3`
-(`dev` and `ci` sort before `rc`), so those builds refuse our own stacks.
+**Manual GA release checklist (G10):**
+
+1. In one change, set the CLI version to `5.0.0` with no prerelease label
+   and set the shared stack minimum to `5.0.0`. Never change the minimum
+   first: intermediate builds would refuse their own stacks.
+2. Publish the GA CLI. Smoke-test it with all six GA stacks, then publish
+   the stacks. The workload release owner verifies the published CLI and
+   each packed minimum before publishing.
+3. The same day, before the next scheduled CI build, bump vnext's
+   `VersionPrefix` to the next version, such as `5.0.1`. With the GA
+   settings left unchanged, local and CI builds report `5.0.0-dev` and
+   `5.0.0-ci.<n>`. Both sort below `5.0.0` and refuse the GA stacks.
+   `5.0.1-dev` satisfies their minimum.
+
+After later CLI releases, advance the development version before the next
+scheduled build for the same reason. Automating this checklist is after GA.
 
 Before publishing stable workloads that use v2 metadata, ensure every stable
 public CLI release that consumes workloads understands the schema. If a
@@ -481,6 +506,9 @@ builds, and record the versions and results:
 | RC3 | RC2 stacks (v1) | Install, `func init`, `func new` and `func run` work as on RC2 |
 | RC3 | RC3 stacks | Install, `func init`, `func new` and `func run` work |
 | GA | RC3 stacks | Same as RC3 |
+| GA `5.0.0` | Six GA stacks, minimum `5.0.0` | Install and load all six; smoke-test `func init`, `func new` and `func run` |
+| Gate-aware RC3 | GA stacks beside older preview stacks | Fall back to the newest compatible preview; exact GA installs say to update the CLI; installed preview stacks keep working |
+| `5.0.0-dev`, then `5.0.1-dev` | GA stacks | First refuses the minimum; the next-prefix build installs and loads them |
 | RC3, then GA, then RC3, one shared store | RC3 stacks | `func workload list` after each switch shows the same entries; nothing is lost |
 
 Stable-to-stable upgrade and downgrade (N, N+1, N) is tested the same way after
@@ -500,15 +528,16 @@ How local and CI builds compare (checked with NuGet.Versioning):
 
 | Running CLI | Minimum | Result |
 | --- | --- | --- |
-| `5.0.0-rc.2.dev` | `5.0.0-rc.3` | Not met |
-| `5.0.0-rc.3.dev` | `5.0.0-rc.3` | Met, even if built before an API landed later in rc.3 |
-| `5.0.0-rc.3.ci.<n>` | `5.0.0-rc.3` | Met |
+| `5.0.0-rc.2.dev`, `5.0.0-rc.2.ci.<n>` | `5.0.0-rc.2` | Met |
+| `5.0.0-rc.3` | `5.0.0-rc.2` | Met |
 | `5.0.0-rc.3` | `5.0.0` | Not met |
-| `5.0.0-dev`, `5.0.0-ci.<n>` | `5.0.0-rc.3` | Not met |
-| `5.0.1-dev` | `5.0.0-rc.3` | Met |
+| `5.0.0` | `5.0.0` | Met |
+| `5.0.0-dev`, `5.0.0-ci.<n>` | `5.0.0` | Not met |
+| `5.0.1-dev` | `5.0.0` | Met |
 
-A dev build of rc.3 counts as rc.3, so a minimum is a release-level check, not
-proof that a specific API is present. If a CLI can't parse its own version, it
+A minimum is a release-level check, not proof that a specific API is present.
+The preview schema transition protects released RC1 and RC2 from the newer
+post-action API. If a CLI can't parse its own version, it
 refuses any workload that sets a minimum and says it can't establish its
 version.
 
@@ -557,8 +586,9 @@ identifier below are examples; no GA item depends on #6224 merging.
    operation; `requiredCapabilities` are CLI behaviors a workload *needs*, and
    an unmet one makes the whole package incompatible. The SDK writes both
    properties from `WorkloadMinCliVersion` and `WorkloadRequiredCapability`.
-   Our six stacks set `WorkloadMinCliVersion` to `5.0.0-rc.3` starting in RC3
-   (#6245, D7), in one shared props file. Packing a `kind: workload` package
+   Our six stacks set `WorkloadMinCliVersion` to `5.0.0-rc.2` starting in RC3
+   (#6245, D7), in one shared props file, then `5.0.0` at GA in the same
+   change as the CLI's GA version. Packing a `kind: workload` package
    with `WorkloadRequiredCapability` but no `WorkloadMinCliVersion` is a build
    error. Independently,
    the CLI validates the manifest even if the SDK didn't produce it. Reject
@@ -685,7 +715,8 @@ the gate into a shipped CLI.
 1. Agree on the v2 schema, Abstractions versioning policy, and the preview
    reset/reinstall guidance for existing workloads.
 2. (GA) Require `minCliVersion` for v2 `kind: workload` in the SDK and the
-   CLI, with one SemVer rule. Set `5.0.0-rc.3` for the six stacks.
+   CLI, with one SemVer rule. Set `5.0.0-rc.2` for the six preview stacks
+   and `5.0.0` at GA, together with the CLI's GA version.
 3. (GA) Resolve implicit install/update/setup requests to the newest
    compatible version, while keeping explicit pins exact and updates
    non-downgrading. Check reused installed copies and skip unknown-schema
@@ -718,7 +749,9 @@ the gate into a shipped CLI.
 | A workload declares a malformed `minCliVersion` (for example `1.0`, four parts, or build metadata) | Reject it instead of treating it as absent; the SDK and the CLI use the same rule | GA | `WorkloadMetadataReaderTests`, `WriteWorkloadJsonTests` |
 | A legacy v1 workload declares neither requirement | Keep existing load behavior; GA item 4 still applies if workload code hits a binary mismatch | GA | `CliHostFactoryTests`; real run against vnext |
 | Two CLI previews have the same Abstractions assembly version but different package versions | Use the author-set full-SemVer minimum to reject the older CLI; automatic generation follows later | GA | `WorkloadCompatibilityCheckerTests` |
-| Our six stacks are packed for RC3 | Each manifest is v2 with `minCliVersion` `5.0.0-rc.3`; an rc.3 CLI installs them and runs `func init` and `func new`; a `5.0.0-rc.2` build refuses them with the requirement message | GA | Pack and real runs in #6245 |
+| Our six stacks are packed for release candidates | Each manifest is v2 with `minCliVersion` `5.0.0-rc.2`; the normal gate-aware dev build installs all six, and Node and .NET `func init` and `func new` work; released RC1 and RC2 refuse the schema | GA | Pack and real runs in #6245 |
+| A Node stack requires `5.1.0` | The current dev CLI refuses installation and skips an already installed copy with update guidance | GA | Real runs in #6245 |
+| Our six stacks are packed for GA | The release build reports exactly `5.0.0`; all six stacks with minimum `5.0.0` install; Node and .NET `func init` and `func new` work; `5.0.0-dev` refuses them and `5.0.1-dev` loads them | GA | GA rehearsal in #6245; manual release-checklist step |
 | Prune is called | Warn for every installed workload with a different Abstractions reference; do not remove it for that reason | After GA | — |
 | A command needs a provided capability | Check that capability on only the individual workload the command will use | After GA | — |
 | An unrelated command is called | Startup reads the manifests of installed versions for this machine; it neither scans packages nor uses the network | GA | `CliHostFactoryTests` |
