@@ -1109,17 +1109,44 @@ public class PythonFunctionsProjectTests : IDisposable
         CreateUvProjectFiles();
         CreateInterpreter(DefaultEnvPath);
         PythonFunctionsProject project = CreateUvProject();
-        project.RunUvExport = (_, _, arguments, _, _) =>
+        project.RunUvExport = (workingDirectory, _, arguments, _, _) =>
         {
+            workingDirectory.Should().Be(_projectDir.FullName);
             arguments.Should().Contain("--no-editable");
             arguments.Should().Contain("--no-emit-project");
             arguments.Should().NotContain("--no-hashes");
-            arguments.Should().ContainInOrder("--project", _projectDir.FullName);
+            arguments.Should().NotContain("--project");
+            arguments.Should().NotContain(argument => Path.IsPathRooted(argument));
             return Task.FromResult((0, ExportContent));
         };
 
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
         (await Requirements.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Contain("--hash=sha256:");
+    }
+
+    [Fact]
+    public async Task PrepareForHostRun_uv_export_replaces_absolute_project_header_once()
+    {
+        CreateUvProjectFiles();
+        CreateInterpreter(DefaultEnvPath);
+        const string dependencies = "azure-functions==1.24.0 --hash=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n";
+        string otherMachine = Path.Combine(Path.GetTempPath(), "other-machine", "app");
+        WriteProjectFile("requirements.txt", $"{PythonFunctionsProject.UvExportHeader} via the following command:\n#    uv export --frozen --project {otherMachine}\n{dependencies}");
+        int exports = 0;
+        PythonFunctionsProject project = CreateUvProject();
+        project.RunUvExport = (_, _, arguments, _, _) =>
+        {
+            exports++;
+            return Task.FromResult((0, $"{PythonFunctionsProject.UvExportHeader} via the following command:\n#    uv {string.Join(' ', arguments)}\n{dependencies}"));
+        };
+
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
+        string migrated = await Requirements.ReadAllTextAsync(TestContext.Current.CancellationToken);
+        await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
+
+        exports.Should().Be(2);
+        migrated.Should().NotContain("--project").And.NotContain(otherMachine).And.NotContain(_projectDir.FullName).And.EndWith(dependencies);
+        (await Requirements.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be(migrated);
     }
 
     [Fact]
