@@ -64,7 +64,8 @@ internal abstract class FuncCliCommand : Command
     /// <summary>
     /// Returns whether this invocation stops itself on Ctrl+C or SIGTERM through its cancellation token. When true, the
     /// CLI waits for the command's own cleanup instead of System.CommandLine forcing exit code 130 after two seconds,
-    /// which ends the process before child processes are stopped. A second Ctrl+C still forces the exit.
+    /// which ends the process before child processes are stopped. A second Ctrl+C still forces the exit; on Windows, the
+    /// host and managed Azurite run in kill-on-close jobs, so they stop with it.
     /// </summary>
     internal virtual bool OwnsProcessTermination(ParseResult parseResult) => false;
 

@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using Azure.Functions.Cli.Commands.Start.Host;
 
 namespace Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 
@@ -24,6 +25,7 @@ internal sealed class AzuriteProcess : IAzuriteProcess
     private readonly Channel<string> _stdout;
     private readonly Channel<string> _stderr;
     private readonly object _stopLock = new();
+    private readonly WindowsProcessJob? _job;
     private Task? _stopTask;
     private int _disposed;
 
@@ -31,6 +33,14 @@ internal sealed class AzuriteProcess : IAzuriteProcess
     {
         _process = process ?? throw new ArgumentNullException(nameof(process));
         _mode = mode;
+
+        // Like the host, native Azurite runs in a kill-on-close job on Windows, so it stops even when func exits
+        // without disposing it (a second Ctrl+C, a crash or a killed func). It runs in its own hidden console, so
+        // console Ctrl+C never reaches it.
+        if (mode == AzuriteLaunchMode.Native)
+        {
+            _job = WindowsProcessJob.TryAssign(process);
+        }
         _containerName = containerName;
         _dockerCommand = dockerCommand;
 
@@ -62,6 +72,8 @@ internal sealed class AzuriteProcess : IAzuriteProcess
     }
 
     public int ProcessId => _process.Id;
+
+    internal bool StopsWhenFuncExits => _job is not null;
 
     public async Task<int> WaitForExitAsync(CancellationToken cancellationToken)
     {
@@ -116,6 +128,7 @@ internal sealed class AzuriteProcess : IAzuriteProcess
         _process.ErrorDataReceived -= OnStderrLine;
         _process.Exited -= OnExited;
         CompleteChannels();
+        _job?.Dispose();
         _process.Dispose();
     }
 
