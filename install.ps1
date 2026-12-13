@@ -3,31 +3,44 @@
     Installs or updates the nightly Azure Functions CLI as a .NET global tool.
 
 .DESCRIPTION
-    Checks for a .NET SDK that can install the tool, then runs
-    'dotnet tool install' (or 'dotnet tool update') for Azure.Functions.Cli from
-    the nightly feed. Optionally adds a 'func' alias to your PowerShell profile
-    so this build runs even when another func (for example Core Tools v4) is
-    earlier on PATH. Works in Windows PowerShell 5.1 and PowerShell 7+.
+    Checks for a .NET SDK that can install the tool, reads the newest nightly
+    version from the nightly feed, then installs or updates Azure.Functions.Cli
+    to exactly that version. If that version is already installed, it isn't
+    reinstalled, so its workloads and templates are kept. The nightly CLI
+    already uses the nightly feed for workloads and allows prerelease workloads,
+    so no FUNC_CLI_* variables are set.
 
-    Run from a raw GitHub URL:
-        irm https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly/install.ps1 | iex
-        iex "& { $(irm https://raw.githubusercontent.com/Azure/azure-functions-core-tools/nightly/install.ps1) } -AddAlias"
+    With -AddAlias, it creates a 'func5' alias for the current PowerShell
+    session only, pointing at the installed nightly CLI. 'func' is not changed,
+    so Core Tools v4 keeps working. With -Python, it sets UV_DEFAULT_INDEX and
+    PIP_INDEX_URL for the current session. The script never reads or writes your
+    PowerShell profile. The first time the .NET SDK runs, it may add its tools
+    folder to your user PATH; this script doesn't. Works in Windows PowerShell
+    5.1 and PowerShell 7+.
+
+    If FUNC_CLI_WORKLOADS_SOURCE is already set, it overrides the nightly feed,
+    so the script warns about it (and leaves it set).
+
+    Run it in the terminal you will use for CLI commands (not with 'pwsh -File',
+    which would discard the alias when it exits):
+        iex "& { $(irm https://aka.ms/func-cli/nightly/install.ps1) } -AddAlias"
+        iex "& { $(irm https://aka.ms/func-cli/nightly/install.ps1) } -AddAlias -Python"
 
 .PARAMETER AddAlias
-    Add the 'func' alias to the profile without asking.
+    Create a 'func5' alias for this PowerShell session only, pointing at the
+    installed nightly CLI. 'func' is not changed. The alias is gone when the
+    terminal closes; to set it in another terminal without reinstalling, run the
+    Set-Alias line the script prints at the end.
 
-.PARAMETER NoAlias
-    Don't add the alias and don't ask.
-
-.PARAMETER ProfilePath
-    Profile file for the alias. Defaults to $PROFILE.CurrentUserAllHosts.
+.PARAMETER Python
+    Also set UV_DEFAULT_INDEX and PIP_INDEX_URL for the current session, for
+    testing the Python stack.
 #>
 
 [CmdletBinding()]
 param(
     [switch] $AddAlias,
-    [switch] $NoAlias,
-    [string] $ProfilePath = ""
+    [switch] $Python
 )
 
 function Get-InstalledToolVersion {
@@ -39,8 +52,21 @@ function Get-InstalledToolVersion {
     return $null
 }
 
+function Get-NewestNightlyVersion {
+    param([string] $Feed, [string] $PackageId)
+
+    # Read the feed without a cache, so a build published minutes ago is found.
+    $noCache = @{ 'Cache-Control' = 'no-cache' }
+    $index = Invoke-RestMethod -Uri $Feed -Headers $noCache -UseBasicParsing -ErrorAction Stop
+    $base = ($index.resources | Where-Object { $_.'@type' -eq 'PackageBaseAddress/3.0.0' } | Select-Object -First 1).'@id'
+    $versions = (Invoke-RestMethod -Uri ($base + $PackageId.ToLowerInvariant() + '/index.json') -Headers $noCache -UseBasicParsing -ErrorAction Stop).versions
+    # Sort by each dot or dash separated part, numbers padded, so rc.2.ci.26612.0 sorts above rc.1.ci.26611.0.
+    $sortKey = { (($_ -split '[.-]') | ForEach-Object { if ($_ -match '^\d+$') { $_.PadLeft(12, '0') } else { $_ } }) -join '.' }
+    return $versions | Where-Object { $_.Contains('.ci.') } | Sort-Object -Property $sortKey | Select-Object -Last 1
+}
+
 function Install-FuncNightly {
-    param([bool] $AddAlias, [bool] $NoAlias, [string] $ProfilePath)
+    param([bool] $AddAlias, [bool] $Python)
 
     $ErrorActionPreference = 'Stop'
     $packageId = 'Azure.Functions.Cli'
@@ -48,7 +74,7 @@ function Install-FuncNightly {
     # The tool ships self-contained, per-platform packages (tool format 2), which need the .NET 10 SDK or later.
     $minSdkMajor = 10
     $dotnetDownload = 'https://dotnet.microsoft.com/download/dotnet'
-    $aliasMarker = '# Azure Functions CLI nightly'
+    $pythonIndex = 'https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/'
 
     $onWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
 
@@ -72,16 +98,36 @@ function Install-FuncNightly {
         }
         Write-Host "Using .NET SDK $sdkVersion."
 
-        $toolArgs = @('--global', $packageId, '--prerelease', '--source', $feed)
-        $before = Get-InstalledToolVersion $packageId
-        if ($before) {
-            & dotnet tool update @toolArgs
+        try {
+            $version = Get-NewestNightlyVersion $feed $packageId
         }
-        else {
-            & dotnet tool install @toolArgs
+        catch {
+            throw "Couldn't read the newest nightly version from $feed. $($_.Exception.Message)"
         }
 
-        $exitCode = $LASTEXITCODE
+        if (-not $version) {
+            throw "No nightly build of $packageId was found in $feed."
+        }
+
+        $before = Get-InstalledToolVersion $packageId
+        if ($before -eq $version) {
+            # Reinstalling would reset the workloads and templates that live inside this install.
+            Write-Host "$packageId $version, the newest nightly, is already installed. It wasn't reinstalled, so its workloads and templates are kept."
+            $exitCode = 0
+        }
+        else {
+            # --add-source keeps the user's feeds, so the .NET SDK can still restore packs it needs from nuget.org.
+            $toolArgs = @('--global', $packageId, '--version', $version, '--add-source', $feed, '--ignore-failed-sources')
+            if ($before) {
+                & dotnet tool update @toolArgs
+            }
+            else {
+                & dotnet tool install @toolArgs
+            }
+
+            $exitCode = $LASTEXITCODE
+        }
+
         $after = Get-InstalledToolVersion $packageId
         # dotnet tool update won't move to a lower version, so a newer release (for example from nuget.org) stays installed.
         if ($after -and -not $after.Contains('.ci.')) {
@@ -105,79 +151,69 @@ function Install-FuncNightly {
     $cliHome = $env:DOTNET_CLI_HOME
     if (-not $cliHome) { $cliHome = $HOME }
     $toolsDir = Join-Path (Join-Path $cliHome '.dotnet') 'tools'
-    $shimName = 'func'
-    if ($onWindows) { $shimName = 'func.cmd' }
-    $shim = Join-Path $toolsDir $shimName
-
-    if (-not $ProfilePath) { $ProfilePath = $PROFILE.CurrentUserAllHosts }
-    $ProfilePath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ProfilePath)
-    $aliasLine = "Set-Alias -Name func -Value '$($shim -replace "'", "''")'"
-
-    $addIt = $false
-    if ($NoAlias) {
-        $addIt = $false
-    }
-    elseif ($AddAlias) {
-        $addIt = $true
-    }
-    elseif ([Environment]::UserInteractive -and -not [Console]::IsInputRedirected) {
-        Write-Host ''
-        Write-Host "To run this nightly even when another func is earlier on PATH, this line can be added to $ProfilePath"
-        Write-Host "  $aliasLine"
-        $answer = Read-Host 'Add it? [y/N]'
-        $addIt = $answer -match '^(y|yes)$'
-    }
-
-    Write-Host ''
-    if ($addIt) {
-        $existing = ''
-        if (Test-Path $ProfilePath) { $existing = [IO.File]::ReadAllText($ProfilePath) }
-        $markerPattern = '(?m)^' + [regex]::Escape($aliasMarker) + '[ \t]*\r?\n(?<line>Set-Alias -Name func -Value [^\r\n]*(?:\r?\n|$))?'
-        $markerMatch = [regex]::Match($existing, $markerPattern)
-        $block = $aliasMarker + [Environment]::NewLine + $aliasLine + [Environment]::NewLine
-        if ($markerMatch.Success -and $markerMatch.Groups['line'].Value.TrimEnd() -eq $aliasLine) {
-            Write-Host "$ProfilePath already has this nightly func alias; left it unchanged."
-        }
-        elseif ($markerMatch.Success) {
-            # Replace a stale alias (for example from another DOTNET_CLI_HOME) and keep the file's byte order mark, if any.
-            $bytes = [IO.File]::ReadAllBytes($ProfilePath)
-            $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
-            $updated = $existing.Substring(0, $markerMatch.Index) + $block + $existing.Substring($markerMatch.Index + $markerMatch.Length)
-            [IO.File]::WriteAllText($ProfilePath, $updated, (New-Object Text.UTF8Encoding($hasBom)))
-            Write-Host "Replaced the nightly func alias in ${ProfilePath}:"
-            Write-Host "  $aliasMarker"
-            Write-Host "  $aliasLine"
-        }
-        else {
-            $profileDir = Split-Path $ProfilePath -Parent
-            if ($profileDir -and -not (Test-Path $profileDir)) { New-Item -ItemType Directory -Path $profileDir -Force | Out-Null }
-            Add-Content -Path $ProfilePath -Value ([Environment]::NewLine + $block) -NoNewline
-            Write-Host "Added to ${ProfilePath}:"
-            Write-Host "  $aliasMarker"
-            Write-Host "  $aliasLine"
-        }
-
-        Set-Alias -Name func -Value $shim -Scope Global
+    if ($onWindows) {
+        # Point at func.exe in the tool store, not the func.cmd shim, so Ctrl+C doesn't ask "Terminate batch job (Y/N)?".
+        $storeDir = Join-Path (Join-Path (Join-Path $toolsDir '.store') $packageId.ToLowerInvariant()) $after
+        $aliasTarget = Get-ChildItem -Path $storeDir -Recurse -Filter 'func.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+        if (-not $aliasTarget) { $aliasTarget = Join-Path $toolsDir 'func.cmd' }
     }
     else {
-        Write-Host 'No profile was changed. To run this nightly when another func is earlier on PATH, run it as:'
-        Write-Host "  $shim"
-        Write-Host "or add this line to your PowerShell profile ($ProfilePath):"
-        Write-Host "  $aliasLine"
+        $aliasTarget = Join-Path $toolsDir 'func'
     }
 
-    if ($onWindows) {
-        $cmdToolsDir = $toolsDir
-        if (-not $env:DOTNET_CLI_HOME) { $cmdToolsDir = '%USERPROFILE%\.dotnet\tools' }
-        Write-Host "cmd.exe doesn't use the alias: run $cmdToolsDir\func.cmd, or put $cmdToolsDir first on PATH."
+    $aliasLine = "Set-Alias -Name func5 -Value '$($aliasTarget -replace "'", "''")' -Scope Global"
+
+    # These apply to this PowerShell session only; nothing is written to a profile.
+    $settings = [ordered]@{}
+    if ($Python) {
+        $settings['UV_DEFAULT_INDEX'] = $pythonIndex
+        $settings['PIP_INDEX_URL'] = $pythonIndex
+    }
+
+    if ($settings.Count -gt 0 -or $AddAlias) {
+        Write-Host ''
+        Write-Host 'Set for this PowerShell session only (nothing was written to your profile):'
+        foreach ($name in $settings.Keys) {
+            Set-Item -Path "Env:$name" -Value $settings[$name]
+            Write-Host "  `$env:$name = '$($settings[$name])'"
+        }
+
+        if ($AddAlias) {
+            Set-Alias -Name func5 -Value $aliasTarget -Scope Global
+            Write-Host "  func5 = $aliasTarget (alias; 'func' is not changed)"
+        }
+    }
+
+    if ($env:FUNC_CLI_WORKLOADS_SOURCE) {
+        Write-Host ''
+        Write-Warning "FUNC_CLI_WORKLOADS_SOURCE is set ($env:FUNC_CLI_WORKLOADS_SOURCE), so it overrides the nightly feed and func gets older workloads. Remove it with: Remove-Item Env:FUNC_CLI_WORKLOADS_SOURCE"
+    }
+
+    if (-not $AddAlias) {
+        Write-Host ''
+        Write-Host "No alias was set, and 'func' was not changed. To run this nightly, run this script again with -AddAlias (it creates 'func5'), or run:"
+        Write-Host "  & '$($aliasTarget -replace "'", "''")'"
     }
 
     Write-Host ''
-    Write-Host 'This is a nightly build. It uses the nightly feed by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them.'
+    Write-Host 'This is a nightly build. It uses the nightly feed for workloads by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them.'
     Write-Host ''
     Write-Host 'Next steps:'
-    Write-Host '  func --version'
-    Write-Host '  func setup'
+    if ($AddAlias) {
+        Write-Host '  func5 --version'
+        Write-Host '  func5 setup'
+    }
+    else {
+        Write-Host "  & '$($aliasTarget -replace "'", "''")' --version"
+        Write-Host "  & '$($aliasTarget -replace "'", "''")' setup"
+    }
+
+    Write-Host ''
+    Write-Host 'To set func5 in another terminal without reinstalling, run:'
+    Write-Host "  $aliasLine"
+    if ($Python) {
+        Write-Host 'For the Python settings there too, run this script again with -Python. If no newer nightly is out, it doesn''t reinstall.'
+    }
 }
 
-Install-FuncNightly -AddAlias $AddAlias.IsPresent -NoAlias $NoAlias.IsPresent -ProfilePath $ProfilePath
+Install-FuncNightly -AddAlias $AddAlias.IsPresent -Python $Python.IsPresent
