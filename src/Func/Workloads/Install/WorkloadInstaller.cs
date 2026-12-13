@@ -38,7 +38,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
 
         string fullPath = Path.GetFullPath(nupkgPath);
         using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(fullPath, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage package = await InspectCompatibleAsync(snapshot.Path, cancellationToken);
+        InspectedWorkloadPackage package = await InspectCompatibleAsync(snapshot.Path, resolved: null, cancellationToken);
 
         if (package.Role != WorkloadPackageRole.Pointer)
         {
@@ -50,7 +50,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         LogicalPackage logicalPackage = CreateLogicalPackage(package, fullPath);
         string implementationPath = _packageSource.FindLocalImplementation(fullPath, selection.PackageId, package.Identity.Version, selection.RuntimeIdentifier);
         using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(implementationPath, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, cancellationToken);
+        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, resolved: null, cancellationToken);
         _ridPackageSelector.ValidateImplementation(package, selection, implementation);
 
         return await _deploymentService.InstallAsync(implementation, implementationPath, WorkloadOwnershipKind.Logical, logicalPackage, force, progress, cancellationToken);
@@ -160,7 +160,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
 
         using TemporaryWorkloadPackageFile packageDownload = await _packageSource.DownloadAsync(resolved, progress, cancellationToken);
         using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(packageDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage package = await InspectCompatibleAsync(snapshot.Path, cancellationToken);
+        InspectedWorkloadPackage package = await InspectCompatibleAsync(snapshot.Path, resolved, cancellationToken);
         ValidateResolvedIdentity(resolved, package.Identity);
         requiredStack?.ValidateManifest(package.Identity.PackageId, package.Metadata);
 
@@ -185,7 +185,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         ResolvedPackage implementationResolved = await _packageSource.ResolveImplementationAsync(package, selection, resolved.Source.Source, cancellationToken);
         using TemporaryWorkloadPackageFile implementationDownload = await _packageSource.DownloadAsync(implementationResolved, progress, cancellationToken);
         using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(implementationDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, cancellationToken);
+        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, implementationResolved, cancellationToken);
 
         ValidateResolvedIdentity(implementationResolved, implementation.Identity);
 
@@ -264,7 +264,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
     {
         using TemporaryWorkloadPackageFile download = await _packageSource.DownloadAsync(resolved, progress, cancellationToken);
         using WorkloadPackageSnapshot snapshot = await _packageTrust.AcquireAsync(download.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage package = await InspectCompatibleAsync(snapshot.Path, cancellationToken);
+        InspectedWorkloadPackage package = await InspectCompatibleAsync(snapshot.Path, resolved, cancellationToken);
         ValidateResolvedIdentity(resolved, package.Identity);
         WorkloadEntry newEntry = await _deploymentService.UpdateAsync(currentEntry, package, resolved.Source.Source, WorkloadOwnershipKind.Explicit, logicalPackage: null, progress, cancellationToken);
 
@@ -319,7 +319,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         LogicalPackage currentLogical = currentEntry.LogicalPackage!;
         using TemporaryWorkloadPackageFile pointerDownload = await _packageSource.DownloadAsync(pointerResolved, progress, cancellationToken);
         using WorkloadPackageSnapshot pointerSnapshot = await _packageTrust.AcquireAsync(pointerDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage pointer = await InspectCompatibleAsync(pointerSnapshot.Path, cancellationToken);
+        InspectedWorkloadPackage pointer = await InspectCompatibleAsync(pointerSnapshot.Path, pointerResolved, cancellationToken);
 
         ValidateResolvedIdentity(pointerResolved, pointer.Identity);
 
@@ -350,7 +350,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         ResolvedPackage implementationResolved = await _packageSource.ResolveImplementationAsync(pointer, selection, pointerResolved.Source.Source, cancellationToken);
         using TemporaryWorkloadPackageFile implementationDownload = await _packageSource.DownloadAsync(implementationResolved, progress, cancellationToken);
         using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(implementationDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, cancellationToken);
+        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, implementationResolved, cancellationToken);
         ValidateResolvedIdentity(implementationResolved, implementation.Identity);
         _ridPackageSelector.ValidateImplementation(pointer, selection, implementation);
         WorkloadEntry newEntry = await _deploymentService.UpdateAsync(currentEntry, implementation, implementationResolved.Source.Source, WorkloadOwnershipKind.Logical, newLogical, progress, cancellationToken);
@@ -373,12 +373,24 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         => _packageInspector.ValidateIdentity(identity, resolved.PackageId, resolved.Version.ToNormalizedString());
 
     /// <summary>
-    /// Inspects a package and rejects it before deployment when this CLI can't use it.
+    /// Inspects a package and rejects it before deployment when this CLI can't use it. For a package that came from a
+    /// package source (<paramref name="resolved"/> is set), an unknown manifest schema is reported as incompatible too, so
+    /// implicit selection skips it like any other candidate this CLI can't use; a local file keeps the schema error.
     /// </summary>
-    /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI or a capability this CLI lacks.</exception>
-    private async Task<InspectedWorkloadPackage> InspectCompatibleAsync(string path, CancellationToken cancellationToken)
+    /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI or a capability this CLI lacks, or a
+    /// package-source candidate uses a manifest schema this CLI doesn't support.</exception>
+    private async Task<InspectedWorkloadPackage> InspectCompatibleAsync(string path, ResolvedPackage? resolved, CancellationToken cancellationToken)
     {
-        InspectedWorkloadPackage package = await _packageInspector.InspectAsync(path, cancellationToken);
+        InspectedWorkloadPackage package;
+        try
+        {
+            package = await _packageInspector.InspectAsync(path, cancellationToken);
+        }
+        catch (UnsupportedWorkloadSchemaException ex) when (resolved is not null)
+        {
+            throw new IncompatibleWorkloadException(resolved.PackageId, resolved.Version.ToNormalizedString(), WorkloadCompatibilityMessages.UnsupportedSchemaReason(ex.Schema), ex);
+        }
+
         _compatibility.EnsureCompatible(package.Identity.PackageId, package.Identity.Version, package.Metadata);
         return package;
     }

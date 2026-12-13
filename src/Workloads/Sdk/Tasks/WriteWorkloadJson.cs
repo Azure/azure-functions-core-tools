@@ -213,7 +213,13 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
     {
         if (!string.IsNullOrEmpty(MinCliVersion) && !IsSemanticVersion(MinCliVersion))
         {
-            Log.LogError($"WorkloadMinCliVersion '{MinCliVersion}' is not a valid semantic version.");
+            Log.LogError($"WorkloadMinCliVersion '{MinCliVersion}' is not a valid version. Use a SemVer 2.0 version with three numeric parts and an optional prerelease label, without build metadata (for example '5.0.0-rc.3').");
+        }
+
+        // The CLI rejects a v2 'kind: workload' manifest without minCliVersion, so fail here instead of at install.
+        if (string.Equals(Kind, "workload", StringComparison.Ordinal) && string.IsNullOrEmpty(MinCliVersion) && RequiredCapabilities.Length > 0)
+        {
+            Log.LogError("A workload that sets WorkloadRequiredCapability must also set WorkloadMinCliVersion.");
         }
 
         HashSet<string> seen = [with(StringComparer.Ordinal)];
@@ -230,20 +236,30 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
         }
     }
 
-    // Must accept what the CLI's NuGetVersion.TryParse accepts for minCliVersion (WorkloadCompatibilityChecker).
+    // Same rule as the CLI's WorkloadMetadataReader (NuGet SemanticVersion.TryParse without build metadata): exactly three
+    // numeric parts without leading zeros, then an optional prerelease label whose numeric identifiers have no leading zeros.
     private static bool IsSemanticVersion(string value)
     {
-        string core = value.Split('+')[0];
-        int dash = core.IndexOf('-');
-        string release = dash < 0 ? core : core.Substring(0, dash);
+        if (value.IndexOf('+') >= 0)
+        {
+            return false;
+        }
+
+        int dash = value.IndexOf('-');
+        string release = dash < 0 ? value : value.Substring(0, dash);
         string[] parts = release.Split('.');
-        return parts.Length >= 2 && parts.Length <= 4
-            && parts.All(p => p.Length > 0 && p.All(c => c >= '0' && c <= '9'))
-            && (dash < 0 || IsPrereleaseLabel(core.Substring(dash + 1)));
+        return parts.Length == 3
+            && parts.All(IsNumericIdentifier)
+            && (dash < 0 || IsPrereleaseLabel(value.Substring(dash + 1)));
     }
 
     private static bool IsPrereleaseLabel(string label)
-        => label.Length > 0 && label.Split('.').All(s => s.Length > 0 && s.All(c => IsAsciiLetterOrDigit(c) || c == '-'));
+        => label.Length > 0 && label.Split('.').All(s => s.Length > 0 && s.All(c => IsAsciiLetterOrDigit(c) || c == '-') && (!s.All(IsDigit) || IsNumericIdentifier(s)));
+
+    private static bool IsNumericIdentifier(string value)
+        => value.Length > 0 && value.All(IsDigit) && (value.Length == 1 || value[0] != '0');
+
+    private static bool IsDigit(char c) => c is >= '0' and <= '9';
 
     // Keep in sync with src/Func/Workloads/Compatibility/WorkloadCapabilityName.cs; the CLI rejects at install what it rejects.
     private static bool IsCapabilityName(string value)

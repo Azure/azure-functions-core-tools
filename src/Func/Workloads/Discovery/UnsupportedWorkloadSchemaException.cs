@@ -7,4 +7,10 @@ namespace Azure.Functions.Cli.Workloads.Discovery;
 /// Thrown when a <c>workload.json</c> declares a schema this CLI does not know, typically one written for a newer CLI.
 /// Unlike other <see cref="InvalidWorkloadException"/> cases, updating the CLI is the remedy.
 /// </summary>
-internal sealed class UnsupportedWorkloadSchemaException(string message) : InvalidWorkloadException(message);
+internal sealed class UnsupportedWorkloadSchemaException(string schema, string message) : InvalidWorkloadException(message)
+{
+    /// <summary>
+    /// The <c>$schema</c> value the manifest declared.
+    /// </summary>
+    public string Schema { get; } = schema;
+}

@@ -98,7 +98,8 @@ public abstract class WorkloadInstallerTestBase : IDisposable
         WorkloadPackageInspector inspector = new(reader, selector);
         WorkloadPackageSource packageSource =
             new(_catalog, inspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }));
-        WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader);
+        WorkloadCompatibilityChecker checker = compatibility ?? new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance);
+        WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader, checker);
         IWorkloadPackageTrust trust = packageTrust ?? Substitute.For<IWorkloadPackageTrust>();
         if (packageTrust is null)
         {
@@ -106,7 +107,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
                 .Returns(call => new WorkloadPackageTrust().AcquireAsync(call.Arg<string>(), true, call.Arg<CancellationToken>()));
         }
 
-        return new WorkloadInstaller(packageSource, inspector, selector, deploymentService, trust, compatibility ?? new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance));
+        return new WorkloadInstaller(packageSource, inspector, selector, deploymentService, trust, checker);
     }
 
     private protected string BuildNupkg(string? tags = null, bool includeFuncCliWorkloadType = true, string version = "1.0.0",

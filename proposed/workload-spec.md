@@ -576,8 +576,10 @@ The metadata the CLI needs is split between two sources:
    **v2 compatibility requirements.** A package that needs a newer CLI
    uses the v2 schema
    (`https://aka.ms/func-workloads/package/v2/schema.json`), which adds
-   two optional top-level properties. A v1 manifest that contains
-   either one is rejected, because older CLIs would ignore them.
+   two top-level properties. `minCliVersion` is required for
+   `kind: workload`; `requiredCapabilities` is optional. Other kinds
+   may set either. A v1 manifest that contains either one is rejected,
+   because older CLIs would ignore them.
 
    ```json
    {
@@ -589,8 +591,12 @@ The metadata the CLI needs is split between two sources:
    }
    ```
 
-   - `minCliVersion` → lowest CLI version (SemVer, NuGet prerelease
-     ordering) that can use the package. Malformed values are rejected.
+   - `minCliVersion` → lowest CLI version that can use the package.
+     SemVer 2.0: exactly three numeric parts without leading zeros and
+     an optional prerelease label, no build metadata (for example
+     `5.0.0-rc.3`). NuGet prerelease ordering applies. A v2
+     `kind: workload` manifest without it, or with a malformed value,
+     is rejected.
    - `requiredCapabilities` → CLI capabilities the package needs.
      Identifiers are lowercase letters and digits separated by single
      `.` or `-`, ending in a version segment such as `.v1`; malformed
@@ -598,13 +604,17 @@ The metadata the CLI needs is split between two sources:
      not provide is unmet.
    - Authors set them with the SDK's `WorkloadMinCliVersion` property
      and `WorkloadRequiredCapability` items; the SDK switches the
-     manifest to v2 when either is set.
+     manifest to v2 when either is set, and fails the build when a
+     `kind: workload` package sets a capability without a minimum.
    - The CLI checks them before deploying a package at install and
-     update (unpinned requests fall back to the newest compatible
-     version; pinned and local packages fail; `--force` does not
-     bypass it), and again before loading. An installed package that
-     this CLI can't meet is skipped with a warning, and `func workload
-     list` marks it `(incompatible)`. See
+     update, and before reusing an installed copy (unpinned requests
+     fall back to the newest compatible version, and a newer version
+     with a manifest schema this CLI doesn't know is skipped the same
+     way; pinned and local packages fail; `--force` does not bypass
+     it), and again before loading. An installed package that this CLI
+     can't meet is skipped with a warning, and `func workload list`
+     marks it `(incompatible)`. A CLI that can't parse its own version
+     refuses any package that sets a minimum. See
      [workload-coordination.md](workload-coordination.md#ga-scope).
 
    The install pipeline reads `workload.json` once and stamps `kind`

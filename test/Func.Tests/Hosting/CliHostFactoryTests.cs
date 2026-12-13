@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Diagnostics;
 using System.Text.Json;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Hosting;
@@ -358,6 +359,66 @@ public sealed class CliHostFactoryTests : IDisposable
             && l.Contains("Skipped workload 'withcommand.fixture@1.0.0'", StringComparison.Ordinal)
             && l.Contains("Reinstall it with 'func workload install withcommand.fixture --version 1.0.0 --exact --force'", StringComparison.Ordinal)
             && !l.Contains("Update the CLI", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_V2WorkloadWithoutMinimum_IsSkippedWithInstallADifferentVersionGuidance()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty);
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
+            && l.Contains("Skipped workload 'withcommand.fixture@1.0.0'", StringComparison.Ordinal)
+            && l.Contains("does not declare minCliVersion", StringComparison.Ordinal)
+            && l.Contains("Install a different version of 'withcommand.fixture'", StringComparison.Ordinal)
+            && !l.Contains("Reinstall it with", StringComparison.Ordinal)
+            && !l.Contains("Update the CLI", StringComparison.Ordinal));
+        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.PackageVersion.Should().Be("1.0.0");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_ReadingWorkloadManifests_MakesNoNetworkCalls()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        StageFixtureWorkload("withcommand.fixture", "2.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType), ("withcommand.fixture", "2.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "minCliVersion": "99.0.0" """);
+        using var root = new Activity(nameof(CreateHostAsync_ReadingWorkloadManifests_MakesNoNetworkCalls));
+        root.Start();
+        List<string> networkActivities = [];
+        using var listener = new ActivityListener
+        {
+            // HttpClient, DNS and socket activities; matched by trace so parallel tests don't interfere.
+            ShouldListenTo = source => source.Name.StartsWith("System.Net.", StringComparison.Ordinal),
+            Sample = (ref ActivityCreationOptions<ActivityContext> options) => ActivitySamplingResult.AllData,
+            ActivityStarted = activity =>
+            {
+                if (activity.TraceId == root.TraceId)
+                {
+                    lock (networkActivities)
+                    {
+                        networkActivities.Add($"{activity.Source.Name}: {activity.DisplayName}");
+                    }
+                }
+            },
+        };
+        ActivitySource.AddActivityListener(listener);
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+        Parser.CreateCommand(host.Services);
+
+        host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().ContainSingle().Which.PackageVersion.Should().Be("1.0.0");
+        lock (networkActivities)
+        {
+            networkActivities.Should().BeEmpty("startup reads installed manifests only and never contacts a package source");
+        }
     }
 
     [Fact]

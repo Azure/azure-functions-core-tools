@@ -214,6 +214,7 @@ internal static class WorkloadRegistration
 
             string? reason;
             bool damaged = false;
+            bool invalidRequirement = false;
             try
             {
                 reason = compatibility.GetIncompatibilityReason(reader.Read(entry.PackageRoot));
@@ -229,6 +230,11 @@ internal static class WorkloadRegistration
                 // A manifest schema written by a newer CLI: updating the CLI is the remedy.
                 reason = ex.Message.TrimEnd('.');
             }
+            catch (InvalidWorkloadRequirementException ex)
+            {
+                reason = ex.Message.TrimEnd('.');
+                invalidRequirement = true;
+            }
             catch (InvalidWorkloadException ex)
             {
                 reason = ex.Message.TrimEnd('.');
@@ -243,9 +249,11 @@ internal static class WorkloadRegistration
 
             var workload = new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, reason);
             skipped.Add(workload);
-            skippedHere.Add((workload, damaged
-                ? WorkloadCompatibilityMessages.SkippedDamaged(entry.PackageId, entry.PackageVersion, reason)
-                : WorkloadCompatibilityMessages.Skipped(entry.PackageId, entry.PackageVersion, reason)));
+            skippedHere.Add((workload, invalidRequirement
+                ? WorkloadCompatibilityMessages.SkippedInvalidRequirement(entry.PackageId, entry.PackageVersion, reason)
+                : damaged
+                    ? WorkloadCompatibilityMessages.SkippedDamaged(entry.PackageId, entry.PackageVersion, reason)
+                    : WorkloadCompatibilityMessages.Skipped(entry.PackageId, entry.PackageVersion, reason)));
         }
 
         foreach ((IncompatibleWorkload workload, string warning) in skippedHere)

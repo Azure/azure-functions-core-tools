@@ -12,12 +12,27 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 /// Derives from <see cref="InvalidWorkloadException"/> so commands that already present invalid packages as user errors
 /// report it the same way; the installer catches it specifically to try an older version.
 /// </remarks>
-internal sealed class IncompatibleWorkloadException(string packageId, string packageVersion, string reason)
-    : InvalidWorkloadException(WorkloadCompatibilityMessages.Incompatible(packageId, packageVersion, reason))
+internal sealed class IncompatibleWorkloadException : InvalidWorkloadException
 {
-    public string PackageId { get; } = packageId;
+    public IncompatibleWorkloadException(string packageId, string packageVersion, string reason)
+        : base(WorkloadCompatibilityMessages.Incompatible(packageId, packageVersion, reason))
+    {
+        PackageId = packageId;
+        PackageVersion = packageVersion;
+        Reason = reason;
+    }
 
-    public string PackageVersion { get; } = packageVersion;
+    public IncompatibleWorkloadException(string packageId, string packageVersion, string reason, Exception innerException)
+        : base(WorkloadCompatibilityMessages.Incompatible(packageId, packageVersion, reason), innerException)
+    {
+        PackageId = packageId;
+        PackageVersion = packageVersion;
+        Reason = reason;
+    }
 
-    public string Reason { get; } = reason;
+    public string PackageId { get; }
+
+    public string PackageVersion { get; }
+
+    public string Reason { get; }
 }

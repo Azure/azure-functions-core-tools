@@ -27,7 +27,7 @@ internal sealed class WorkloadCompatibilityChecker
         ArgumentNullException.ThrowIfNull(supportedCapabilities);
         _capabilities = new HashSet<string>(supportedCapabilities, StringComparer.Ordinal);
 
-        // Builds without a SemVer version (for example "unknown") can't be compared; only capabilities apply to them.
+        // Builds without a SemVer version (for example "unknown") can't be compared; they refuse any package that sets a minimum.
         _ = NuGetVersion.TryParse(_cliVersion.Version, out _parsedCliVersion);
     }
 
@@ -45,12 +45,17 @@ internal sealed class WorkloadCompatibilityChecker
         ArgumentNullException.ThrowIfNull(metadata);
 
         List<string> reasons = [];
-        if (_parsedCliVersion is not null
-            && metadata.MinCliVersion is { } minimum
-            && NuGetVersion.TryParse(minimum, out NuGetVersion? minimumVersion)
-            && _parsedCliVersion < minimumVersion)
+        if (metadata.MinCliVersion is { } minimum && NuGetVersion.TryParse(minimum, out NuGetVersion? minimumVersion))
         {
-            reasons.Add($"requires Azure Functions CLI {minimumVersion.ToNormalizedString()} or later (running {CliVersion})");
+            if (_parsedCliVersion is null)
+            {
+                // Without its own version the CLI can't prove it meets the minimum, so it refuses rather than guesses.
+                reasons.Add($"requires Azure Functions CLI {minimumVersion.ToNormalizedString()} or later (this CLI can't establish its version: running '{CliVersion}')");
+            }
+            else if (_parsedCliVersion < minimumVersion)
+            {
+                reasons.Add($"requires Azure Functions CLI {minimumVersion.ToNormalizedString()} or later (running {CliVersion})");
+            }
         }
 
         string[] missing = [.. (metadata.RequiredCapabilities ?? []).Where(c => !_capabilities.Contains(c))];

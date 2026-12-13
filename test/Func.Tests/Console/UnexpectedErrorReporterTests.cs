@@ -75,6 +75,22 @@ public sealed class UnexpectedErrorReporterTests
     }
 
     [Fact]
+    public void Report_MissingFieldFromWorkloadCode_NamesTheWorkloadInsteadOfAnUnexpectedError()
+    {
+        var interaction = Substitute.For<IInteractionService>();
+        var version = Substitute.For<ICliVersionProvider>();
+        version.Version.Returns("5.0.0-rc.2");
+        Assembly workloadAssembly = typeof(UnexpectedErrorReporterTests).Assembly;
+        var reporter = new UnexpectedErrorReporter(interaction, version, a => a == workloadAssembly ? "Azure.Functions.Cli.Workloads.Node@1.0.0" : null);
+        Exception exception = Capture(() => throw new MissingFieldException("Field not found: 'Azure.Functions.Cli.Abstractions.Contract.Value'."));
+
+        string reported = reporter.Report(exception, verbose: false);
+
+        reported.Should().Be("Workload 'Azure.Functions.Cli.Workloads.Node@1.0.0' is not compatible with this CLI: it was built for a different version of Azure Functions CLI than 5.0.0-rc.2 (Field not found: 'Azure.Functions.Cli.Abstractions.Contract.Value'). Update the CLI, or install a workload version compatible with this CLI.");
+        interaction.DidNotReceive().WriteHint(Arg.Any<string>());
+    }
+
+    [Fact]
     public void Report_TypeLoadNotTracedToAWorkload_KeepsUnexpectedErrorAndAddsHint()
     {
         var interaction = Substitute.For<IInteractionService>();

@@ -1,3 +1,7 @@
+### Azure.Functions.Cli.Workloads.Python 1.0.0-rc.3
+
+- **Compatibility:** Declares `minCliVersion` `5.0.0-rc.3` in a v2 `workload.json`. Requires Azure Functions CLI 5.0.0-rc.3 or later; RC1 and RC2 refuse to install it with an unsupported-schema error. (#6245)
+
 ### Azure.Functions.Cli.Workloads.Python 1.0.0-rc.2
 
 - Fix the Python 3.15 worker failing to start on Windows with a missing `python315.dll` error when the base Python folder, such as one managed by uv, is not on `PATH`. `func run` now adds the selected environment's base Python folder to the host's `PATH`. (#6196)

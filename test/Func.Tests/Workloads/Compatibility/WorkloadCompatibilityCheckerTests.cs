@@ -19,7 +19,9 @@ public sealed class WorkloadCompatibilityCheckerTests
     [InlineData("5.0.0", "5.0.1", false)]
     [InlineData("5.0.0-rc.1", "5.0.0", false)]
     [InlineData("5.0.0", "5.0.0-rc.1", true)]
-    [InlineData("unknown", "99.0.0", true)]
+    [InlineData("5.0.0-rc.3.dev", "5.0.0-rc.3", true)]
+    [InlineData("5.0.0-rc.2.dev", "5.0.0-rc.3", false)]
+    [InlineData("5.0.0-rc.3", "5.0.0", false)]
     public void GetIncompatibilityReason_ComparesMinCliVersion(string cliVersion, string? minimum, bool compatible)
     {
         WorkloadCompatibilityChecker checker = Checker(cliVersion);
@@ -34,6 +36,15 @@ public sealed class WorkloadCompatibilityCheckerTests
         {
             reason.Should().Be($"requires Azure Functions CLI {minimum} or later (running {cliVersion})");
         }
+    }
+
+    [Fact]
+    public void GetIncompatibilityReason_CliWithoutAComparableVersion_RefusesAnyMinimum()
+    {
+        WorkloadCompatibilityChecker checker = Checker("unknown");
+
+        checker.GetIncompatibilityReason(Metadata("5.0.0-rc.3")).Should().Be("requires Azure Functions CLI 5.0.0-rc.3 or later (this CLI can't establish its version: running 'unknown')");
+        checker.GetIncompatibilityReason(Metadata(null)).Should().BeNull("a package without a minimum asks nothing of the CLI version");
     }
 
     [Fact]

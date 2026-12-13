@@ -82,6 +82,111 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     }
 
     [Fact]
+    public async Task InstallFromCatalog_OnlyCompatibleCandidateIsInAnOlderMajor_InstallsIt()
+    {
+        ResolvedPackage v1 = Publish("1.4.0", minCliVersion: "5.0.0");
+        ResolvedPackage v2 = Publish("2.0.0", minCliVersion: "99.0.0");
+        ResolvedPackage v21 = Publish("2.1.0", minCliVersion: "99.0.0");
+        Catalog.ResolveLatestVersionAsync("test.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns(v21);
+        Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v2.Version, v21.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+
+        WorkloadInstallResult result = await installer.InstallFromCatalogAsync(
+            "test.workload", version: null, source: null, includePrerelease: false, exact: true, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.PackageVersion.Should().Be("1.4.0", "an unpinned install has no major-version constraint");
+        result.SkippedIncompatibleVersion.Should().Contain("Test.Workload@2.1.0");
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "2.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallFromPackage_V2WorkloadWithoutMinimum_IsRejectedBeforeDeploying()
+    {
+        string nupkg = BuildRawManifestNupkg("1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+
+        Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, cancellationToken: TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<InvalidWorkloadRequirementException>()).Which.Message.Should().Contain("does not declare minCliVersion");
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
+        await Store.DidNotReceive().SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Install_ForceWithAnIncompatiblePackage_StillRejectsItAndChangesNothing()
+    {
+        string local = BuildManifestNupkg("3.0.0", minCliVersion: "99.0.0");
+        ResolvedPackage v2 = Publish("2.0.0", minCliVersion: "99.0.0");
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+
+        Func<Task> fromFile = () => installer.InstallFromPackageAsync(local, force: true, cancellationToken: TestContext.Current.CancellationToken);
+        Func<Task> pinned = () => installer.InstallFromCatalogAsync(
+            "test.workload", v2.Version, source: null, includePrerelease: false, exact: true, force: true,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        await fromFile.Should().ThrowExactlyAsync<IncompatibleWorkloadException>();
+        await pinned.Should().ThrowExactlyAsync<IncompatibleWorkloadException>();
+        await Catalog.DidNotReceive().ListVersionsAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        await Store.DidNotReceive().SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "3.0.0")).Should().BeFalse();
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "2.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallFromCatalog_InstalledNewestCopyIsIncompatible_FallsBackWithoutReusingIt()
+    {
+        WorkloadEntry installed = ExistingEntry("Test.Workload", "2.0.0");
+        Directory.CreateDirectory(installed.PackageRoot);
+        File.WriteAllText(Path.Combine(installed.PackageRoot, WorkloadMetadataReader.MetadataFileName), $$"""
+            {
+              "$schema": "{{WorkloadManifestSchema.PackageManifestV2Schema}}",
+              "kind": "workload",
+              "entryPoint": { "assemblyPath": "Test.dll", "type": "Test.Type" },
+              "minCliVersion": "99.0.0"
+            }
+            """);
+        Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([installed]);
+        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: null);
+        ResolvedPackage v2 = Publish("2.0.0", minCliVersion: "99.0.0");
+        Catalog.ResolveLatestVersionAsync("test.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns(v2);
+        Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v2.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+
+        WorkloadInstallResult result = await installer.InstallFromCatalogAsync(
+            "test.workload", version: null, source: null, includePrerelease: false, exact: true, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.PackageVersion.Should().Be("1.0.0");
+        result.SkippedIncompatibleVersion.Should().Be("Skipped 'Test.Workload@2.0.0': requires Azure Functions CLI 99.0.0 or later (running 5.0.0).");
+        await Catalog.DidNotReceive().DownloadAsync(v2, Arg.Any<CancellationToken>());
+        await Store.DidNotReceive().AddOwnershipAsync(
+            Arg.Is<WorkloadEntry>(e => e.PackageVersion == "2.0.0"), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task InstallFromCatalog_NewestUsesAnUnknownSchema_SkipsItUnpinnedAndFailsPinned()
+    {
+        const string futureSchema = "https://aka.ms/func-workloads/package/v3/schema.json";
+        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: null);
+        ResolvedPackage v2 = PublishNupkg("2.0.0", BuildRawManifestNupkg("2.0.0", futureSchema, ", \"minCliVersion\": \"5.0.0\""));
+        Catalog.ResolveLatestVersionAsync("test.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns(v2);
+        Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v2.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+
+        WorkloadInstallResult unpinned = await installer.InstallFromCatalogAsync(
+            "test.workload", version: null, source: null, includePrerelease: false, exact: true, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+        Func<Task> pinned = () => installer.InstallFromCatalogAsync(
+            "test.workload", v2.Version, source: null, includePrerelease: false, exact: true, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        unpinned.Entry.PackageVersion.Should().Be("1.0.0");
+        unpinned.SkippedIncompatibleVersion.Should().Be($"Skipped 'test.workload@2.0.0': uses workload manifest schema '{futureSchema}', which this CLI does not support.");
+        (await pinned.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.InnerException.Should().BeOfType<UnsupportedWorkloadSchemaException>();
+    }
+
+    [Fact]
     public async Task InstallOlderCompatible_SkipsVersionsTheCallerExcludes_AndRethrowsWhenNoneFit()
     {
         ResolvedPackage v1 = Publish("1.0.0", minCliVersion: null);
@@ -203,8 +308,10 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     }
 
     private ResolvedPackage Publish(string version, string? minCliVersion)
+        => PublishNupkg(version, BuildManifestNupkg(version, minCliVersion));
+
+    private ResolvedPackage PublishNupkg(string version, string nupkg)
     {
-        string nupkg = BuildManifestNupkg(version, minCliVersion);
         ResolvedPackage resolved = NewResolved("test.workload", version);
         Catalog.ResolveVersionAsync("test.workload", resolved.Version, null, Arg.Any<CancellationToken>()).Returns(resolved);
         Catalog.DownloadAsync(resolved, Arg.Any<CancellationToken>()).Returns(_ => File.OpenRead(nupkg));
@@ -215,11 +322,16 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     {
         string schema = minCliVersion is null ? WorkloadManifestSchema.PackageManifestV1Schema : WorkloadManifestSchema.PackageManifestV2Schema;
         string requirement = minCliVersion is null ? string.Empty : $", \"minCliVersion\": \"{minCliVersion}\"";
+        return BuildRawManifestNupkg(version, schema, requirement);
+    }
+
+    private string BuildRawManifestNupkg(string version, string schema, string extraProperties)
+    {
         string manifest = $$"""
             {
               "$schema": "{{schema}}",
               "kind": "workload",
-              "entryPoint": { "assemblyPath": "Test.dll", "type": "Test.Type" }{{requirement}}
+              "entryPoint": { "assemblyPath": "Test.dll", "type": "Test.Type" }{{extraProperties}}
             }
             """;
         return BuildNupkg(version: version, extraFiles: [(WriteTempFile("workload.json", manifest), "workload.json")]);

@@ -396,6 +396,50 @@ public sealed class WriteWorkloadJsonTests : IDisposable
         task.Execute().Should().BeFalse();
     }
 
+    // Same cases as the CLI's WorkloadMetadataReaderTests, so a package the SDK packs is never rejected at install.
+    [Theory]
+    [InlineData("5.0", false)]
+    [InlineData("5.0.0.1", false)]
+    [InlineData("05.0.0", false)]
+    [InlineData("5.0.0+build.1", false)]
+    [InlineData("5.0.0-rc.01", false)]
+    [InlineData("5.0.0-", false)]
+    [InlineData(" 5.0.0", false)]
+    [InlineData("5.0.0", true)]
+    [InlineData("5.0.0-rc.3", true)]
+    [InlineData("5.0.0-rc.3.ci.12", true)]
+    [InlineData("5.0.0-rc.0", true)]
+    public void Execute_MinCliVersion_UsesStrictSemVer(string minCliVersion, bool valid)
+    {
+        string outputPath = Path.Combine(_tempDir, "workload.json");
+        IBuildEngine engine = Substitute.For<IBuildEngine>();
+        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
+        task.BuildEngine = engine;
+        task.MinCliVersion = minCliVersion;
+
+        task.Execute().Should().Be(valid);
+
+        if (!valid)
+        {
+            engine.Received().LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e => e.Message!.Contains($"WorkloadMinCliVersion '{minCliVersion}' is not a valid version", StringComparison.Ordinal)));
+        }
+    }
+
+    [Fact]
+    public void Execute_WorkloadWithRequiredCapabilityButNoMinimum_FailsTheBuild()
+    {
+        string outputPath = Path.Combine(_tempDir, "workload.json");
+        IBuildEngine engine = Substitute.For<IBuildEngine>();
+        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
+        task.BuildEngine = engine;
+        task.RequiredCapabilities = [CreateTaskItem("functions-reporter.raw-writers.v1", string.Empty)];
+
+        task.Execute().Should().BeFalse();
+
+        engine.Received().LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e => e.Message == "A workload that sets WorkloadRequiredCapability must also set WorkloadMinCliVersion."));
+        File.Exists(outputPath).Should().BeFalse();
+    }
+
     private static WriteWorkloadJson CreateTask(
         string outputPath,
         string kind,

@@ -79,6 +79,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
                 WorkloadManifestSchema.SupportedPackageManifestSchemas.Select(s => $"  - {s}"));
 
             throw new UnsupportedWorkloadSchemaException(
+                metadata.Schema,
                 $"The schema '{metadata.Schema}' declared by manifest '{metadataPath}' is not supported."
                 + Environment.NewLine
                 + "Supported schemas are:"
@@ -141,21 +142,31 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
 
     private static void ValidateRequirements(WorkloadMetadata metadata, string metadataPath)
     {
+        bool isV2 = string.Equals(metadata.Schema, WorkloadManifestSchema.PackageManifestV2Schema, StringComparison.Ordinal);
+
+        // Code that loads into the CLI must say which CLI it needs; content, meta and pointer packages may.
+        if (isV2 && metadata.Kind == WorkloadKind.Workload && metadata.MinCliVersion is null)
+        {
+            throw new InvalidWorkloadRequirementException(
+                $"'{metadataPath}' uses schema '{WorkloadManifestSchema.PackageManifestV2Schema}' for kind 'workload' but does not declare minCliVersion.");
+        }
+
         if (metadata.MinCliVersion is null && metadata.RequiredCapabilities is null)
         {
             return;
         }
 
         // v1 CLIs ignore unknown properties, so requirements must not be smuggled into a v1 manifest.
-        if (!string.Equals(metadata.Schema, WorkloadManifestSchema.PackageManifestV2Schema, StringComparison.Ordinal))
+        if (!isV2)
         {
-            throw new InvalidWorkloadException(
+            throw new InvalidWorkloadRequirementException(
                 $"'{metadataPath}' declares minCliVersion or requiredCapabilities, which require schema '{WorkloadManifestSchema.PackageManifestV2Schema}'.");
         }
 
-        if (metadata.MinCliVersion is not null && !NuGetVersion.TryParse(metadata.MinCliVersion, out _))
+        if (metadata.MinCliVersion is not null && !IsMinCliVersion(metadata.MinCliVersion))
         {
-            throw new InvalidWorkloadException($"'{metadataPath}' has invalid minCliVersion '{metadata.MinCliVersion}'.");
+            throw new InvalidWorkloadRequirementException(
+                $"'{metadataPath}' has invalid minCliVersion '{metadata.MinCliVersion}'. Use a SemVer 2.0 version with three numeric parts and an optional prerelease label, without build metadata.");
         }
 
         if (metadata.RequiredCapabilities is null)
@@ -168,16 +179,20 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
         {
             if (!WorkloadCapabilityName.IsValid(capability))
             {
-                throw new InvalidWorkloadException(
+                throw new InvalidWorkloadRequirementException(
                     $"'{metadataPath}' has invalid required capability '{capability}'. Use lowercase letters, digits, '.', and '-', ending in a version segment such as '.v1'.");
             }
 
             if (!seen.Add(capability))
             {
-                throw new InvalidWorkloadException($"'{metadataPath}' lists required capability '{capability}' more than once.");
+                throw new InvalidWorkloadRequirementException($"'{metadataPath}' lists required capability '{capability}' more than once.");
             }
         }
     }
+
+    // The SDK's WriteWorkloadJson applies the same rule, so a package it packs is never rejected here.
+    private static bool IsMinCliVersion(string value)
+        => SemanticVersion.TryParse(value, out SemanticVersion? version) && !version.HasMetadata;
 
     private static void ValidateTemplateRoot(WorkloadMetadata metadata, string metadataPath, string packageDirectory)
     {

@@ -35,6 +35,19 @@ internal static class WorkloadCompatibilityMessages
         => $"Skipped workload '{packageId}@{packageVersion}': {detail}. Reinstall it with 'func workload install {packageId} --version {packageVersion} --exact --force'.";
 
     /// <summary>
+    /// Formats the startup warning for an installed workload that declares its requirements incorrectly; the package itself is
+    /// wrong, so reinstalling the same version or updating the CLI wouldn't help.
+    /// </summary>
+    public static string SkippedInvalidRequirement(string packageId, string packageVersion, string detail)
+        => $"Skipped workload '{packageId}@{packageVersion}': {detail}. Install a different version of '{packageId}'; reinstalling this version won't fix it.";
+
+    /// <summary>
+    /// Formats the reason recorded for a package whose manifest schema this CLI doesn't know.
+    /// </summary>
+    public static string UnsupportedSchemaReason(string schema)
+        => $"uses workload manifest schema '{schema}', which this CLI does not support";
+
+    /// <summary>
     /// Formats the install or update error for a package this CLI cannot use.
     /// </summary>
     public static string Incompatible(string packageId, string packageVersion, string reason)

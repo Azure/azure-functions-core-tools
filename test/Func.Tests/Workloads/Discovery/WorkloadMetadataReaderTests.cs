@@ -647,15 +647,63 @@ public class WorkloadMetadataReaderTests : IDisposable
     [Theory]
     [InlineData(SchemaUrl, "\"5.1.0\"", "null", "require schema*/v2/*")]
     [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"five\"", "null", "invalid minCliVersion 'five'")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "null", "[\"Bad Name\"]", "invalid required capability 'Bad Name'")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "null", "[\"a.v1\",\"a.v1\"]", "*'a.v1' more than once")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"5.1.0\"", "[\"Bad Name\"]", "invalid required capability 'Bad Name'")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"5.1.0\"", "[\"a.v1\",\"a.v1\"]", "*'a.v1' more than once")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "null", "null", "kind 'workload' but does not declare minCliVersion")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "null", "[\"a.v1\"]", "kind 'workload' but does not declare minCliVersion")]
     public void Read_RejectsInvalidRequirements(string schema, string minCliVersion, string capabilities, string expected)
     {
         WriteRequirements(schema, minCliVersion, capabilities);
 
         var act = () => _reader.Read(_tempDir);
 
-        act.Should().ThrowExactly<InvalidWorkloadException>().WithMessage($"*{expected}*");
+        act.Should().ThrowExactly<InvalidWorkloadRequirementException>().WithMessage($"*{expected}*");
+    }
+
+    [Theory]
+    [InlineData("5.0")]
+    [InlineData("5.0.0.1")]
+    [InlineData("05.0.0")]
+    [InlineData("5.0.0+build.1")]
+    [InlineData("5.0.0-rc.01")]
+    [InlineData("5.0.0-")]
+    [InlineData(" 5.0.0")]
+    public void Read_MalformedMinCliVersion_IsRejectedNotIgnored(string minCliVersion)
+    {
+        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, $"\"{minCliVersion}\"", "null");
+
+        var act = () => _reader.Read(_tempDir);
+
+        act.Should().ThrowExactly<InvalidWorkloadRequirementException>().WithMessage($"*invalid minCliVersion '{minCliVersion}'*");
+    }
+
+    [Theory]
+    [InlineData("5.0.0")]
+    [InlineData("5.0.0-rc.3")]
+    [InlineData("5.0.0-rc.3.ci.12")]
+    [InlineData("5.0.0-rc.0")]
+    public void Read_StrictMinCliVersion_AcceptsSemVer(string minCliVersion)
+    {
+        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, $"\"{minCliVersion}\"", "null");
+
+        _reader.Read(_tempDir).MinCliVersion.Should().Be(minCliVersion);
+    }
+
+    [Fact]
+    public void Read_V2ContentManifestWithoutMinimum_IsAccepted()
+    {
+        WriteMetadata($$"""
+            {
+              "$schema": "{{WorkloadManifestSchema.PackageManifestV2Schema}}",
+              "kind": "content",
+              "requiredCapabilities": ["a.v1"]
+            }
+            """);
+
+        WorkloadMetadata metadata = _reader.Read(_tempDir);
+
+        metadata.MinCliVersion.Should().BeNull();
+        metadata.RequiredCapabilities.Should().Equal("a.v1");
     }
 
     private void WriteRequirements(string schema, string minCliVersion, string capabilities)

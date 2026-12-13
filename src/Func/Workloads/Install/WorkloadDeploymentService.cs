@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
 using NuGet.Packaging;
@@ -11,13 +12,15 @@ using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Workloads.Install;
 
-internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadStore store, IWorkloadMetadataReader metadataReader)
-    : IWorkloadDeploymentService
+internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadStore store, IWorkloadMetadataReader metadataReader,
+    WorkloadCompatibilityChecker compatibility) : IWorkloadDeploymentService
 {
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IWorkloadStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly IWorkloadMetadataReader _metadataReader =
         metadataReader ?? throw new ArgumentNullException(nameof(metadataReader));
+    private readonly WorkloadCompatibilityChecker _compatibility =
+        compatibility ?? throw new ArgumentNullException(nameof(compatibility));
 
     public async Task<WorkloadEntry> GetUpdateTargetAsync(string packageId, NuGetVersion? targetInstalledVersion,
         WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default)
@@ -69,7 +72,19 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             return null;
         }
 
-        requiredStack?.ValidateInstalled(existing, _metadataReader.Read(packageRoot));
+        WorkloadMetadata metadata;
+        try
+        {
+            metadata = _metadataReader.Read(packageRoot);
+        }
+        catch (InvalidWorkloadException) when (requiredStack is null)
+        {
+            // A damaged copy isn't reused; the download path validates the package again and replaces it.
+            return null;
+        }
+
+        requiredStack?.ValidateInstalled(existing, metadata);
+        _compatibility.EnsureCompatible(existing.PackageId, existing.PackageVersion, metadata);
         return new WorkloadInstallResult(existing, true);
     }
 
@@ -362,10 +377,15 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
 
         requiredStack?.ValidateInstalled(existing, metadata);
-        return metadata.Kind is WorkloadKind.Workload or WorkloadKind.Content
-            && string.Equals(metadata.RuntimeIdentifier, runtimeIdentifier, StringComparison.Ordinal)
-            ? existing
-            : null;
+        if (metadata.Kind is not (WorkloadKind.Workload or WorkloadKind.Content)
+            || !string.Equals(metadata.RuntimeIdentifier, runtimeIdentifier, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        // Same package and version means the same manifest, so a download wouldn't help; fail before ownership changes.
+        _compatibility.EnsureCompatible(existing.PackageId, existing.PackageVersion, metadata);
+        return existing;
     }
 
     private static WorkloadEntry CreateEntry(InspectedWorkloadPackage package, string source, WorkloadOwnershipKind ownership, LogicalPackage? logicalPackage)
@@ -447,7 +467,8 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 && SameStackDeclaration(actual.Stack, expectedMetadata.Stack)
                 && SameStackDeclaration(actual.Stack, entry.Stack)
                 && string.Equals(actual.TemplateRoot, expectedMetadata.TemplateRoot, StringComparison.Ordinal)
-                && string.Equals(actual.RuntimeIdentifier, expectedMetadata.RuntimeIdentifier, StringComparison.Ordinal);
+                && string.Equals(actual.RuntimeIdentifier, expectedMetadata.RuntimeIdentifier, StringComparison.Ordinal)
+                && _compatibility.GetIncompatibilityReason(actual) is null;
         }
         catch (InvalidWorkloadException)
         {

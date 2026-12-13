@@ -501,8 +501,11 @@ That's the entire v1 schema. The manifest is intentionally minimal:
   Display name and description for the running CLI come from the
   loaded `Workload` instance's `DisplayName` / `Description`
   properties (spec §5.3) — no duplication.
-- **Compatibility constraints** (CLI version, contract-assembly
-  versions) are deferred to §11.1.
+- **Compatibility constraints** use the v2 schema
+  (`https://aka.ms/func-workloads/package/v2/schema.json`), which adds
+  `minCliVersion` (required for `kind: workload`) and
+  `requiredCapabilities` (optional). See spec §5.3 and
+  [workload-coordination.md](workload-coordination.md#ga-scope).
 - **Transitive workload-on-workload dependencies are not supported
   in v1** for `workload` or `content` packages. They are
   self-contained: every library each one needs is vendored into its
@@ -525,7 +528,10 @@ interpreting a future schema risks loading a workload whose contract
 the CLI doesn't fully understand (e.g., a v2 field marks the
 workload as requiring a CLI capability that's missing). Strict
 rejection forces an explicit opt-in (`func upgrade` or installing a
-newer CLI) before such workloads are honoured.
+newer CLI) before such workloads are honoured. A CLI that knows v2
+skips a newer candidate with an unknown schema during unpinned
+install, update and `func setup`, and takes the newest version it can
+use instead.
 
 #### Why a manifest instead of attribute scanning
 
