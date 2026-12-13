@@ -1115,7 +1115,7 @@ public class PythonFunctionsProjectTests : IDisposable
             arguments.Should().Contain("--no-editable");
             arguments.Should().Contain("--no-emit-project");
             arguments.Should().NotContain("--no-hashes");
-            arguments.Should().NotContain("--project");
+            arguments.Should().ContainInOrder("--directory", ".", "--project", ".");
             arguments.Should().NotContain(argument => Path.IsPathRooted(argument));
             return Task.FromResult((0, ExportContent));
         };
@@ -1145,7 +1145,7 @@ public class PythonFunctionsProjectTests : IDisposable
         await project.PrepareForHostRunAsync(CreateContext(), TestContext.Current.CancellationToken);
 
         exports.Should().Be(2);
-        migrated.Should().NotContain("--project").And.NotContain(otherMachine).And.NotContain(_projectDir.FullName).And.EndWith(dependencies);
+        migrated.Should().Contain("--directory . --project .").And.NotContain(otherMachine).And.NotContain(_projectDir.FullName).And.EndWith(dependencies);
         (await Requirements.ReadAllTextAsync(TestContext.Current.CancellationToken)).Should().Be(migrated);
     }
 
