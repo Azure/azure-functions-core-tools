@@ -22,6 +22,11 @@ public sealed class WorkloadCompatibilityCheckerTests
     [InlineData("5.0.0-rc.3.dev", "5.0.0-rc.3", true)]
     [InlineData("5.0.0-rc.2.dev", "5.0.0-rc.3", false)]
     [InlineData("5.0.0-rc.3", "5.0.0", false)]
+    [InlineData("5.0.0-rc.2.dev", "5.0.0-rc.2", true)]
+    [InlineData("5.0.0-rc.2.ci.123", "5.0.0-rc.2", true)]
+    [InlineData("5.0.0-dev", "5.0.0", false)]
+    [InlineData("5.0.0-ci.123", "5.0.0", false)]
+    [InlineData("5.0.1-dev", "5.0.0", true)]
     public void GetIncompatibilityReason_ComparesMinCliVersion(string cliVersion, string? minimum, bool compatible)
     {
         WorkloadCompatibilityChecker checker = Checker(cliVersion);

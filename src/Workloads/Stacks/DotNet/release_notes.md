@@ -1,6 +1,6 @@
 ### Azure.Functions.Cli.Workloads.DotNet 1.0.0-rc.3
 
-- **Compatibility:** Declares `minCliVersion` `5.0.0-rc.3` in a v2 `workload.json`. Requires Azure Functions CLI 5.0.0-rc.3 or later; RC1 and RC2 refuse to install it with an unsupported-schema error. (#6245)
+- **Compatibility:** Declares `minCliVersion` `5.0.0-rc.2` in a v2 `workload.json`. Released RC1 and RC2 cannot read v2; update the CLI first. Current dev builds with the compatibility gate satisfy this preview minimum. The minimum becomes `5.0.0` at GA. (#6245)
 
 ### Azure.Functions.Cli.Workloads.DotNet 1.0.0-rc.2
 

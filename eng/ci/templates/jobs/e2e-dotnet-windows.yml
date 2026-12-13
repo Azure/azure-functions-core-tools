@@ -32,8 +32,7 @@ jobs:
       Write-Host "Using .NET installation for CLI subprocesses: $env:DOTNET_ROOT"
       $results = Join-Path $env:BUILD_ARTIFACTSTAGINGDIRECTORY 'e2e-dotnet\results'
       New-Item -ItemType Directory -Path $results | Out-Null
-      # Test the RC3 stack floor without changing the product's release version.
-      $testArgs = @('--project', '.\test\EndToEnd.Tests\EndToEnd.Tests.csproj', '-c', 'Release', '-p:VersionSuffix=rc.3',
+      $testArgs = @('--project', '.\test\EndToEnd.Tests\EndToEnd.Tests.csproj', '-c', 'Release',
           '--explicit', 'only', '--filter-trait', 'Category=E2E', '--report-trx', '--results-directory', $results)
       $expected = [ordered]@{
           'CLI version' = 'VersionSmokeTests.Version_FromReferencedCliBuild_PrintsExpectedVersion'

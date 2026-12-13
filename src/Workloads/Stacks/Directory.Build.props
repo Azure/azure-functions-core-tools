@@ -3,11 +3,8 @@
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
   <PropertyGroup>
-    <!--
-      Lowest CLI version that can load our stacks; written to workload.json as minCliVersion (v2 schema).
-      Raise it only when a stack needs a newer CLI API. Never set it above the newest released CLI.
-    -->
-    <WorkloadMinCliVersion>5.0.0-rc.3</WorkloadMinCliVersion>
+    <!-- Change to 5.0.0 with the GA CLI version; after GA, raise only for a newer released CLI API. -->
+    <WorkloadMinCliVersion>5.0.0-rc.2</WorkloadMinCliVersion>
   </PropertyGroup>
 
 </Project>
