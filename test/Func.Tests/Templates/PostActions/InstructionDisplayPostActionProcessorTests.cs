@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
+using IPostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 
@@ -163,9 +164,7 @@ public sealed class InstructionDisplayPostActionProcessorTests : IDisposable
     private EnginePostActionContext CreateContext(IPostAction action) => new(
         Substitute.For<IEngineEnvironmentSettings>(),
         action,
-        Substitute.For<ICreationEffects>(),
-        Substitute.For<ICreationResult>(),
-        _root,
+        CreateResult(action),
         Substitute.For<ITemplateInfo>());
 
     private ITemplateCreationResult CreateResult(IPostAction action)

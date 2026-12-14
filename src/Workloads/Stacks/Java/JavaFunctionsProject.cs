@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -19,23 +20,24 @@ internal sealed class JavaFunctionsProject : FunctionsProject
     private const string StagedAppRootRelativePath = "target/azure-functions";
     private const string HostJsonFileName = "host.json";
 
-    private readonly WorkingDirectory _workingDirectory;
+    private readonly IDirectory _workingDirectory;
     private readonly FunctionsWorkerReference _workerReference;
 
-    public JavaFunctionsProject(WorkingDirectory workingDirectory, JavaProjectStack stack)
+    public JavaFunctionsProject(IDirectory workingDirectory, JavaProjectStack stack)
     {
         _workingDirectory = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
 
         Stack = stack ?? throw new ArgumentNullException(nameof(stack));
         _workerReference = FunctionsWorkerReference.FromWorkload("java", stack.Descriptor.WorkerRuntime);
+        ResolveMavenCommand = DefaultResolveMavenCommandAsync;
     }
 
     // Internal seams so tests can stub the Maven discovery/build without spawning real processes.
-    internal Func<string, CancellationToken, Task<string?>> ResolveMavenCommand { get; set; } = DefaultResolveMavenCommandAsync;
+    internal Func<string, CancellationToken, Task<string?>> ResolveMavenCommand { get; set; }
 
     internal Func<string, string, bool, Action<string>, Action<string>, CancellationToken, Task<int>> RunMavenPackage { get; set; } = DefaultRunMavenPackageAsync;
 
-    public override WorkingDirectory WorkingDirectory => _workingDirectory;
+    public override IDirectory WorkingDirectory => _workingDirectory;
 
     public override IProjectStack Stack { get; }
 
@@ -43,12 +45,14 @@ internal sealed class JavaFunctionsProject : FunctionsProject
 
     public override FunctionsWorkerReference WorkerReference => _workerReference;
 
+    private IFileSystem FileSystem => WorkingDirectory.FileSystem;
+
     public override async Task PrepareForHostRunAsync(FunctionsProjectHostRunContext context, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string root = _workingDirectory.Info.FullName;
+        string root = _workingDirectory.FullName;
 
         if (!context.SkipBuild)
         {
@@ -87,7 +91,7 @@ internal sealed class JavaFunctionsProject : FunctionsProject
             }
         }
 
-        DirectoryInfo? stagedApp = LocateStagedApp(root);
+        IDirectory? stagedApp = LocateStagedApp(_workingDirectory);
         if (stagedApp is null)
         {
             throw new GracefulException(
@@ -105,28 +109,28 @@ internal sealed class JavaFunctionsProject : FunctionsProject
     // Finds the staged Functions app produced by the Azure Functions Maven plugin. The plugin
     // writes it to target/azure-functions/<appName>; when several exist (e.g. a timestamped
     // appName across builds), the most recently written one wins.
-    private static DirectoryInfo? LocateStagedApp(string root)
+    private static IDirectory? LocateStagedApp(IDirectory projectDirectory)
     {
-        var stagedRoot = new DirectoryInfo(Path.Combine(root, "target", "azure-functions"));
+        IDirectory stagedRoot = projectDirectory.GetDirectory(Path.Combine("target", "azure-functions"));
         if (!stagedRoot.Exists)
         {
             return null;
         }
 
         return stagedRoot.EnumerateDirectories()
-            .Where(dir => File.Exists(Path.Combine(dir.FullName, HostJsonFileName)))
+            .Where(dir => dir.GetFile(HostJsonFileName).Exists)
             .OrderByDescending(dir => dir.LastWriteTimeUtc)
             .FirstOrDefault();
     }
 
-    private static Task<string?> DefaultResolveMavenCommandAsync(string root, CancellationToken cancellationToken)
+    private Task<string?> DefaultResolveMavenCommandAsync(string root, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
 
         // Prefer a project-local Maven wrapper when present.
         string wrapperName = OperatingSystem.IsWindows() ? "mvnw.cmd" : "mvnw";
         string wrapperPath = Path.Combine(root, wrapperName);
-        if (File.Exists(wrapperPath))
+        if (FileSystem.GetFile(wrapperPath).Exists)
         {
             return Task.FromResult<string?>(wrapperPath);
         }
@@ -138,7 +142,7 @@ internal sealed class JavaFunctionsProject : FunctionsProject
         return Task.FromResult(FindExecutableOnPath(candidates));
     }
 
-    private static string? FindExecutableOnPath(string[] candidates)
+    private string? FindExecutableOnPath(string[] candidates)
     {
         string? pathValue = Environment.GetEnvironmentVariable("PATH");
         if (string.IsNullOrEmpty(pathValue))
@@ -151,7 +155,7 @@ internal sealed class JavaFunctionsProject : FunctionsProject
             foreach (string candidate in candidates)
             {
                 string fullPath = Path.Combine(directory, candidate);
-                if (File.Exists(fullPath))
+                if (FileSystem.GetFile(fullPath).Exists)
                 {
                     return candidate;
                 }

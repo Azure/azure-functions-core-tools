@@ -19,6 +19,7 @@ public class SpectreInteractionServiceTests
         using BufferedConsole stderr = new(interactive: true, ansi: true, noColor: true);
         SpectreInteractionService service = new(new DefaultTheme(), stdout, stderr);
         service.WriteRawLine("before");
+        service.IsStandardOutputReserved.Should().BeFalse();
 
         service.RedirectTextToStandardError();
         service.WriteBlankLine();
@@ -33,6 +34,7 @@ public class SpectreInteractionServiceTests
             .And.Contain("Post action failed.")
             .And.EndWith("after" + Environment.NewLine);
         service.IsInteractive.Should().BeFalse();
+        service.IsStandardOutputReserved.Should().BeTrue();
     }
 
     [Fact]

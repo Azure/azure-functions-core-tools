@@ -2,13 +2,14 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Bundles;
 
 /// <summary>
 /// Filesystem-backed host.json extension bundle reader.
 /// </summary>
-internal sealed class HostJsonBundleSectionReader : IHostJsonBundleSectionReader
+internal sealed class HostJsonBundleSectionReader(IFileSystem fileSystem) : IHostJsonBundleSectionReader
 {
     private static readonly JsonDocumentOptions _jsonOptions = new()
     {
@@ -16,25 +17,34 @@ internal sealed class HostJsonBundleSectionReader : IHostJsonBundleSectionReader
         CommentHandling = JsonCommentHandling.Skip,
     };
 
-    public async Task<HostJsonBundleSection?> ReadAsync(DirectoryInfo projectDirectory, CancellationToken cancellationToken)
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+
+    public Task<HostJsonBundleSection?> ReadAsync(DirectoryInfo projectDirectory, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(projectDirectory);
+        return ReadAsync(_fileSystem.GetDirectory(projectDirectory.FullName), cancellationToken);
+    }
+
+    public async Task<HostJsonBundleSection?> ReadAsync(IDirectory projectDirectory, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
 
-        string hostJsonPath = Path.Combine(projectDirectory.FullName, "host.json");
-        if (!File.Exists(hostJsonPath))
+        IFile hostJson = projectDirectory.GetFile("host.json");
+        if (!hostJson.Exists)
         {
             return null;
         }
 
+        string hostJsonPath = hostJson.FullName;
         try
         {
-            await using FileStream stream = new(
-                hostJsonPath,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite,
-                bufferSize: 4096,
-                useAsync: true);
+            await using Stream stream = hostJson.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.ReadWrite,
+                Options = FileOptions.Asynchronous,
+            });
             using JsonDocument document = await JsonDocument.ParseAsync(stream, _jsonOptions, cancellationToken);
 
             if (document.RootElement.ValueKind != JsonValueKind.Object)

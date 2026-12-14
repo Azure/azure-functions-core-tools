@@ -10,8 +10,7 @@ namespace Azure.Functions.Cli.Commands;
 /// <summary>
 /// The shared <c>[path]</c> argument used by commands that operate on
 /// a project directory (such as <c>func start</c>).
-/// Binds directly to <see cref="WorkingDirectory"/> so the parser hands callers
-/// the same domain type that flows through to workloads.
+/// Binds directly to <see cref="WorkingDirectory"/> so callers can retain the original command-line path.
 ///
 /// Existence checks and create-if-missing are caller's responsibility via
 /// <see cref="WorkingDirectory.Exists"/> / <see cref="WorkingDirectory.CreateIfNotExists"/>.

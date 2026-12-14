@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Primitives;
 
 namespace Azure.Functions.Cli.Workloads.Tests.Fixtures.Default;
 
@@ -34,14 +36,23 @@ public class PostActionWorkload : Workload
         protected override Task<bool> RestoreAsync(PostActionContext context, string targetPath, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (!context.Arguments.TryGetValue("fixture", out string? value)
+            if (!context.Action.Args.TryGetValue("fixture", out string? value)
                 || value != "run"
-                || !context.Arguments.TryGetValue("expectedTarget", out string? target))
+                || !context.Action.Args.TryGetValue("expectedTarget", out string? target))
             {
                 return Task.FromResult(false);
             }
 
-            string expectedPath = Path.GetFullPath(target, Path.GetFullPath(context.OutputBasePath));
+            IConfigurationSection section = context.Configuration.GetSection("TEMPLATE_ENGINE_DISABLE_FILEWATCHER");
+            IChangeToken reloadToken = section.GetReloadToken();
+            if (section.Value != "1" || reloadToken.HasChanged
+                || !context.TryGetHostParamDefault("WorkingDirectory", out string? workingDirectory)
+                || workingDirectory != context.Outputs.BasePath)
+            {
+                return Task.FromResult(false);
+            }
+
+            string expectedPath = Path.GetFullPath(target, Path.GetFullPath(context.Outputs.BasePath));
             return Task.FromResult(string.Equals(targetPath, expectedPath, StringComparison.Ordinal));
         }
     }

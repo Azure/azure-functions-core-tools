@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
+using IPostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 
@@ -114,10 +115,9 @@ public sealed class PostActionDispatcherTests : IDisposable
             Arg.Is<EnginePostActionContext>(context =>
                 context.Action == action
                 && context.Environment == _templater.Settings
-                && context.CreationEffects == result.CreationEffects
-                && context.CreationResult == result.CreationResult
+                && context.CreationResult.CreationResult!.PostActions.Any(postAction => postAction.ActionId == _knownActionId)
                 && context.Template == _template
-                && context.OutputBasePath == _root),
+                && context.CreationResult.OutputBaseDirectory == _root),
             TestContext.Current.CancellationToken);
         _interaction.DidNotReceiveWithAnyArgs().WriteError(default!);
     }

@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
+using IPostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 

@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Console;
 
@@ -59,7 +60,7 @@ public class ForceConfirmationRegressionTests(ITestOutputHelper output)
             service => new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
                 Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
                 new InstalledBundleScanner(bundles), new InstalledProjectStackCatalog([stack]),
-                TemplateFixtures.CreateTemplaterFactory(home), [stack]),
+                TemplateFixtures.CreateTemplaterFactory(home), [stack], new SystemFileSystem()),
             stdoutInput, stdoutAnsi, stderrInput, stderrAnsi, response, CancellationToken.None);
 
     }

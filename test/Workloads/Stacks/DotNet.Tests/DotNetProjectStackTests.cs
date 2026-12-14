@@ -1,8 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests;
 
@@ -16,7 +16,7 @@ public class DotNetProjectStackTests
         DotNetProjectStack stack = DotNetWorkloadTests.Stack;
         ProjectInitContext context = new(ProjectInitOperation.Create,
             stack.SupportedLanguages.Single(l => l.LanguageIdentifier == language),
-            WorkingDirectory.FromExplicit(Path.Combine(Path.GetTempPath(), "unused-project")), "App");
+            new TestFileSystem().GetDirectory(Path.Combine(Path.GetTempPath(), "unused-project")), "App");
 
         (await stack.GetInitTemplateAsync(context, TestContext.Current.CancellationToken)).Should().Be(identity);
         (await stack.GetInitTemplateAsync(context with { Operation = ProjectInitOperation.Adopt },
@@ -28,7 +28,7 @@ public class DotNetProjectStackTests
     {
         DotNetProjectStack stack = DotNetWorkloadTests.Stack;
         ProjectInitContext context = new(ProjectInitOperation.Create, stack.SupportedLanguages[0],
-            WorkingDirectory.FromExplicit(Path.Combine(Path.GetTempPath(), "unused-project")), null);
+            new TestFileSystem().GetDirectory(Path.Combine(Path.GetTempPath(), "unused-project")), null);
         await Assert.ThrowsAsync<ArgumentNullException>(() => stack.GetInitTemplateAsync(null!, TestContext.Current.CancellationToken).AsTask());
         await Assert.ThrowsAsync<ArgumentException>(() => stack.GetInitTemplateAsync(
             context with { Language = new("unknown", "Unknown") }, TestContext.Current.CancellationToken).AsTask());

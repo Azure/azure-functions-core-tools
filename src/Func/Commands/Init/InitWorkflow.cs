@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Workloads;
@@ -470,7 +471,7 @@ internal sealed class InitWorkflow(
         _interaction.WriteLine(l => l.Success("✓ ").Muted(action).Code(stack.Descriptor.DisplayName).Muted("."));
     }
 
-    public async Task<int> ReportInitializedAsync(DirectoryInfo projectDirectory,
+    public async Task<int> ReportInitializedAsync(IDirectory projectDirectory,
         IProjectStack stack, CancellationToken cancellationToken)
     {
         WriteSuccess("Project initialized for ", stack);
@@ -625,7 +626,7 @@ internal sealed class InitWorkflow(
     // A fresh scaffold may pin a preview/experimental bundle channel (via `-c`).
     // Warn when no bundle workload for that channel is installed, pointing at
     // workload search so `func start` doesn't later fail to resolve the bundle.
-    private async Task WarnIfBundleChannelNotInstalledAsync(DirectoryInfo projectDirectory,
+    private async Task WarnIfBundleChannelNotInstalledAsync(IDirectory projectDirectory,
         CancellationToken cancellationToken)
     {
         HostJsonBundleSection? bundle = await _bundleSectionReader.ReadAsync(projectDirectory, cancellationToken);

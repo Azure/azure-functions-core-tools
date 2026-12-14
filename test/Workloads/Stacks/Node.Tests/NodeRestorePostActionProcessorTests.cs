@@ -3,13 +3,18 @@
 
 using System.ComponentModel;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.Node.Tests;
 
 public sealed class NodeRestorePostActionProcessorTests
 {
+    private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
+        => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
+
     private readonly INpmCliRunner _npmCli = Substitute.For<INpmCliRunner>();
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func node restore tests");
@@ -63,9 +68,9 @@ public sealed class NodeRestorePostActionProcessorTests
     [Fact]
     public async Task ProcessAsync_UnmatchedConfiguredFiles_DoesNotRestorePrimaryOutput()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("missing.json").Returns([]);
-        PostActionContext context = Context(["package.json"], new Dictionary<string, string> { ["files"] = "missing.json" }, matcher);
+        PostActionOutputs outputs = Outputs("package.json");
+        outputs.FileChanges.MatchSourcePattern("missing.json").Returns(Changes());
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = "missing.json" });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
@@ -78,9 +83,9 @@ public sealed class NodeRestorePostActionProcessorTests
     [Fact]
     public async Task ProcessAsync_ConfiguredPackageJson_RunsNpmInMatchedDirectory()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("package.json").Returns([Path.Combine("nested", "package.json")]);
-        PostActionContext context = Context(["other.json"], new Dictionary<string, string> { ["files"] = "package.json" }, matcher);
+        PostActionOutputs outputs = Outputs("other.json");
+        outputs.FileChanges.MatchSourcePattern("package.json").Returns(Changes(Path.Combine("nested", "package.json")));
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = "package.json" });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
@@ -117,9 +122,9 @@ public sealed class NodeRestorePostActionProcessorTests
     [Fact]
     public async Task ProcessAsync_InvalidConfiguredTarget_DoesNotRunNpm()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("configured").Returns(["other.json"]);
-        PostActionContext context = Context(["package.json"], new Dictionary<string, string> { ["files"] = "configured" }, matcher);
+        PostActionOutputs outputs = Outputs("package.json");
+        outputs.FileChanges.MatchSourcePattern("configured").Returns(Changes("other.json"));
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = "configured" });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
@@ -193,10 +198,13 @@ public sealed class NodeRestorePostActionProcessorTests
     private NodeRestorePostActionProcessor CreateProcessor()
         => new(_npmCli, NodeWorkloadTests.Stack);
 
-    private PostActionContext Context(
-        IReadOnlyList<string>? outputs = null,
-        IReadOnlyDictionary<string, string>? arguments = null,
-        IPostActionFileMatcher? matcher = null)
-        => new(CreateProcessor().Id, arguments ?? new Dictionary<string, string>(), null, null, false, _outputDirectory,
-            outputs ?? ["package.json"], [], _reporter, matcher);
+    private PostActionContext Context(IReadOnlyList<string>? outputs = null, IReadOnlyDictionary<string, string>? arguments = null)
+        => Context(new PostActionOutputs(_outputDirectory, outputs ?? ["package.json"], Substitute.For<ITemplateFileChangeList>()), arguments);
+
+    private PostActionContext Context(PostActionOutputs outputs, IReadOnlyDictionary<string, string>? arguments = null)
+        => new(new PostAction(CreateProcessor().Id, arguments ?? new Dictionary<string, string>()), outputs,
+            Substitute.For<IConfiguration>(), _reporter);
+
+    private PostActionOutputs Outputs(params string[] primaryOutputs)
+        => new(_outputDirectory, primaryOutputs, Substitute.For<ITemplateFileChangeList>());
 }

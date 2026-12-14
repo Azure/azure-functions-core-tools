@@ -3,8 +3,10 @@
 
 using System.ComponentModel;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -12,6 +14,9 @@ namespace Azure.Functions.Cli.Workloads.DotNet.Tests.Templates;
 
 public sealed class DotNetRestorePostActionProcessorTests
 {
+    private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
+        => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
+
     private readonly IDotnetCliRunner _runner = Substitute.For<IDotnetCliRunner>();
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func restore tests");
@@ -91,11 +96,11 @@ public sealed class DotNetRestorePostActionProcessorTests
     [InlineData("[\"*.csproj\", /* comment */ \"*.fsproj\",]")]
     public async Task ProcessAsync_FilesArgument_RestoresMatchesInsteadOfPrimaryOutputs(string files)
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("*.csproj").Returns(["renamed.csproj", Path.Combine("nested", "other.csproj")]);
-        matcher.MatchTargetPaths("*.fsproj").Returns(["renamed.fsproj"]);
+        PostActionOutputs outputs = Outputs("fallback.csproj");
+        outputs.FileChanges.MatchSourcePattern("*.csproj").Returns(Changes("renamed.csproj", Path.Combine("nested", "other.csproj")));
+        outputs.FileChanges.MatchSourcePattern("*.fsproj").Returns(Changes("renamed.fsproj"));
         List<string> restored = RecordTargets();
-        PostActionContext context = Context(["fallback.csproj"], new Dictionary<string, string> { ["files"] = files }, matcher);
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = files });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
@@ -106,8 +111,8 @@ public sealed class DotNetRestorePostActionProcessorTests
             Path.Combine(_outputDirectory, "renamed.fsproj"));
         Received.InOrder(() =>
         {
-            matcher.MatchTargetPaths("*.csproj");
-            matcher.MatchTargetPaths("*.fsproj");
+            outputs.FileChanges.MatchSourcePattern("*.csproj");
+            outputs.FileChanges.MatchSourcePattern("*.fsproj");
         });
     }
 
@@ -116,15 +121,15 @@ public sealed class DotNetRestorePostActionProcessorTests
     [InlineData("  ")]
     public async Task ProcessAsync_BlankFiles_FallsBackToPrimaryOutputs(string files)
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
+        PostActionOutputs outputs = Outputs("fallback.csproj");
         List<string> restored = RecordTargets();
-        PostActionContext context = Context(["fallback.csproj"], new Dictionary<string, string> { ["files"] = files }, matcher);
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = files });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
         result.Should().BeTrue();
         restored.Should().Equal(Path.Combine(_outputDirectory, "fallback.csproj"));
-        matcher.DidNotReceiveWithAnyArgs().MatchTargetPaths(default!);
+        outputs.FileChanges.DidNotReceiveWithAnyArgs().MatchSourcePattern(default!);
     }
 
     [Theory]
@@ -134,16 +139,16 @@ public sealed class DotNetRestorePostActionProcessorTests
     [InlineData("[\"invalid\"", "[\"invalid\"")]
     public async Task ProcessAsync_NoConfiguredMatches_FailsWithoutFallingBack(string files, string expectedPattern)
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths(Arg.Any<string>()).Returns([]);
+        PostActionOutputs outputs = Outputs("fallback.csproj");
+        outputs.FileChanges.MatchSourcePattern(Arg.Any<string>()).Returns(Changes());
         List<string> restored = RecordTargets();
-        PostActionContext context = Context(["fallback.csproj"], new Dictionary<string, string> { ["files"] = files }, matcher);
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = files });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
         restored.Should().BeEmpty();
-        matcher.Received(1).MatchTargetPaths(expectedPattern);
+        outputs.FileChanges.Received(1).MatchSourcePattern(expectedPattern);
         _reporter.Received(1).WriteLog(
             "No generated files matched the configured 'files' patterns.", FunctionsReportSeverity.Error);
     }
@@ -151,32 +156,27 @@ public sealed class DotNetRestorePostActionProcessorTests
     [Fact]
     public async Task ProcessAsync_JsonArray_DoesNotSplitElementsAndRestoresUniqueTargets()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("*.csproj;*.fsproj").Returns(["shared.csproj"]);
+        PostActionOutputs outputs = Outputs("fallback.csproj");
+        outputs.FileChanges.MatchSourcePattern("*.csproj;*.fsproj").Returns(Changes("shared.csproj"));
         List<string> restored = RecordTargets();
         PostActionContext context = Context(
-            ["fallback.csproj"],
-            new Dictionary<string, string> { ["files"] = "[\"*.csproj;*.fsproj\", \"*.csproj;*.fsproj\"]" },
-            matcher);
+            outputs, new Dictionary<string, string> { ["files"] = "[\"*.csproj;*.fsproj\", \"*.csproj;*.fsproj\"]" });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
         result.Should().BeTrue();
         restored.Should().Equal(Path.Combine(_outputDirectory, "shared.csproj"));
-        matcher.Received(2).MatchTargetPaths("*.csproj;*.fsproj");
+        outputs.FileChanges.Received(2).MatchSourcePattern("*.csproj;*.fsproj");
     }
 
     [Fact]
     public async Task ProcessAsync_SemicolonPatterns_PreserveWhitespaceAndSkipEmptyEntries()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("*.csproj").Returns(["first.csproj"]);
-        matcher.MatchTargetPaths(" *.fsproj").Returns(["second.fsproj"]);
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern("*.csproj").Returns(Changes("first.csproj"));
+        outputs.FileChanges.MatchSourcePattern(" *.fsproj").Returns(Changes("second.fsproj"));
         List<string> restored = RecordTargets();
-        PostActionContext context = Context(
-            [],
-            new Dictionary<string, string> { ["files"] = "*.csproj;; *.fsproj;" },
-            matcher);
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = "*.csproj;; *.fsproj;" });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
@@ -186,8 +186,8 @@ public sealed class DotNetRestorePostActionProcessorTests
             Path.Combine(_outputDirectory, "second.fsproj"));
         Received.InOrder(() =>
         {
-            matcher.MatchTargetPaths("*.csproj");
-            matcher.MatchTargetPaths(" *.fsproj");
+            outputs.FileChanges.MatchSourcePattern("*.csproj");
+            outputs.FileChanges.MatchSourcePattern(" *.fsproj");
         });
     }
 
@@ -206,9 +206,9 @@ public sealed class DotNetRestorePostActionProcessorTests
     [Fact]
     public async Task ProcessAsync_NoConfiguredMatches_FailsWithoutLaunching()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("missing.csproj").Returns([]);
-        PostActionContext context = Context([], new Dictionary<string, string> { ["files"] = "missing.csproj" }, matcher);
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern("missing.csproj").Returns(Changes());
+        PostActionContext context = Context(outputs, new Dictionary<string, string> { ["files"] = "missing.csproj" });
 
         bool result = await CreateProcessor().ProcessAsync(context, TestContext.Current.CancellationToken);
 
@@ -310,12 +310,15 @@ public sealed class DotNetRestorePostActionProcessorTests
 
     private DotNetRestorePostActionProcessor CreateProcessor() => new(_runner, DotNetWorkloadTests.Stack);
 
-    private PostActionContext Context(
-        IReadOnlyList<string> outputs,
-        IReadOnlyDictionary<string, string>? arguments = null,
-        IPostActionFileMatcher? matcher = null)
-        => new(CreateProcessor().Id, arguments ?? new Dictionary<string, string>(), null, null, false, _outputDirectory, outputs, [],
-            _reporter, matcher);
+    private PostActionContext Context(IReadOnlyList<string> outputs, IReadOnlyDictionary<string, string>? arguments = null)
+        => Context(new PostActionOutputs(_outputDirectory, outputs, Substitute.For<ITemplateFileChangeList>()), arguments);
+
+    private PostActionContext Context(PostActionOutputs outputs, IReadOnlyDictionary<string, string>? arguments = null)
+        => new(new PostAction(CreateProcessor().Id, arguments ?? new Dictionary<string, string>()), outputs,
+            Substitute.For<IConfiguration>(), _reporter);
+
+    private PostActionOutputs Outputs(params string[] primaryOutputs)
+        => new(_outputDirectory, primaryOutputs, Substitute.For<ITemplateFileChangeList>());
 
     private List<string> RecordTargets()
     {

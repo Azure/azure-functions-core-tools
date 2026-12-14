@@ -11,6 +11,8 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Console;
 
@@ -33,7 +35,7 @@ public class ForceConfirmationCancellationTests
         var stack = Substitute.For<IProjectStack>();
         stack.Descriptor.Returns(new StackDescriptor("python", "python", "Python"));
         stack.SupportedLanguages.Returns([new LanguageDescriptor("python", "Python")]);
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>([]));
         stack.GetInitTemplateAsync(Arg.Any<ProjectInitContext>(), Arg.Any<CancellationToken>()).Returns(_ =>
         {
@@ -72,7 +74,8 @@ public class ForceConfirmationCancellationTests
             new InstalledBundleScanner(bundles),
             new InstalledProjectStackCatalog([stack]),
             TemplateFixtures.CreateTemplaterFactory(home),
-            [stack]);
+            [stack],
+            new SystemFileSystem());
         ParseResult parsed = command.Parse(["--output", directory, "--stack", "python", "--language", "python", "--force"]);
 
         await FluentActions.Awaiting(() => parsed.InvokeAsync(

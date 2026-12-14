@@ -1,8 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests;
@@ -10,11 +10,14 @@ namespace Azure.Functions.Cli.Workloads.DotNet.Tests;
 public class DotNetProjectFactoryTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
+    private readonly TestFileSystem _fileSystem;
     private readonly IDotnetCliRunner _dotnetCli = Substitute.For<IDotnetCliRunner>();
 
     public DotNetProjectFactoryTests()
     {
         _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-dotnet-resolver-" + Guid.NewGuid().ToString("N")));
+        _fileSystem = new(files: null, currentDirectory: _projectDir.FullName);
+        _fileSystem.AddDirectory(_projectDir.FullName);
     }
 
     public void Dispose()
@@ -34,7 +37,7 @@ public class DotNetProjectFactoryTests : IDisposable
     [Fact]
     public async Task Empty_directory_does_not_match()
     {
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>()
@@ -48,7 +51,7 @@ public class DotNetProjectFactoryTests : IDisposable
     {
         WriteFile(fileName, "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
 
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = result.Should().BeOfType<ProjectCreationResult.Created>().Subject;
@@ -67,7 +70,7 @@ public class DotNetProjectFactoryTests : IDisposable
     {
         WriteFile(fileName, "<Project></Project>");
 
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>().Which.Reason.Should().Be($"found {fileName}");
@@ -79,7 +82,7 @@ public class DotNetProjectFactoryTests : IDisposable
         WriteFile("App1.csproj", "<Project></Project>");
         WriteFile("App2.csproj", "<Project></Project>");
 
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>()
@@ -90,9 +93,9 @@ public class DotNetProjectFactoryTests : IDisposable
     public async Task Nonexistent_directory_does_not_match()
     {
         var nonexistent = new DirectoryInfo(Path.Combine(Path.GetTempPath(), "func-dotnet-missing-" + Guid.NewGuid().ToString("N")));
-        var context = new ProjectCreationContext(WorkingDirectory.FromExplicit(nonexistent.FullName));
+        var context = new ProjectCreationContext(_fileSystem.GetDirectory(nonexistent.FullName));
 
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             context, TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>()
@@ -102,7 +105,8 @@ public class DotNetProjectFactoryTests : IDisposable
     [Fact]
     public async Task NullContext_throws()
     {
-        await FluentActions.Awaiting(() => new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(null!, default)).Should().ThrowAsync<ArgumentNullException>();
+        await FluentActions.Awaiting(() => CreateFactory().TryCreateProjectAsync(null!, default))
+            .Should().ThrowAsync<ArgumentNullException>();
     }
 
     [Fact]
@@ -111,7 +115,7 @@ public class DotNetProjectFactoryTests : IDisposable
         // .vbproj should not be matched as source or output
         WriteFile("MyApp.vbproj", "<Project></Project>");
 
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -122,9 +126,9 @@ public class DotNetProjectFactoryTests : IDisposable
     {
         WriteFile("host.json", "{}");
         WriteFile("worker.config.json", "{}");
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, ".azurefunctions"));
+        _fileSystem.AddDirectory(Path.Combine(_projectDir.FullName, ".azurefunctions"));
 
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         ProjectCreationResult.Created created = result.Should().BeOfType<ProjectCreationResult.Created>().Subject;
@@ -138,7 +142,7 @@ public class DotNetProjectFactoryTests : IDisposable
         WriteFile("host.json", "{}");
         WriteFile("worker.config.json", "{}");
 
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -148,9 +152,9 @@ public class DotNetProjectFactoryTests : IDisposable
     public async Task Output_directory_missing_worker_config_does_not_match()
     {
         WriteFile("host.json", "{}");
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, ".azurefunctions"));
+        _fileSystem.AddDirectory(Path.Combine(_projectDir.FullName, ".azurefunctions"));
 
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.NotCreated>();
@@ -163,9 +167,9 @@ public class DotNetProjectFactoryTests : IDisposable
         WriteFile("MyApp.csproj", "<Project></Project>");
         WriteFile("host.json", "{}");
         WriteFile("worker.config.json", "{}");
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, ".azurefunctions"));
+        _fileSystem.AddDirectory(Path.Combine(_projectDir.FullName, ".azurefunctions"));
 
-        ProjectCreationResult result = await new DotNetProjectFactory(_dotnetCli, DotNetWorkloadTests.Stack).TryCreateProjectAsync(
+        ProjectCreationResult result = await CreateFactory().TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectCreationResult.Created>()
@@ -173,8 +177,11 @@ public class DotNetProjectFactoryTests : IDisposable
     }
 
     private void WriteFile(string name, string contents)
-        => File.WriteAllText(Path.Combine(_projectDir.FullName, name), contents);
+        => _fileSystem.AddFile(Path.Combine(_projectDir.FullName, name), contents);
 
     private ProjectCreationContext CreateContext()
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName));
+        => new(_fileSystem.GetDirectory(_projectDir.FullName));
+
+    private DotNetProjectFactory CreateFactory()
+        => new(_dotnetCli, DotNetWorkloadTests.Stack);
 }

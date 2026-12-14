@@ -1,5 +1,9 @@
 # Azure.Functions.Cli.Workloads.Workers.Node
 
+## 3.16.1-rc.2
+
+- Release alongside Azure Functions CLI 5.0.0-rc.2; the Node.js worker payload is unchanged.
+
 ## 3.16.1-preview.1
 
 - Retarget the workload assembly to `net11.0` for the .NET 11-based Azure Functions CLI; the Node.js worker payload is unchanged.

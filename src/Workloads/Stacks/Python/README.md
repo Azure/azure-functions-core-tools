@@ -66,19 +66,46 @@ fallback requires a fully hashed `requirements.txt` and runs pip with
 export also stops startup. Missing pip can be bootstrapped only in a verified,
 non-symlink project-local `.venv`.
 
-Python versions are checked against the installed worker payload for the
-current platform, with a built-in fallback when the payload is unavailable.
+Python 3.11 or later is required. Python versions are checked against the
+installed worker payload for the current platform, with a built-in fallback
+when the payload is unavailable; older versions in the payload are ignored.
 Non-root uv workspace members and unreadable manifests fail before host
 startup; use an independent project or exclude the app from workspace
 membership.
 
 On Windows, the Python 3.15 worker needs the base interpreter's
 `python315.dll`. For each run, func adds the selected environment's base Python
-folder (`sys.base_prefix`) to the host's `PATH`, so uv-managed Python or Python
-installed without "Add to PATH" works without manual `PATH` changes. Your shell
+folder (`sys.base_prefix`) to the front of the host's `PATH`, moving it there if
+it's already listed later, so another Python's `python315.dll` can't be loaded
+instead. uv-managed Python or Python installed without "Add to PATH" works
+without manual `PATH` changes. Your shell
 `PATH` is unchanged. If func warns that it could not find `python315.dll`,
 check that `<environment>\Scripts\python.exe -c "import sys; print(sys.base_prefix)"`
 prints a folder that contains `python315.dll`, or recreate the environment.
+
+The Python 3.15 worker restarts itself as a native executable that doesn't see
+the selected virtual environment. For each run, func adds the environment's
+`site-packages` folder to the host's `PYTHONPATH`, ahead of any `PYTHONPATH`
+set in `local.settings.json` or your shell, so packages installed with uv or
+pip can be imported. Your shell `PYTHONPATH` is unchanged. Until the Python
+worker supports virtual environments directly, two differences from earlier
+Python versions remain on 3.15:
+
+- Packages bundled with the worker, such as `azure-functions`, take precedence
+  over the versions installed in your environment.
+- `.pth` files in the environment, such as those created by editable installs,
+  aren't processed.
+
+On Windows, the Python worker can't load its files from a path longer than 259
+characters. Before starting the host, func checks the installed worker for the
+selected Python version: Python, extension module, and DLL files for 3.15.
+Earlier versions can open long Python file paths only when Windows long paths
+are enabled (`LongPathsEnabled`, off by default), so func checks their Python
+files only when it's off, and always checks extension modules and DLLs. If one
+is too long, func stops with an error naming the file and its length. Set
+`FUNC_CLI_WORKLOADS_HOME` to a shorter folder, such as `C:\fwh`, reinstall the
+workloads there, and try again. Deep project or virtual environment folders can
+hit the same limit and aren't checked.
 
 The stack's `IProjectStack.ReadProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
 when project manifests or lock files establish the manager, `uvWorkspace` as

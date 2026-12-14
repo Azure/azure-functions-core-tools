@@ -53,7 +53,7 @@ internal sealed class ProcessStartPostActionProcessor(
         bool redirectStandardOutput = !IsFalse(args, "redirectStandardOutput") || relayStandardOutput;
         bool redirectStandardError = !IsFalse(args, "redirectStandardError");
 
-        string outputBasePath = Path.GetFullPath(context.OutputBasePath);
+        string outputBasePath = Path.GetFullPath(context.CreationResult.OutputBaseDirectory!);
         string command = string.IsNullOrWhiteSpace(arguments) ? executable : $"{executable} {arguments}";
         _interaction.WriteLine($"Running command '{command}'...");
 

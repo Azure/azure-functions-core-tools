@@ -412,6 +412,7 @@ internal sealed class SetupRecordingInteraction : IInteractionService
 
     public ITheme Theme => _inner.Theme;
     public bool IsInteractive => _inner.IsInteractive;
+    public bool IsStandardOutputReserved => _inner.IsStandardOutputReserved;
     public IReadOnlyList<string> Lines => _inner.Lines;
     public List<JsonElement> Events { get; } = [];
     public List<string> Errors { get; } = [];

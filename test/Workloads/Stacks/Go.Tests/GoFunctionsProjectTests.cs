@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
@@ -12,10 +13,13 @@ namespace Azure.Functions.Cli.Workloads.Go.Tests;
 public class GoFunctionsProjectTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
+    private readonly TestFileSystem _fileSystem;
 
     public GoFunctionsProjectTests()
     {
         _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-go-project-" + Guid.NewGuid().ToString("N")));
+        _fileSystem = new(files: null, currentDirectory: _projectDir.FullName);
+        _fileSystem.AddDirectory(_projectDir.FullName);
     }
 
     public void Dispose()
@@ -35,7 +39,7 @@ public class GoFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_invokes_go_build_to_bin_app()
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "go.mod"), "module example.com/myapp\n\ngo 1.24\n");
+        _fileSystem.AddFile(Path.Combine(_projectDir.FullName, "go.mod"), "module example.com/myapp\n\ngo 1.24\n");
 
         string? observedRoot = null;
         string? observedOutput = null;
@@ -60,7 +64,7 @@ public class GoFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_streams_build_output_to_reporter()
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "go.mod"), "module example.com/myapp\n\ngo 1.24\n");
+        _fileSystem.AddFile(Path.Combine(_projectDir.FullName, "go.mod"), "module example.com/myapp\n\ngo 1.24\n");
 
         GoFunctionsProject project = CreateProject((_, _, onOut, onErr, _) =>
         {
@@ -142,7 +146,7 @@ public class GoFunctionsProjectTests : IDisposable
     [Fact]
     public async Task PrepareForHostRun_runs_go_mod_tidy_before_building()
     {
-        File.WriteAllText(Path.Combine(_projectDir.FullName, "go.mod"), "module example.com/myapp\n\ngo 1.24\n");
+        _fileSystem.AddFile(Path.Combine(_projectDir.FullName, "go.mod"), "module example.com/myapp\n\ngo 1.24\n");
 
         var calls = new List<string>();
         GoFunctionsProject project = CreateProject((_, _, _, _, _) =>
@@ -241,7 +245,7 @@ public class GoFunctionsProjectTests : IDisposable
     }
 
     private GoFunctionsProject CreateProject(Func<string, string, Action<string>, Action<string>, CancellationToken, Task<int>> runner)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), GoWorkloadTests.Stack)
+        => new(_fileSystem.GetDirectory(_projectDir.FullName), GoWorkloadTests.Stack)
         {
             RunGoBuild = (root, output, _, onOut, onErr, token) => runner(root, output, onOut, onErr, token),
             ReadGoVersion = (_, _) => Task.FromResult<(int, int)?>((1, 24)),
@@ -252,7 +256,8 @@ public class GoFunctionsProjectTests : IDisposable
     {
         IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
         worker.WorkerRuntime.Returns("go");
-        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+        return new(_fileSystem.GetDirectory(_projectDir.FullName), worker,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
     }
 
     private sealed class CapturingReporter : IFunctionsReporter

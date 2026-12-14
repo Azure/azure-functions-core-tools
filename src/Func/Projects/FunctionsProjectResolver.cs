@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
 
 namespace Azure.Functions.Cli.Projects;
@@ -10,12 +11,16 @@ namespace Azure.Functions.Cli.Projects;
 /// Default aggregate project resolver.
 /// </summary>
 internal sealed class FunctionsProjectResolver(
-    IEnumerable<WorkloadProjectFactoryRegistration> factories, InstalledProjectStackCatalog catalog, IProjectStackConfiguration configuration) : IFunctionsProjectResolver
+    IEnumerable<WorkloadProjectFactoryRegistration> factories,
+    InstalledProjectStackCatalog catalog,
+    IProjectStackConfiguration configuration,
+    IFileSystem fileSystem) : IFunctionsProjectResolver
 {
     private readonly IReadOnlyList<WorkloadProjectFactoryRegistration> _factories =
         (factories ?? throw new ArgumentNullException(nameof(factories))).ToList();
     private readonly InstalledProjectStackCatalog _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
     private readonly IProjectStackConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public async Task<ProjectResolutionResult> ResolveProjectAsync(ProjectResolutionContext context, CancellationToken cancellationToken)
     {
@@ -28,7 +33,7 @@ internal sealed class FunctionsProjectResolver(
             LanguageDescriptor? language = stack is not null && settings.Language is { } value
                 ? InstalledProjectStackCatalog.ResolveLanguage(stack, value, ProjectStackSettings.LanguageSource) : null;
 
-            var creationContext = new ProjectCreationContext(context.WorkingDirectory);
+            var creationContext = new ProjectCreationContext(_fileSystem.GetDirectory(context.WorkingDirectory.Info.FullName));
             IEnumerable<WorkloadProjectFactoryRegistration> eligible = stack is null ? _factories : _factories.Where(f => f.Workload.Stack == stack.Descriptor);
             ProjectResolutionResult result = await DetectAsync(eligible, creationContext, language, cancellationToken);
             if (context.SelectedStack is not null && result is ProjectResolutionResult.NotResolved { IsUnrecognized: true })

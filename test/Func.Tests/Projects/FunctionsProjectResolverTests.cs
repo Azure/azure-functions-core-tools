@@ -7,12 +7,14 @@ using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 using Azure.Functions.Cli.Workloads;
 using NSubstitute;
+using InMemoryFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Projects;
 
 public sealed class FunctionsProjectResolverTests
 {
     private readonly WorkingDirectory _directory = WorkingDirectory.FromExplicit(Environment.CurrentDirectory);
+    private readonly InMemoryFileSystem _fileSystem = new();
     private readonly IProjectStackConfiguration _config = Substitute.For<IProjectStackConfiguration>();
     private readonly TestProjectStack _go = new("go", "Go", "native", new LanguageDescriptor("go", "Go"));
     private readonly TestProjectStack _other = new("comet", "Go", "comet-host", new LanguageDescriptor("script", "Script"));
@@ -29,7 +31,10 @@ public sealed class FunctionsProjectResolverTests
         ProjectResolutionResult result = await resolver.ResolveProjectAsync(new(_directory), TestContext.Current.CancellationToken);
 
         result.Should().BeOfType<ProjectResolutionResult.Resolved>().Which.Project.Stack.Should().BeSameAs(_go);
-        await goFactory.Registration.Factory.Received(1).TryCreateProjectAsync(new(_directory), TestContext.Current.CancellationToken);
+        await goFactory.Registration.Factory.Received(1).TryCreateProjectAsync(
+            Arg.Is<ProjectCreationContext>(context => context.WorkingDirectory.FullName == _directory.Info.FullName
+                && context.WorkingDirectory.FileSystem == _fileSystem),
+            TestContext.Current.CancellationToken);
         await otherFactory.Registration.Factory.DidNotReceiveWithAnyArgs().TryCreateProjectAsync(default!, TestContext.Current.CancellationToken);
         await _config.DidNotReceiveWithAnyArgs().CreateAsync(default!, default!, default, TestContext.Current.CancellationToken);
     }
@@ -107,7 +112,7 @@ public sealed class FunctionsProjectResolverTests
     private FunctionsProjectResolver Create(ProjectStackSettings settings, params (IProjectStack Stack, WorkloadProjectFactoryRegistration Registration)[] factories)
     {
         _config.Read(_directory.Info).Returns(settings);
-        return new(factories.Select(f => f.Registration), new(factories.Select(f => f.Stack)), _config);
+        return new(factories.Select(f => f.Registration), new(factories.Select(f => f.Stack)), _config, _fileSystem);
     }
 
     private static (IProjectStack Stack, WorkloadProjectFactoryRegistration Registration) Recognized(IProjectStack stack, LanguageDescriptor? language = null)

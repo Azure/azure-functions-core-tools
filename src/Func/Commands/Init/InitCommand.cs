@@ -8,6 +8,7 @@ using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -59,7 +60,8 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         InstalledBundleScanner bundleScanner,
         InstalledProjectStackCatalog catalog,
         ITemplaterFactory templaterFactory,
-        IEnumerable<IProjectStack> stacks)
+        IEnumerable<IProjectStack> stacks,
+        IFileSystem fileSystem)
         : base("init", "Initialize a new Azure Functions project.")
     {
         ArgumentNullException.ThrowIfNull(interaction);
@@ -80,7 +82,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
             bundleSectionReader,
             bundleScanner,
             templaterFactory);
-        _templatedInit = new TemplatedInitHandler(_workflow, templaterFactory);
+        _templatedInit = new TemplatedInitHandler(_workflow, templaterFactory, fileSystem);
 
         IReadOnlyList<IProjectStack> installed = stacks.ToList();
         StackOption.Description = BuildOptionDescription(

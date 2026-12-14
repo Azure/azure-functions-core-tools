@@ -7,7 +7,9 @@ using Azure.Functions.Cli.Common.Processes;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
+using IPostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 using NSubstitute.ExceptionExtensions;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
@@ -205,12 +207,14 @@ public sealed class ChmodPostActionProcessorTests
         IPostAction action = Substitute.For<IPostAction>();
         action.ActionId.Returns(ChmodPostActionProcessor.ActionProcessorId);
         action.Args.Returns(args.ToDictionary(arg => arg.Mode, arg => arg.Value));
+        ITemplateCreationResult result = Substitute.For<ITemplateCreationResult>();
+        result.CreationEffects.Returns(Substitute.For<ICreationEffects>());
+        result.CreationResult.Returns(Substitute.For<ICreationResult>());
+        result.OutputBaseDirectory.Returns(_root);
         return new(
             Substitute.For<IEngineEnvironmentSettings>(),
             action,
-            Substitute.For<ICreationEffects>(),
-            Substitute.For<ICreationResult>(),
-            _root,
+            result,
             Substitute.For<ITemplateInfo>());
     }
 }

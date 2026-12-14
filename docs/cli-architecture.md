@@ -467,6 +467,7 @@ selection is `--features go`, and the profile worker key remains `go`.
 
 `--list` reports unavailable before checking initialization. JSON writes one document with `success`, `exit_code`,
 `error` on failure, template/name/language/output-path metadata, `files`, and one overall `post_action_status`
-(`success`, `failure`, or `cancelled`; snake_case keys and lowercase status values, matching `func setup`). A post
-action that throws keeps the created files and exits 1. In JSON mode, dispatcher diagnostics and workload reporter
-output go to stderr, leaving stdout for [the JSON result](templates/architecture.md#func-new-json).
+(`success`, `failure`, or `cancelled`; snake_case keys and lowercase status values, matching `func setup`). A failed or
+unsupported post action keeps the created files and exits 1; as in `func init`, a declined script does not fail the
+command, and a post action that throws surfaces as an unexpected error. In JSON mode, dispatcher diagnostics and
+workload reporter output go to stderr, leaving stdout for [the JSON result](templates/architecture.md#func-new-json).

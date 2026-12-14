@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 
 namespace Azure.Functions.Cli.Projects;
 
@@ -13,4 +13,4 @@ namespace Azure.Functions.Cli.Projects;
 /// <param name="WorkingDirectory">The target project directory.</param>
 /// <param name="ProjectName">The requested project name, if supplied.</param>
 public sealed record ProjectInitContext(
-    ProjectInitOperation Operation, LanguageDescriptor Language, WorkingDirectory WorkingDirectory, string? ProjectName);
+    ProjectInitOperation Operation, LanguageDescriptor Language, IDirectory WorkingDirectory, string? ProjectName);

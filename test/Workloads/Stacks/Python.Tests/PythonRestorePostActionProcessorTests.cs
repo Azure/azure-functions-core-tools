@@ -2,24 +2,27 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.Tests.IO;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Workloads.Python.Tests;
 
-public sealed class PythonRestorePostActionProcessorTests : IDisposable
+public sealed class PythonRestorePostActionProcessorTests
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "python-restore-" + Guid.NewGuid().ToString("N"));
+    private readonly InMemoryFileSystem _fileSystem = new();
+    private readonly IDirectory _root;
     private readonly IUvSyncRunner _runner = Substitute.For<IUvSyncRunner>();
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
 
     public PythonRestorePostActionProcessorTests()
     {
-        Directory.CreateDirectory(_root);
+        _root = _fileSystem.AddDirectory("project");
     }
-
-    public void Dispose() => Directory.Delete(_root, recursive: true);
 
     [Theory]
     [InlineData("python", "Python", true)]
@@ -33,10 +36,9 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [Fact]
     public async Task ProcessAsync_UsesSelectedTargetDirectoryAndStreamsOutput()
     {
-        string directory = Directory.CreateDirectory(Path.Combine(_root, "nested")).FullName;
-        File.WriteAllText(Path.Combine(directory, "pyproject.toml"), "[tool.uv]\n");
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("pyproject.toml").Returns(["nested/pyproject.toml"]);
+        string directory = WriteFile("nested/pyproject.toml", "[tool.uv]\n").Directory!.FullName;
+        ITemplateFileChangeList matcher = Substitute.For<ITemplateFileChangeList>();
+        matcher.MatchSourcePattern("pyproject.toml").Returns(Changes("nested/pyproject.toml"));
         using CancellationTokenSource cancellation = new();
         _runner.RunAsync(Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>())
             .Returns(call =>
@@ -60,7 +62,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [InlineData(2, true, "'uv sync' failed (exit 2)")]
     public async Task ProcessAsync_ToolFailuresReturnFalse(int exit, bool launched, string message)
     {
-        File.WriteAllText(Path.Combine(_root, "pyproject.toml"), "[tool.uv]\n");
+        WriteFile("pyproject.toml", "[tool.uv]\n");
         _runner.RunAsync(Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult((exit, launched)));
 
@@ -74,7 +76,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [InlineData("pyproject.toml", "[tool.poetry]\nname = 'x'\n")]
     public async Task ProcessAsync_InvalidTargetsDoNotRunUv(string name, string content)
     {
-        File.WriteAllText(Path.Combine(_root, name), content);
+        WriteFile(name, content);
 
         (await Processor().ProcessAsync(Context([name]), TestContext.Current.CancellationToken)).Should().BeFalse();
         await _runner.DidNotReceiveWithAnyArgs().RunAsync(default!, default!, default!, TestContext.Current.CancellationToken);
@@ -83,9 +85,9 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [Fact]
     public async Task ProcessAsync_UnmatchedConfiguredFileRejectsPrimaryOutputFallback()
     {
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("pyproject.toml").Returns([]);
-        File.WriteAllText(Path.Combine(_root, "function_app.py"), string.Empty);
+        ITemplateFileChangeList matcher = Substitute.For<ITemplateFileChangeList>();
+        matcher.MatchSourcePattern("pyproject.toml").Returns(Changes());
+        WriteFile("function_app.py", string.Empty);
 
         (await Processor().ProcessAsync(Context(["function_app.py"], matcher), TestContext.Current.CancellationToken))
             .Should().BeFalse();
@@ -99,7 +101,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     {
         if (hasUvLock)
         {
-            File.WriteAllText(Path.Combine(_root, "uv.lock"), "version = 1");
+            WriteFile("uv.lock", "version = 1");
         }
 
         (await Processor().ProcessAsync(Context(["pyproject.toml"]), TestContext.Current.CancellationToken))
@@ -112,10 +114,9 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [InlineData("pip", false)]
     public async Task ProcessAsync_UsesStackAttributesForTheTarget(string manager, bool expected)
     {
-        string directory = Directory.CreateDirectory(Path.Combine(_root, "nested")).FullName;
-        File.WriteAllText(Path.Combine(directory, "pyproject.toml"), "[project]\nname = 'app'");
+        string directory = WriteFile("nested/pyproject.toml", "[project]\nname = 'app'").Directory!.FullName;
         PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
-        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.GetProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<PythonProjectAttributes>(new PythonProjectAttributes(
                 manager == "uv" ? PythonPackageManager.Uv : PythonPackageManager.Pip, false)));
         _runner.RunAsync(Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>())
@@ -126,7 +127,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
 
         success.Should().Be(expected);
         await stack.Received(1).GetProjectAttributesAsync(
-            Arg.Is<DirectoryInfo>(working => working.FullName == directory), cancellation.Token);
+            Arg.Is<IDirectory>(working => working.FullName == directory), cancellation.Token);
         await _runner.Received(expected ? 1 : 0).RunAsync(
             directory, Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), cancellation.Token);
     }
@@ -136,11 +137,9 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [InlineData(true)]
     public async Task ProcessAsync_RejectsWorkspaceMembersButAllowsExcludedProjects(bool excluded)
     {
-        string directory = Directory.CreateDirectory(Path.Combine(_root, "apps", "my-app")).FullName;
         string exclusion = excluded ? "exclude = ['apps/my-app']\n" : string.Empty;
-        File.WriteAllText(Path.Combine(_root, "pyproject.toml"),
-            $"[tool.uv.workspace]\nmembers = ['apps/*']\n{exclusion}");
-        File.WriteAllText(Path.Combine(directory, "pyproject.toml"), "[project]\nname = 'my-app'\n[tool.uv]\n");
+        WriteFile("pyproject.toml", $"[tool.uv.workspace]\nmembers = ['apps/*']\n{exclusion}");
+        string directory = WriteFile("apps/my-app/pyproject.toml", "[project]\nname = 'my-app'\n[tool.uv]\n").Directory!.FullName;
         _runner.RunAsync(Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult((0, true)));
 
@@ -164,7 +163,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [Fact]
     public async Task ProcessAsync_ReportsAttributeDetectionFailuresWithoutRunningUv()
     {
-        File.WriteAllText(Path.Combine(_root, "pyproject.toml"), "[tool.uv]");
+        WriteFile("pyproject.toml", "[tool.uv]");
         var stack = new PythonProjectStack(PythonWorkloadTests.Stack.Descriptor,
             new(_ => throw new UnauthorizedAccessException("Manifest is inaccessible")));
 
@@ -178,10 +177,10 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [Fact]
     public async Task ProcessAsync_ReportsUnreadableProgrammingModelWithoutRunningUv()
     {
-        File.WriteAllText(Path.Combine(_root, "pyproject.toml"), "[tool.uv]");
+        WriteFile("pyproject.toml", "[tool.uv]");
         ProjectAttributeResolutionException failure = new("Cannot read the Python entry point.", new IOException());
         PythonProjectStack stack = Substitute.For<PythonProjectStack>(PythonWorkloadTests.Stack.Descriptor, new PythonPackageManagerDetector());
-        stack.GetProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.GetProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(_ => ValueTask.FromException<PythonProjectAttributes>(failure));
 
         bool success = await Processor(stack).ProcessAsync(Context(["pyproject.toml"]), TestContext.Current.CancellationToken);
@@ -194,7 +193,7 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
     [Fact]
     public async Task ProcessAsync_CancellationPropagates()
     {
-        File.WriteAllText(Path.Combine(_root, "pyproject.toml"), "[tool.uv]\n");
+        WriteFile("pyproject.toml", "[tool.uv]\n");
         _runner.RunAsync(Arg.Any<string>(), Arg.Any<Action<string>>(), Arg.Any<Action<string>>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<(int, bool)>(new OperationCanceledException()));
 
@@ -202,10 +201,17 @@ public sealed class PythonRestorePostActionProcessorTests : IDisposable
             .Should().ThrowAsync<OperationCanceledException>();
     }
 
-    private PythonRestorePostActionProcessor Processor(PythonProjectStack? stack = null) => new(_runner, stack ?? PythonWorkloadTests.Stack);
+    private IFile WriteFile(string path, string content) => _fileSystem.AddFile(_root.GetFile(path).FullName, content);
 
-    private PostActionContext Context(string[] primaryOutputs, IPostActionFileMatcher? matcher = null)
-        => new(Processor().Id,
-            matcher is null ? [] : new Dictionary<string, string> { ["files"] = "pyproject.toml" },
-            null, null, false, _root, primaryOutputs, [], _reporter, matcher);
+    private PythonRestorePostActionProcessor Processor(PythonProjectStack? stack = null) => new(_runner, stack ?? PythonWorkloadTests.Stack, _fileSystem);
+
+    private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
+        => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
+
+    private PostActionContext Context(string[] primaryOutputs, ITemplateFileChangeList? fileChanges = null)
+        => new(
+            new PostAction(Processor().Id, fileChanges is null ? [] : new Dictionary<string, string> { ["files"] = "pyproject.toml" }),
+            new PostActionOutputs(_root.FullName, primaryOutputs, fileChanges ?? Substitute.For<ITemplateFileChangeList>()),
+            Substitute.For<IConfiguration>(),
+            _reporter);
 }

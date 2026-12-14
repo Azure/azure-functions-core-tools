@@ -49,7 +49,7 @@ internal sealed class ChmodPostActionProcessor(
             foreach (string file in ParseValues(value))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                string? error = await RunChmodAsync(mode, file, context.OutputBasePath, cancellationToken);
+                string? error = await RunChmodAsync(mode, file, context.CreationResult.OutputBaseDirectory!, cancellationToken);
                 if (error is not null)
                 {
                     _interaction.WriteError($"Unable to apply permissions {mode} to \"{file}\". {error}");

@@ -26,7 +26,7 @@ internal sealed class NodeRestorePostActionProcessor(INpmCliRunner npmCli, NodeP
     /// <inheritdoc />
     protected override bool TryFindTargets(PostActionContext context, out IReadOnlyList<string> targets)
     {
-        targets = [.. context.PrimaryOutputs.Where(IsPackageJson)];
+        targets = [.. context.Outputs.PrimaryOutputs.Where(IsPackageJson)];
         if (targets.Count > 0)
         {
             return true;
