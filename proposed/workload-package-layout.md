@@ -501,11 +501,13 @@ That's the entire v1 schema. The manifest is intentionally minimal:
   Display name and description for the running CLI come from the
   loaded `Workload` instance's `DisplayName` / `Description`
   properties (spec §5.3) — no duplication.
-- **Compatibility constraints** use the v2 schema
-  (`https://aka.ms/func-workloads/package/v2/schema.json`), which adds
-  `minCliVersion` (required for `kind: workload`, so a `kind: workload`
-  package must use v2; a v1 `kind: workload` manifest is refused) and
-  `requiredCapabilities` (optional). See spec §5.3 and
+- **Compatibility.** The workload contract is the version of the
+  `FuncCliWorkload` (or `FuncCliWorkloadRidPackage`) package type in
+  the `.nuspec`; the Workload SDK writes 1.0. Every `kind: workload`
+  manifest uses the v2 schema
+  (`https://aka.ms/func-workloads/package/v2/schema.json`), so CLIs
+  that predate the contract refuse it, and v2 adds the optional
+  `requiredCapabilities`. See spec §5.3 and
   [workload-coordination.md](workload-coordination.md#ga-scope).
 - **Transitive workload-on-workload dependencies are not supported
   in v1** for `workload` or `content` packages. They are
@@ -1009,7 +1011,7 @@ layout is self-contained. The in-package `workload.json` (§5.4) is
 | `version`      | SemVer 2.0.                                           |
 | `title`        | Display name shown in `func workload list`.           |
 | `description`  | One-line summary shown in `func workload list`.       |
-| `packageTypes` | **Must** include a `FuncCliWorkload` entry. Packages without this type are rejected by `func workload install`. |
+| `packageTypes` | **Must** include a `FuncCliWorkload` entry (`FuncCliWorkloadRidPackage` for a runtime-specific implementation) whose version is a contract version the CLI supports; the Workload SDK writes 1.0. Packages without this type are rejected by `func workload install`, and a `kind: workload` package without a version is a preview package (see [workload-coordination.md](workload-coordination.md#preview-packages)). |
 | `tags`         | **Should** include exactly one `kind:<workload\|content\|meta>` tag matching `workload.json`'s `kind` field (§5.5; convention only — `workload.json` remains authoritative). **Should** also include one or more `alias:<name>` tags so users can install by short name. The `func-workload` tag is **recommended** (improves discoverability in NuGet feed UIs and `nuget search`-style tooling that does not filter by package type) but **not required** — the `FuncCliWorkload` package type already self-identifies the package, and `func workload search` filters by that plus optionally by `kind:`. |
 | `dependencies` | **Branches on `workload.json`'s `kind` field** (§5.4): for `kind: workload` and `kind: content`, **must be empty** — every `<PackageReference>` must carry `<PrivateAssets>all</PrivateAssets>` so its runtime is vendored into `tools/any/`. For `kind: meta`, **must be non-empty** and list each bundled member as a `<dependency>` resolving to a `FuncCliWorkload`-typed package on the configured feeds (the pack target validates the package type cheaply via `PackageMetadataResource`; the deeper `kind ∈ {workload, content}` check on members is deferred to install time). See §5.5, §9.3. |
 | `readme`       | Path to `README.md` packed at the root.               |

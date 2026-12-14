@@ -573,58 +573,59 @@ The metadata the CLI needs is split between two sources:
      abstract `Workload` base class. Same required/forbidden rules
      as `assemblyPath`.
 
-   **v2 compatibility requirements.** Every `kind: workload` package,
-   and any package that needs a newer CLI, uses the v2 schema
-   (`https://aka.ms/func-workloads/package/v2/schema.json`), which adds
-   two top-level properties. `minCliVersion` is required for
-   `kind: workload`; `requiredCapabilities` is optional. Other kinds
-   may set either. A v1 manifest that contains either one is rejected,
-   because older CLIs would ignore them.
+   **Contract version and requirements.** The workload contract is the
+   version of the package's `FuncCliWorkload` package type (or
+   `FuncCliWorkloadRidPackage` for a runtime-specific implementation)
+   in its `.nuspec`. The Workload SDK writes version 1.0; authors don't
+   set it. The CLI lists the contract versions it supports and matches
+   them exactly; the GA CLI lists only 1.0, and any other version is
+   refused for every kind. A package without a version (NuGet reads it
+   as 0.0) is a preview package: if the CLI would load its code
+   (`kind: workload`) it is left out of version selection, refused at
+   an explicit install and skipped at startup with
+   `Run func workload update <id>`; other kinds keep loading.
+
+   Every `kind: workload` package uses the v2 manifest schema
+   (`https://aka.ms/func-workloads/package/v2/schema.json`), so CLIs
+   that predate the contract (RC1 and RC2) refuse it at install. v2
+   adds one optional property, `requiredCapabilities`. A v1 manifest
+   that sets it is rejected, because older CLIs would ignore it.
 
    ```json
    {
      "$schema": "https://aka.ms/func-workloads/package/v2/schema.json",
      "kind": "workload",
      "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload" },
-     "minCliVersion": "5.1.0",
      "requiredCapabilities": [ "example-contract.v1" ]
    }
    ```
 
-   - `minCliVersion` → lowest CLI version that can use the package.
-     SemVer 2.0: exactly three numeric parts without leading zeros and
-     an optional prerelease label, no build metadata (for example
-     `5.0.0-rc.3`). NuGet prerelease ordering applies. A
-     `kind: workload` manifest without it, in either format, is refused
-     at install and update and skipped at startup. A malformed value is
-     rejected.
-   - `requiredCapabilities` → CLI capabilities the package needs.
-     Identifiers are lowercase letters and digits separated by single
-     `.` or `-`, ending in a version segment such as `.v1`; malformed
-     or duplicate entries are rejected. An identifier this CLI does
-     not provide is unmet.
-   - Authors set them with the SDK's `WorkloadMinCliVersion` property
-     and `WorkloadRequiredCapability` items; the SDK switches the
-     manifest to v2 when either is set, and fails the build when a
-     `kind: workload` package has no minimum.
-   - The CLI checks them before deploying a package at install and
-     update, and before reusing an installed copy (unpinned requests
-     fall back to the newest compatible version, and a newer version
-     with a manifest schema this CLI doesn't know is skipped the same
-     way; pinned and local packages fail; `--force` does not bypass
-     it), and again before loading. An installed package that this CLI
-     can't meet is skipped with a warning, and `func workload list`
-     marks it `(incompatible)`. A CLI that can't parse its own version
-     refuses any package that sets a minimum. See
+   - `requiredCapabilities` → CLI capabilities the package needs; all
+     must be provided. Identifiers are lowercase letters and digits
+     separated by single `.` or `-`, ending in a version segment such
+     as `.v1`; malformed or duplicate entries are rejected. An
+     identifier this CLI does not provide is unmet. The GA CLI
+     provides none.
+   - Authors list them with the SDK's `WorkloadRequiredCapability`
+     items. The SDK always writes v2 for `kind: workload`, and for
+     other kinds when a capability is listed.
+   - The CLI checks the contract version and capabilities before
+     deploying a package at install and update, and before reusing an
+     installed copy (unpinned requests fall back to the newest
+     compatible version and say which newer version was skipped, and a
+     newer version with a manifest schema this CLI doesn't know is
+     skipped the same way; pinned and local packages fail; `--force`
+     does not bypass it), and again before loading. An installed
+     package that this CLI can't use is skipped with a warning, and
+     `func workload list` marks it `(incompatible)`. See
      [workload-coordination.md](workload-coordination.md#ga-scope).
-
    The install pipeline reads `workload.json` once and stamps `kind`
    and `entryPoint` into the registry entry (§10.1) so the loader
    can decide whether to activate without re-reading `workload.json`
    for every package on every CLI invocation. The one exception is the
    compatibility check above: at startup the CLI re-reads the manifest
-   of each runtime workload it is about to activate (no workload code
-   runs).
+   and `.nuspec` of each runtime workload it is about to activate (no
+   workload code runs).
 
    **Package layout.** A workload `.nupkg` follows this convention:
 

@@ -59,7 +59,7 @@ The shape mirrors WebJobs' `IWebJobsStartup`. `Configure(FunctionsCliBuilder)` i
 2. Reference `Azure.Functions.Cli.Abstractions` (with `PrivateAssets=all` and `ExcludeAssets=runtime` so it isn't shipped inside your package)
 3. If this package provides a project stack, declare its `StackIdentifier`, `Title`, and `Description` in the project
 4. Subclass `Workload`, register its stack and capabilities in `Configure`, and mark the assembly with `[assembly: CliWorkload<YourWorkload>()]`
-5. Let the workload SDK generate `workload.json`, and set `WorkloadMinCliVersion` to the lowest CLI your workload supports; packing a `kind: workload` package fails without it. A workload that only contributes commands does not need a stack
+5. Let the workload SDK generate `workload.json` and the package type version; you don't set either. A workload that only contributes commands does not need a stack
 6. Add a `README.md` next to the csproj — `Release.props` auto-includes it as `<PackageReadmeFile>` so it surfaces on NuGet feeds and in `func workload list`
 7. Build, package, and explicitly install your unsigned development package with `func workload install <path-to-nupkg> --allow-untrusted`. See [workload publisher trust](workload-publisher-trust.md).
 
@@ -76,7 +76,7 @@ cd src/Workloads/<kind>/Node
 
 For ungrouped workloads, omit the `<kind>/` segment from the commands above.
 
-Create the `Workloads.Node.csproj`. The csproj is the single source of truth for packaging. The only shared workload props file is `src/Workloads/Stacks/Directory.Build.props`, which sets the stacks' common `WorkloadMinCliVersion`; a workload outside this repo sets it in its own csproj, as below.
+Create the `Workloads.Node.csproj`. The csproj is the single source of truth for packaging.
 
 ```xml
 <Project Sdk="Microsoft.NET.Sdk">
@@ -88,7 +88,6 @@ Create the `Workloads.Node.csproj`. The csproj is the single source of truth for
     <StackIdentifier>node</StackIdentifier>
     <PackAsWorkload>true</PackAsWorkload>
     <WorkloadKind>workload</WorkloadKind>
-    <WorkloadMinCliVersion>5.0.0-rc.2</WorkloadMinCliVersion>
   </PropertyGroup>
 
   <ItemGroup>
@@ -123,29 +122,29 @@ Set `RuntimeIdentifiers` when a workload's payload differs by platform. The Work
 </PropertyGroup>
 ```
 
-- The pointer keeps the project package ID, uses package type `FuncCliWorkload`, and contains a `kind: rid-pointer` manifest whose `packages` map selects the implementation for each RID.
-- Each implementation uses the package ID `<pointer-package-id>.<rid>`, package type `FuncCliWorkloadRidPackage`, and retains the authored `workload` or `content` kind.
+- The pointer keeps the project package ID, uses package type `FuncCliWorkload` version 1.0, and contains a `kind: rid-pointer` manifest whose `packages` map selects the implementation for each RID.
+- Each implementation uses the package ID `<pointer-package-id>.<rid>`, package type `FuncCliWorkloadRidPackage` version 1.0, and retains the authored `workload` or `content` kind.
 - The SDK writes `runtimeIdentifier` into every implementation manifest and adds the matching `rid:<rid>` package tag. Do not author either value independently.
 - Implementation payloads ship under `tools/<rid>/` rather than `tools/any/`; the CLI derives the content root from the manifest's `runtimeIdentifier`.
 - Publish the pointer and every implementation at the same exact version and to the same feed. The CLI resolves only the mapped package ID at the pointer's exact version from the source that supplied the pointer.
 
 Users install, update, uninstall, and list the pointer identity. The CLI records the selected physical implementation and RID as ownership details; `func workload list --format json` exposes both logical and physical package IDs.
 
-### Declaring the CLI a workload needs
+### The workload contract
 
-Every `kind: workload` package must declare the lowest CLI it supports; packing fails without it, and the CLI refuses such a workload at install and skips it at startup. Raise it as soon as a workload calls an Abstractions member that older CLIs don't have, so those CLIs skip it with a clear message instead of failing at runtime:
+The Workload SDK packs every workload as package type `FuncCliWorkload` version 1.0, and every runtime-specific implementation as `FuncCliWorkloadRidPackage` version 1.0. That version is the workload contract: the CLI lists the contract versions it supports (GA supports only 1.0) and refuses a package with any other version. Don't set the package type or its version yourself.
+
+A package that loads code into the CLI (`kind: workload`) and has no contract version was built for a preview CLI. The CLI leaves it out when it picks a version, refuses it at an explicit install, and skips an installed copy at startup with "Run func workload update <id>". `content`, `meta` and `rid-pointer` packages without a contract version keep loading.
+
+A workload that needs a CLI feature added after GA lists it as a required capability:
 
 ```xml
-<PropertyGroup>
-  <WorkloadMinCliVersion>5.1.0</WorkloadMinCliVersion>
-</PropertyGroup>
 <ItemGroup>
   <WorkloadRequiredCapability Include="functions-reporter.raw-writers.v1" />
 </ItemGroup>
 ```
 
-The SDK writes `minCliVersion` and `requiredCapabilities` into `workload.json` and switches it to the v2 package schema when either is set. `content`, `meta` and `rid-pointer` packages may leave both unset to keep a v1 manifest. `WorkloadMinCliVersion` is a SemVer 2.0 version with exactly three numeric parts and an optional prerelease label, without build metadata (for example `5.0.0-rc.3`). A `kind: workload` package without `WorkloadMinCliVersion` fails the build. Never set a minimum above the newest released CLI. Capability IDs are lowercase segments separated by `.` or `-` and end in a version segment such as `.v1`; the ID above is an example, and the CLI defines no capabilities yet. A CLI below the floor, or one that doesn't provide every listed capability, refuses an explicit install, picks the newest compatible version for unpinned installs, updates and `func setup`, and skips an installed copy at startup. CLIs before this rule (RC1 and RC2) reject the v2 schema at install. See [workload-coordination.md](../proposed/workload-coordination.md).
-
+The SDK always writes a `kind: workload` manifest with the v2 package schema, so CLIs before RC3 refuse it at install, and adds `requiredCapabilities` when any are listed. `content`, `meta` and `rid-pointer` packages keep a v1 manifest unless they list a capability. Capability IDs are lowercase segments separated by `.` or `-` and end in a version segment such as `.v1`; the ID above is an example, and the GA CLI provides no capabilities. A CLI that doesn't support the contract version, or doesn't provide every listed capability, refuses an explicit install, picks the newest compatible version for unpinned installs, updates and `func setup`, and skips an installed copy at startup. Publish a workload that needs a new contract version or capability only after a CLI that provides it is released. See [workload-coordination.md](../proposed/workload-coordination.md).
 > **Pack scope.** The package must contain the publish output (workload `.dll`, `.deps.json`, optional `.pdb`, every transitive managed dependency, and any `runtimes/<rid>/` assets the dependencies ship). Use the Workload SDK's `PackAsWorkload` targets rather than manually copying only the primary assembly when a workload has a runtime dependency closure.
 
 Add a sibling `Directory.Version.props` for the workload version:
@@ -816,7 +815,7 @@ Use the Python pipelines (`eng/ci/workloads/python/{public,official}-build.yml`)
 - [ ] New project `src/Workloads/<kind>/<Name>/Workloads.<Name>.csproj`, packs as `PackageType=FuncCliWorkload`, references `Abstractions` with `PrivateAssets=all` / `ExcludeAssets=runtime`
 - [ ] `Directory.Version.props` and `release_notes.md` next to the csproj
 - [ ] `README.md` next to the csproj (auto-packed by `Release.props` as `<PackageReadmeFile>`)
-- [ ] Generated `workload.json` in the package, `WorkloadMinCliVersion` set for `kind: workload`, and stack metadata declared in the project if it provides a stack
+- [ ] Generated `workload.json` in the package, package type `FuncCliWorkload` version 1.0 in the `.nuspec`, and stack metadata declared in the project if it provides a stack
 - [ ] Subclass of `Workload` with a `CliWorkload` assembly attribute, a `Configure` implementation, and either a public parameterless constructor or a public `StackDescriptor` constructor for stack workloads
 - [ ] `Configure(FunctionsCliBuilder)` null-checks `builder` and registers an `IProjectStack` and/or top-level commands via `builder.RegisterCommand(...)`
 - [ ] `IProjectStack.GetInitTemplateAsync` selects an exact project template identity for creation and an optional identity for adoption, without mutating files
