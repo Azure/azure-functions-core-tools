@@ -286,7 +286,11 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         {
             bool useLogicalVersion = logical is not null;
             WorkloadEntry[] newer = FindNewerInstalledEntries(installed, packageId, requestedVersion, useLogicalVersion);
-            if (newer.Length > 0)
+            bool needsAliasResolution = !exact && match is null && installed.Any(entry =>
+                WorkloadActivation.ParseVersionOrZero(entry.PackageVersion) > requestedVersion
+                || (entry.LogicalPackage is { } owner
+                    && WorkloadActivation.ParseVersionOrZero(owner.PackageVersion) > requestedVersion));
+            if (newer.Length > 0 || needsAliasResolution)
             {
                 ResolvedPackage target = await ResolveRequestedVersionAsync(identifier, requestedVersion, source, includePrerelease, exact, cancellationToken);
                 if (!string.Equals(target.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
@@ -303,7 +307,11 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
                     display = target.PackageId;
                 }
 
-                throw CreateNewerInstalledException(display, newer, requestedVersion, useLogicalVersion);
+                if (newer.Length > 0)
+                {
+                    await EnsureTargetAvailableAsync(target, allowUntrusted, cancellationToken);
+                    throw CreateNewerInstalledException(display, newer, requestedVersion, useLogicalVersion);
+                }
             }
         }
 
@@ -350,6 +358,30 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             throw new GracefulException(ex.Message, ex, isUserError: true);
         }
         catch (AmbiguousPackageMatchException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
+    }
+
+    private async Task EnsureTargetAvailableAsync(ResolvedPackage target, bool allowUntrusted, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _installer.EnsureCatalogTargetAvailableAsync(target, allowUntrusted, cancellationToken);
+        }
+        catch (WorkloadCatalogException ex)
+        {
+            throw new GracefulException($"Workload discovery is unavailable: {ex.Message}", ex, isUserError: true);
+        }
+        catch (WorkloadPackageNotFoundException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
+        catch (InvalidWorkloadException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
+        catch (InvalidOperationException ex)
         {
             throw new GracefulException(ex.Message, ex, isUserError: true);
         }
