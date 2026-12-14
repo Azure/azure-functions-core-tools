@@ -98,7 +98,9 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
     {
         WorkloadInstallResult? result = await TryOlderCompatibleAsync(packageId, newestVersion, isCandidate, source, includePrerelease,
             resolved => InstallResolvedAsync(resolved, force, progress, allowUntrusted, requiredStack, cancellationToken), cancellationToken);
-        return result is null ? throw newestFailure : result with { SkippedIncompatibleVersion = DescribeSkipped(newestFailure) };
+        return result is null
+            ? throw newestFailure.WithNoCompatibleVersion()
+            : result with { SkippedIncompatibleVersion = WorkloadCompatibilityMessages.SkippedNewer(newestFailure, result.Entry.PackageVersion, result.AlreadyInstalled ? "Using" : "Installed") };
     }
 
     /// <summary>
@@ -144,6 +146,38 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             // The lookup only feeds an informational hint, so a catalog failure drops the hint.
             return null;
         }
+    }
+
+    public async Task<string?> FindNewestCompatibleVersionAsync(string packageId, NuGetVersion excludedVersion, string? source,
+        bool? includePrerelease, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        ArgumentNullException.ThrowIfNull(excludedVersion);
+
+        try
+        {
+            IReadOnlyList<NuGetVersion> candidates = await _packageSource.ListVersionsAsync(packageId, source, includePrerelease, cancellationToken);
+            foreach (NuGetVersion candidate in candidates.Where(v => v != excludedVersion).OrderByDescending(v => v))
+            {
+                ResolvedPackage resolved = await _packageSource.ResolveAsync(packageId, candidate, source, includePrerelease, exact: true, cancellationToken);
+                using TemporaryWorkloadPackageFile download = await _packageSource.DownloadAsync(resolved, progress: null, cancellationToken);
+                try
+                {
+                    await InspectCompatibleAsync(download.Path, resolved, cancellationToken);
+                    return candidate.ToNormalizedString();
+                }
+                catch (InvalidWorkloadException)
+                {
+                    // Incompatible or invalid candidates are skipped; the lookup only names an alternative.
+                }
+            }
+        }
+        catch (Exception ex) when (ex is WorkloadCatalogException or WorkloadPackageNotFoundException or IOException)
+        {
+            // The lookup only improves an error message, so a source failure drops the alternative.
+        }
+
+        return null;
     }
 
     private async Task<WorkloadInstallResult> InstallResolvedAsync(ResolvedPackage resolved, bool force,
@@ -252,7 +286,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             WorkloadUpdateResult result = await TryOlderCompatibleAsync(currentEntry.PackageId, resolved.Version, v => IsUpdateCandidate(v, currentVersion, allowMajor), source, includePrerelease,
                 older => UpdateExplicitToAsync(currentEntry, older, progress, allowUntrusted, cancellationToken), cancellationToken)
                 ?? new WorkloadUpdateResult(currentEntry, currentEntry.PackageVersion, true);
-            return result with { SkippedIncompatibleVersion = DescribeSkipped(newest) };
+            return result with { SkippedIncompatibleVersion = DescribeSkipped(newest, result) };
         }
     }
 
@@ -309,7 +343,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             WorkloadUpdateResult result = await TryOlderCompatibleAsync(currentLogical.PackageId, pointerResolved.Version, v => IsUpdateCandidate(v, currentVersion, allowMajor), effectiveSource, includePrerelease,
                 older => UpdateLogicalToAsync(currentEntry, currentVersion, older, progress, allowUntrusted, cancellationToken), cancellationToken)
                 ?? new WorkloadUpdateResult(currentEntry, currentLogical.PackageVersion, true);
-            return result with { SkippedIncompatibleVersion = DescribeSkipped(newest) };
+            return result with { SkippedIncompatibleVersion = DescribeSkipped(newest, result) };
         }
     }
 
@@ -388,15 +422,18 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         }
         catch (UnsupportedWorkloadSchemaException ex) when (resolved is not null)
         {
-            throw new IncompatibleWorkloadException(resolved.PackageId, resolved.Version.ToNormalizedString(), WorkloadCompatibilityMessages.UnsupportedSchemaReason(ex.Schema), ex);
+            // A manifest schema this CLI doesn't know was written for a newer CLI.
+            throw new IncompatibleWorkloadException(resolved.PackageId, resolved.Version.ToNormalizedString(), displayName: null,
+                new WorkloadIncompatibility(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason), ex);
         }
 
-        _compatibility.EnsureCompatible(package.Identity.PackageId, package.Identity.Version, package.Metadata);
+        _compatibility.EnsureCompatible(package.Identity.PackageId, package.Identity.Version,
+            GetDisplayName(package.Metadata, package.Identity.Title, package.Identity.PackageId), package.Metadata);
         return package;
     }
 
-    private static string DescribeSkipped(IncompatibleWorkloadException skipped)
-        => $"Skipped '{skipped.PackageId}@{skipped.PackageVersion}': {skipped.Reason}.";
+    private static string DescribeSkipped(IncompatibleWorkloadException skipped, WorkloadUpdateResult result)
+        => WorkloadCompatibilityMessages.SkippedNewer(skipped, result.Entry.LogicalPackage?.PackageVersion ?? result.Entry.PackageVersion, result.NoUpdateAvailable ? "Kept" : "Updated to");
 
     private static string GetDisplayName(WorkloadMetadata metadata, string? nuspecTitle, string packageId)
         => !string.IsNullOrWhiteSpace(metadata.DisplayName)

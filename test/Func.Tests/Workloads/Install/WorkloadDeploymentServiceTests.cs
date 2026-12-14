@@ -59,11 +59,11 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         entry.PackageRoot = Path.Combine(_root, "incompatible-payload");
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([entry]);
         Directory.CreateDirectory(entry.PackageRoot);
-        _metadataReader.Read(entry.PackageRoot).Returns(RequiringMetadata("99.0.0"));
+        _metadataReader.Read(entry.PackageRoot).Returns(RequiringMetadata(new Version(2, 0)));
 
-        Func<Task> act = () => DeploymentFor("5.0.0").TryReuseExplicitAsync(entry.PackageId, entry.PackageVersion, cancellationToken: TestContext.Current.CancellationToken);
+        Func<Task> act = () => DeploymentFor().TryReuseExplicitAsync(entry.PackageId, entry.PackageVersion, cancellationToken: TestContext.Current.CancellationToken);
 
-        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Reason.Should().Be("requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Reason.Should().Be("needs a newer Azure Functions CLI");
         await _store.DidNotReceive().AddOwnershipAsync(Arg.Any<WorkloadEntry>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
         Directory.Exists(entry.PackageRoot).Should().BeTrue();
     }
@@ -74,9 +74,9 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         WorkloadEntry reusable = Entry("example.workload.win-x64", "2.0.0", runtimeIdentifier: "win-x64");
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([reusable]);
         Directory.CreateDirectory(reusable.PackageRoot);
-        _metadataReader.Read(reusable.PackageRoot).Returns(RequiringMetadata("99.0.0", "win-x64"));
+        _metadataReader.Read(reusable.PackageRoot).Returns(RequiringMetadata(new Version(2, 0), "win-x64"));
 
-        Func<Task> act = () => DeploymentFor("5.0.0").TryReuseImplementationAsync(
+        Func<Task> act = () => DeploymentFor().TryReuseImplementationAsync(
             reusable.PackageId, reusable.PackageVersion, "win-x64", Logical("example.pointer", "2.0.0"), cancellationToken: TestContext.Current.CancellationToken);
 
         await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>();
@@ -88,21 +88,21 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     public async Task InstallAsync_ExistingCopyNeedsNewerCli_IsReplacedByTheCompatiblePackageInsteadOfReused()
     {
         WorkloadStore store = new(_paths);
-        WorkloadDeploymentService current = new(_paths, store, new WorkloadMetadataReader(), Checker("5.0.0"));
+        WorkloadDeploymentService current = new(_paths, store, new WorkloadMetadataReader(), Checker());
         WorkloadMetadata incompatible = new()
         {
             Schema = WorkloadManifestSchema.PackageManifestV2Schema,
             EntryPoint = new EntryPointSpec { AssemblyPath = "Example.dll", Type = "Example.Workload" },
-            MinCliVersion = "99.0.0",
+            ContractVersion = new Version(2, 0),
         };
-        WorkloadDeploymentService newerCli = new(_paths, store, new WorkloadMetadataReader(), Checker("99.0.0"));
+        WorkloadDeploymentService newerCli = new(_paths, store, new WorkloadMetadataReader(), Checker(new Version(2, 0)));
         await newerCli.InstallAsync(Package("1.0.0", incompatible), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
 
         WorkloadInstallResult result = await current.InstallAsync(
             Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
 
         result.AlreadyInstalled.Should().BeFalse();
-        new WorkloadMetadataReader().Read(_paths.GetInstallDirectory("example.workload", "1.0.0")).MinCliVersion.Should().Be("1.0.0");
+        new WorkloadMetadataReader().Read(_paths.GetInstallDirectory("example.workload", "1.0.0")).ContractVersion.Should().Be(new Version(1, 0));
     }
 
     [Fact]
@@ -620,7 +620,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         {
             Schema = WorkloadManifestSchema.PackageManifestV2Schema,
             EntryPoint = new EntryPointSpec { AssemblyPath = "Example.dll", Type = "Example.Workload" },
-            MinCliVersion = "1.0.0",
+            ContractVersion = new Version(1, 0),
             TemplateRoot = templateRoot,
         };
 
@@ -642,6 +642,11 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             Description = "Test package.",
         };
         builder.Authors.Add("test");
+        if (metadata?.ContractVersion is Version contractVersion)
+        {
+            builder.PackageTypes.Add(new NuGet.Packaging.Core.PackageType(WorkloadPackageTypes.Workload, contractVersion));
+        }
+
         builder.Files.Add(new PhysicalPackageFile { SourcePath = manifestPath, TargetPath = "workload.json" });
         if (includeTemplates && metadata?.TemplateRoot is string templateRoot)
         {
@@ -662,24 +667,24 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             Schema = WorkloadManifestSchema.PackageManifestV2Schema,
             Kind = WorkloadKind.Workload,
             RuntimeIdentifier = runtimeIdentifier,
-            MinCliVersion = "1.0.0",
+            ContractVersion = new Version(1, 0),
         };
 
-    private static WorkloadMetadata RequiringMetadata(string minCliVersion, string? runtimeIdentifier = null)
+    private static WorkloadMetadata RequiringMetadata(Version contractVersion, string? runtimeIdentifier = null)
         => new()
         {
             Schema = WorkloadManifestSchema.PackageManifestV2Schema,
             Kind = WorkloadKind.Workload,
             RuntimeIdentifier = runtimeIdentifier,
-            MinCliVersion = minCliVersion,
+            ContractVersion = contractVersion,
         };
 
-    private WorkloadDeploymentService DeploymentFor(string cliVersion) => new(_paths, _store, _metadataReader, Checker(cliVersion));
+    private WorkloadDeploymentService DeploymentFor() => new(_paths, _store, _metadataReader, Checker());
 
-    private static WorkloadCompatibilityChecker Checker(string cliVersion)
+    private static WorkloadCompatibilityChecker Checker(params Version[] contracts)
     {
         var provider = Substitute.For<ICliVersionProvider>();
-        provider.Version.Returns(cliVersion);
-        return new WorkloadCompatibilityChecker(provider, []);
+        provider.Version.Returns("5.0.0");
+        return new WorkloadCompatibilityChecker(provider, [], contracts.Length == 0 ? WorkloadContract.Supported : contracts);
     }
 }

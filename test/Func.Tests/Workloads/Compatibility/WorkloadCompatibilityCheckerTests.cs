@@ -13,89 +13,125 @@ namespace Azure.Functions.Cli.Tests.Workloads.Compatibility;
 public sealed class WorkloadCompatibilityCheckerTests
 {
     [Theory]
-    [InlineData("5.0.0", "5.0.0", true)]
-    [InlineData("5.0.0", "4.9.0", true)]
-    [InlineData("5.0.0", "5.0.1", false)]
-    [InlineData("5.0.0-rc.1", "5.0.0", false)]
-    [InlineData("5.0.0", "5.0.0-rc.1", true)]
-    [InlineData("5.0.0-rc.3.dev", "5.0.0-rc.3", true)]
-    [InlineData("5.0.0-rc.2.dev", "5.0.0-rc.3", false)]
-    [InlineData("5.0.0-rc.3", "5.0.0", false)]
-    [InlineData("5.0.0-rc.2.dev", "5.0.0-rc.2", true)]
-    [InlineData("5.0.0-rc.2.ci.123", "5.0.0-rc.2", true)]
-    [InlineData("5.0.0-dev", "5.0.0", false)]
-    [InlineData("5.0.0-ci.123", "5.0.0", false)]
-    [InlineData("5.0.1-dev", "5.0.0", true)]
-    public void GetIncompatibilityReason_ComparesMinCliVersion(string cliVersion, string? minimum, bool compatible)
+    [InlineData("1.0", true)]
+    [InlineData("1.0.0", true)]
+    [InlineData("1.1", false)]
+    [InlineData("2.0", false)]
+    [InlineData("0.9", false)]
+    public void GetIncompatibility_MatchesTheContractVersionExactly(string contract, bool compatible)
     {
-        WorkloadCompatibilityChecker checker = Checker(cliVersion);
-
-        string? reason = checker.GetIncompatibilityReason(Metadata(minimum));
+        WorkloadIncompatibility? incompatibility = Checker().GetIncompatibility(Metadata(WorkloadKind.Workload, Version.Parse(contract)));
 
         if (compatible)
         {
-            reason.Should().BeNull();
+            incompatibility.Should().BeNull();
         }
         else
         {
-            reason.Should().Be($"requires Azure Functions CLI {minimum} or later (running {cliVersion})");
+            incompatibility.Should().NotBeNull();
         }
     }
 
     [Fact]
-    public void GetIncompatibilityReason_CliWithoutAComparableVersion_RefusesAnyMinimum()
+    public void GetIncompatibility_NewerContract_NeedsANewerCli()
     {
-        WorkloadCompatibilityChecker checker = Checker("unknown");
+        WorkloadIncompatibility? incompatibility = Checker().GetIncompatibility(Metadata(WorkloadKind.Workload, new Version(2, 0)));
 
-        checker.GetIncompatibilityReason(Metadata("5.0.0-rc.3")).Should().Be("requires Azure Functions CLI 5.0.0-rc.3 or later (this CLI can't establish its version: running 'unknown')");
-        checker.GetIncompatibilityReason(Metadata(WorkloadKind.Content, WorkloadManifestSchema.PackageManifestV1Schema, null)).Should().BeNull("a content package without a minimum asks nothing of the CLI version");
-    }
-
-    [Theory]
-    [InlineData(WorkloadManifestSchema.PackageManifestV1Schema)]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema)]
-    public void EnsureCompatible_WorkloadWithoutMinimum_IsRefusedInAnyManifestFormat(string schema)
-    {
-        WorkloadCompatibilityChecker checker = Checker("5.0.0");
-
-        Action act = () => checker.EnsureCompatible("Contoso.Node", "1.0.0", Metadata(WorkloadKind.Workload, schema, null));
-
-        act.Should().Throw<IncompatibleWorkloadException>().Which.Message.Should().Be(
-            "Workload 'Contoso.Node@1.0.0' is not compatible with this CLI: doesn't declare the lowest Azure Functions CLI version it supports (minCliVersion). Install a newer version of 'Contoso.Node', or run 'func setup'.");
+        incompatibility.Should().Be(new WorkloadIncompatibility(WorkloadIncompatibilityKind.NeedsNewerCli, "needs a newer Azure Functions CLI"));
     }
 
     [Fact]
-    public void GetIncompatibilityReason_ContentMetaAndPointerWithoutMinimum_AreCompatible()
+    public void GetIncompatibility_OlderContract_NeedsANewerWorkload()
     {
-        WorkloadCompatibilityChecker checker = Checker("5.0.0");
+        WorkloadCompatibilityChecker checker = Checker([], new Version(2, 0));
 
-        checker.GetIncompatibilityReason(Metadata(WorkloadKind.Content, WorkloadManifestSchema.PackageManifestV1Schema, null)).Should().BeNull();
-        checker.GetIncompatibilityReason(Metadata(WorkloadKind.Meta, WorkloadManifestSchema.PackageManifestV1Schema, null)).Should().BeNull();
-        checker.GetIncompatibilityReason(Metadata(WorkloadKind.RidPointer, WorkloadManifestSchema.PackageManifestV1Schema, null)).Should().BeNull();
+        checker.GetIncompatibility(Metadata(WorkloadKind.Workload, new Version(1, 0)))
+            .Should().Be(new WorkloadIncompatibility(WorkloadIncompatibilityKind.NeedsNewerWorkload, "was built for an older Azure Functions CLI"));
+    }
+
+    [Fact]
+    public void GetIncompatibility_ListsEverySupportedContract()
+    {
+        WorkloadCompatibilityChecker checker = Checker([], new Version(1, 0), new Version(2, 0));
+
+        checker.GetIncompatibility(Metadata(WorkloadKind.Workload, new Version(1, 0))).Should().BeNull();
+        checker.GetIncompatibility(Metadata(WorkloadKind.Workload, new Version(2, 0))).Should().BeNull();
+        checker.GetIncompatibility(Metadata(WorkloadKind.Workload, new Version(3, 0)))!.Kind.Should().Be(WorkloadIncompatibilityKind.NeedsNewerCli);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("0.0")]
+    public void GetIncompatibility_WorkloadWithoutAContractVersion_IsAPreviewPackage(string? contract)
+    {
+        WorkloadIncompatibility? incompatibility = Checker().GetIncompatibility(Metadata(WorkloadKind.Workload, contract is null ? null : Version.Parse(contract)));
+
+        incompatibility.Should().Be(new WorkloadIncompatibility(WorkloadIncompatibilityKind.NeedsNewerWorkload, "was built for a preview CLI"));
+    }
+
+    [Fact]
+    public void GetIncompatibility_OtherKindsWithoutAContractVersion_AreCompatible()
+    {
+        WorkloadCompatibilityChecker checker = Checker();
+
+        foreach (WorkloadKind kind in new[] { WorkloadKind.Content, WorkloadKind.Meta, WorkloadKind.RidPointer })
+        {
+            checker.GetIncompatibility(Metadata(kind, null)).Should().BeNull();
+            checker.GetIncompatibility(Metadata(kind, new Version(0, 0))).Should().BeNull();
+        }
+    }
+
+    [Fact]
+    public void GetIncompatibility_ContentWithAnUnlistedContract_IsRefused()
+    {
+        Checker().GetIncompatibility(Metadata(WorkloadKind.Content, new Version(2, 0)))!.Kind.Should().Be(WorkloadIncompatibilityKind.NeedsNewerCli);
     }
 
     [Fact]
     public void GetIncompatibilityReason_ListsOnlyMissingCapabilities()
     {
-        WorkloadCompatibilityChecker checker = Checker("5.0.0", "functions-reporter.raw-writers.v1");
+        WorkloadCompatibilityChecker checker = Checker(["functions-reporter.raw-writers.v1"]);
 
-        string? reason = checker.GetIncompatibilityReason(Metadata("5.0.0", "functions-reporter.raw-writers.v1", "a.v1", "b.v1"));
+        string? reason = checker.GetIncompatibilityReason(Metadata(WorkloadKind.Workload, new Version(1, 0), "functions-reporter.raw-writers.v1", "a.v1", "b.v1"));
 
-        reason.Should().Be("requires CLI capabilities 'a.v1', 'b.v1', which Azure Functions CLI 5.0.0 does not provide");
-        checker.GetIncompatibilityReason(Metadata("5.0.0", "functions-reporter.raw-writers.v1")).Should().BeNull();
+        reason.Should().Be("needs the CLI capabilities 'a.v1', 'b.v1', which this Azure Functions CLI doesn't provide");
+        checker.GetIncompatibilityReason(Metadata(WorkloadKind.Workload, new Version(1, 0), "functions-reporter.raw-writers.v1")).Should().BeNull();
     }
 
     [Fact]
     public void EnsureCompatible_ThrowsAnInvalidWorkloadExceptionSoCommandsStayGraceful()
     {
-        WorkloadCompatibilityChecker checker = Checker("5.0.0");
-
-        Action act = () => checker.EnsureCompatible("Contoso.Node", "2.0.0", Metadata("6.0.0"));
+        Action act = () => Checker().EnsureCompatible("Contoso.Python", "1.1.0", "Python", Metadata(WorkloadKind.Workload, new Version(2, 0)));
 
         act.Should().Throw<InvalidWorkloadException>().Which.Should().BeOfType<IncompatibleWorkloadException>()
-            .Which.Message.Should().Be("Workload 'Contoso.Node@2.0.0' is not compatible with this CLI: requires Azure Functions CLI 6.0.0 or later (running 5.0.0). Update the CLI, or install a workload version compatible with this CLI.");
+            .Which.Message.Should().Be("Python 1.1.0 needs a newer Azure Functions CLI. Update the CLI, or install a version this CLI supports.");
     }
 
+    [Fact]
+    public void EnsureCompatible_MissingCapability_DoesNotPromiseThatUpdatingTheCliHelps()
+    {
+        Action act = () => Checker().EnsureCompatible("Contoso.Python", "1.1.0", null, Metadata(WorkloadKind.Workload, new Version(1, 0), "a.v1"));
+
+        act.Should().Throw<IncompatibleWorkloadException>().Which.Message.Should().Be(
+            "Contoso.Python 1.1.0 needs the CLI capability 'a.v1', which this Azure Functions CLI doesn't provide. Install a version this CLI supports.");
+    }
+
+    [Fact]
+    public void IncompatibleWorkloadException_NamesTheNewestCompatibleVersion()
+    {
+        var refused = new IncompatibleWorkloadException("Contoso.Python", "1.1.0", "Python", new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
+
+        refused.WithNewestCompatibleVersion("1.0.0").Message.Should().Be("Python 1.1.0 needs a newer Azure Functions CLI. Update the CLI, or install 1.0.0, the newest version this CLI supports.");
+        WorkloadCompatibilityMessages.SkippedNewer(refused, "1.0.0", "Installed").Should().Be("Python 1.1.0 needs a newer Azure Functions CLI. Installed 1.0.0, the newest version this CLI supports. Update the CLI to get 1.1.0.");
+    }
+
+    [Fact]
+    public void SkippedInstalled_PreviewPackage_SaysToRunUpdate()
+    {
+        string message = WorkloadCompatibilityMessages.SkippedInstalled("Python", "1.0.0-rc.2", new(WorkloadIncompatibilityKind.NeedsNewerWorkload, WorkloadCompatibilityMessages.PreviewReason), "python");
+
+        message.Should().Be("Python 1.0.0-rc.2 was built for a preview CLI. Run func workload update python.");
+    }
     [Theory]
     [InlineData("functions-reporter.raw-writers.v1", true)]
     [InlineData("a.v12", true)]
@@ -111,24 +147,18 @@ public sealed class WorkloadCompatibilityCheckerTests
     public void CapabilityName_Validates(string name, bool valid)
         => WorkloadCapabilityName.IsValid(name).Should().Be(valid);
 
-    private static WorkloadMetadata Metadata(string? minimum, params string[] capabilities) => new()
+    private static WorkloadMetadata Metadata(WorkloadKind kind, Version? contract, params string[] capabilities) => new()
     {
         Schema = WorkloadManifestSchema.PackageManifestV2Schema,
-        MinCliVersion = minimum,
+        Kind = kind,
+        ContractVersion = contract,
         RequiredCapabilities = capabilities.Length == 0 ? null : capabilities,
     };
 
-    private static WorkloadMetadata Metadata(WorkloadKind kind, string schema, string? minimum) => new()
-    {
-        Schema = schema,
-        Kind = kind,
-        MinCliVersion = minimum,
-    };
-
-    private static WorkloadCompatibilityChecker Checker(string version, params string[] capabilities)
+    private static WorkloadCompatibilityChecker Checker(string[]? capabilities = null, params Version[] contracts)
     {
         var provider = Substitute.For<ICliVersionProvider>();
-        provider.Version.Returns(version);
-        return new WorkloadCompatibilityChecker(provider, capabilities);
+        provider.Version.Returns("5.0.0");
+        return new WorkloadCompatibilityChecker(provider, capabilities ?? [], contracts.Length == 0 ? WorkloadContract.Supported : contracts);
     }
 }

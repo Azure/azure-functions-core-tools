@@ -204,8 +204,10 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
         }
     }
 
+    // The root .nuspec carries the contract version, which WorkloadMetadataReader reads beside workload.json.
     private static bool IsMetadataFile(string packageFile)
-        => string.Equals(packageFile, WorkloadMetadataReader.MetadataFileName, StringComparison.OrdinalIgnoreCase);
+        => string.Equals(packageFile, WorkloadMetadataReader.MetadataFileName, StringComparison.OrdinalIgnoreCase)
+            || (!packageFile.Contains('/') && packageFile.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsPayloadFile(string packageFile)
         => packageFile.StartsWith("tools/", StringComparison.OrdinalIgnoreCase);

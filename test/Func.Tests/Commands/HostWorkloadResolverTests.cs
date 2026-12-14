@@ -263,12 +263,12 @@ public class HostWorkloadResolverTests
     public async Task InstallStep_NewestHostNeedsNewerCli_FallsBackOnlyWhenTheCliPickedTheVersion(bool allowOlderCompatible)
     {
         IWorkloadInstaller installer = Substitute.For<IWorkloadInstaller>();
-        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1000.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1000.0", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
         installer.InstallFromCatalogAsync(Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
         Func<NuGetVersion, bool>? isCandidate = null;
         installer.InstallOlderCompatibleAsync(_hostPackageId, Arg.Any<NuGetVersion>(), Arg.Do<Func<NuGetVersion, bool>>(f => isCandidate = f), newestFailure, null, null, false, cancellationToken: Arg.Any<CancellationToken>())
-            .Returns(new WorkloadInstallResult(CreateHostEntry("4.900.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: "Skipped '@4.1000.0'."));
+            .Returns(new WorkloadInstallResult(CreateHostEntry("4.900.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: "Host 4.1000.0 needs a newer Azure Functions CLI. Installed 4.900.0, the newest version this CLI supports. Update the CLI to get 4.1000.0."));
         var step = new InstallHostWorkloadInitializationStep(installer, _hostPackageId, "4.1000.0", allowOlderCompatible, VersionRange.Parse("[4.800.0, 4.2000.0)"));
         StartInitializationStepContext context = NewStepContext(step, offline: false);
 
@@ -281,7 +281,7 @@ public class HostWorkloadResolverTests
 
         StartInitializationStepResult result = await step.ExecuteAsync(context, CancellationToken.None);
 
-        result.Message.Should().StartWith("Installed host 4.900.0, the newest version this CLI can use.");
+        result.Message.Should().Be("Host 4.1000.0 needs a newer Azure Functions CLI. Installed 4.900.0, the newest version this CLI supports. Update the CLI to get 4.1000.0.");
         context.State.HostVersion.Should().Be("4.900.0");
         isCandidate!(NuGetVersion.Parse("4.700.0")).Should().BeFalse("the fallback must stay inside the profile range");
     }

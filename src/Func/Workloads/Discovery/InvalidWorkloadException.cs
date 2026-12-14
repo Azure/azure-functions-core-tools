@@ -20,7 +20,7 @@ internal class InvalidWorkloadException : Exception
     {
     }
 
-    public InvalidWorkloadException(string message, Exception innerException)
+    public InvalidWorkloadException(string message, Exception? innerException)
         : base(message, innerException)
     {
     }

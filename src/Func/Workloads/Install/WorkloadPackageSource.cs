@@ -36,11 +36,34 @@ internal sealed class WorkloadPackageSource(IWorkloadCatalog catalog, IWorkloadP
             return resolved;
         }
 
-        string detail = version is null
-            ? "No matching version was found on any configured source."
-            : $"Version '{version.ToNormalizedString()}' was not found on any configured source.";
-        string hint = effectiveIncludePrerelease ? string.Empty : " Pass --prerelease if it is a prerelease.";
-        throw new WorkloadPackageNotFoundException($"Could not resolve workload '{packageId}'. {detail}{hint}");
+        if (version is not null)
+        {
+            throw new WorkloadPackageNotFoundException(
+                $"Could not resolve workload '{packageId}'. Version '{version.ToNormalizedString()}' was not found on any configured source.");
+        }
+
+        // Suggest --prerelease only when a prerelease exists, so a missing workload isn't mistaken for a prerelease-only one.
+        if (!effectiveIncludePrerelease && await FindPrereleaseAsync(packageId, source, exact, cancellationToken) is { } prerelease)
+        {
+            throw new WorkloadPackageNotFoundException(
+                $"Only prerelease versions of '{packageId}' are available (latest {prerelease.Version.ToNormalizedString()}). Pass --prerelease to install one.");
+        }
+
+        throw new WorkloadPackageNotFoundException($"Could not resolve workload '{packageId}'. No workload with that name was found on any configured source.");
+    }
+
+    private async Task<ResolvedPackage?> FindPrereleaseAsync(string packageId, string? source, bool exact, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (exact ? null : await FindAliasAsync(packageId, version: null, source, includePrerelease: true, cancellationToken))
+                ?? await _catalog.ResolveLatestVersionAsync(packageId, includePrerelease: true, currentVersion: null, allowMajor: true, source, cancellationToken);
+        }
+        catch (Exception ex) when (ex is WorkloadCatalogException or AmbiguousPackageMatchException)
+        {
+            // The probe only chooses between two not-found messages.
+            return null;
+        }
     }
 
     public Task<ResolvedPackage?> ResolveLatestVersionAsync(string packageId, bool? includePrerelease, NuGetVersion currentVersion,

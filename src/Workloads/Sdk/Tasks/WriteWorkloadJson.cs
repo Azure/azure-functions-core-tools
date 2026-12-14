@@ -40,12 +40,7 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
     public string TemplateRoot { get; set; } = string.Empty;
 
     /// <summary>
-    /// Lowest CLI version that can use the package. Setting it, or any <see cref="RequiredCapabilities"/>, writes the v2 schema.
-    /// </summary>
-    public string MinCliVersion { get; set; } = string.Empty;
-
-    /// <summary>
-    /// CLI capabilities the workload needs, written to <c>requiredCapabilities</c>.
+    /// CLI capabilities the workload needs, written to <c>requiredCapabilities</c>. Setting any writes the v2 schema.
     /// </summary>
     public ITaskItem[] RequiredCapabilities { get; set; } = [];
 
@@ -79,11 +74,12 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             }
         }
 
-        bool hasRequirements = !string.IsNullOrEmpty(MinCliVersion) || RequiredCapabilities.Length > 0;
+        // Released CLIs that predate the contract version can't read v2, so they refuse CLI-loaded workloads instead of loading
+        // code built for a different contract. Older CLIs also ignore unknown properties, so requirements must travel under v2.
+        bool useV2 = string.Equals(Kind, "workload", StringComparison.Ordinal) || RequiredCapabilities.Length > 0;
         WorkloadJsonModel model = new()
         {
-            // Older CLIs ignore unknown properties, so requirements must travel under a schema they reject.
-            Schema = hasRequirements ? PackageManifestV2Schema : Schema,
+            Schema = useV2 ? PackageManifestV2Schema : Schema,
             Kind = Kind,
             DisplayName = string.IsNullOrEmpty(DisplayName) ? null : DisplayName,
             Description = string.IsNullOrEmpty(Description) ? null : Description,
@@ -98,7 +94,6 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             EntryPoint = entryPoint,
             TemplateRoot = string.IsNullOrEmpty(TemplateRoot) ? null : TemplateRoot,
             Packages = packages,
-            MinCliVersion = string.IsNullOrEmpty(MinCliVersion) ? null : MinCliVersion,
             RequiredCapabilities = RequiredCapabilities.Length == 0 ? null : [.. RequiredCapabilities.Select(c => c.ItemSpec)],
         };
 
@@ -211,17 +206,6 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
 
     private void ValidateRequirements()
     {
-        if (!string.IsNullOrEmpty(MinCliVersion) && !IsSemanticVersion(MinCliVersion))
-        {
-            Log.LogError($"WorkloadMinCliVersion '{MinCliVersion}' is not a valid version. Use a SemVer 2.0 version with three numeric parts and an optional prerelease label, without build metadata (for example '5.0.0-rc.3').");
-        }
-
-        // The CLI refuses a 'kind: workload' package without minCliVersion in any manifest format, so fail here instead of at install.
-        if (string.Equals(Kind, "workload", StringComparison.Ordinal) && string.IsNullOrEmpty(MinCliVersion))
-        {
-            Log.LogError("A workload that loads into the CLI (WorkloadKind 'workload') must set WorkloadMinCliVersion to the lowest Azure Functions CLI version it supports (for example '5.0.0').");
-        }
-
         HashSet<string> seen = [with(StringComparer.Ordinal)];
         foreach (ITaskItem capability in RequiredCapabilities)
         {
@@ -235,31 +219,6 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             }
         }
     }
-
-    // Same rule as the CLI's WorkloadMetadataReader (NuGet SemanticVersion.TryParse without build metadata): exactly three
-    // numeric parts without leading zeros, then an optional prerelease label whose numeric identifiers have no leading zeros.
-    private static bool IsSemanticVersion(string value)
-    {
-        if (value.IndexOf('+') >= 0)
-        {
-            return false;
-        }
-
-        int dash = value.IndexOf('-');
-        string release = dash < 0 ? value : value.Substring(0, dash);
-        string[] parts = release.Split('.');
-        return parts.Length == 3
-            && parts.All(IsNumericIdentifier)
-            && (dash < 0 || IsPrereleaseLabel(value.Substring(dash + 1)));
-    }
-
-    private static bool IsPrereleaseLabel(string label)
-        => label.Length > 0 && label.Split('.').All(s => s.Length > 0 && s.All(c => IsAsciiLetterOrDigit(c) || c == '-') && (!s.All(IsDigit) || IsNumericIdentifier(s)));
-
-    private static bool IsNumericIdentifier(string value)
-        => value.Length > 0 && value.All(IsDigit) && (value.Length == 1 || value[0] != '0');
-
-    private static bool IsDigit(char c) => c is >= '0' and <= '9';
 
     // Keep in sync with src/Func/Workloads/Compatibility/WorkloadCapabilityName.cs; the CLI rejects at install what it rejects.
     private static bool IsCapabilityName(string value)
@@ -288,8 +247,6 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
         int dot = value.LastIndexOf('.');
         return dot > 0 && value.Length > dot + 2 && value[dot + 1] == 'v' && value.Substring(dot + 2).All(c => c >= '0' && c <= '9');
     }
-
-    private static bool IsAsciiLetterOrDigit(char c) => c is (>= 'a' and <= 'z') or (>= 'A' and <= 'Z') or (>= '0' and <= '9');
 
     private void ValidateInnerPackages()
     {
@@ -378,9 +335,6 @@ internal sealed class WorkloadJsonModel
 
     [JsonPropertyName("packages")]
     public IDictionary<string, string>? Packages { get; set; }
-
-    [JsonPropertyName("minCliVersion")]
-    public string? MinCliVersion { get; set; }
 
     [JsonPropertyName("requiredCapabilities")]
     public IList<string>? RequiredCapabilities { get; set; }

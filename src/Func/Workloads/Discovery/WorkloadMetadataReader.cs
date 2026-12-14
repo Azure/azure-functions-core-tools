@@ -2,10 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
+using System.Xml;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Storage;
-using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Workloads.Discovery;
 
@@ -97,6 +97,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
 
         ValidateRequirements(metadata, metadataPath);
         ValidateTemplateRoot(metadata, metadataPath, packageDirectory);
+        metadata.ContractVersion = ReadContractVersion(packageDirectory);
 
         switch (metadata.Kind)
         {
@@ -140,10 +141,80 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
         }
     }
 
+    /// <summary>
+    /// Reads the contract version from the package's <c>.nuspec</c> in <paramref name="packageDirectory"/>. Installed and
+    /// staged packages keep their <c>.nuspec</c>, including packages installed by earlier CLIs. Follows NuGet's package type
+    /// rules (a type without a version is 0.0; a type without a name or with an invalid version is an error) with a
+    /// forward-only scan, because this runs for every installed package on every command.
+    /// </summary>
+    /// <exception cref="InvalidWorkloadException">The <c>.nuspec</c> is malformed.</exception>
+    private static Version? ReadContractVersion(string packageDirectory)
+    {
+        string? nuspecPath = Directory.EnumerateFiles(packageDirectory, "*.nuspec", SearchOption.TopDirectoryOnly).FirstOrDefault();
+        if (nuspecPath is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var xml = XmlReader.Create(nuspecPath, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, IgnoreComments = true });
+            string?[] ancestors = new string?[3];
+            bool hasMetadata = false;
+            Version? contract = null;
+            while (xml.Read())
+            {
+                if (xml.NodeType != XmlNodeType.Element)
+                {
+                    continue;
+                }
+
+                if (xml.Depth < ancestors.Length)
+                {
+                    ancestors[xml.Depth] = xml.LocalName;
+                    hasMetadata |= xml.Depth == 1 && xml.LocalName == "metadata";
+                    continue;
+                }
+
+                if (xml.Depth != 3 || xml.LocalName != "packageType" || ancestors[1] != "metadata" || ancestors[2] != "packageTypes")
+                {
+                    continue;
+                }
+
+                string? name = xml.GetAttribute("name");
+                if (string.IsNullOrWhiteSpace(name))
+                {
+                    throw new InvalidWorkloadException($"Failed to read '{nuspecPath}': a packageType has no name.");
+                }
+
+                string? version = xml.GetAttribute("version");
+                Version? parsed = WorkloadContract.Undeclared;
+                if (version is not null && !Version.TryParse(version, out parsed))
+                {
+                    throw new InvalidWorkloadException($"Failed to read '{nuspecPath}': packageType '{name}' has an invalid version '{version}'.");
+                }
+
+                if (contract is null
+                    && (string.Equals(name, WorkloadPackageTypes.Workload, StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(name, WorkloadPackageTypes.RuntimeIdentifierPackage, StringComparison.OrdinalIgnoreCase)))
+                {
+                    contract = parsed;
+                }
+            }
+
+            return hasMetadata
+                ? contract ?? WorkloadContract.Undeclared
+                : throw new InvalidWorkloadException($"Failed to read '{nuspecPath}': it has no metadata element.");
+        }
+        catch (XmlException ex)
+        {
+            throw new InvalidWorkloadException($"Failed to read '{nuspecPath}': {ex.Message}", ex);
+        }
+    }
+
     private static void ValidateRequirements(WorkloadMetadata metadata, string metadataPath)
     {
-        // A missing minimum on kind 'workload' is an incompatibility, not damage: WorkloadCompatibilityChecker refuses it in any format.
-        if (metadata.MinCliVersion is null && metadata.RequiredCapabilities is null)
+        if (metadata.RequiredCapabilities is null)
         {
             return;
         }
@@ -152,18 +223,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
         if (!string.Equals(metadata.Schema, WorkloadManifestSchema.PackageManifestV2Schema, StringComparison.Ordinal))
         {
             throw new InvalidWorkloadRequirementException(
-                $"'{metadataPath}' declares minCliVersion or requiredCapabilities, which require schema '{WorkloadManifestSchema.PackageManifestV2Schema}'.");
-        }
-
-        if (metadata.MinCliVersion is not null && !IsMinCliVersion(metadata.MinCliVersion))
-        {
-            throw new InvalidWorkloadRequirementException(
-                $"'{metadataPath}' has invalid minCliVersion '{metadata.MinCliVersion}'. Use a SemVer 2.0 version with three numeric parts and an optional prerelease label, without build metadata.");
-        }
-
-        if (metadata.RequiredCapabilities is null)
-        {
-            return;
+                $"'{metadataPath}' declares requiredCapabilities, which require schema '{WorkloadManifestSchema.PackageManifestV2Schema}'.");
         }
 
         HashSet<string> seen = [with(StringComparer.Ordinal)];
@@ -181,10 +241,6 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
             }
         }
     }
-
-    // The SDK's WriteWorkloadJson applies the same rule, so a package it packs is never rejected here.
-    private static bool IsMinCliVersion(string value)
-        => SemanticVersion.TryParse(value, out SemanticVersion? version) && !version.HasMetadata;
 
     private static void ValidateTemplateRoot(WorkloadMetadata metadata, string metadataPath, string packageDirectory)
     {

@@ -87,7 +87,7 @@ public class DefaultFunctionsWorkerInstallerTests
         Dictionary<string, VersionRange> workerRanges = new(StringComparer.OrdinalIgnoreCase) { [WorkerRuntime] = range };
         _workloadCatalog.ResolveLatestVersionInRangeAsync(WorkerPackageId, range, includePrerelease: null, source: null, Arg.Any<CancellationToken>())
             .Returns(new ResolvedPackage(WorkerPackageId, NuGetVersion.Parse("3.13.0"), new PackageSource("https://example.test/v3/index.json")));
-        var newestFailure = new IncompatibleWorkloadException(WorkerPackageId, "3.13.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        var newestFailure = new IncompatibleWorkloadException(WorkerPackageId, "3.13.0", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
         _workloadInstaller.InstallFromCatalogAsync(Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
             .ThrowsAsync(newestFailure);
         Func<NuGetVersion, bool>? isCandidate = null;

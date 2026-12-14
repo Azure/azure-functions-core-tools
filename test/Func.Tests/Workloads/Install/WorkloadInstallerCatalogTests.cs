@@ -65,7 +65,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
             includePrerelease: false, exact: true, force: false);
 
         await act.Should().ThrowExactlyAsync<WorkloadPackageNotFoundException>()
-            .WithMessage("*test.workload*--prerelease*");
+            .WithMessage("Could not resolve workload 'test.workload'. No workload with that name was found on any configured source.");
         await _catalog.DidNotReceive().DownloadAsync(Arg.Any<ResolvedPackage>(), Arg.Any<CancellationToken>());
     }
 
@@ -223,7 +223,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
             Schema = implementation is null ? WorkloadManifestSchema.PackageManifestV2Schema : WorkloadManifestSchema.PackageManifestV1Schema,
             Kind = implementation is null ? WorkloadKind.Workload : WorkloadKind.RidPointer,
             EntryPoint = implementation is null ? new() { AssemblyPath = "Test.dll", Type = "Fixture.Stub" } : null,
-            MinCliVersion = implementation is null ? "1.0.0" : null,
+            ContractVersion = implementation is null ? new Version(1, 0) : null,
             Stack = stack is null ? null : new(stack, stack, stack),
             RuntimeIdentifier = rid,
             Packages = implementation is null ? null : new Dictionary<string, string> { ["win-x64"] = implementation },

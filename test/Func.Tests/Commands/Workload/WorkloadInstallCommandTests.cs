@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -423,6 +424,35 @@ public class WorkloadInstallCommandTests
         ex.IsUserError.Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Install_PinnedVersionNeedsNewerCli_NamesTheNewestVersionThisCliSupports()
+    {
+        var refused = new IncompatibleWorkloadException("Contoso.Python", "1.1.0", "Python", new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
+        _installer.InstallFromCatalogAsync(
+                Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(),
+                Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Throws(refused);
+        _installer.FindNewestCompatibleVersionAsync("Contoso.Python", NuGetVersion.Parse("1.1.0"), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<CancellationToken>())
+            .Returns("1.0.0");
+
+        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(NewInstall(), "python", "--version", "1.1.0")).Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be("Python 1.1.0 needs a newer Azure Functions CLI. Update the CLI, or install 1.0.0, the newest version this CLI supports.");
+        ex.IsUserError.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Install_SourceUnreachable_SaysWhatToCheckAndToRetry()
+    {
+        _installer.InstallFromCatalogAsync(
+                Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(),
+                Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Throws(new WorkloadCatalogException("Unable to load the service index for source https://example.test/v3/index.json."));
+
+        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(NewInstall(), "Test.Workload")).Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be("Workload discovery is unavailable: Unable to load the service index for source https://example.test/v3/index.json. " + WorkloadInstallCommand.SourceUnavailableRemedy);
+    }
     [Fact]
     public async Task Install_BrokenInstall_SurfacesInstallerMessageAsUserError()
     {

@@ -4,7 +4,7 @@
 namespace Azure.Functions.Cli.Workloads.Discovery;
 
 /// <summary>
-/// Thrown when a <c>workload.json</c> declares <c>minCliVersion</c> or <c>requiredCapabilities</c> incorrectly, or a v2
-/// <c>kind: workload</c> manifest omits <c>minCliVersion</c>. Reinstalling the same version can't fix it.
+/// Thrown when a <c>workload.json</c> declares <c>requiredCapabilities</c> incorrectly or outside the v2 schema. Reinstalling the
+/// same version can't fix it.
 /// </summary>
 internal sealed class InvalidWorkloadRequirementException(string message) : InvalidWorkloadException(message);

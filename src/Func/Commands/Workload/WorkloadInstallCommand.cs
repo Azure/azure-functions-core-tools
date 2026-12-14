@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -23,6 +24,8 @@ namespace Azure.Functions.Cli.Commands.Workload;
 internal sealed class WorkloadInstallCommand : FuncCliCommand
 {
     internal const string PrereleasePreviewHint = "Including prerelease workload versions.";
+
+    internal const string SourceUnavailableRemedy = $"Check your network or proxy, and the --source or {Constants.WorkloadsSourceEnvironmentVariable} value, then try again.";
 
     private readonly IInteractionService _interaction;
     private readonly IWorkloadInstaller _installer;
@@ -158,7 +161,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             string message = BuildSuccessMessage(result);
             if (result.SkippedIncompatibleVersion is { } skipped)
             {
-                _interaction.WriteWarning($"{skipped} Installed the newest compatible version instead.");
+                _interaction.WriteWarning(skipped);
             }
 
             if (result.AlreadyInstalled)
@@ -193,7 +196,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         }
         catch (WorkloadCatalogException ex)
         {
-            throw new GracefulException($"Workload discovery is unavailable: {ex.Message}", ex, isUserError: true);
+            throw new GracefulException($"Workload discovery is unavailable: {ex.Message.TrimEnd('.')}. {SourceUnavailableRemedy}", ex, isUserError: true);
         }
         catch (WorkloadPackageNotFoundException ex)
         {
@@ -202,6 +205,12 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         catch (AmbiguousPackageMatchException ex)
         {
             throw new GracefulException(ex.Message, isUserError: true);
+        }
+        catch (IncompatibleWorkloadException ex) when (version is not null && !LooksLikeLocalPackagePath(workload))
+        {
+            // A pinned version stays exact; name the newest version this CLI could install instead.
+            string? newest = await _installer.FindNewestCompatibleVersionAsync(ex.PackageId, NuGetVersion.Parse(ex.PackageVersion), source, includePrerelease, cancellationToken);
+            throw new GracefulException(ex.WithNewestCompatibleVersion(newest).Message, ex, isUserError: true);
         }
         catch (InvalidWorkloadException ex)
         {

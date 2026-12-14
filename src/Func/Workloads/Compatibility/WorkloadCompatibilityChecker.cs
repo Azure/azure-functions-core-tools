@@ -2,19 +2,19 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
-using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Workloads.Compatibility;
 
 /// <summary>
-/// Decides whether this CLI meets a package's <c>minCliVersion</c> and <c>requiredCapabilities</c>.
-/// Reads only manifest metadata; never loads workload code.
+/// Decides whether this CLI can use a package from its contract version (<see cref="WorkloadMetadata.ContractVersion"/>, read
+/// from the package's <c>.nuspec</c>) and its <c>requiredCapabilities</c>. Reads metadata only; never loads workload code.
 /// </summary>
 internal sealed class WorkloadCompatibilityChecker
 {
     private readonly ICliVersionProvider _cliVersion;
     private readonly HashSet<string> _capabilities;
-    private readonly NuGetVersion? _parsedCliVersion;
+    private readonly HashSet<Version> _contracts;
+    private readonly Version _newestContract;
 
     public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion)
         : this(cliVersion, CliCapabilities.Supported)
@@ -22,13 +22,23 @@ internal sealed class WorkloadCompatibilityChecker
     }
 
     public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion, IEnumerable<string> supportedCapabilities)
+        : this(cliVersion, supportedCapabilities, WorkloadContract.Supported)
+    {
+    }
+
+    public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion, IEnumerable<string> supportedCapabilities, IEnumerable<Version> supportedContracts)
     {
         _cliVersion = cliVersion ?? throw new ArgumentNullException(nameof(cliVersion));
         ArgumentNullException.ThrowIfNull(supportedCapabilities);
+        ArgumentNullException.ThrowIfNull(supportedContracts);
         _capabilities = new HashSet<string>(supportedCapabilities, StringComparer.Ordinal);
+        _contracts = [.. supportedContracts.Select(WorkloadContract.Normalize)];
+        if (_contracts.Count == 0)
+        {
+            throw new ArgumentException("At least one contract version must be supported.", nameof(supportedContracts));
+        }
 
-        // Builds without a SemVer version (for example "unknown") can't be compared; they refuse any package that sets a minimum.
-        _ = NuGetVersion.TryParse(_cliVersion.Version, out _parsedCliVersion);
+        _newestContract = _contracts.Max()!;
     }
 
     /// <summary>
@@ -38,53 +48,56 @@ internal sealed class WorkloadCompatibilityChecker
 
     /// <summary>
     /// Returns why this CLI cannot use the package, or <see langword="null"/> when it can.
-    /// A <c>kind: workload</c> manifest without <c>minCliVersion</c> is never usable, in any manifest format;
-    /// other manifests that declare no requirements are always compatible.
+    /// A declared contract version must be listed, for every kind. A package without one is a preview package when the CLI
+    /// would load its code (<c>kind: workload</c>); other kinds keep loading without one.
     /// </summary>
-    public string? GetIncompatibilityReason(WorkloadMetadata metadata)
+    public WorkloadIncompatibility? GetIncompatibility(WorkloadMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
 
-        // Code that loads into the CLI must say which CLI it needs; content, meta and pointer packages may.
-        if (metadata.Kind == WorkloadKind.Workload && metadata.MinCliVersion is null)
+        if (!WorkloadContract.IsDeclared(metadata.ContractVersion))
         {
-            return WorkloadCompatibilityMessages.MissingMinimumReason;
-        }
-
-        List<string> reasons = [];
-        if (metadata.MinCliVersion is { } minimum && NuGetVersion.TryParse(minimum, out NuGetVersion? minimumVersion))
-        {
-            if (_parsedCliVersion is null)
+            if (metadata.Kind == WorkloadKind.Workload)
             {
-                // Without its own version the CLI can't prove it meets the minimum, so it refuses rather than guesses.
-                reasons.Add($"requires Azure Functions CLI {minimumVersion.ToNormalizedString()} or later (this CLI can't establish its version: running '{CliVersion}')");
+                return new(WorkloadIncompatibilityKind.NeedsNewerWorkload, WorkloadCompatibilityMessages.PreviewReason);
             }
-            else if (_parsedCliVersion < minimumVersion)
+        }
+        else
+        {
+            Version contract = WorkloadContract.Normalize(metadata.ContractVersion!);
+            if (!_contracts.Contains(contract))
             {
-                reasons.Add($"requires Azure Functions CLI {minimumVersion.ToNormalizedString()} or later (running {CliVersion})");
+                return contract > _newestContract
+                    ? new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason)
+                    : new(WorkloadIncompatibilityKind.NeedsNewerWorkload, WorkloadCompatibilityMessages.OlderContractReason);
             }
         }
 
         string[] missing = [.. (metadata.RequiredCapabilities ?? []).Where(c => !_capabilities.Contains(c))];
-        if (missing.Length > 0)
-        {
-            string noun = missing.Length == 1 ? "capability" : "capabilities";
-            reasons.Add($"requires CLI {noun} {string.Join(", ", missing.Select(c => $"'{c}'"))}, which Azure Functions CLI {CliVersion} does not provide");
-        }
-
-        return reasons.Count == 0 ? null : string.Join("; ", reasons);
+        return missing.Length > 0
+            ? new(WorkloadIncompatibilityKind.MissingCapability, WorkloadCompatibilityMessages.MissingCapabilityReason(missing))
+            : null;
     }
+
+    /// <summary>
+    /// Returns why this CLI cannot use the package, or <see langword="null"/> when it can.
+    /// </summary>
+    public string? GetIncompatibilityReason(WorkloadMetadata metadata) => GetIncompatibility(metadata)?.Reason;
 
     /// <summary>
     /// Throws when this CLI cannot use the package.
     /// </summary>
-    /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI or a capability this CLI lacks, or it loads
-    /// into the CLI without declaring <c>minCliVersion</c>.</exception>
-    public void EnsureCompatible(string packageId, string packageVersion, WorkloadMetadata metadata)
+    /// <param name="packageId">Package id.</param>
+    /// <param name="packageVersion">Package version.</param>
+    /// <param name="displayName">Name shown to users; the package id when empty.</param>
+    /// <param name="metadata">Package manifest with its contract version.</param>
+    /// <exception cref="IncompatibleWorkloadException">The package needs a newer CLI or a capability this CLI lacks, or the CLI would
+    /// load its code and it has no supported contract version.</exception>
+    public void EnsureCompatible(string packageId, string packageVersion, string? displayName, WorkloadMetadata metadata)
     {
-        if (GetIncompatibilityReason(metadata) is { } reason)
+        if (GetIncompatibility(metadata) is { } incompatibility)
         {
-            throw new IncompatibleWorkloadException(packageId, packageVersion, reason);
+            throw new IncompatibleWorkloadException(packageId, packageVersion, displayName, incompatibility);
         }
     }
 }

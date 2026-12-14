@@ -31,8 +31,8 @@ namespace Azure.Functions.Cli.Hosting;
 /// throw becomes a stderr warning and the remaining workloads still load.
 /// Only the highest installed semver per <c>packageId</c> goes live; older
 /// versions stay in the on-disk registry for rollback but aren't loaded into
-/// the process. Versions whose <c>workload.json</c> requires a newer CLI or a
-/// capability this CLI lacks are skipped first, so an older compatible version
+/// the process. Versions this CLI can't use (an unsupported contract version, a
+/// preview package, or a missing capability) are skipped first, so an older compatible version
 /// goes live instead. Content-only entries are added to the provider inventory;
 /// meta entries are skipped.
 /// <para>
@@ -185,11 +185,11 @@ internal static class WorkloadRegistration
     private static bool IsProjectStack(ServiceDescriptor registration) => !registration.IsKeyedService && registration.ServiceType == typeof(IProjectStack);
 
     /// <summary>
-    /// Drops entries whose installed <c>workload.json</c> requires a newer CLI or a capability this CLI lacks.
-    /// Reads manifests only; no workload code runs. Every skipped version is recorded for <c>func workload list</c>,
+    /// Drops entries this CLI can't use: a contract version it doesn't list, a preview package whose code it would load, or a
+    /// capability it lacks. Reads the installed <c>workload.json</c> and <c>.nuspec</c> only; no workload code runs and no network is used. Every skipped version is recorded for <c>func workload list</c>,
     /// but the warning is written only when no other installed version of that package remains usable, so a
     /// skipped newer version that an older one replaces does not warn on every command. A manifest that cannot be read
-    /// (locked, no permission, removed mid-read) keeps the entry, as before this check existed; a damaged manifest is
+    /// (locked, no permission, removed mid-read) keeps the entry, as before this check existed; a damaged manifest or .nuspec is
     /// skipped with reinstall guidance rather than advice to update the CLI.
     /// </summary>
     private static IReadOnlyList<WorkloadEntry> SelectCliCompatibleEntries(
@@ -212,12 +212,12 @@ internal static class WorkloadRegistration
                 continue;
             }
 
-            string? reason;
-            bool damaged = false;
+            WorkloadIncompatibility? incompatibility = null;
+            string? damage = null;
             bool invalidRequirement = false;
             try
             {
-                reason = compatibility.GetIncompatibilityReason(reader.Read(entry.PackageRoot));
+                incompatibility = compatibility.GetIncompatibility(reader.Read(entry.PackageRoot));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -225,35 +225,34 @@ internal static class WorkloadRegistration
                 compatible.Add(entry);
                 continue;
             }
-            catch (UnsupportedWorkloadSchemaException ex)
+            catch (UnsupportedWorkloadSchemaException)
             {
                 // A manifest schema written by a newer CLI: updating the CLI is the remedy.
-                reason = ex.Message.TrimEnd('.');
+                incompatibility = new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason);
             }
             catch (InvalidWorkloadRequirementException ex)
             {
-                reason = ex.Message.TrimEnd('.');
+                damage = ex.Message.TrimEnd('.');
                 invalidRequirement = true;
             }
             catch (InvalidWorkloadException ex)
             {
-                reason = ex.Message.TrimEnd('.');
-                damaged = true;
+                damage = ex.Message.TrimEnd('.');
             }
 
-            if (reason is null)
+            if (incompatibility is null && damage is null)
             {
                 compatible.Add(entry);
                 continue;
             }
 
-            var workload = new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, reason);
+            var workload = new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, incompatibility?.Reason ?? damage!);
             skipped.Add(workload);
-            skippedHere.Add((workload, invalidRequirement
-                ? WorkloadCompatibilityMessages.SkippedInvalidRequirement(entry.PackageId, entry.PackageVersion, reason)
-                : damaged
-                    ? WorkloadCompatibilityMessages.SkippedDamaged(entry.PackageId, entry.PackageVersion, reason)
-                    : WorkloadCompatibilityMessages.Skipped(entry.PackageId, entry.PackageVersion, reason)));
+            skippedHere.Add((workload, incompatibility is not null
+                ? WorkloadCompatibilityMessages.SkippedInstalled(GetDisplayName(entry), entry.PackageVersion, incompatibility, GetUpdateId(entry))
+                : invalidRequirement
+                    ? WorkloadCompatibilityMessages.SkippedInvalidRequirement(entry.PackageId, entry.PackageVersion, damage!)
+                    : WorkloadCompatibilityMessages.SkippedDamaged(entry.PackageId, entry.PackageVersion, damage!)));
         }
 
         foreach ((IncompatibleWorkload workload, string warning) in skippedHere)
@@ -266,6 +265,10 @@ internal static class WorkloadRegistration
 
         return compatible;
     }
+
+    // func workload update accepts an alias, so name the short one users know (for example 'python').
+    private static string GetUpdateId(WorkloadEntry entry)
+        => entry.LogicalPackage?.Aliases.FirstOrDefault() ?? entry.Aliases.FirstOrDefault() ?? entry.LogicalPackage?.PackageId ?? entry.PackageId;
 
     private static string DescribeFailure(
         string packageId,

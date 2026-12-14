@@ -117,19 +117,47 @@ public sealed class WorkloadPackageSourceTests : IDisposable
     }
 
     [Fact]
-    public async Task ResolveAsync_MissingStableVersion_SuggestsPrerelease()
+    public async Task ResolveAsync_OnlyPrereleaseVersionsExist_SuggestsPrerelease()
     {
         _catalog.ResolveLatestVersionAsync(
             "example.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns((ResolvedPackage?)null);
+        _catalog.ResolveLatestVersionAsync(
+            "example.workload", true, null, true, null, Arg.Any<CancellationToken>()).Returns(Package("example.workload", "2.0.0-preview.1"));
         WorkloadPackageSource source = NewSource();
 
         Func<Task> act =
             () => source.ResolveAsync("example.workload", version: null, source: null, includePrerelease: false, exact: true);
 
         await act.Should().ThrowExactlyAsync<WorkloadPackageNotFoundException>()
-            .WithMessage("*No matching version*Pass --prerelease*");
+            .WithMessage("Only prerelease versions of 'example.workload' are available (latest 2.0.0-preview.1). Pass --prerelease to install one.");
     }
 
+    [Fact]
+    public async Task ResolveAsync_NoVersionsExist_DoesNotSuggestPrerelease()
+    {
+        _catalog.ResolveLatestVersionAsync(
+            "example.workload", Arg.Any<bool>(), null, true, null, Arg.Any<CancellationToken>()).Returns((ResolvedPackage?)null);
+        WorkloadPackageSource source = NewSource();
+
+        Func<Task> act =
+            () => source.ResolveAsync("example.workload", version: null, source: null, includePrerelease: false, exact: true);
+
+        await act.Should().ThrowExactlyAsync<WorkloadPackageNotFoundException>()
+            .WithMessage("Could not resolve workload 'example.workload'. No workload with that name was found on any configured source.");
+    }
+
+    [Fact]
+    public async Task ResolveAsync_PinnedVersionMissing_DoesNotSuggestPrerelease()
+    {
+        _catalog.ResolveVersionAsync("example.workload", NuGetVersion.Parse("9.0.0"), null, Arg.Any<CancellationToken>()).Returns((ResolvedPackage?)null);
+        WorkloadPackageSource source = NewSource();
+
+        Func<Task> act =
+            () => source.ResolveAsync("example.workload", NuGetVersion.Parse("9.0.0"), source: null, includePrerelease: false, exact: true);
+
+        await act.Should().ThrowExactlyAsync<WorkloadPackageNotFoundException>()
+            .WithMessage("Could not resolve workload 'example.workload'. Version '9.0.0' was not found on any configured source.");
+    }
     [Fact]
     public async Task ResolveLatestVersionAsync_UsesConfiguredPrereleaseDefault()
     {

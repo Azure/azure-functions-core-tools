@@ -268,7 +268,7 @@ public sealed class CliHostFactoryTests : IDisposable
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
-        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "minCliVersion": "99.0.0", "requiredCapabilities": ["future.contract.v1"]""");
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty, contract: "2.0");
         var interaction = new TestInteractionService();
 
         using IHost host = await StartHostAsync(interaction);
@@ -276,15 +276,27 @@ public sealed class CliHostFactoryTests : IDisposable
 
         rootCommand.Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "version", StringComparison.OrdinalIgnoreCase));
-        interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
-            && l.Contains("Skipped workload 'withcommand.fixture@1.0.0'", StringComparison.Ordinal)
-            && l.Contains("requires Azure Functions CLI 99.0.0 or later", StringComparison.Ordinal)
-            && l.Contains("'future.contract.v1'", StringComparison.Ordinal)
-            && l.Contains("Update the CLI", StringComparison.Ordinal));
+        interaction.Lines.Should().Contain("WARNING: withcommand.fixture 1.0.0 needs a newer Azure Functions CLI. Update the CLI, or install a version this CLI supports.");
         host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().BeEmpty();
         IncompatibleWorkload skipped = host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Subject;
         skipped.PackageId.Should().Be("withcommand.fixture");
         skipped.PackageVersion.Should().Be("1.0.0");
+        skipped.Reason.Should().Be("needs a newer Azure Functions CLI");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_WorkloadNeedingAMissingCapability_IsSkippedWithoutPromisingThatUpdatingTheCliHelps()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "requiredCapabilities": ["future.contract.v1"]""");
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        interaction.Lines.Should().Contain(
+            "WARNING: withcommand.fixture 1.0.0 needs the CLI capability 'future.contract.v1', which this Azure Functions CLI doesn't provide. Install a version this CLI supports.");
+        host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().BeEmpty();
     }
 
     [Fact]
@@ -293,8 +305,8 @@ public sealed class CliHostFactoryTests : IDisposable
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
         StageFixtureWorkload("withcommand.fixture", "2.0.0", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType), ("withcommand.fixture", "2.0.0", CommandWorkloadType));
-        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "minCliVersion": "1.0.0" """);
-        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "minCliVersion": "99.0.0" """);
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty);
+        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty, contract: "2.0");
         var interaction = new TestInteractionService();
 
         using IHost host = await StartHostAsync(interaction);
@@ -305,7 +317,6 @@ public sealed class CliHostFactoryTests : IDisposable
         interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal), "a usable version replaced the skipped one, so every command would otherwise repeat the warning");
         host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.PackageVersion.Should().Be("2.0.0");
     }
-
     [Fact]
     public async Task CreateHostAsync_WorkloadBuiltForADifferentCli_IsSkippedWithCompatibilityMessageInsteadOfCrashing()
     {
@@ -328,7 +339,7 @@ public sealed class CliHostFactoryTests : IDisposable
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
-        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "minCliVersion": "1.0.0" """);
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty);
         string manifest = Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory("withcommand.fixture", "1.0.0"), WorkloadMetadataReader.MetadataFileName);
         var interaction = new TestInteractionService();
 
@@ -362,33 +373,33 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Theory]
-    [InlineData(WorkloadManifestSchema.PackageManifestV1Schema)]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema)]
-    public async Task CreateHostAsync_WorkloadWithoutMinimum_IsSkippedWithGuidanceToInstallNewerVersion(string schema)
+    [InlineData(WorkloadManifestSchema.PackageManifestV1Schema, "0.0")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "0.0")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, null)]
+    public async Task CreateHostAsync_PreviewWorkload_IsSkippedAloneWithGuidanceToRunUpdate(string schema, string? contract)
     {
-        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
-        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
-        WriteManifest("withcommand.fixture", "1.0.0", schema, string.Empty);
+        StageFixtureWorkload("withcommand.fixture", "1.0.0-rc.2", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0-rc.2", CommandWorkloadType));
+        await StageWorkloadAsync("stack.fixture", StackWorkloadType, new("comet", "native", "Comet"), TestContext.Current.CancellationToken);
+        WriteManifest("withcommand.fixture", "1.0.0-rc.2", schema, string.Empty, contract);
+        WriteManifest("stack.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty);
         var interaction = new TestInteractionService();
 
         using IHost host = await StartHostAsync(interaction);
 
         Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
-        interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
-            && l.Contains("Skipped workload 'withcommand.fixture@1.0.0': doesn't declare the lowest Azure Functions CLI version it supports (minCliVersion). Install a newer version of 'withcommand.fixture', or run 'func setup'.", StringComparison.Ordinal)
-            && !l.Contains("Update the CLI", StringComparison.Ordinal));
-        host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().BeEmpty();
-        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.PackageVersion.Should().Be("1.0.0");
+        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Equal("WARNING: withcommand.fixture 1.0.0-rc.2 was built for a preview CLI. Run func workload update withcommand.fixture.");
+        host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().ContainSingle().Which.PackageId.Should().Be("stack.fixture");
+        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.Reason.Should().Be("was built for a preview CLI");
     }
-
     [Fact]
     public async Task CreateHostAsync_ReadingWorkloadManifests_MakesNoNetworkCalls()
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
         StageFixtureWorkload("withcommand.fixture", "2.0.0", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType), ("withcommand.fixture", "2.0.0", CommandWorkloadType));
-        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "minCliVersion": "1.0.0" """);
-        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "minCliVersion": "99.0.0" """);
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty);
+        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty, contract: "2.0");
         using var root = new Activity(nameof(CreateHostAsync_ReadingWorkloadManifests_MakesNoNetworkCalls));
         root.Start();
         List<string> networkActivities = [];
@@ -562,9 +573,11 @@ public sealed class CliHostFactoryTests : IDisposable
         }
     }
 
-    private void WriteManifest(string packageId, string version, string schema, string extraProperties)
-        => File.WriteAllText(
-            Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory(packageId, version), WorkloadMetadataReader.MetadataFileName),
+    private void WriteManifest(string packageId, string version, string schema, string extraProperties, string? contract = "1.0")
+    {
+        string directory = new WorkloadPathsOptions(_home).GetInstallDirectory(packageId, version);
+        File.WriteAllText(
+            Path.Combine(directory, WorkloadMetadataReader.MetadataFileName),
             $$"""
             {
               "$schema": "{{schema}}",
@@ -572,7 +585,22 @@ public sealed class CliHostFactoryTests : IDisposable
               "entryPoint": { "assemblyPath": "{{FixtureAssembly}}", "type": "{{CommandWorkloadType}}" }{{extraProperties}}
             }
             """);
-
+        if (contract is not null)
+        {
+            File.WriteAllText(Path.Combine(directory, $"{packageId}.nuspec"), $"""
+                <?xml version="1.0" encoding="utf-8"?>
+                <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+                  <metadata>
+                    <id>{packageId}</id>
+                    <version>{version}</version>
+                    <authors>test</authors>
+                    <description>Fixture.</description>
+                    <packageTypes><packageType name="{WorkloadPackageTypes.Workload}" version="{contract}" /></packageTypes>
+                  </metadata>
+                </package>
+                """);
+        }
+    }
     private void WriteRegistry(params (string PackageId, string Version, string TypeName)[] entries)
         => WriteRegistry([.. entries.Select(e => (
             e.PackageId,

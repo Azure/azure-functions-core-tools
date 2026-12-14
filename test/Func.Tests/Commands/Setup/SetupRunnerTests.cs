@@ -785,14 +785,14 @@ public sealed class SetupRunnerTests : IDisposable
         FakeCatalog catalog = Catalog()
             .WithLatest(_hostPackageId, "4.1.0")
             .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
-        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1.0", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
         _installer.InstallFromCatalogAsync(
                 Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
                 Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
         _installer.InstallOlderCompatibleAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure, Arg.Any<string?>(), Arg.Any<bool?>(), false,
                 Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>())
-            .Returns(new WorkloadInstallResult(Entry(_hostPackageId, "4.0.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: $"Skipped '{_hostPackageId}@4.1.0': requires Azure Functions CLI 99.0.0 or later (running 5.0.0)."));
+            .Returns(new WorkloadInstallResult(Entry(_hostPackageId, "4.0.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: $"{_hostPackageId} 4.1.0 needs a newer Azure Functions CLI. Installed 4.0.0, the newest version this CLI supports. Update the CLI to get 4.1.0."));
         SetupRunner runner = CreateRunner(catalog);
 
         SetupRunResult result = await runner.RunAsync(Options(), CancellationToken.None);
@@ -801,7 +801,7 @@ public sealed class SetupRunnerTests : IDisposable
         await _installer.Received(1).InstallOlderCompatibleAsync(
             Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Is<NuGetVersion>(v => v.ToNormalizedString() == "4.1.0"), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure,
             Arg.Any<string?>(), Arg.Any<bool?>(), false, Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>());
-        _interaction.Lines.Should().Contain(line => line.Contains($"Skipped '{_hostPackageId}@4.1.0'", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(line => line.Contains($"{_hostPackageId} 4.1.0 needs a newer Azure Functions CLI. Installed 4.0.0", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -810,7 +810,7 @@ public sealed class SetupRunnerTests : IDisposable
         FakeCatalog catalog = Catalog()
             .WithLatest(_hostPackageId, "4.1.0")
             .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
-        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1.0", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
         _installer.InstallFromCatalogAsync(
                 Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
                 Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
@@ -838,7 +838,7 @@ public sealed class SetupRunnerTests : IDisposable
             .WithLatest(_hostPackageId, "4.1.0")
             .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.10.0");
         string bundleId = IInstalledBundleWorkloads.BundleWorkloadPackageId;
-        var newestFailure = new IncompatibleWorkloadException(bundleId, "4.10.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)");
+        var newestFailure = new IncompatibleWorkloadException(bundleId, "4.10.0", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
         _installer.InstallFromCatalogAsync(
                 Arg.Is<string>(id => string.Equals(id, bundleId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
                 Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())

@@ -94,7 +94,7 @@ internal sealed class InstallHostWorkloadInitializationStep(
             : $"Installed host {result.Entry.PackageVersion}";
         if (result.SkippedIncompatibleVersion is { } skipped)
         {
-            completionMessage = $"{completionMessage}, the newest version this CLI can use. {skipped}";
+            completionMessage = skipped;
         }
 
         // TODO: progress reporting here should show the download progress.

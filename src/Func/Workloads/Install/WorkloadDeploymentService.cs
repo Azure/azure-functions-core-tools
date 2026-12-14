@@ -84,7 +84,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
 
         requiredStack?.ValidateInstalled(existing, metadata);
-        _compatibility.EnsureCompatible(existing.PackageId, existing.PackageVersion, metadata);
+        _compatibility.EnsureCompatible(existing.PackageId, existing.PackageVersion, existing.DisplayName, metadata);
         return new WorkloadInstallResult(existing, true);
     }
 
@@ -384,7 +384,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         }
 
         // Same package and version means the same manifest, so a download wouldn't help; fail before ownership changes.
-        _compatibility.EnsureCompatible(existing.PackageId, existing.PackageVersion, metadata);
+        _compatibility.EnsureCompatible(existing.PackageId, existing.PackageVersion, existing.DisplayName, metadata);
         return existing;
     }
 

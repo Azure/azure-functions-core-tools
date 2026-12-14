@@ -36,7 +36,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
             {
                 Schema = "https://example/workload.schema.json",
                 EntryPoint = new EntryPointSpec { AssemblyPath = "Test.dll", Type = "Test.Type" },
-                MinCliVersion = "1.0.0",
+                ContractVersion = new Version(1, 0),
             });
         _runtimeIdentifierProvider.Current.Returns("win-x64");
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);
@@ -114,7 +114,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
     private protected string BuildNupkg(string? tags = null, bool includeFuncCliWorkloadType = true, string version = "1.0.0",
         string? title = null, string description = "For tests.", string id = "Test.Workload",
         string payloadFileName = "Test.dll", string packageType = WorkloadPackageTypes.Workload,
-        bool includePayload = true, IEnumerable<(string SourcePath, string TargetPath)>? extraFiles = null)
+        bool includePayload = true, IEnumerable<(string SourcePath, string TargetPath)>? extraFiles = null, string contractVersion = "1.0")
     {
         string stubAssembly = Path.Combine(_root, $"stub-{Guid.NewGuid():N}.dll");
         File.WriteAllBytes(stubAssembly, [0x4D, 0x5A]);
@@ -141,7 +141,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
 
         if (includeFuncCliWorkloadType)
         {
-            builder.PackageTypes.Add(new PackageType(packageType, new Version(0, 0)));
+            builder.PackageTypes.Add(new PackageType(packageType, Version.Parse(contractVersion)));
         }
 
         if (includePayload)

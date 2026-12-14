@@ -119,6 +119,22 @@ internal interface IWorkloadInstaller
         bool? includePrerelease, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Returns the newest version of <paramref name="packageId"/> other than <paramref name="excludedVersion"/> that this CLI can
+    /// use, checking candidates newest first by downloading and inspecting each; <c>null</c> when none is compatible or the
+    /// package source is unavailable. Installs nothing. Used to name an alternative when an explicit version is refused.
+    /// </summary>
+    /// <param name="packageId">Resolved package id to look up.</param>
+    /// <param name="excludedVersion">Refused version, which isn't checked again.</param>
+    /// <param name="source">Optional <c>--source</c> override forwarded to the catalog.</param>
+    /// <param name="includePrerelease">
+    /// <c>true</c> to allow prerelease versions; <c>false</c> to forbid them;
+    /// <c>null</c> to use the catalog's configured default.
+    /// </param>
+    /// <param name="cancellationToken">Token to cancel the lookup.</param>
+    public Task<string?> FindNewestCompatibleVersionAsync(string packageId, NuGetVersion excludedVersion, string? source,
+        bool? includePrerelease, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// In-place version swap for an installed workload (spec §6.4). Stages
     /// and validates a new version before touching the existing install;
     /// on failure the existing version remains live.

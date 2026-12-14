@@ -634,87 +634,104 @@ public class WorkloadMetadataReaderTests : IDisposable
     }
 
     [Fact]
-    public void Read_V2ManifestWithRequirements_ReturnsThem()
+    public void Read_V2ManifestWithCapabilities_ReturnsThem()
     {
-        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "\"5.1.0-preview.2\"", "[\"functions-reporter.raw-writers.v1\"]");
+        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "[\"functions-reporter.raw-writers.v1\"]");
 
         WorkloadMetadata metadata = _reader.Read(_tempDir);
 
-        metadata.MinCliVersion.Should().Be("5.1.0-preview.2");
         metadata.RequiredCapabilities.Should().Equal("functions-reporter.raw-writers.v1");
     }
 
     [Theory]
-    [InlineData(SchemaUrl, "\"5.1.0\"", "null", "require schema*/v2/*")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"five\"", "null", "invalid minCliVersion 'five'")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"5.1.0\"", "[\"Bad Name\"]", "invalid required capability 'Bad Name'")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"5.1.0\"", "[\"a.v1\",\"a.v1\"]", "*'a.v1' more than once")]
-    public void Read_RejectsInvalidRequirements(string schema, string minCliVersion, string capabilities, string expected)
+    [InlineData(SchemaUrl, "[\"a.v1\"]", "require schema*/v2/*")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "[\"Bad Name\"]", "invalid required capability 'Bad Name'")]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "[\"a.v1\",\"a.v1\"]", "*'a.v1' more than once")]
+    public void Read_RejectsInvalidRequirements(string schema, string capabilities, string expected)
     {
-        WriteRequirements(schema, minCliVersion, capabilities);
+        WriteRequirements(schema, capabilities);
 
         var act = () => _reader.Read(_tempDir);
 
         act.Should().ThrowExactly<InvalidWorkloadRequirementException>().WithMessage($"*{expected}*");
     }
 
-    [Theory]
-    [InlineData("5.0")]
-    [InlineData("5.0.0.1")]
-    [InlineData("05.0.0")]
-    [InlineData("5.0.0+build.1")]
-    [InlineData("5.0.0-rc.01")]
-    [InlineData("5.0.0-")]
-    [InlineData(" 5.0.0")]
-    public void Read_MalformedMinCliVersion_IsRejectedNotIgnored(string minCliVersion)
-    {
-        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, $"\"{minCliVersion}\"", "null");
-
-        var act = () => _reader.Read(_tempDir);
-
-        act.Should().ThrowExactly<InvalidWorkloadRequirementException>().WithMessage($"*invalid minCliVersion '{minCliVersion}'*");
-    }
-
-    [Theory]
-    [InlineData("5.0.0")]
-    [InlineData("5.0.0-rc.3")]
-    [InlineData("5.0.0-rc.3.ci.12")]
-    [InlineData("5.0.0-rc.0")]
-    public void Read_StrictMinCliVersion_AcceptsSemVer(string minCliVersion)
-    {
-        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, $"\"{minCliVersion}\"", "null");
-
-        _reader.Read(_tempDir).MinCliVersion.Should().Be(minCliVersion);
-    }
-
     [Fact]
-    public void Read_V2ContentManifestWithoutMinimum_IsAccepted()
+    public void Read_IgnoresAMinCliVersionProperty()
     {
         WriteMetadata($$"""
             {
               "$schema": "{{WorkloadManifestSchema.PackageManifestV2Schema}}",
-              "kind": "content",
-              "requiredCapabilities": ["a.v1"]
+              "kind": "workload",
+              "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload" },
+              "minCliVersion": "5.0.0-rc.2"
             }
             """);
 
-        WorkloadMetadata metadata = _reader.Read(_tempDir);
-
-        metadata.MinCliVersion.Should().BeNull();
-        metadata.RequiredCapabilities.Should().Equal("a.v1");
+        _reader.Read(_tempDir).Kind.Should().Be(WorkloadKind.Workload);
     }
 
-    private void WriteRequirements(string schema, string minCliVersion, string capabilities)
+    [Theory]
+    [InlineData("<packageType name=\"FuncCliWorkload\" version=\"1.0\" />", "1.0")]
+    [InlineData("<packageType name=\"FuncCliWorkload\" version=\"2.0\" />", "2.0")]
+    [InlineData("<packageType name=\"FuncCliWorkloadRidPackage\" version=\"1.0\" />", "1.0")]
+    [InlineData("<packageType name=\"Dependency\" version=\"3.0\" /><packageType name=\"FuncCliWorkload\" version=\"1.0\" />", "1.0")]
+    [InlineData("<packageType name=\"FuncCliWorkload\" />", "0.0")]
+    [InlineData("", "0.0")]
+    public void Read_ContractVersion_ComesFromTheNuspecPackageType(string packageTypes, string expected)
+    {
+        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "null");
+        WriteNuspec(packageTypes);
+
+        _reader.Read(_tempDir).ContractVersion.Should().Be(Version.Parse(expected));
+    }
+
+    [Fact]
+    public void Read_WithoutANuspec_HasNoContractVersion()
+    {
+        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "null");
+
+        _reader.Read(_tempDir).ContractVersion.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("<package><metadata>")]
+    [InlineData("<package />")]
+    [InlineData("<package><metadata><packageTypes><packageType version=\"1.0\" /></packageTypes></metadata></package>")]
+    [InlineData("<package><metadata><packageTypes><packageType name=\"FuncCliWorkload\" version=\"one\" /></packageTypes></metadata></package>")]
+    public void Read_MalformedNuspec_IsRejected(string nuspec)
+    {
+        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "null");
+        File.WriteAllText(Path.Combine(_tempDir, "Contoso.Workload.nuspec"), nuspec);
+
+        var act = () => _reader.Read(_tempDir);
+
+        act.Should().ThrowExactly<InvalidWorkloadException>().WithMessage("*Contoso.Workload.nuspec*");
+    }
+
+    private void WriteRequirements(string schema, string capabilities)
         => WriteMetadata($$"""
             {
               "$schema": "{{schema}}",
               "kind": "workload",
               "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload" },
-              "minCliVersion": {{minCliVersion}},
               "requiredCapabilities": {{capabilities}}
             }
             """);
 
+    private void WriteNuspec(string packageTypes)
+        => File.WriteAllText(Path.Combine(_tempDir, "Contoso.Workload.nuspec"), $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+              <metadata>
+                <id>Contoso.Workload</id>
+                <version>1.0.0</version>
+                <authors>Contoso</authors>
+                <description>Test</description>
+                <packageTypes>{packageTypes}</packageTypes>
+              </metadata>
+            </package>
+            """);
     private void WriteMetadata(string json)
         => File.WriteAllText(
             Path.Combine(_tempDir, WorkloadMetadataReader.MetadataFileName),

@@ -366,83 +366,44 @@ public sealed class WriteWorkloadJsonTests : IDisposable
     }
 
     [Fact]
-    public void Execute_WithRequirements_WritesThemUnderTheV2Schema()
+    public void Execute_WithCapabilities_WritesThemUnderTheV2Schema()
     {
         string outputPath = Path.Combine(_tempDir, "workload.json");
         WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
-        task.MinCliVersion = "5.1.0-preview.2";
         task.RequiredCapabilities = [CreateTaskItem("functions-reporter.raw-writers.v1", string.Empty)];
 
         task.Execute().Should().BeTrue();
 
         using JsonDocument doc = ParseOutput(outputPath);
         doc.RootElement.GetProperty("$schema").GetString().Should().Be("https://aka.ms/func-workloads/package/v2/schema.json");
-        doc.RootElement.GetProperty("minCliVersion").GetString().Should().Be("5.1.0-preview.2");
         doc.RootElement.GetProperty("requiredCapabilities").EnumerateArray().Select(e => e.GetString()).Should().Equal("functions-reporter.raw-writers.v1");
     }
 
-    [Theory]
-    [InlineData("five", "a.v1")]
-    [InlineData("5.1.0", "Bad Name")]
-    [InlineData("5", "a.v1")]
-    [InlineData("5.1.0", "unversioned")]
-    public void Execute_InvalidRequirements_Fails(string minCliVersion, string capability)
+    [Fact]
+    public void Execute_Workload_AlwaysWritesTheV2SchemaWithoutAMinimumCliVersion()
     {
         string outputPath = Path.Combine(_tempDir, "workload.json");
         WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
-        task.MinCliVersion = minCliVersion;
+
+        task.Execute().Should().BeTrue();
+
+        using JsonDocument doc = ParseOutput(outputPath);
+        doc.RootElement.GetProperty("$schema").GetString().Should().Be("https://aka.ms/func-workloads/package/v2/schema.json");
+        doc.RootElement.TryGetProperty("minCliVersion", out _).Should().BeFalse();
+        doc.RootElement.TryGetProperty("requiredCapabilities", out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("Bad Name")]
+    [InlineData("unversioned")]
+    public void Execute_InvalidCapability_Fails(string capability)
+    {
+        string outputPath = Path.Combine(_tempDir, "workload.json");
+        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
         task.RequiredCapabilities = [CreateTaskItem(capability, string.Empty)];
 
         task.Execute().Should().BeFalse();
     }
-
-    // Same cases as the CLI's WorkloadMetadataReaderTests, so a package the SDK packs is never rejected at install.
-    [Theory]
-    [InlineData("5.0", false)]
-    [InlineData("5.0.0.1", false)]
-    [InlineData("05.0.0", false)]
-    [InlineData("5.0.0+build.1", false)]
-    [InlineData("5.0.0-rc.01", false)]
-    [InlineData("5.0.0-", false)]
-    [InlineData(" 5.0.0", false)]
-    [InlineData("5.0.0", true)]
-    [InlineData("5.0.0-rc.3", true)]
-    [InlineData("5.0.0-rc.3.ci.12", true)]
-    [InlineData("5.0.0-rc.0", true)]
-    public void Execute_MinCliVersion_UsesStrictSemVer(string minCliVersion, bool valid)
-    {
-        string outputPath = Path.Combine(_tempDir, "workload.json");
-        IBuildEngine engine = Substitute.For<IBuildEngine>();
-        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
-        task.BuildEngine = engine;
-        task.MinCliVersion = minCliVersion;
-
-        task.Execute().Should().Be(valid);
-
-        if (!valid)
-        {
-            engine.Received().LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e => e.Message!.Contains($"WorkloadMinCliVersion '{minCliVersion}' is not a valid version", StringComparison.Ordinal)));
-        }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Execute_WorkloadWithoutMinimum_FailsTheBuild(bool withCapability)
-    {
-        string outputPath = Path.Combine(_tempDir, "workload.json");
-        IBuildEngine engine = Substitute.For<IBuildEngine>();
-        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
-        task.BuildEngine = engine;
-        task.MinCliVersion = string.Empty;
-        task.RequiredCapabilities = withCapability ? [CreateTaskItem("functions-reporter.raw-writers.v1", string.Empty)] : [];
-
-        task.Execute().Should().BeFalse();
-
-        engine.Received().LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e => e.Message == "A workload that loads into the CLI (WorkloadKind 'workload') must set WorkloadMinCliVersion to the lowest Azure Functions CLI version it supports (for example '5.0.0')."));
-        File.Exists(outputPath).Should().BeFalse();
-    }
-
     private static WriteWorkloadJson CreateTask(
         string outputPath,
         string kind,
@@ -460,7 +421,6 @@ public sealed class WriteWorkloadJsonTests : IDisposable
             EntryPointAssemblyPath = entryPointAssemblyPath,
             EntryPointType = entryPointType,
             InnerPackages = [],
-            MinCliVersion = kind == "workload" ? "5.0.0" : string.Empty,
         };
     }
 

@@ -305,9 +305,12 @@ internal sealed class WorkloadUpdateCommand : FuncCliCommand
 
         if (result.NoUpdateAvailable)
         {
-            _interaction.WriteWarning(result.SkippedIncompatibleVersion is null
-                ? $"Workload '{display}' is already at the latest available version ({version})."
-                : $"Workload '{display}' is already at the newest version compatible with this CLI ({version}).");
+            // The skipped-version warning already says the installed version was kept.
+            if (result.SkippedIncompatibleVersion is null)
+            {
+                _interaction.WriteWarning($"Workload '{display}' is already at the latest available version ({version}).");
+            }
+
             return;
         }
 

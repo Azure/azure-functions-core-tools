@@ -336,7 +336,7 @@ public class WorkloadListCommandTests
         var entry = new WorkloadEntry { PackageId = "Pkg.Node", PackageVersion = "2.0.0", Aliases = ["node"], InstallRefCount = 1 };
         var store = Substitute.For<IWorkloadStore>();
         store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([entry]);
-        var incompatible = new IncompatibleWorkloads([new IncompatibleWorkload("Pkg.Node", "2.0.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)")]);
+        var incompatible = new IncompatibleWorkloads([new IncompatibleWorkload("Pkg.Node", "2.0.0", "needs a newer Azure Functions CLI")]);
 
         var cmd = new WorkloadListCommand(_interaction, Provider(), store, incompatible);
         await InvokeAsync(cmd);
@@ -344,7 +344,7 @@ public class WorkloadListCommandTests
 
         _interaction.Lines.Should().Contain(l => l.StartsWith("  ROW:", StringComparison.Ordinal) && l.Contains("2.0.0 (incompatible)", StringComparison.Ordinal));
         _interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
-        _interaction.Lines.Should().Contain(l => l.StartsWith("JSON:", StringComparison.Ordinal) && l.Contains("\"incompatibleReason\":\"requires Azure Functions CLI 99.0.0", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(l => l.StartsWith("JSON:", StringComparison.Ordinal) && l.Contains("\"incompatibleReason\":\"needs a newer Azure Functions CLI", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -356,12 +356,12 @@ public class WorkloadListCommandTests
             new WorkloadEntry { PackageId = "Pkg.Node", PackageVersion = "1.0.0", Aliases = ["node"], InstallRefCount = 1 },
             new WorkloadEntry { PackageId = "Pkg.Node", PackageVersion = "2.0.0", Aliases = ["node"], InstallRefCount = 1 },
         ]);
-        var incompatible = new IncompatibleWorkloads([new IncompatibleWorkload("Pkg.Node", "2.0.0", "requires Azure Functions CLI 99.0.0 or later (running 5.0.0)")]);
+        var incompatible = new IncompatibleWorkloads([new IncompatibleWorkload("Pkg.Node", "2.0.0", "needs a newer Azure Functions CLI")]);
 
         var cmd = new WorkloadListCommand(_interaction, Provider([NewInfo("Node", "Pkg.Node", "1.0.0", ["node"])]), store, incompatible);
         await InvokeAsync(cmd);
 
-        _interaction.Lines.Should().Contain("HINT: Pkg.Node 2.0.0 is not used: requires Azure Functions CLI 99.0.0 or later (running 5.0.0). Using 1.0.0 instead. Run 'func workload uninstall Pkg.Node --version 2.0.0' to remove it.");
+        _interaction.Lines.Should().Contain("HINT: Pkg.Node 2.0.0 is not used: needs a newer Azure Functions CLI. Using 1.0.0 instead. Run 'func workload uninstall Pkg.Node --version 2.0.0' to remove it.");
         _interaction.Lines.Should().Contain("HINT: 1 workload, 2 versions installed.");
     }
 

@@ -1,8 +1,12 @@
 <Project>
 
-  <UsingTask TaskName="AddPackageType" AssemblyFile="$(MicrosoftNETBuildTasksAssembly)" />
-
   <PropertyGroup>
+    <!--
+      Workload contract version, written as the version of the FuncCliWorkload and FuncCliWorkloadRidPackage package types.
+      The CLI accepts only the contract versions it lists. The SDK owns it; authors don't set it.
+    -->
+    <_FuncCliWorkloadContractVersion>1.0</_FuncCliWorkloadContractVersion>
+
     <!-- Set up package type and tags for this workload -->
     <PackageTags>$(PackageTags);func-workload</PackageTags>
     <PackageTags Condition="'$(WorkloadKind)' != ''">$(PackageTags);kind:$(WorkloadKind)</PackageTags>
@@ -44,32 +48,31 @@
     </PropertyGroup>
 
     <!--
-    PackageType is semicolon-delimited, case-insensitive, with an optional version.
+    PackageType is semicolon-delimited, case-insensitive, with an optional version. The workload package type always carries the
+    contract version, replacing any FuncCliWorkload or FuncCliWorkloadRidPackage entry the project set; other types are kept.
 
-    FuncCliWorkload should be added to the set of package types if the PackAsWorkload property is set to true.
+    Examples (contract 1.0):
+       PackageType = ''                          -> 'FuncCliWorkload, 1.0'
+       PackageType = 'MyCustomType'              -> 'FuncCliWorkload, 1.0;MyCustomType'
+       PackageType = 'MyCustomType, 1.0'         -> 'FuncCliWorkload, 1.0;MyCustomType, 1.0'
+       PackageType = 'funccliworkload'           -> 'FuncCliWorkload, 1.0'
+       PackageType = 'FuncCliWorkload, 2.0'      -> 'FuncCliWorkload, 1.0'
+       PackageType = 'MyFuncCliWorkload'         -> 'FuncCliWorkload, 1.0;MyFuncCliWorkload'
 
-    Examples:
-       PackageType = ''                     -> 'FuncCliWorkload'
-       PackageType = 'MyCustomType'         -> 'FuncCliWorkload;MyCustomType'
-       PackageType = 'MyCustomType, 1.0'    -> 'FuncCliWorkload;MyCustomType, 1.0'
-       PackageType = 'funccliworkload'      -> 'funccliworkload'
-       PackageType = 'FuncCliWorkload, 1.0.0.0'  -> 'FuncCliWorkload, 1.0.0.0'
-       PackageType = 'FuncCliWorkload , 1.0.0.0' -> 'FuncCliWorkload , 1.0.0.0'
-       PackageType = 'MyFuncCliWorkload'         -> 'FuncCliWorkload;MyFuncCliWorkload'
-
-    AddPackageType is used to ensure that the PackageType is semicolon delimited and can be easily checked for an existing FuncCliWorkload package type.
-
-    All of this should only apply for the 'outer' workload package - the 'inner' RID-specific workload packages are always of type FuncCliWorkloadRidPackage.
-    This is so that the inner packages do not appear on any workload search results.
+    This applies to the 'outer' workload package. The 'inner' RID-specific packages are always only FuncCliWorkloadRidPackage,
+    so they do not appear in workload search results.
     -->
-    <AddPackageType Condition="'$(_WorkloadPackageType)' == 'FuncCliWorkload'"
-      CurrentPackageType="$(PackageType)" PackageTypeToAdd="$(_WorkloadPackageType)">
-      <Output TaskParameter="UpdatedPackageType" PropertyName="PackageType" />
-    </AddPackageType>
+    <ItemGroup>
+      <_WorkloadProjectPackageType Include="$(PackageType)" />
+      <_WorkloadOtherPackageType Include="@(_WorkloadProjectPackageType)"
+        Condition="'$([System.String]::Copy(`%(Identity)`).Split(`,`)[0].Trim())' != 'FuncCliWorkload' AND '$([System.String]::Copy(`%(Identity)`).Split(`,`)[0].Trim())' != 'FuncCliWorkloadRidPackage'" />
+    </ItemGroup>
 
     <PropertyGroup>
+      <PackageType Condition="'$(_WorkloadPackageType)' == 'FuncCliWorkload'">FuncCliWorkload, $(_FuncCliWorkloadContractVersion)</PackageType>
+      <PackageType Condition="'$(_WorkloadPackageType)' == 'FuncCliWorkload' AND '@(_WorkloadOtherPackageType)' != ''">$(PackageType);@(_WorkloadOtherPackageType)</PackageType>
       <!-- per-RID workload packages get a specific package type, so they are hidden from regular searches. -->
-      <PackageType Condition="'$(_WorkloadPackageType)' == 'FuncCliWorkloadRidPackage'">FuncCliWorkloadRidPackage</PackageType>
+      <PackageType Condition="'$(_WorkloadPackageType)' == 'FuncCliWorkloadRidPackage'">FuncCliWorkloadRidPackage, $(_FuncCliWorkloadContractVersion)</PackageType>
     </PropertyGroup>
   </Target>
 
