@@ -1,3 +1,7 @@
+### Azure.Functions.Cli.Workloads.Python 1.0.0-rc.3
+
+- `func run` no longer writes the project's absolute path into requirements.txt in uv projects, so the file stays the same on every machine. Existing projects get a one-time update to the header line. (#6207)
+
 ### Azure.Functions.Cli.Workloads.Python 1.0.0-rc.2
 
 - Fix the Python 3.15 worker failing to start on Windows with a missing `python315.dll` error when the base Python folder, such as one managed by uv, is not on `PATH`. `func run` now adds the selected environment's base Python folder to the host's `PATH`. (#6196)
