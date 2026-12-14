@@ -13,6 +13,9 @@ parameters:
 - name: build_args
   type: string
   default: ''
+- name: publish_args
+  type: string
+  default: ''
 - name: npmPackageDirectory
   type: string
   default: ''
@@ -112,6 +115,7 @@ jobs:
       - script: >-
           dotnet build "$(build_solution)" -c ${{ parameters.configuration }} -v m --no-restore
           -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" ${{ parameters.build_args }}
+          ${{ parameters.publish_args }}
         displayName: Publish All Runtimes
 
       - task: CopyFiles@2
