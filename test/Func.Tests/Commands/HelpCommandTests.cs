@@ -252,6 +252,8 @@ public class HelpCommandTests
             .And.NotContain("--no-bundles").And.NotContain("--bundles-channel");
         _interaction.AllOutput.Should().Contain("func init [template-name]")
             .And.Contain("<template-name>").And.NotContain("func init [path]");
+        _interaction.AllOutput.Should().Contain("func templates list").And.Contain("Short names")
+            .And.Contain("func workload search --stack");
         _interaction.AllOutput.Should().NotContain("RULE: First stack").And.NotContain("RULE: Second stack");
     }
 
