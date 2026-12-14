@@ -1,7 +1,6 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Core.Pipeline;
 using Azure.Monitor.OpenTelemetry.Exporter;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
@@ -17,9 +16,6 @@ namespace Azure.Functions.Cli.Telemetry;
 /// </summary>
 internal sealed class TelemetryPipelineFactory : ITelemetryPipelineFactory
 {
-    // The global v2.1 ingestion endpoint redirects to the component's regional endpoint.
-    private readonly HttpClientTransport _transport = new(CreateHttpMessageHandler());
-
     internal const string ShutdownDrainBudgetSwitch = "Azure.Monitor.OpenTelemetry.Exporter.ShutdownDrainBudgetMilliseconds";
 
     internal const string StorageSubDirectorySwitch = "Azure.Monitor.OpenTelemetry.Exporter.StorageSubDirectory";
@@ -85,15 +81,12 @@ internal sealed class TelemetryPipelineFactory : ITelemetryPipelineFactory
         return new UploadSession(tracerProvider);
     }
 
-    internal static HttpClientHandler CreateHttpMessageHandler() => new() { AllowAutoRedirect = true };
-
-    internal void ConfigureExporter(AzureMonitorExporterOptions options, TelemetryExportSettings settings)
+    internal static void ConfigureExporter(AzureMonitorExporterOptions options, TelemetryExportSettings settings)
     {
         options.ConnectionString = settings.ConnectionString;
         options.StorageDirectory = settings.StorageDirectory;
         options.EnablePerformanceCounters = false;
         options.EnableStandardMetrics = false;
-        options.Transport = _transport;
     }
 
     private void DisableExporterBackgroundDrains()

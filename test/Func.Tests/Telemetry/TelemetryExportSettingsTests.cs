@@ -7,16 +7,17 @@ namespace Azure.Functions.Cli.Tests.Telemetry;
 
 public class TelemetryExportSettingsTests
 {
-    private const string InstrumentationKey = "11111111-1111-1111-1111-111111111111";
+    private const string ConnectionString =
+        "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/";
     private static readonly string _home = Path.Combine(Path.GetTempPath(), "func-home");
 
     [Fact]
     public void Create_Configured_UsesTelemetryDirectoryUnderHome()
     {
-        var settings = TelemetryExportSettings.Create(InstrumentationKey, null, null, _home);
+        var settings = TelemetryExportSettings.Create(ConnectionString, null, null, _home);
 
         settings.Should().NotBeNull();
-        settings!.ConnectionString.Should().Be($"InstrumentationKey={InstrumentationKey}");
+        settings!.ConnectionString.Should().Be(ConnectionString);
         settings.StorageDirectory.Should().Be(Path.Combine(_home, "telemetry"));
         Path.GetDirectoryName(settings.UploaderLockPath).Should().Be(settings.StorageDirectory);
     }
@@ -26,7 +27,7 @@ public class TelemetryExportSettingsTests
     [InlineData(null, "true")]
     public void Create_OptedOut_ReturnsNull(string? optOut, string? legacyOptOut)
     {
-        TelemetryExportSettings.Create(InstrumentationKey, optOut, legacyOptOut, _home).Should().BeNull();
+        TelemetryExportSettings.Create(ConnectionString, optOut, legacyOptOut, _home).Should().BeNull();
     }
 
     [Fact]

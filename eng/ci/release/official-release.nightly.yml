@@ -61,7 +61,6 @@ extends:
           readonly: true
           value: >-
             -p:IsReleaseCI=true
-            -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
             -p:DefaultNugetSource="$(nightly_feed_url)"
             -p:DefaultNugetSourceName=nightly
             -p:FuncHomeBesideBinary=true
@@ -94,9 +93,13 @@ extends:
 
         - script: dotnet restore "$(build_solution)" -v m $(build_args)
           displayName: Restore
+          env:
+            TelemetryConnectionString: $(TELEMETRY_CONNECTION_STRING)
 
         - script: dotnet build "$(build_solution)" -c release -v m --no-restore $(build_args)
           displayName: Build
+          env:
+            TelemetryConnectionString: $(TELEMETRY_CONNECTION_STRING)
 
         - script: >-
             dotnet test "$(build_solution)" -c release -v m --no-build
@@ -104,6 +107,7 @@ extends:
           displayName: Unit tests
           env:
             SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+            TelemetryConnectionString: $(TELEMETRY_CONNECTION_STRING)
 
         - template: /eng/ci/templates/steps/publish-fork-test-results.yml@self
 
@@ -122,11 +126,15 @@ extends:
             dotnet pack "$(build_solution)" -c release -v m --no-build
             -o "$(pack_dir)" $(build_args)
           displayName: Pack workloads
+          env:
+            TelemetryConnectionString: $(TELEMETRY_CONNECTION_STRING)
 
         - script: >-
             dotnet build src/Func/Func.csproj -c release -v:m --no-restore
             -t:PublishAllRids -p:PackFuncAsTool=true $(build_args)
           displayName: Publish func for all runtimes
+          env:
+            TelemetryConnectionString: $(TELEMETRY_CONNECTION_STRING)
 
         # Sign the single-file executables in place. The bundle step is incremental, so the
         # tool pack below re-uses these signed files rather than re-bundling them.
@@ -174,6 +182,8 @@ extends:
             dotnet pack src/Func/Func.csproj -c release -v m --no-build
             -p:PackFuncAsTool=true -o "$(pack_dir)" $(build_args)
           displayName: Pack func .NET tool
+          env:
+            TelemetryConnectionString: $(TELEMETRY_CONNECTION_STRING)
 
         # Workload install requires a trusted NuGet author signature.
         - template: ci/sign-files.yml@eng

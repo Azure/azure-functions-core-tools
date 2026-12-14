@@ -30,12 +30,6 @@ internal static class CliTelemetry
     /// </summary>
     public const string SourceName = "azure.functions.cli";
 
-    /// <summary>
-    /// Sentinel value used in dev/local builds where the real instrumentation
-    /// key has not been injected via the build-time attribute.
-    /// </summary>
-    private const string EmptyInstrumentationKey = "00000000-0000-0000-0000-000000000000";
-
     public static readonly string CliVersion = ResolveCliVersion();
 
     public static readonly ActivitySource Trace = new(SourceName, CliVersion);
@@ -74,15 +68,18 @@ internal static class CliTelemetry
         [with(StringComparer.OrdinalIgnoreCase), "no", "n", "0", "false", "off"];
 
     /// <summary>
-    /// Returns the Azure Monitor connection string when telemetry is configured (build has a real
-    /// instrumentation key) and neither opt-out value is set, without reading process state.
+    /// Returns the Azure Monitor connection string when telemetry is configured and neither opt-out
+    /// value is set, without reading process state.
     /// </summary>
     internal static bool TryGetConnectionString(
-        string? key, string? optOutValue, string? legacyOptOutValue, [NotNullWhen(true)] out string? connectionString)
+        string? configuredConnectionString,
+        string? optOutValue,
+        string? legacyOptOutValue,
+        [NotNullWhen(true)] out string? connectionString)
     {
         connectionString = null;
 
-        if (string.IsNullOrEmpty(key) || key == EmptyInstrumentationKey)
+        if (string.IsNullOrWhiteSpace(configuredConnectionString))
         {
             return false;
         }
@@ -92,7 +89,7 @@ internal static class CliTelemetry
             return false;
         }
 
-        connectionString = $"InstrumentationKey={key}";
+        connectionString = configuredConnectionString;
         return true;
     }
 

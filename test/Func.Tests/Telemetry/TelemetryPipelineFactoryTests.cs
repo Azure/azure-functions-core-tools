@@ -10,14 +10,6 @@ namespace Azure.Functions.Cli.Tests.Telemetry;
 public class TelemetryPipelineFactoryTests
 {
     [Fact]
-    public void CreateHttpMessageHandler_AllowsIngestionRedirects()
-    {
-        using HttpClientHandler handler = TelemetryPipelineFactory.CreateHttpMessageHandler();
-
-        handler.AllowAutoRedirect.Should().BeTrue();
-    }
-
-    [Fact]
     public void ConfigureExporter_ConfiguresCliOnlyExport()
     {
         TelemetryExportSettings settings = new(
@@ -25,13 +17,12 @@ public class TelemetryPipelineFactoryTests
             Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
         AzureMonitorExporterOptions options = new();
 
-        new TelemetryPipelineFactory().ConfigureExporter(options, settings);
+        TelemetryPipelineFactory.ConfigureExporter(options, settings);
 
         options.ConnectionString.Should().Be(settings.ConnectionString);
         options.StorageDirectory.Should().Be(settings.StorageDirectory);
         options.EnablePerformanceCounters.Should().BeFalse();
         options.EnableStandardMetrics.Should().BeFalse();
-        options.Transport.Should().NotBeNull();
     }
 
     [Fact]
