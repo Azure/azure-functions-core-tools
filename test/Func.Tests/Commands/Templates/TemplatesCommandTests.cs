@@ -228,12 +228,24 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         else
         {
             _interaction.Lines.Should().Equal(
-                "TABLE: [Template, Short names, Language, Type]",
-                "  ROW: [Func Tests Other Type, func-tests-other-type, , solution]",
-                "  ROW: [Func Tests Project, func-tests-project, python, project]",
-                "  ROW: [Func Tests Untyped, func-tests-untyped, , ]",
-                "  ROW: [Test, test, , item]",
-                "  ROW: [Timer trigger, timer, clock, Python, item]");
+                "RULE: Project templates",
+                "TABLE: [Template, Short names, Language]",
+                "  ROW: [Func Tests Project, func-tests-project, python]",
+                "HINT: Create a Functions project with 'func init <short-name>'.",
+                "",
+                "RULE: Item templates",
+                "TABLE: [Template, Short names, Language]",
+                "  ROW: [Test, test, ]",
+                "  ROW: [Timer trigger, timer, clock, Python]",
+                "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.",
+                "",
+                "RULE: Templates of type 'solution'",
+                "TABLE: [Template, Short names, Language]",
+                "  ROW: [Func Tests Other Type, func-tests-other-type, ]",
+                "",
+                "RULE: Templates without a type",
+                "TABLE: [Template, Short names, Language]",
+                "  ROW: [Func Tests Untyped, func-tests-untyped, ]");
         }
     }
 
@@ -301,8 +313,10 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
-            "TABLE: [Template, Short names, Language, Type]",
-            "  ROW: [Available, available, Python, item]");
+            "RULE: Item templates",
+            "TABLE: [Template, Short names, Language]",
+            "  ROW: [Available, available, Python]",
+            "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.");
     }
 
     [Fact]
@@ -331,9 +345,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             groupIdentity: "test.http", language: "python");
         TemplateFixtures.WriteListedTemplate(package, "Test.Http.Loose", "HTTP trigger", ["httptrigger"], language: "Go");
         TemplateFixtures.WriteListedTemplate(package, "Test.Proj.Java", "Functions project", ["func-proj", "java"],
-            groupIdentity: "Test.Proj", language: "Java", type: "project");
+            groupIdentity: "Test.Http", language: "Java", type: "project");
         TemplateFixtures.WriteListedTemplate(package, "Test.Proj.Go", "Functions project", ["func-proj", "go"],
-            groupIdentity: "Test.Proj", language: "Go", type: "project");
+            groupIdentity: "Test.Http", language: "Go", type: "project");
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
 
@@ -341,10 +355,16 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
-            "TABLE: [Template, Short names, Language, Type]",
-            "  ROW: [Functions project, func-proj, go, java, Go, Java, project]",
-            "  ROW: [HTTP trigger, httptrigger, http-cs, http-py, C#, Python, item]",
-            "  ROW: [HTTP trigger, httptrigger, Go, item]");
+            "RULE: Project templates",
+            "TABLE: [Template, Short names, Language]",
+            "  ROW: [Functions project, func-proj, go, java, Go, Java]",
+            "HINT: Create a Functions project with 'func init <short-name>'.",
+            "",
+            "RULE: Item templates",
+            "TABLE: [Template, Short names, Language]",
+            "  ROW: [HTTP trigger, httptrigger, http-cs, http-py, C#, Python]",
+            "  ROW: [HTTP trigger, httptrigger, Go]",
+            "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.");
     }
 
     [Fact]
@@ -366,10 +386,12 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
-            "TABLE: [Template, Short names, Language, Type]",
-            "  ROW: [Beta tie, tie-beta, tie-gamma, , item]",
-            "  ROW: [Middle, middle, , item]",
-            "  ROW: [Zulu HTTP, http-low, http-high, , item]");
+            "RULE: Item templates",
+            "TABLE: [Template, Short names, Language]",
+            "  ROW: [Beta tie, tie-beta, tie-gamma, ]",
+            "  ROW: [Middle, middle, ]",
+            "  ROW: [Zulu HTTP, http-low, http-high, ]",
+            "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.");
     }
 
     [Fact]

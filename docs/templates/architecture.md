@@ -18,8 +18,8 @@ Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter a
 Bundled templates share a display name and `groupIdentity` per family across all stacks and languages: `Azure.Functions.Cli.Project`
 for projects, `Azure.Functions.Cli.HttpTrigger` for HTTP triggers, and equivalent groups for other trigger families.
 Project short names are `func-proj` plus the canonical language name: `csharp`, `fsharp`, `go`, `java`, `javascript`,
-`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. The `func templates list` table
-collapses each explicit group into one row; its JSON output keeps one entry per template.
+`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. `func templates list`
+collapses each explicit group into one row within its type's table; JSON output keeps one entry per template.
 
 `func templates list` evaluates native constraints before grouping and hides templates with any result other than
 `Allowed`. Its `func-stack` evaluation checks only whether the named CLI stack is installed, ignoring project facts
@@ -515,8 +515,9 @@ installed/already-installed result; `Templater.UninstallPackageAsync` removes an
 installed package by ID.
 `Templater.ListVisibleTemplatesAsync` uses the engine's discovery path, excludes
 hidden templates, and optionally filters template names and short names.
-`func templates list` renders the resulting templates as a table by default
-or a `--format json` array. The engine can scan installed content to refresh its
+`func templates list` renders separate tables by template type by default,
+with command hints for project and item templates, or a flat `--format json`
+array. The engine can scan installed content to refresh its
 cache, but listing does not contact template package feeds. The normal CLI
 version advisory is separate: it may contact GitHub for default output when its
 cache is absent or expired, while JSON output suppresses the advisory.
