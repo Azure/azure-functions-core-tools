@@ -93,6 +93,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     protected override string HelpFooterHint =>
         "Specify the template name before template options: `func init [template-name] [template options]`. " +
+        "Run `func templates list` to find installed templates of type `project` and use a value from the Short names column. " +
         "Looking for more stacks? Run `func workload search --stack` to list installable stack workloads.";
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)

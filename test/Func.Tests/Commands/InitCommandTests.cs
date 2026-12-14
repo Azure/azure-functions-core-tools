@@ -4086,6 +4086,11 @@ public class InitCommandTests : IAsyncLifetime
             "unknown-option" => "Unrecognized option",
             _ => "No project template named 'custom' is compatible",
         });
+        if (failure == "unknown")
+        {
+            _interaction.AllOutput.Should().Contain("Run 'func templates list'").And.Contain("type 'project'");
+        }
+
         python.Selections.Should().BeEmpty();
         node.Selections.Should().BeEmpty();
     }

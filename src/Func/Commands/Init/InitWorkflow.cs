@@ -253,8 +253,8 @@ internal sealed class InitWorkflow(
         if (templates.Count == 0)
         {
             _interaction.WriteError(
-                $"No installed project template has the short name '{name}'. Check the name or install a template package " +
-                "with 'func templates install <package-id>'.");
+                $"No installed project template has the short name '{name}'. Run 'func templates list' to find installed templates of type 'project', " +
+                "or install a template package with 'func templates install <package-id>'.");
             return null;
         }
 
