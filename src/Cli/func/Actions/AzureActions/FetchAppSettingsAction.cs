@@ -1,6 +1,7 @@
 ﻿// Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Helpers;
 using Azure.Functions.Cli.Interfaces;
 using Colors.Net;
@@ -27,7 +28,9 @@ namespace Azure.Functions.Cli.Actions.AzureActions
                 ColoredConsole.WriteLine(TitleColor("App Settings:"));
                 foreach (var pair in functionApp.AzureAppSettings)
                 {
-                    ColoredConsole.WriteLine($"Loading {pair.Key} = *****");
+                    ColoredConsole.WriteLine(AccessibleOutput.Enabled
+                        ? AccessibleOutput.Row(("Name", pair.Key), ("Value", "*****"))
+                        : $"Loading {pair.Key} = *****");
                     _secretsManager.SetSecret(pair.Key, pair.Value);
                 }
 
@@ -36,7 +39,9 @@ namespace Azure.Functions.Cli.Actions.AzureActions
                 ColoredConsole.WriteLine(TitleColor("Connection Strings:"));
                 foreach (var connectionString in functionApp.ConnectionStrings)
                 {
-                    ColoredConsole.WriteLine($"Loading {connectionString.Key} = *****");
+                    ColoredConsole.WriteLine(AccessibleOutput.Enabled
+                        ? AccessibleOutput.Row(("Name", connectionString.Key), ("Value", "*****"))
+                        : $"Loading {connectionString.Key} = *****");
                     _secretsManager.SetConnectionString(connectionString.Key, connectionString.Value.Value);
                 }
             }

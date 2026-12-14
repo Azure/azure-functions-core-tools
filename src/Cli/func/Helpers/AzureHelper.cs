@@ -696,7 +696,9 @@ namespace Azure.Functions.Cli.Helpers
                     showFunctionKey = false;
                 }
 
-                ColoredConsole.WriteLine($"    {function.Name} - [{VerboseColor(trigger.ToString())}]");
+                ColoredConsole.WriteLine(AccessibleOutput.Enabled
+                    ? AccessibleOutput.Row(("Name", function.Name), ("Trigger", trigger.ToString()))
+                    : $"    {function.Name} - [{VerboseColor(trigger.ToString())}]");
                 if (!string.IsNullOrEmpty(function.InvokeUrlTemplate))
                 {
                     var invokeUrlUrlTemplate = function.InvokeUrlTemplate;

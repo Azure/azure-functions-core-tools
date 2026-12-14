@@ -263,9 +263,13 @@ namespace Azure.Functions.Cli.Actions
 
             foreach (var (name, description) in options)
             {
-                ColoredConsole.WriteLine(string.Format($"{Indent(1)}{{0, {-longestName}}} {{1}}", name.DarkGray(), description));
+                ColoredConsole.WriteLine(AccessibleOutput.Enabled
+                    ? AccessibleOutput.Row(("Option", name), ("Description", description))
+                    : string.Format($"{Indent(1)}{{0, {-longestName}}} {{1}}", name.DarkGray(), description));
             }
 
+            ColoredConsole.WriteLine();
+            ColoredConsole.WriteLine("For screen-reader friendly output, set FUNC_ACCESSIBLE_OUTPUT=1.");
             ColoredConsole.WriteLine();
         }
 
@@ -277,7 +281,9 @@ namespace Azure.Functions.Cli.Actions
                 ColoredConsole.WriteLine(TitleColor("Contexts:"));
                 foreach (var context in contexts)
                 {
-                    ColoredConsole.WriteLine(string.Format($"{{0, {-longestName}}}  {{1}}", context.ToLowerCaseString().DarkYellow(), GetDescriptionOfContext(context)));
+                    ColoredConsole.WriteLine(AccessibleOutput.Enabled
+                        ? AccessibleOutput.Row(("Context", context.ToLowerCaseString()), ("Description", GetDescriptionOfContext(context)))
+                        : string.Format($"{{0, {-longestName}}}  {{1}}", context.ToLowerCaseString().DarkYellow(), GetDescriptionOfContext(context)));
                 }
 
                 ColoredConsole.WriteLine();
@@ -362,7 +368,9 @@ namespace Azure.Functions.Cli.Actions
             var description = subCommand.Type?.GetCustomAttributes<ActionAttribute>()?.FirstOrDefault()?.HelpText;
 
             // Display indented subcommand header with standardized indentation
-            ColoredConsole.WriteLine($"{Indent(1)}{runtimeName.DarkGreen()}{Indent(2)}{description}");
+            ColoredConsole.WriteLine(AccessibleOutput.Enabled
+                ? AccessibleOutput.Row(("Subcommand", runtimeName), ("Description", description))
+                : $"{Indent(1)}{runtimeName.DarkGreen()}{Indent(2)}{description}");
 
             // Display subcommand switches with extra indentation
             if (subCommand.Type != null)
@@ -418,6 +426,12 @@ namespace Azure.Functions.Cli.Actions
             longestName += 4; // 4 for coloring and <> characters
             foreach (var argument in arguments)
             {
+                if (AccessibleOutput.Enabled)
+                {
+                    ColoredConsole.WriteLine(AccessibleOutput.Row(("Argument", $"<{argument.Name}>"), ("Description", argument.Description)));
+                    continue;
+                }
+
                 var helpLine = string.Format($"{Indent(1)}{{0, {-longestName}}} {{1}}", $"<{argument.Name}>".DarkGray(), argument.Description);
                 while (helpLine.Length > SafeConsole.BufferWidth)
                 {
@@ -461,6 +475,16 @@ namespace Azure.Functions.Cli.Actions
                 if (option.HasShortName)
                 {
                     stringBuilder.Append($" [-{option.ShortName}]");
+                }
+
+                if (AccessibleOutput.Enabled)
+                {
+                    if (!string.IsNullOrWhiteSpace(option.Description))
+                    {
+                        ColoredConsole.WriteLine(AccessibleOutput.Row(("Option", stringBuilder.ToString()), ("Description", option.Description)));
+                    }
+
+                    continue;
                 }
 
                 var helpSwitch = string.Format($"{(addExtraIndent ? Indent(2) : Indent(1))}{{0, {-longestName}}} ", stringBuilder.ToString().DarkGray());
@@ -507,6 +531,13 @@ namespace Azure.Functions.Cli.Actions
                 ? action.Names.Distinct().Aggregate((a, b) => string.Join(", ", a, b))
                 : string.Empty;
             var description = action.Type.GetCustomAttributes<ActionAttribute>()?.FirstOrDefault()?.HelpText;
+            if (AccessibleOutput.Enabled)
+            {
+                return aliases.Any()
+                    ? AccessibleOutput.Row(("Action", name), ("Description", description), ("Aliases", aliases))
+                    : AccessibleOutput.Row(("Action", name), ("Description", description));
+            }
+
             return string.Format($"{{0, {-formattingSpace}}}  {{1}} {(aliases.Any() ? "Aliases:" : string.Empty)} {{2}}", name.DarkYellow(), description, aliases);
         }
 

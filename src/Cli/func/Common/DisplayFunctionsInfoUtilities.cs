@@ -1,6 +1,7 @@
 ﻿// Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Extensions;
 using Colors.Net;
 using Microsoft.Azure.WebJobs.Extensions.Http;
@@ -52,9 +53,12 @@ namespace Azure.Functions.Cli
 
                 var functionMethods = methods != null ? $"{CleanAndFormatHttpMethods(string.Join(",", methods))}" : null;
                 var url = $"{baseUri.ToString().Replace("0.0.0.0", "localhost")}{hostRoutePrefix}{httpRoute}";
-                ColoredConsole
-                    .WriteLine($"\t{HttpFunctionNameColor($"{function.Name}:")} {HttpFunctionUrlColor(functionMethods)} {HttpFunctionUrlColor(url)}")
-                    .WriteLine();
+                var line = AccessibleOutput.Enabled
+                    ? methods != null
+                        ? AccessibleOutput.Row(("Name", function.Name), ("Trigger", "httpTrigger"), ("Methods", functionMethods), ("URL", url))
+                        : AccessibleOutput.Row(("Name", function.Name), ("Trigger", "httpTrigger"), ("URL", url))
+                    : $"\t{HttpFunctionNameColor($"{function.Name}:")} {HttpFunctionUrlColor(functionMethods)} {HttpFunctionUrlColor(url)}";
+                ColoredConsole.WriteLine(line).WriteLine();
             }
         }
 
@@ -70,9 +74,10 @@ namespace Azure.Functions.Cli
             foreach (var function in nonHttpFunctions)
             {
                 var trigger = function.Metadata.Bindings.FirstOrDefault(b => b.Type != null && b.Type.EndsWith("Trigger", ignoreCase: true, null));
-                ColoredConsole
-                    .WriteLine($"\t{Yellow($"{function.Name}:")} {trigger?.Type}")
-                    .WriteLine();
+                var line = AccessibleOutput.Enabled
+                    ? AccessibleOutput.Row(("Name", function.Name), ("Trigger", trigger?.Type ?? "Unknown"))
+                    : $"\t{Yellow($"{function.Name}:")} {trigger?.Type}";
+                ColoredConsole.WriteLine(line).WriteLine();
             }
         }
 

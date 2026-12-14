@@ -445,7 +445,9 @@ namespace Azure.Functions.Cli.Kubernetes
                             showFunctionKey = false;
                         }
 
-                        ColoredConsole.WriteLine($"\t{functionName} - [{VerboseColor(trigger.ToString())}]");
+                        ColoredConsole.WriteLine(AccessibleOutput.Enabled
+                            ? AccessibleOutput.Row(("Name", functionName), ("Trigger", trigger.ToString()))
+                            : $"\t{functionName} - [{VerboseColor(trigger.ToString())}]");
                         if (!string.IsNullOrEmpty(functionsInfo.InvokeUrlTemplate) && !string.IsNullOrEmpty(baseAddress))
                         {
                             var url = new Uri(new Uri($"http://{baseAddress}"), new Uri(functionsInfo.InvokeUrlTemplate).PathAndQuery).ToString();

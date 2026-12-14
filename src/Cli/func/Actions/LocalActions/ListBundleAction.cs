@@ -57,7 +57,9 @@ namespace Azure.Functions.Cli.Actions.LocalActions
 
                     if (fileCount > 0)
                     {
-                        ColoredConsole.WriteLine($"  {AdditionalInfoColor(options.Id)} {VerboseColor("v" + version)}");
+                        ColoredConsole.WriteLine(AccessibleOutput.Enabled
+                            ? AccessibleOutput.Row(("Bundle", options.Id), ("Version", "v" + version))
+                            : $"  {AdditionalInfoColor(options.Id)} {VerboseColor("v" + version)}");
                         ColoredConsole.WriteLine($"    Last Modified: {dirInfo.LastWriteTime:yyyy-MM-dd HH:mm:ss}");
                         ColoredConsole.WriteLine($"    Location: {versionDir}");
                         ColoredConsole.WriteLine();

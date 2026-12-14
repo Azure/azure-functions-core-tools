@@ -30,6 +30,10 @@ These options are available for all commands:
 
 For more detailed usage information, run `func --help`.
 
+### Screen-reader friendly output
+
+Set the environment variable `FUNC_ACCESSIBLE_OUTPUT` to `1` before running `func` to label values in table-like output. For example, use `export FUNC_ACCESSIBLE_OUTPUT=1` in a POSIX shell or `$env:FUNC_ACCESSIBLE_OUTPUT = "1"` in PowerShell. Unset the variable to restore the default output.
+
 ## Versions
 
 **v1** (v1.x branch): Requires .NET 4.7.1 Windows Only
