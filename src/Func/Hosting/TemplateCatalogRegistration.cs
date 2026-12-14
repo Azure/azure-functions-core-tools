@@ -25,12 +25,13 @@ internal static class TemplateCatalogRegistration
         services.AddOptions<TemplateSearchOptions>();
         services.AddSingleton<IConfigureOptions<TemplateSearchOptions>, TemplateSearchOptionsSetup>();
         services.TryAddSingleton(TimeProvider.System);
-        services.AddHttpClient(TemplateSearch.HttpClientName)
+        services.AddHttpClient(TemplateSearchCatalog.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(static () => new SocketsHttpHandler
             {
                 AutomaticDecompression = DecompressionMethods.All,
             });
         services.AddSingleton<ITemplateSearchCache, FileTemplateSearchCache>();
+        services.AddSingleton<ITemplateSearchCatalog, TemplateSearchCatalog>();
         services.AddSingleton<TemplateSearch>();
         services.AddSingleton<TemplatePackageVerifier>();
         services.AddTemplateComponent<IInstallerFactory, TemplateNuGetInstallerFactory>();
