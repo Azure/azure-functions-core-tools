@@ -4041,6 +4041,7 @@ public class InitCommandTests : IAsyncLifetime
 
     [Theory]
     [InlineData("unknown")]
+    [InlineData("item-template")]
     [InlineData("stack-conflict")]
     [InlineData("language-conflict")]
     [InlineData("uninstalled-stack")]
@@ -4057,12 +4058,19 @@ public class InitCommandTests : IAsyncLifetime
         AddNamedTemplate(packages, "Named.Python", "custom",
             failure == "uninstalled-stack" ? "missing" : "python",
             failure == "missing-language" ? null : "Python");
+        TemplateFixtures.WriteFunctionTemplate(packages, "Named.Http", "Python", shortName: "httptrigger");
         string home = Path.Combine(directory.Path, "home");
         await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
         FakeProjectStack python = new("python", [_python]);
         FakeProjectStack node = new("node", [_typescript]);
         RootCommand root = [CreateCommand([python, node], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
-        List<string> args = ["init", failure == "unknown" ? "not-installed" : "custom", "--output", output];
+        string reference = failure switch
+        {
+            "unknown" => "not-installed",
+            "item-template" => "HTTPTRIGGER",
+            _ => "custom",
+        };
+        List<string> args = ["init", reference, "--output", output];
         if (failure == "stack-conflict")
         {
             args.AddRange(["--stack", "node"]);
@@ -4083,6 +4091,7 @@ public class InitCommandTests : IAsyncLifetime
         _interaction.AllOutput.Should().Contain(failure switch
         {
             "unknown" => "No installed project template",
+            "item-template" => "'HTTPTRIGGER' is an item template. Run 'func new HTTPTRIGGER' in an initialized Functions project.",
             "unknown-option" => "Unrecognized option",
             _ => "No project template named 'custom' is compatible",
         });

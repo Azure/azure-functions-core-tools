@@ -286,6 +286,23 @@ public sealed class NewCommandTests : IDisposable
         _interaction.Lines.Should().Equal("ERROR: No function item templates are available for this dotnet (C#) project.");
     }
 
+    [Theory]
+    [InlineData("FUNC-TESTS-PROJECT", true, "FUNC-TESTS-PROJECT")]
+    [InlineData(TemplateFixtures.ProjectTemplateIdentity, false, TemplateFixtures.ProjectTemplateShortName)]
+    public async Task ProjectTemplateReference_SuggestsInit(string reference, bool hasCSharpItem, string shortName)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, hasCSharpItem ? CSharpHttp : FSharpHttp, hasCSharpItem ? "C#" : "F#");
+        await InstallAsync(includeBasicPackage: true);
+        ResolveProject("C#");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: '{reference}' is a project template. Run 'func init {shortName}' to create a Functions project.");
+        AssertOnlyProjectConfig();
+    }
+
     [Fact]
     public async Task NullProjectLanguage_UsesSingleLanguageStack()
     {

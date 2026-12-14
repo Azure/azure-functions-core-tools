@@ -243,6 +243,12 @@ internal sealed class InitWorkflow(
         try
         {
             templates = (await templater.ListProjectTemplatesByNameAsync(name, cancellationToken)).Templates;
+            if (templates.Count == 0 && await templater.FindInstalledTemplateAsync("item", name, cancellationToken) is not null)
+            {
+                _interaction.WriteError(
+                    $"'{name}' is an item template. Run 'func new {name}' in an initialized Functions project.");
+                return null;
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
         {
