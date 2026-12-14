@@ -350,7 +350,7 @@ if ($Version) {
         Exit-Script 1; return
     }
 } else {
-    $label = if ($Prerelease) { 'latest 5.x pre-release' } else { 'latest 5.x stable release' }
+    $label = if ($Prerelease) { 'latest 5.x release, including pre-releases' } else { 'latest 5.x stable release' }
     Write-Message "Resolving $label..."
 
     $manifest = Get-VersionManifest
