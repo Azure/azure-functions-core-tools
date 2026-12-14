@@ -107,8 +107,9 @@ and native preflight; a refused template writes no project files, including with
 malformed `package.json`) or returns an invalid attribute, `func new` exits 1 before selecting any template, including
 templates without constraints, and writes nothing, as `func init` stops before it runs a template.
 
-`func new --list` remains unavailable. `func new` skips first-run setup and fails without modifying a directory that is
-not a recognized Functions project.
+`func new` writes to `--output` (or the current directory) and uses the nearest `.func/config.json` in that directory
+or an ancestor to identify the project root. If no project is found, it asks you to run `func init` first without
+modifying the directory. `func new` skips first-run setup, and `func new --list` remains unavailable.
 
 `func init`, setup, and Functions runtime execution remain available.
 

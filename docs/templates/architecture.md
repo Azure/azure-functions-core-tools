@@ -409,9 +409,9 @@ resolved, it fails without selecting a template.
 
 The command surface is `func new [template]` with `--output`/`-o`, `--name`, `--force`, `--non-interactive`,
 `--allow-scripts`, `--list`, and `--format`; it has no `--template`/`-t`, `--path`, positional path, or public dry-run.
-`--output` is the same option `func init` uses; for `func new` it names the existing project directory and defaults to
-the current directory. The template is named only by the positional argument, which leaves `--template` and `-t` free
-for template-defined options. A token that starts with `-` is never read as the template. It
+`--output` names the template output directory and defaults to the current directory. The nearest `.func/config.json`
+in that directory or an ancestor identifies the project root. The template is named only by the positional argument,
+which leaves `--template` and `-t` free for template-defined options. A token that starts with `-` is never read as the template. It
 validates `--format` before discovery or writes. Supported formats are `plain` and `json`; listing remains unavailable.
 
 Creation proceeds as follows:
@@ -570,7 +570,7 @@ This document defines the proposed initial contract. Archived task lists are not
 
 | Historical area | Proposed disposition |
 | --- | --- |
-| `func new` | Retain item-only scope, candidate-specific validation and noninteractive failure; the template is selected only positionally, `--template`/`-t` are removed so templates can define them, and `--output`/`-o` selects the project directory as in `func init`. `--path`, upward project search and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
+| `func new` | Retain item-only scope, candidate-specific validation and noninteractive failure; the template is selected only positionally, `--template`/`-t` are removed so templates can define them, and `--output`/`-o` selects the output directory and starting point for upward project discovery. `--path` and bundle-gated listing are superseded. Public dry-run, lifecycle commands and fallback parameter aliases are deferred. |
 | `func init` | Explicit short-name or stack-owned exact identity selection; template-only generation; optional additive adoption templates; CLI-owned configuration. New noninteractive/dry-run options and a general action framework remain deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Native `func-stack` evaluation and shape validation protect `func init` and the selected `func new` item; constraint-based item listing is separate. |

@@ -10,12 +10,14 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
+using IFileSystem = Azure.Functions.Cli.IO.IFileSystem;
 
 namespace Azure.Functions.Cli.Commands;
 
@@ -72,6 +74,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     private readonly IFunctionsProjectResolver _projectResolver;
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IProjectStackConfiguration _configuration;
+    private readonly IFileSystem _fileSystem;
 
     internal bool JsonResultWritten { get; private set; }
 
@@ -83,13 +86,15 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         IInteractionService interaction,
         IFunctionsProjectResolver projectResolver,
         ITemplaterFactory templaterFactory,
-        IProjectStackConfiguration configuration)
+        IProjectStackConfiguration configuration,
+        IFileSystem fileSystem)
         : base("new", "Create a new function from a template.", addTemplateNameArgument: false)
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _projectResolver = projectResolver ?? throw new ArgumentNullException(nameof(projectResolver));
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
         Arguments.Add(TemplateArgument);
         Options.Add(NameOption);
@@ -119,10 +124,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         bool json = outputMode == "json";
         string? reference = parseResult.GetValue(TemplateArgument)?.Trim();
-        WorkingDirectory workingDirectory = parseResult.GetValue(OutputOption)!;
-        if (!workingDirectory.Exists)
+        WorkingDirectory outputDirectory = parseResult.GetValue(OutputOption)!;
+        if (!outputDirectory.Exists)
         {
-            string path = workingDirectory.OriginalPath ?? workingDirectory.Info.FullName;
+            string path = outputDirectory.OriginalPath ?? outputDirectory.Info.FullName;
             WriteError($"The specified path does not exist: '{path}'");
             return 1;
         }
@@ -145,7 +150,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
-        if (!File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Info)))
+        WorkingDirectory? projectDirectory = FindProjectDirectory(outputDirectory);
+        if (projectDirectory is null)
         {
             WriteError(
                 $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
@@ -154,7 +160,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
 
         ProjectResolutionResult resolution = await _projectResolver.ResolveProjectAsync(
-            new ProjectResolutionContext(workingDirectory), cancellationToken);
+            new ProjectResolutionContext(projectDirectory), cancellationToken);
         if (resolution is ProjectResolutionResult.NotResolved notResolved)
         {
             WriteError(notResolved.Message);
@@ -169,7 +175,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         LanguageDescriptor? languageDescriptor = project.Language;
         try
         {
-            languageDescriptor ??= _configuration.Read(workingDirectory.Info).Language is { } configured
+            languageDescriptor ??= _configuration.Read(projectDirectory.Info).Language is { } configured
                 ? InstalledProjectStackCatalog.ResolveLanguage(stack, configured, ProjectStackSettings.LanguageSource)
                 : null;
         }
@@ -203,10 +209,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
-        string outputPath = project.WorkingDirectory.FullName;
+        string outputPath = outputDirectory.Info.FullName;
         using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
-            workingDirectory,
-            new TemplateEngineProjectContext(workingDirectory, stack.Descriptor.Identifier, language, attributes)));
+            outputDirectory,
+            new TemplateEngineProjectContext(projectDirectory, stack.Descriptor.Identifier, language, attributes)));
         bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
         FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
         if (template is null)
@@ -261,7 +267,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             name, outputPath, parameters, force, dryRun: true, cancellationToken);
 
         // Output must stay in the project folder and out of .func/ for any template and name, even with --force.
-        if (TemplateOutputGuard.DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
+        if (TemplateOutputGuard.DescribeDisallowedOutput(preflight, projectDirectory.Info.FullName, outputPath) is { } disallowedOutput)
         {
             WriteError($"Cannot create function '{name}': template '{template.Identity}' would write {disallowedOutput}.");
             return 1;
@@ -341,6 +347,20 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         PostActionExecutionStatus.Cancelled => "cancelled",
         _ => "failure",
     };
+
+    private WorkingDirectory? FindProjectDirectory(WorkingDirectory outputDirectory)
+    {
+        IFile? config = _fileSystem.GetDirectory(outputDirectory.Info.FullName)
+            .FindFileUpward(CliConfigurationPathsOptions.ProjectConfigDisplayPath);
+        if (config?.Directory?.Parent is not { } projectRoot)
+        {
+            return null;
+        }
+
+        return Path.GetRelativePath(projectRoot.FullName, outputDirectory.Info.FullName) == "."
+            ? outputDirectory
+            : new WorkingDirectory(new DirectoryInfo(projectRoot.FullName), WasExplicit: false);
+    }
 
     private static bool IsMissingTemplateToken(ArgumentResult result)
         => result.Tokens.Count == 0 || result.Tokens[0].Value.StartsWith('-');

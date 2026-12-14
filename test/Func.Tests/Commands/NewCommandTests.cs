@@ -91,13 +91,15 @@ public sealed class NewCommandTests : IDisposable
     [InlineData("projectResolver")]
     [InlineData("templaterFactory")]
     [InlineData("configuration")]
+    [InlineData("fileSystem")]
     public void Constructor_NullDependency_Throws(string parameterName)
     {
         Action act = () => _ = new NewCommand(
             parameterName == "interaction" ? null! : _interaction,
             parameterName == "projectResolver" ? null! : _projectResolver,
             parameterName == "templaterFactory" ? null! : TemplateFixtures.CreateTemplaterFactory(_home),
-            parameterName == "configuration" ? null! : _configuration);
+            parameterName == "configuration" ? null! : _configuration,
+            parameterName == "fileSystem" ? null! : new SystemFileSystem());
 
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameterName);
     }
@@ -139,13 +141,18 @@ public sealed class NewCommandTests : IDisposable
             Arg.Any<CancellationToken>());
     }
 
-    [Fact]
-    public async Task Output_PreservesExplicitPathInTemplateProjectContext()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Output_UsesRequestedDirectoryForTemplateContextAndProjectRootForProjectContext(bool nestedOutput)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
         await InstallAsync();
-        ResolveProject();
-        string suppliedPath = Path.Combine(_project, ".");
+        ResolveProject(language: null);
+        _configuration.Read(Arg.Is<DirectoryInfo>(directory => directory.FullName == _project))
+            .Returns(new ProjectStackSettings(HasProjectConfig: true, Language: "csharp"));
+        string destination = nestedOutput ? Directory.CreateDirectory(Path.Combine(_project, "src", "functions")).FullName : _project;
+        string suppliedPath = Path.Combine(destination, ".");
         TemplateEngineContext? capturedContext = null;
         ITemplaterFactory actualFactory = TemplateFixtures.CreateTemplaterFactory(_home);
         ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
@@ -157,8 +164,20 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(0, _interaction.AllOutput);
         TemplateEngineContext context = capturedContext!;
-        context.Project!.RootDirectory.OriginalPath.Should().Be(suppliedPath);
-        context.Project.RootDirectory.WasExplicit.Should().BeTrue();
+        context.CommandDirectory.Info.FullName.Should().Be(destination);
+        context.CommandDirectory.OriginalPath.Should().Be(suppliedPath);
+        context.CommandDirectory.WasExplicit.Should().BeTrue();
+        context.Project!.RootDirectory.Info.FullName.Should().Be(_project);
+        context.Project.RootDirectory.OriginalPath.Should().Be(nestedOutput ? null : suppliedPath);
+        context.Project.RootDirectory.WasExplicit.Should().Be(!nestedOutput);
+        await _projectResolver.Received(1).ResolveProjectAsync(
+            Arg.Is<ProjectResolutionContext>(resolution => resolution.WorkingDirectory.Info.FullName == _project),
+            Arg.Any<CancellationToken>());
+        File.ReadAllText(Path.Combine(destination, "Orders.cs")).Should().Be("class Orders { Function }");
+        if (nestedOutput)
+        {
+            File.Exists(Path.Combine(_project, "Orders.cs")).Should().BeFalse();
+        }
     }
 
     [Fact]
@@ -911,6 +930,25 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData(".func", "Orders", "under .func/")]
+    [InlineData("functions", "../.func/Orders", "under .func/")]
+    [InlineData("functions", "../../escape", "outside the project folder")]
+    public async Task NestedOutput_RejectsDisallowedFiles(string subdirectory, string name, string diagnostic)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string destination = Directory.CreateDirectory(Path.Combine(_project, subdirectory)).FullName;
+
+        int exitCode = await InvokeAsync(CreateCommand(), ["http", "-o", destination, "--name", name, "--force"]);
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain(diagnostic);
+        AssertOnlyProjectConfig();
+        File.Exists(Path.Combine(_root, "escape.cs")).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task JsonFormat_PostActions_ReportsOverallResultAndCreatedFiles(bool succeeds)
@@ -1392,7 +1430,8 @@ public sealed class NewCommandTests : IDisposable
             interaction ?? _interaction,
             _projectResolver,
             templaterFactory ?? TemplateFixtures.CreateTemplaterFactory(_home),
-            _configuration);
+            _configuration,
+            new SystemFileSystem());
 
     private async Task InstallAsync(bool includeBasicPackage = false)
     {
