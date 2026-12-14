@@ -6,6 +6,7 @@
 - A workload built for a different CLI (`MissingMethodException`, `MissingFieldException` or `TypeLoadException` from workload code) now reports which workload is incompatible and how to fix it instead of an unexpected error. (#6245)
 - `func workload install` suggests `--prerelease` only when a prerelease version exists, and when the package source can't be reached it says what to check and to try again. (#6245)
 - **Compatibility:** CLIs older than RC3 can't install the newest stacks; update the CLI first. Released RC1 and RC2 report an unsupported schema without fallback. Workloads installed by earlier previews have no contract version, so RC3 skips them at startup: after updating the CLI, run `func workload update` to replace preview workloads. After switching to an older preview CLI, clear the workload store and reinstall your workloads. (#6245)
+
 ### Azure Functions CLI 5.0.0-rc.2
 
 - Add `func templates search` to search the repository-hosted template index. (#6108, #6142)

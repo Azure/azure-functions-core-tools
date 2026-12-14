@@ -619,6 +619,7 @@ The metadata the CLI needs is split between two sources:
      package that this CLI can't use is skipped with a warning, and
      `func workload list` marks it `(incompatible)`. See
      [workload-coordination.md](workload-coordination.md#ga-scope).
+
    The install pipeline reads `workload.json` once and stamps `kind`
    and `entryPoint` into the registry entry (§10.1) so the loader
    can decide whether to activate without re-reading `workload.json`

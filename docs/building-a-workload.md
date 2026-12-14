@@ -145,6 +145,7 @@ A workload that needs a CLI feature added after GA lists it as a required capabi
 ```
 
 The SDK always writes a `kind: workload` manifest with the v2 package schema, so CLIs before RC3 refuse it at install, and adds `requiredCapabilities` when any are listed. `content`, `meta` and `rid-pointer` packages keep a v1 manifest unless they list a capability. Capability IDs are lowercase segments separated by `.` or `-` and end in a version segment such as `.v1`; the ID above is an example, and the GA CLI provides no capabilities. A CLI that doesn't support the contract version, or doesn't provide every listed capability, refuses an explicit install, picks the newest compatible version for unpinned installs, updates and `func setup`, and skips an installed copy at startup. Publish a workload that needs a new contract version or capability only after a CLI that provides it is released. See [workload-coordination.md](../proposed/workload-coordination.md).
+
 > **Pack scope.** The package must contain the publish output (workload `.dll`, `.deps.json`, optional `.pdb`, every transitive managed dependency, and any `runtimes/<rid>/` assets the dependencies ship). Use the Workload SDK's `PackAsWorkload` targets rather than manually copying only the primary assembly when a workload has a runtime dependency closure.
 
 Add a sibling `Directory.Version.props` for the workload version:
