@@ -70,32 +70,50 @@ internal sealed class TelemetryUploader(
     /// <returns>Always <c>0</c>; upload failures leave telemetry in storage for a later attempt.</returns>
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
-        using IDisposable? uploaderLock = _storage.TryAcquireUploaderLock();
-        if (uploaderLock is null || !_storage.HasPendingTelemetry())
-        {
-            return 0;
-        }
-
         long started = _timeProvider.GetTimestamp();
-        using ITelemetryUploadSession session = _pipelineFactory.CreateUploadSession(_settings);
-        try
+        bool cancellationRequested = false;
+
+        while (_timeProvider.GetElapsedTime(started) < _options.MaxLifetime && !cancellationRequested)
         {
-            while (_timeProvider.GetElapsedTime(started) < _options.MaxLifetime)
+            using (IDisposable? uploaderLock = _storage.TryAcquireUploaderLock())
             {
-                await Task.Delay(_options.PollInterval, _timeProvider, cancellationToken);
-                if (!_storage.HasPendingTelemetry())
+                if (uploaderLock is null)
                 {
-                    break;
+                    return 0;
                 }
 
-                // Each upload also reclaims blobs whose lease expired, e.g. ones a CLI process
-                // leased as it exited, without waiting for the exporter's own retry timer.
-                session.RequestUpload();
+                if (_storage.HasPendingTelemetry())
+                {
+                    using ITelemetryUploadSession session = _pipelineFactory.CreateUploadSession(_settings);
+                    try
+                    {
+                        while (_timeProvider.GetElapsedTime(started) < _options.MaxLifetime)
+                        {
+                            await Task.Delay(_options.PollInterval, _timeProvider, cancellationToken);
+                            if (!_storage.HasPendingTelemetry())
+                            {
+                                break;
+                            }
+
+                            // Each upload also reclaims blobs whose lease expired, e.g. ones a CLI process
+                            // leased as it exited, without waiting for the exporter's own retry timer.
+                            session.RequestUpload();
+                        }
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        // Stopping early is fine: anything not uploaded stays in storage for the next uploader.
+                        cancellationRequested = true;
+                    }
+                }
             }
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            // Stopping early is fine: anything not uploaded stays in storage for the next uploader.
+
+            // A foreground process can persist telemetry after the empty check but before this
+            // uploader releases its lock. Recheck after release so this process or a successor drains it.
+            if (cancellationRequested || !_storage.HasPendingTelemetry())
+            {
+                return 0;
+            }
         }
 
         return 0;
