@@ -10,7 +10,7 @@ namespace Azure.Functions.Cli.Projects;
 public enum ProjectInitOperation
 {
     /// <summary>
-    /// Creates a project, including forced reinitialization.
+    /// Creates a new project.
     /// </summary>
     Create,
 

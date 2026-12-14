@@ -318,9 +318,11 @@ updates. The normal CLI version advisory is separate: for table output it may
 contact GitHub when the cached check is absent or expired. `--format json`
 suppresses that advisory to keep standard output valid JSON.
 
-The default format shows a table of template name, short names, language, and
-type, using the same table presentation as `func workload list`. Templates that
-share an explicit `groupIdentity` collapse into one row named after the
+The default format shows separate tables by template type, with columns for
+template name, short names, and language. The project table shows how to use
+`func init <short-name>`, and the item table shows how to use
+`func new <short-name>` in an initialized Functions project. Within each table,
+templates that share an explicit `groupIdentity` collapse into one row named after the
 group's highest-`precedence` template (ties use the listing order), sorted by
 that name, and listing the deduplicated union of their short names and
 languages; templates without a

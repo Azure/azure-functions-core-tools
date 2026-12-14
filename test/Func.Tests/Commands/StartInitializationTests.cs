@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Start.Azurite;
+using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
@@ -248,6 +249,39 @@ public class StartInitializationTests : IDisposable
                 && startContext.HostRunContext.EnvironmentVariables["CUSTOM_ENV"] == "custom"
                 && !startContext.Options.DemoMode),
             Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Runner_StartupEndsAfterAzuriteStarted_StopsManagedAzurite(bool cancelled)
+    {
+        IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
+        projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(ProjectResolutionResults.Resolved(CreateProject(WorkingDirectory.FromExplicit(_tempDir)), "found .csproj"));
+        IHostWorkloadResolver hostWorkloadResolver = Substitute.For<IHostWorkloadResolver>();
+        hostWorkloadResolver.ResolveAsync(Arg.Any<HostWorkloadResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(new HostWorkloadResolution.Installed(CreateHostWorkload("4.1000.0"), NuGetVersion.Parse("4.1000.0"), ExplicitlyRequested: false));
+        IAzuriteProcess azurite = Substitute.For<IAzuriteProcess>();
+        IManagedAzuriteOrchestrator orchestrator = Substitute.For<IManagedAzuriteOrchestrator>();
+        var endpoint = new Uri("http://127.0.0.1:10000/devstoreaccount1");
+        orchestrator.EnsureReadyAsync(Arg.Any<ManagedAzuriteRequest>(), Arg.Any<IProgress<string>?>(), Arg.Any<CancellationToken>())
+            .Returns(new ManagedAzuriteResult.Started(
+                azurite, AzuriteLaunchMode.Native, new AzuriteEndpointTuple(endpoint, endpoint, endpoint, "devstoreaccount1"),
+                new AzuriteManagedPaths("azurite-data", "azurite.log")));
+        Exception hostFailure = cancelled ? new OperationCanceledException() : new GracefulException("Port 7071 is unavailable.");
+        IHostProcessRunner hostProcessRunner = Substitute.For<IHostProcessRunner>();
+        hostProcessRunner.StartAsync(Arg.Any<HostProcessStartContext>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IHostEventStream>>(_ => throw hostFailure);
+        var runner = CreateRunner(projectResolver, hostWorkloadResolver: hostWorkloadResolver, hostProcessRunner: hostProcessRunner,
+            azuriteOrchestrator: orchestrator);
+        StartInitializationContext context = CreateContext(WorkingDirectory.FromExplicit(_tempDir), "5.0.0-test", 1, 0.001, true, demoMode: false);
+
+        Func<Task> act = () => runner.RunAsync(context, new RecordingStartInitializationRenderer(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(hostFailure);
+        await azurite.Received(1).StopAsync(Arg.Any<CancellationToken>());
+        await azurite.Received(1).DisposeAsync();
     }
 
     [Theory]
@@ -1309,7 +1343,8 @@ public class StartInitializationTests : IDisposable
         IFunctionsWorkerResolverFactory? workerResolverFactory = null,
         IFunctionsWorkerInstaller? workerInstaller = null,
         IInteractionService? interaction = null,
-        IHostProcessRunner? hostProcessRunner = null)
+        IHostProcessRunner? hostProcessRunner = null,
+        IManagedAzuriteOrchestrator? azuriteOrchestrator = null)
     {
         IProfileResolver profileResolver = Substitute.For<IProfileResolver>();
         profileResolver.ResolveAsync(Arg.Any<ProfileResolutionContext>(), Arg.Any<CancellationToken>())
@@ -1347,7 +1382,7 @@ public class StartInitializationTests : IDisposable
             new LocalSettingsProvider(new SystemFileSystem()),
             hostProcessRunner,
             new ProcessEnvironment(),
-            CreateDisabledAzuriteOrchestrator(),
+            azuriteOrchestrator ?? CreateDisabledAzuriteOrchestrator(),
             NullLoggerFactory.Instance);
     }
 

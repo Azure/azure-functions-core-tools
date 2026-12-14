@@ -184,6 +184,19 @@ internal sealed class Templater : IDisposable
     public Task<TemplateResolutionResult> ListItemTemplatesAsync(string language, CancellationToken cancellationToken = default)
         => ListTemplatesAsync("item", language, cancellationToken);
 
+    // For mismatch diagnostics only: check installed metadata without loading host data or applying project constraints.
+    internal async Task<ITemplateInfo?> FindInstalledTemplateAsync(
+        string type, string reference, CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        IReadOnlyList<ITemplateInfo> templates = await _packageManager.GetTemplatesAsync(cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        IEnumerable<ITemplateInfo> candidates = templates.Where(template =>
+            string.Equals(template.TagsCollection.GetValueOrDefault("type"), type, StringComparison.OrdinalIgnoreCase));
+        return candidates.FirstOrDefault(template => string.Equals(template.Identity, reference, StringComparison.OrdinalIgnoreCase))
+            ?? candidates.FirstOrDefault(template => template.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase));
+    }
+
     /// <summary>
     /// Matches an exact item identity first, falling back to exact short names in the same language.
     /// </summary>

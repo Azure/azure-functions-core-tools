@@ -22,13 +22,13 @@ public class RunInvocationPolicyTests
     [Theory]
     [InlineData("run", true)]
     [InlineData("start", true)]
-    [InlineData("run --no-tui", false)]
-    [InlineData("run --format=plain", false)]
-    [InlineData("run --format=json", false)]
+    [InlineData("run --no-tui", true)]
+    [InlineData("run --format=plain", true)]
+    [InlineData("run --format=json", true)]
     [InlineData("run --no-tui --format=compact", true)]
     [InlineData("run --help --format=invalid", false)]
     [InlineData("run --unrecognized-option", false)]
-    public void OwnedLifetime_OnlyAppliesToAnInteractiveRunAction(string arguments, bool expected)
+    public void OwnedTermination_AppliesToEveryRunAction(string arguments, bool expected)
     {
         IInteractionService interaction = Substitute.For<IInteractionService>();
         ITerminalSessionFactory factory = Substitute.For<ITerminalSessionFactory>();
@@ -43,11 +43,11 @@ public class RunInvocationPolicyTests
 
         ParseResult result = root.Parse(arguments);
 
-        command.UsesFullScreen(result).Should().Be(expected);
+        command.OwnsProcessTermination(result).Should().Be(expected);
     }
 
     [Fact]
-    public void CapabilityFallback_DoesNotChangeParserLifetime()
+    public void CapabilityFallback_StillOwnsTermination()
     {
         IInteractionService interaction = Substitute.For<IInteractionService>();
         ITerminalSessionFactory factory = Substitute.For<ITerminalSessionFactory>();
@@ -60,6 +60,6 @@ public class RunInvocationPolicyTests
             new CompactDashboardShortcutLabels(platform), platform, terminalFactory: factory);
         RootCommand root = new() { Subcommands = { command } };
 
-        command.UsesFullScreen(root.Parse("run --format=compact")).Should().BeFalse();
+        command.OwnsProcessTermination(root.Parse("run --format=compact")).Should().BeTrue();
     }
 }

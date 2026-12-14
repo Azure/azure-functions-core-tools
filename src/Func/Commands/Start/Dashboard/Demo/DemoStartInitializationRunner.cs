@@ -99,7 +99,8 @@ internal sealed class DemoStartInitializationRunner(
         }
         catch
         {
-            // Ensure the host process doesn't outlive a failed startup before the caller takes ownership.
+            // Ensure the host process and managed Azurite don't outlive a failed or cancelled startup before the caller
+            // takes ownership.
             if (state.EventStream is { } eventStream)
             {
                 try
@@ -110,6 +111,11 @@ internal sealed class DemoStartInitializationRunner(
                 {
                     // Best effort.
                 }
+            }
+
+            if (state.ManagedAzurite is { } azurite)
+            {
+                await azurite.DisposeAsync();
             }
 
             throw;
