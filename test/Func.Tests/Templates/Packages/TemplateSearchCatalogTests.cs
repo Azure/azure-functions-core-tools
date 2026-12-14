@@ -119,12 +119,11 @@ public sealed class TemplateSearchCatalogTests
     [Fact]
     public async Task GetIndexAsync_PersistentCacheSkipsRequestsUntilExpiryAndRenewsOnNotModified()
     {
-        using TempDirectory home = new PhysicalFileSystem().CreateTempDirectory();
+        var fileSystem = new VirtualTemplateFileSystem();
         var clock = Substitute.For<TimeProvider>();
         var start = DateTimeOffset.Parse("2026-12-08T10:00:00Z");
         clock.GetUtcNow().Returns(start);
-        var paths = new CliConfigurationPathsOptions(home.Path);
-        var fileSystem = new PhysicalFileSystem();
+        var paths = new CliConfigurationPathsOptions(fileSystem.Home);
         var cache = new FileTemplateSearchCache(fileSystem, paths, clock, NullLogger<FileTemplateSearchCache>.Instance);
         int requests = 0;
         var handler = new StubHttpMessageHandler((request, _) =>
