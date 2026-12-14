@@ -24,6 +24,24 @@ public class TelemetryTests
     }
 
     [Theory]
+    [InlineData("not-a-connection-string")]
+    [InlineData("InstrumentationKey=11111111-1111-1111-1111-111111111111")]
+    [InlineData("IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/")]
+    [InlineData("InstrumentationKey=00000000-0000-0000-0000-000000000000;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/")]
+    [InlineData("InstrumentationKey=invalid;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/")]
+    [InlineData("InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=http://westus-0.in.applicationinsights.azure.com/")]
+    [InlineData("InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=relative")]
+    [InlineData("InstrumentationKey=11111111-1111-1111-1111-111111111111;;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/")]
+    [InlineData("InstrumentationKey=11111111-1111-1111-1111-111111111111;InstrumentationKey=22222222-2222-2222-2222-222222222222;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/")]
+    public void TryGetConnectionString_Malformed_ReturnsFalse(string configuredConnectionString)
+    {
+        bool result = CliTelemetry.TryGetConnectionString(configuredConnectionString, null, null, out var connectionString);
+
+        result.Should().BeFalse();
+        connectionString.Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(null, null)]
     [InlineData("", null)]
     [InlineData(null, "")]

@@ -13,7 +13,11 @@ public sealed class TelemetryStorageTests : IDisposable
 
     public TelemetryStorageTests()
     {
-        _settings = TelemetryExportSettings.Create("11111111-1111-1111-1111-111111111111", null, null, _home)!;
+        _settings = TelemetryExportSettings.Create(
+            "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/",
+            null,
+            null,
+            _home)!;
         _storage = new TelemetryStorage(_settings);
     }
 

@@ -24,6 +24,8 @@ namespace Azure.Functions.Cli.Telemetry;
 /// </remarks>
 internal static class CliTelemetry
 {
+    private const int ConnectionStringMaxLength = 4096;
+
     /// <summary>
     /// OTel source / service name. Lowercase, dotted form to match the
     /// convention used by the Functions host (<c>azure.functions.host</c>).
@@ -79,7 +81,7 @@ internal static class CliTelemetry
     {
         connectionString = null;
 
-        if (string.IsNullOrWhiteSpace(configuredConnectionString))
+        if (!IsValidConnectionString(configuredConnectionString))
         {
             return false;
         }
@@ -91,6 +93,50 @@ internal static class CliTelemetry
 
         connectionString = configuredConnectionString;
         return true;
+    }
+
+    private static bool IsValidConnectionString([NotNullWhen(true)] string? connectionString)
+    {
+        if (string.IsNullOrWhiteSpace(connectionString) || connectionString.Length > ConnectionStringMaxLength)
+        {
+            return false;
+        }
+
+        string[] segments = connectionString.Split(';');
+        Dictionary<string, string> values = new(segments.Length, StringComparer.OrdinalIgnoreCase);
+        for (int index = 0; index < segments.Length; index++)
+        {
+            string segment = segments[index];
+            if (string.IsNullOrWhiteSpace(segment))
+            {
+                if (index == segments.Length - 1)
+                {
+                    continue;
+                }
+
+                return false;
+            }
+
+            int separator = segment.IndexOf('=');
+            if (separator <= 0 || separator == segment.Length - 1)
+            {
+                return false;
+            }
+
+            string key = segment[..separator].Trim();
+            string value = segment[(separator + 1)..].Trim();
+            if (key.Length == 0 || value.Length == 0 || !values.TryAdd(key, value))
+            {
+                return false;
+            }
+        }
+
+        return values.TryGetValue("InstrumentationKey", out string? instrumentationKey)
+            && Guid.TryParseExact(instrumentationKey, "D", out Guid parsedKey)
+            && parsedKey != Guid.Empty
+            && values.TryGetValue("IngestionEndpoint", out string? ingestionEndpoint)
+            && Uri.TryCreate(ingestionEndpoint, UriKind.Absolute, out Uri? endpoint)
+            && endpoint.Scheme == Uri.UriSchemeHttps;
     }
 
     private static bool IsOptedOut(string? value)

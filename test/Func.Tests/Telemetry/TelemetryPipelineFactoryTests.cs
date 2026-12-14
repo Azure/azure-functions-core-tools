@@ -2,19 +2,23 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Reflection;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Telemetry;
 using Azure.Monitor.OpenTelemetry.Exporter;
 
 namespace Azure.Functions.Cli.Tests.Telemetry;
 
+[Collection(TelemetryPipelineAppContextCollection.Name)]
 public class TelemetryPipelineFactoryTests
 {
+    private const string ConnectionString =
+        "InstrumentationKey=11111111-1111-1111-1111-111111111111;IngestionEndpoint=https://westus-0.in.applicationinsights.azure.com/";
+
     [Fact]
     public void ConfigureExporter_ConfiguresCliOnlyExport()
     {
-        TelemetryExportSettings settings = new(
-            "InstrumentationKey=11111111-1111-1111-1111-111111111111",
-            Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        using TempDirectory storage = new PhysicalFileSystem().CreateTempDirectory();
+        TelemetryExportSettings settings = new(ConnectionString, storage.Path);
         AzureMonitorExporterOptions options = new();
 
         TelemetryPipelineFactory.ConfigureExporter(options, settings);
@@ -36,6 +40,7 @@ public class TelemetryPipelineFactoryTests
     [Fact]
     public void CreateCommandPipeline_DisablesExporterBackgroundDrains()
     {
+        using TempDirectory storage = new PhysicalFileSystem().CreateTempDirectory();
         Type handlerType = typeof(AzureMonitorExporterOptions).Assembly.GetType(
             "Azure.Monitor.OpenTelemetry.Exporter.Internals.TransmitFromStorageHandler")!;
         FieldInfo eagerDrain = handlerType.GetField("DisableEagerDrainForTesting", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -45,7 +50,7 @@ public class TelemetryPipelineFactoryTests
 
         try
         {
-            TelemetryExportSettings settings = new("InstrumentationKey=11111111-1111-1111-1111-111111111111", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            TelemetryExportSettings settings = new(ConnectionString, storage.Path);
             using TelemetryPipeline pipeline = new TelemetryPipelineFactory().CreateCommandPipeline(settings);
 
             eagerDrain.GetValue(null).Should().Be(true);
@@ -61,9 +66,8 @@ public class TelemetryPipelineFactoryTests
     [Fact]
     public void CreateUploadSession_ConfiguresBoundedStorageDrain()
     {
-        TelemetryExportSettings settings = new(
-            "InstrumentationKey=11111111-1111-1111-1111-111111111111",
-            Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+        using TempDirectory storage = new PhysicalFileSystem().CreateTempDirectory();
+        TelemetryExportSettings settings = new(ConnectionString, storage.Path);
         TelemetryPipelineFactory factory = new();
 
         try
@@ -81,4 +85,10 @@ public class TelemetryPipelineFactoryTests
             AppContext.SetSwitch(TelemetryPipelineFactory.PersistOnForceFlushSwitch, false);
         }
     }
+}
+
+[CollectionDefinition(Name)]
+public sealed class TelemetryPipelineAppContextCollection
+{
+    public const string Name = "Telemetry pipeline AppContext";
 }

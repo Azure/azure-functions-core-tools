@@ -18,6 +18,8 @@
            Text="A telemetry connection string is required for release builds." />
     <Error Condition="'$(TelemetryConnectionString)' != '' AND !$([System.Text.RegularExpressions.Regex]::IsMatch('$(TelemetryConnectionString)', '(^|;)InstrumentationKey=[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(;|$)'))"
            Text="The telemetry connection string must contain a valid InstrumentationKey." />
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(TelemetryConnectionString)', '(^|;)InstrumentationKey=00000000-0000-0000-0000-000000000000(;|$)'))"
+           Text="The telemetry connection string cannot use the development InstrumentationKey sentinel." />
     <Error Condition="'$(TelemetryConnectionString)' != '' AND !$([System.Text.RegularExpressions.Regex]::IsMatch('$(TelemetryConnectionString)', '(^|;)IngestionEndpoint=https://[^;]+(;|$)'))"
            Text="The telemetry connection string must contain an HTTPS IngestionEndpoint." />
   </Target>

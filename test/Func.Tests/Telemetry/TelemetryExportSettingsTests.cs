@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Telemetry;
 
 namespace Azure.Functions.Cli.Tests.Telemetry;
 
+[Collection(TelemetryPipelineAppContextCollection.Name)]
 public class TelemetryExportSettingsTests
 {
     private const string ConnectionString =
