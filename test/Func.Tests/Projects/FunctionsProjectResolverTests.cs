@@ -82,7 +82,25 @@ public sealed class FunctionsProjectResolverTests
 
         ProjectResolutionResult result = await resolver.ResolveProjectAsync(new(_directory), TestContext.Current.CancellationToken);
 
-        result.Should().BeOfType<ProjectResolutionResult.NotResolved>().Which.IsUnrecognized.Should().BeTrue();
+        var error = result.Should().BeOfType<ProjectResolutionResult.NotResolved>().Subject;
+        error.IsUnrecognized.Should().BeTrue();
+        error.Message.Should().Contain("func init").And.NotContain("func setup");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task ResolveProjectAsync_UnrecognizedProjectWithMarkers_UsesSetupGuidance(bool hasProjectConfig, bool isAdoptable)
+    {
+        FunctionsProjectResolver resolver = Create(
+            new(HasProjectConfig: hasProjectConfig, StackIdentifier: hasProjectConfig ? "go" : null, IsAdoptable: isAdoptable),
+            Factory(_go, ProjectCreationResults.NotCreated("not mine")));
+
+        ProjectResolutionResult result = await resolver.ResolveProjectAsync(new(_directory), TestContext.Current.CancellationToken);
+
+        var error = result.Should().BeOfType<ProjectResolutionResult.NotResolved>().Subject;
+        error.IsUnrecognized.Should().BeTrue();
+        error.Message.Should().Contain("func setup").And.NotContain("func init");
     }
 
     [Fact]

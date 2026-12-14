@@ -35,11 +35,12 @@ internal sealed class FunctionsProjectResolver(
 
             var creationContext = new ProjectCreationContext(_fileSystem.GetDirectory(context.WorkingDirectory.Info.FullName));
             IEnumerable<WorkloadProjectFactoryRegistration> eligible = stack is null ? _factories : _factories.Where(f => f.Workload.Stack == stack.Descriptor);
-            ProjectResolutionResult result = await DetectAsync(eligible, creationContext, language, cancellationToken);
+            bool hasProjectMarkers = settings.HasProjectConfig || settings.IsAdoptable;
+            ProjectResolutionResult result = await DetectAsync(eligible, creationContext, language, hasProjectMarkers, cancellationToken);
             if (context.SelectedStack is not null && result is ProjectResolutionResult.NotResolved { IsUnrecognized: true })
             {
                 // Adoption can proceed without fingerprints, but not when the only recognized project belongs to a different stack.
-                ProjectResolutionResult other = await DetectAsync(_factories.Except(eligible), creationContext, null, cancellationToken);
+                ProjectResolutionResult other = await DetectAsync(_factories.Except(eligible), creationContext, null, hasProjectMarkers, cancellationToken);
                 return other is ProjectResolutionResult.Resolved resolved
                     ? ProjectResolutionResults.NotResolved($"Selected stack '{context.SelectedStack.Descriptor.Identifier}' conflicts with detected project stack '{resolved.Project.Stack.Descriptor.Identifier}' ({resolved.Message}).")
                     : other;
@@ -54,7 +55,7 @@ internal sealed class FunctionsProjectResolver(
     }
 
     private async Task<ProjectResolutionResult> DetectAsync(IEnumerable<WorkloadProjectFactoryRegistration> factories, ProjectCreationContext context,
-        LanguageDescriptor? configuredLanguage, CancellationToken cancellationToken)
+        LanguageDescriptor? configuredLanguage, bool hasProjectMarkers, CancellationToken cancellationToken)
     {
         ProjectResolutionResult.Resolved? match = null;
         foreach (WorkloadProjectFactoryRegistration registration in factories)
@@ -97,7 +98,14 @@ internal sealed class FunctionsProjectResolver(
             match = new ProjectResolutionResult.Resolved(created.Project, created.Reason);
         }
 
-        return (ProjectResolutionResult?)match ?? ProjectResolutionResults.Unrecognized(
-            "No installed workload recognized this directory as an Azure Functions project. Run 'func setup' to set up your local environment for your chosen stack.");
+        if (match is not null)
+        {
+            return match;
+        }
+
+        string message = hasProjectMarkers
+            ? "No installed workload recognized this directory as an Azure Functions project. Run 'func setup' to set up your local environment for your chosen stack."
+            : "This directory isn't recognized as an Azure Functions project. Run 'func start' from an existing project directory, or run 'func init' here to create one.";
+        return ProjectResolutionResults.Unrecognized(message);
     }
 }
