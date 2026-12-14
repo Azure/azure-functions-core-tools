@@ -151,7 +151,7 @@ establish a family. Preserve established supported IDs and known aliases; change
 require agreement. A concrete catalog selection stays pinned to its issued candidate; family selection is explicit.
 
 `func init` and `func new` evaluate the selected template against one captured context before preflight or any destination
-change. Failed, restricted, unknown, and unevaluated required constraints block creation, including with `--force`.
+change. Failed, restricted, unknown, and unevaluated required constraints block creation, even when `func new --force` is used.
 The native duplicate-identity precedence is unchanged. Constraint-based item listing in `func new` remains a separate increment.
 
 ### Stack constraints and attributes
@@ -216,19 +216,18 @@ for every template run and are never persisted by the CLI:
 and actual values. `NotEvaluated` with **"Run 'func init' first."** means there is no project context.
 A new `func init` has that context: before its first configuration write, it evaluates project templates with the
 selected stack, language, and detected attributes, so a matching constraint is `Allowed` with no `.func/config.json`
-yet. Forced creation also detects the current attributes before evaluating constraints and replacing the destination.
+yet.
 A missing attribute produces `NotEvaluated` with the guidance
 **`Verify the project files and installed stack workload, or choose a compatible template.`**
 Init and new print the template identity, constraint type, native status, reason, and available guidance, then exit 1.
 `func new` resolves a project before evaluation, so its selected-template path does not show **"Run 'func init' first."**
-**`--force` never bypasses a constraint.**
+**`func new --force` never bypasses a constraint.**
 
 `IProjectStack.ReadProjectAttributesAsync` receives the target working directory and reads facts only from its existing
 project files, without side effects. It never infers values from CLI options, defaults, or the selected language.
 Its default implementation returns no attributes. Each project template action calls it again, including explicit
 template selection and adoption templates, then validates and snapshots the result before evaluating constraints
-or changing the destination. Forced creation detects attributes before cleanup, so templates can make decisions from
-the current project state. Configuration-only adoption does not run a template and needs no attribute detection.
+or changing the destination. Configuration-only adoption does not run a template and needs no attribute detection.
 Empty or nonexistent directories have no established facts; stacks must not substitute creation defaults.
 A stack reports an expected detection failure, such as unreadable or malformed project files, by throwing
 `ProjectAttributeResolutionException`; init shows its message and stops before changing the destination.
@@ -368,36 +367,34 @@ See [workload authoring](../building-a-workload.md#template-post-actions) for re
 
 ## `func init`
 
-`InitCommand` resolves the installed stack, canonical language, and project state before writes. Without a template name, `TemplatedInitHandler` calls `IProjectStack.GetInitTemplateAsync` once with a `ProjectInitContext`: operation, resolved language, directory, and optional project name. The operation is `Create` for new projects or forced reinitialization, and `Adopt` for adoption or missing-language completion. Selection is read-only and returns an exact `template.json` identity; the CLI does not infer a `func-{stack}` short name.
+`InitCommand` resolves the installed stack, canonical language, and project state before writes. Without a template name, `TemplatedInitHandler` calls `IProjectStack.GetInitTemplateAsync` once with a `ProjectInitContext`: operation, resolved language, directory, and optional project name. The operation is `Create` for new projects and `Adopt` for adoption or missing-language completion. Selection is read-only and returns an exact `template.json` identity; the CLI does not infer a `func-{stack}` short name.
 
-The grammar is `func init [template-name] [--output|-o <path>] [options]`. The output defaults to the current directory, and the name must precede template-specific options. A positional value is now a template name, not a path: use `func init --output my-app` in place of `func init my-app` to create that directory. Explicit names match installed project-template short names exactly, ignoring case. Their `stack` and `language` tags are matched against installed stack descriptors; `--stack` and `--language` constrain the candidates. An absent stack tag uses normal stack selection, limited to installed stacks that support the template's language. Ambiguous choices prompt interactively or fail with guidance. An explicit template cannot be used for adoption or repair unless `--force` reinitializes the directory. The chosen identity is resolved again in the final output, stack, and language context.
+The grammar is `func init [template-name] [--output|-o <path>] [options]`. The output defaults to the current directory, and the name must precede template-specific options. A positional value is a template name, not a path: use `func init --output my-app` to scaffold into a new or empty `my-app` directory. Explicit names match installed project-template short names exactly, ignoring case. Their `stack` and `language` tags are matched against installed stack descriptors; `--stack` and `--language` constrain the candidates. An absent stack tag uses normal stack selection, limited to installed stacks that support the template's language. Ambiguous choices prompt interactively or fail with guidance. Omit the template name to adopt or repair an eligible project. The chosen identity is resolved again in the final output, stack, and language context.
 
 Templates own parameter definitions, aliases, defaults, and native post-actions:
 
 - Aliases in `func.host.json` bind to native parameters. Unknown arguments and duplicate assignments are rejected before writes.
-- Creation must select a nonempty identity. Missing/incompatible templates fail before configuration changes or force cleanup.
+- Creation must select a nonempty identity. Missing/incompatible templates fail before configuration changes or generation.
 - Adoption may return null for configuration-only work. Unused template arguments are then rejected after stack/language resolution.
-- A returned adoption template is preflighted and executed without force, allowing new files only. Existing files are never replaced by template generation, and the directory is never cleared.
+- A returned adoption template is preflighted and executed with only new files allowed.
 
-Execution proceeds through selection, live attribute detection, constraint evaluation, argument binding, dry run, destination preparation (creation only), CLI stack/language configuration persistence, native generation, post-action dispatch, cancellation checking, and success. After the dry run, init rejects planned output under `.func/` or outside the project folder, even with `--force`, before changing the destination or writing configuration. This check resolves `.` and `..` segments but does not follow links or junctions or resolve Windows short names. Preflight never runs post-actions. Null adoption selections skip the engine entirely. A failed or unsupported action exits 1 with diagnostics/manual instructions and leaves generated content in place; a declined script alone does not fail init. Unexpected exceptions and cancellation propagate. No stack configuration callback, option registration, or handwritten scaffolding remains.
+Execution proceeds through selection, live attribute detection, constraint evaluation, argument binding, dry run, destination preparation (creation only), CLI stack/language configuration persistence, native generation, post-action dispatch, cancellation checking, and success. After the dry run, init rejects planned output under `.func/` or outside the project folder before changing the destination or writing configuration. This check resolves `.` and `..` segments but does not follow links or junctions or resolve Windows short names. Preflight never runs post-actions. Null adoption selections skip the engine entirely. A failed or unsupported action exits 1 with diagnostics/manual instructions and leaves generated content in place; a declined script alone does not fail init. Unexpected exceptions and cancellation propagate. No stack configuration callback, option registration, or handwritten scaffolding remains.
 
-Only `IProjectStackConfiguration` writes `.func/config.json`, preserving unrelated keys when completing a missing language. A configuration failure prevents template generation. A later template failure can leave configuration and partial additions behind. New-project failures retain existing `--force` restart guidance; adoption failures direct manual review, not destructive reinitialization. A file appearing after preflight is still protected during non-force generation. #6022 tracks transactional replacement of newly created projects; this migration does not add rollback. PowerShell's shipped template package is currently a placeholder, so its creation fails until a compatible project template is installed. Workloads must rebuild against the changed stack contract.
+Only `IProjectStackConfiguration` writes `.func/config.json`, preserving unrelated keys when completing a missing language. A configuration failure prevents template generation. A later template failure can leave configuration and partial additions behind. To retry a failed scaffold, run `func init` with `--output` pointing to a new or empty directory. For adoption failures, review the added files and complete adoption manually. Generation still refuses to overwrite a file that appears after preflight. #6022 tracks transactional replacement of newly created projects; this migration does not add rollback. PowerShell's shipped template package is currently a placeholder, so its creation fails until a compatible project template is installed. Workloads must rebuild against the changed stack contract.
 
 The proposed template-based path for creating a project for a selected Stack and language is:
 
 1. Parse the existing `func init` options and inspect the destination.
 2. Resolve adoption and configuration repair using the optional operation-specific template selection above.
-3. For new scaffolding, resolve the Stack, language, and template parameters before any destructive change.
+3. For new scaffolding, resolve the Stack, language, and template parameters before any writes.
 4. Resolve the selected exact project-template identity; validate parameters and selected content.
 5. Render privately and combine the output with required Stack and CLI configuration.
 6. Validate the complete intended project and authorized file effects, then write the generated files and save the required configuration last.
 7. Report actual changes and failures, including any partial effects.
 
-Without `--force`, an occupied directory that is **not** already a Functions project may retain safe existing scaffold files. Write missing files without overwriting preserved content, and fail if the combined result cannot form a valid project. A complete existing Functions project is not silently reinitialized. Adoption and repair preserve unrelated configuration keys and the existing single-language omission behavior.
+An occupied directory that is **not** already a Functions project can be scaffolded if the template does not conflict with existing files. A complete existing Functions project is not reinitialized. Adoption and repair preserve unrelated configuration keys and the existing single-language omission behavior.
 
-Diagnose readable malformed CLI configuration without force. Explicit force may authorize regeneration only after the remaining validation succeeds. Unreadable or unsafe configuration is not treated as replaceable malformed content, and force does not bypass that distinction.
-
-`--force` authorizes only the specified operation after validation and the existing confirmation policy. Cleanup preserves the `.git` entry by name, whether it is a directory or a pointer file for a Git worktree or submodule, without reading or following that entry. A failed required configuration write must return failure rather than report success.
+Invalid CLI configuration is reported without replacing it.
 
 ## `func new`
 
@@ -473,14 +470,14 @@ post-actions write through the CLI reporter, so their messages and any subproces
 
 The following describes the proposed guarded-write flow, not guarantees of the current engine integration.
 
-The CLI owns destination safety. Before writing generated files, it validates relative paths, path aliases, ancestor links, collisions, originals, and the exact authorized force-deletion scope. A replace or append operation must check that its original has not changed, even when force was requested. Verify these write and overwrite checks on each supported operating system; an ordinary move operation is not automatically a safe guarded replacement.
+The CLI owns destination safety. Before writing generated files, it validates relative paths, path aliases, ancestor links, and collisions. A replace or append operation must check that its original has not changed, even when force was requested for `func new`. Verify these write and overwrite checks on each supported operating system; an ordinary move operation is not automatically a safe guarded replacement.
 
-Parsing and validation do not create the destination or perform force cleanup. Immediately before each filesystem effect, recheck the relevant permissions, protected ancestry and expected originals; changed originals fail even with force. Run required Stack follow-up only after its prerequisites succeed, and include follow-up failures in the command outcome and actual-effect report.
+Parsing and validation do not create or modify the destination. Immediately before each filesystem effect, recheck the relevant permissions, protected ancestry and expected originals; changed originals fail even with force. Run required Stack follow-up only after its prerequisites succeed, and include follow-up failures in the command outcome and actual-effect report.
 
 Check cancellation before irreversible work and between effects. If writing generated files, saving configuration, running setup, or cleaning up fails after some changes, report the completed and remaining or uncertain effects. Do not claim all-or-nothing rollback. Distinguish cleanup failures from successful generation.
 
 Report files created, modified, deleted, skipped, and
-preserved. When non-force initialization retains existing
+preserved. When initialization retains existing
 scaffold files, identify those files in the command result.
 Do not report planned output as completed changes.
 

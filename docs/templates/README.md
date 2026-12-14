@@ -2,7 +2,7 @@
 
 CLI v5 Templates Architecture describes the Template Engine for creating Functions projects with `func init` and adding functions with `func new`.
 
-`func init [template-name] [--output <path>]` uses an installed project template's short name, or asks the selected `IProjectStack` for its default identity when no name is supplied. The output defaults to the current directory. Dry runs validate parameters and conflicts before writes. Adoption and missing-language completion use the stack's optional template and preserve existing files; an explicit template requires `--force` for an existing project. PowerShell creation requires a compatible template that is not yet shipped.
+`func init [template-name] [--output <path>]` uses an installed project template's short name, or asks the selected `IProjectStack` for its default identity when no name is supplied. The output defaults to the current directory. For a fresh scaffold, use `func init --output my-app` with a new or empty directory. Dry runs validate parameters and conflicts before writes. Adoption and missing-language completion preserve existing files and use the stack's optional template; omit the template name for either operation. PowerShell creation requires a compatible template that is not yet shipped.
 
 Template-driven project initialization and `func new` function generation are implemented but not release-qualified.
 `func new --list` remains temporarily unavailable.
