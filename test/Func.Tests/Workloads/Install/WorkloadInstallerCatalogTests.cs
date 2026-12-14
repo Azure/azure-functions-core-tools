@@ -220,9 +220,10 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
     {
         WorkloadMetadata metadata = new()
         {
-            Schema = WorkloadManifestSchema.PackageManifestV1Schema,
+            Schema = implementation is null ? WorkloadManifestSchema.PackageManifestV2Schema : WorkloadManifestSchema.PackageManifestV1Schema,
             Kind = implementation is null ? WorkloadKind.Workload : WorkloadKind.RidPointer,
             EntryPoint = implementation is null ? new() { AssemblyPath = "Test.dll", Type = "Fixture.Stub" } : null,
+            MinCliVersion = implementation is null ? "1.0.0" : null,
             Stack = stack is null ? null : new(stack, stack, stack),
             RuntimeIdentifier = rid,
             Packages = implementation is null ? null : new Dictionary<string, string> { ["win-x64"] = implementation },

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
@@ -31,7 +32,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     [Fact]
     public async Task InstallFromCatalog_UnpinnedNewestIncompatible_InstallsNewestCompatibleVersion()
     {
-        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: null);
+        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: "5.0.0");
         ResolvedPackage v2 = Publish("2.0.0", minCliVersion: "99.0.0");
         Catalog.ResolveLatestVersionAsync("test.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns(v2);
         Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v2.Version]);
@@ -100,17 +101,73 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
         Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "2.0.0")).Should().BeFalse();
     }
 
-    [Fact]
-    public async Task InstallFromPackage_V2WorkloadWithoutMinimum_IsRejectedBeforeDeploying()
+    [Theory]
+    [InlineData(WorkloadManifestSchema.PackageManifestV1Schema)]
+    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema)]
+    public async Task InstallFromPackage_WorkloadWithoutMinimum_IsRefusedBeforeCopying(string schema)
     {
-        string nupkg = BuildRawManifestNupkg("1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, string.Empty);
+        string nupkg = BuildRawManifestNupkg("1.0.0", schema, string.Empty);
         WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
 
-        Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, cancellationToken: TestContext.Current.CancellationToken);
+        Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, force: true, cancellationToken: TestContext.Current.CancellationToken);
 
-        (await act.Should().ThrowExactlyAsync<InvalidWorkloadRequirementException>()).Which.Message.Should().Contain("does not declare minCliVersion");
+        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Message.Should().Be(
+            "Workload 'Test.Workload@1.0.0' is not compatible with this CLI: doesn't declare the lowest Azure Functions CLI version it supports (minCliVersion). Install a newer version of 'Test.Workload', or run 'func setup'.");
         Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
         await Store.DidNotReceive().SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
+        await Store.DidNotReceive().AddOwnershipAsync(Arg.Any<WorkloadEntry>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task InstallFromCatalog_UnpinnedNewestIsOldFormat_InstallsNewestVersionThatDeclaresAMinimum()
+    {
+        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: "5.0.0");
+        ResolvedPackage v2 = Publish("2.0.0", minCliVersion: null);
+        Catalog.ResolveLatestVersionAsync("test.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns(v2);
+        Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v2.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+
+        WorkloadInstallResult result = await installer.InstallFromCatalogAsync(
+            "test.workload", version: null, source: null, includePrerelease: false, exact: true, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.PackageVersion.Should().Be("1.0.0");
+        result.SkippedIncompatibleVersion.Should().Be("Skipped 'Test.Workload@2.0.0': doesn't declare the lowest Azure Functions CLI version it supports (minCliVersion).");
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "2.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallFromCatalog_PinnedOldFormatVersion_FailsWithTheReasonAndDoesNotFallBack()
+    {
+        ResolvedPackage v2 = Publish("2.0.0", minCliVersion: null);
+        Catalog.ResolveVersionAsync("test.workload", v2.Version, null, Arg.Any<CancellationToken>()).Returns(v2);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+
+        Func<Task> act = () => installer.InstallFromCatalogAsync(
+            "test.workload", v2.Version, source: null, includePrerelease: false, exact: true, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Reason.Should().Be(WorkloadCompatibilityMessages.MissingMinimumReason);
+        await Catalog.DidNotReceive().ListVersionsAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "2.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallFromPackage_ContentPackageWithoutMinimum_StillInstalls()
+    {
+        string manifest = $$"""
+            {
+              "$schema": "{{WorkloadManifestSchema.PackageManifestV1Schema}}",
+              "kind": "content"
+            }
+            """;
+        string nupkg = BuildNupkg(version: "1.0.0", tags: "kind:content", extraFiles: [(WriteTempFile("workload.json", manifest), "workload.json")]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
+
+        WorkloadInstallResult result = await installer.InstallFromPackageAsync(nupkg, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.Kind.Should().Be(WorkloadKind.Content);
+        File.Exists(Path.Combine(Paths.GetInstallDirectory("Test.Workload", "1.0.0"), WorkloadMetadataReader.MetadataFileName)).Should().BeTrue();
     }
 
     [Fact]
@@ -147,7 +204,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
             }
             """);
         Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([installed]);
-        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: null);
+        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: "5.0.0");
         ResolvedPackage v2 = Publish("2.0.0", minCliVersion: "99.0.0");
         Catalog.ResolveLatestVersionAsync("test.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns(v2);
         Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v2.Version]);
@@ -168,7 +225,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     public async Task InstallFromCatalog_NewestUsesAnUnknownSchema_SkipsItUnpinnedAndFailsPinned()
     {
         const string futureSchema = "https://aka.ms/func-workloads/package/v3/schema.json";
-        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: null);
+        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: "5.0.0");
         ResolvedPackage v2 = PublishNupkg("2.0.0", BuildRawManifestNupkg("2.0.0", futureSchema, ", \"minCliVersion\": \"5.0.0\""));
         Catalog.ResolveLatestVersionAsync("test.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns(v2);
         Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v2.Version]);
@@ -189,8 +246,8 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     [Fact]
     public async Task InstallOlderCompatible_SkipsVersionsTheCallerExcludes_AndRethrowsWhenNoneFit()
     {
-        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: null);
-        ResolvedPackage v15 = Publish("1.5.0", minCliVersion: null);
+        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: "5.0.0");
+        ResolvedPackage v15 = Publish("1.5.0", minCliVersion: "5.0.0");
         ResolvedPackage v2 = Publish("2.0.0", minCliVersion: "99.0.0");
         Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v15.Version, v2.Version]);
         WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: Checker("5.0.0"));
@@ -242,7 +299,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
         WorkloadEntry current = ExistingEntry("test.workload", "1.0.0");
         Directory.CreateDirectory(current.PackageRoot);
         Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([current]);
-        ResolvedPackage v15 = Publish("1.5.0", minCliVersion: null);
+        ResolvedPackage v15 = Publish("1.5.0", minCliVersion: "5.0.0");
         ResolvedPackage v19 = Publish("1.9.0", minCliVersion: "99.0.0");
         Catalog.ResolveLatestVersionAsync("test.workload", false, NuGetVersion.Parse("1.0.0"), false, null, Arg.Any<CancellationToken>()).Returns(v19);
         Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v15.Version, v19.Version]);
@@ -291,7 +348,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     {
         WorkloadEntry current = ExistingEntry("test.workload", "1.5.0");
         Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([current]);
-        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: null);
+        ResolvedPackage v1 = Publish("1.0.0", minCliVersion: "5.0.0");
         ResolvedPackage v19 = Publish("1.9.0", minCliVersion: "99.0.0");
         Catalog.ResolveLatestVersionAsync("test.workload", false, NuGetVersion.Parse("1.5.0"), false, null, Arg.Any<CancellationToken>()).Returns(v19);
         Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, NuGetVersion.Parse("1.5.0"), v19.Version]);

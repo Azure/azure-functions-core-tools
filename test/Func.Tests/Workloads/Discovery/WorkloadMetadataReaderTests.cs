@@ -649,8 +649,6 @@ public class WorkloadMetadataReaderTests : IDisposable
     [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"five\"", "null", "invalid minCliVersion 'five'")]
     [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"5.1.0\"", "[\"Bad Name\"]", "invalid required capability 'Bad Name'")]
     [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "\"5.1.0\"", "[\"a.v1\",\"a.v1\"]", "*'a.v1' more than once")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "null", "null", "kind 'workload' but does not declare minCliVersion")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "null", "[\"a.v1\"]", "kind 'workload' but does not declare minCliVersion")]
     public void Read_RejectsInvalidRequirements(string schema, string minCliVersion, string capabilities, string expected)
     {
         WriteRequirements(schema, minCliVersion, capabilities);

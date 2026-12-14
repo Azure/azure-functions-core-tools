@@ -36,6 +36,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
             {
                 Schema = "https://example/workload.schema.json",
                 EntryPoint = new EntryPointSpec { AssemblyPath = "Test.dll", Type = "Test.Type" },
+                MinCliVersion = "1.0.0",
             });
         _runtimeIdentifierProvider.Current.Returns("win-x64");
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);

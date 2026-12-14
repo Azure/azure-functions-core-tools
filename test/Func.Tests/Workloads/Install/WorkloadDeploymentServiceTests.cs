@@ -102,7 +102,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
 
         result.AlreadyInstalled.Should().BeFalse();
-        new WorkloadMetadataReader().Read(_paths.GetInstallDirectory("example.workload", "1.0.0")).MinCliVersion.Should().BeNull();
+        new WorkloadMetadataReader().Read(_paths.GetInstallDirectory("example.workload", "1.0.0")).MinCliVersion.Should().Be("1.0.0");
     }
 
     [Fact]
@@ -618,8 +618,9 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     private static WorkloadMetadata TemplateMetadata(string? templateRoot)
         => new()
         {
-            Schema = WorkloadManifestSchema.PackageManifestV1Schema,
+            Schema = WorkloadManifestSchema.PackageManifestV2Schema,
             EntryPoint = new EntryPointSpec { AssemblyPath = "Example.dll", Type = "Example.Workload" },
+            MinCliVersion = "1.0.0",
             TemplateRoot = templateRoot,
         };
 
@@ -658,9 +659,10 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     private static WorkloadMetadata Metadata(string runtimeIdentifier)
         => new()
         {
-            Schema = WorkloadManifestSchema.PackageManifestV1Schema,
+            Schema = WorkloadManifestSchema.PackageManifestV2Schema,
             Kind = WorkloadKind.Workload,
             RuntimeIdentifier = runtimeIdentifier,
+            MinCliVersion = "1.0.0",
         };
 
     private static WorkloadMetadata RequiringMetadata(string minCliVersion, string? runtimeIdentifier = null)

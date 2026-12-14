@@ -216,10 +216,10 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             Log.LogError($"WorkloadMinCliVersion '{MinCliVersion}' is not a valid version. Use a SemVer 2.0 version with three numeric parts and an optional prerelease label, without build metadata (for example '5.0.0-rc.3').");
         }
 
-        // The CLI rejects a v2 'kind: workload' manifest without minCliVersion, so fail here instead of at install.
-        if (string.Equals(Kind, "workload", StringComparison.Ordinal) && string.IsNullOrEmpty(MinCliVersion) && RequiredCapabilities.Length > 0)
+        // The CLI refuses a 'kind: workload' package without minCliVersion in any manifest format, so fail here instead of at install.
+        if (string.Equals(Kind, "workload", StringComparison.Ordinal) && string.IsNullOrEmpty(MinCliVersion))
         {
-            Log.LogError("A workload that sets WorkloadRequiredCapability must also set WorkloadMinCliVersion.");
+            Log.LogError("A workload that loads into the CLI (WorkloadKind 'workload') must set WorkloadMinCliVersion to the lowest Azure Functions CLI version it supports (for example '5.0.0').");
         }
 
         HashSet<string> seen = [with(StringComparer.Ordinal)];

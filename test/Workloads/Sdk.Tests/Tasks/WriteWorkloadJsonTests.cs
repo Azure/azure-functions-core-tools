@@ -425,18 +425,21 @@ public sealed class WriteWorkloadJsonTests : IDisposable
         }
     }
 
-    [Fact]
-    public void Execute_WorkloadWithRequiredCapabilityButNoMinimum_FailsTheBuild()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Execute_WorkloadWithoutMinimum_FailsTheBuild(bool withCapability)
     {
         string outputPath = Path.Combine(_tempDir, "workload.json");
         IBuildEngine engine = Substitute.For<IBuildEngine>();
         WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
         task.BuildEngine = engine;
-        task.RequiredCapabilities = [CreateTaskItem("functions-reporter.raw-writers.v1", string.Empty)];
+        task.MinCliVersion = string.Empty;
+        task.RequiredCapabilities = withCapability ? [CreateTaskItem("functions-reporter.raw-writers.v1", string.Empty)] : [];
 
         task.Execute().Should().BeFalse();
 
-        engine.Received().LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e => e.Message == "A workload that sets WorkloadRequiredCapability must also set WorkloadMinCliVersion."));
+        engine.Received().LogErrorEvent(Arg.Is<BuildErrorEventArgs>(e => e.Message == "A workload that loads into the CLI (WorkloadKind 'workload') must set WorkloadMinCliVersion to the lowest Azure Functions CLI version it supports (for example '5.0.0')."));
         File.Exists(outputPath).Should().BeFalse();
     }
 
@@ -457,6 +460,7 @@ public sealed class WriteWorkloadJsonTests : IDisposable
             EntryPointAssemblyPath = entryPointAssemblyPath,
             EntryPointType = entryPointType,
             InnerPackages = [],
+            MinCliVersion = kind == "workload" ? "5.0.0" : string.Empty,
         };
     }
 

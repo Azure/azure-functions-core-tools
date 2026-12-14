@@ -503,7 +503,8 @@ That's the entire v1 schema. The manifest is intentionally minimal:
   properties (spec §5.3) — no duplication.
 - **Compatibility constraints** use the v2 schema
   (`https://aka.ms/func-workloads/package/v2/schema.json`), which adds
-  `minCliVersion` (required for `kind: workload`) and
+  `minCliVersion` (required for `kind: workload`, so a `kind: workload`
+  package must use v2; a v1 `kind: workload` manifest is refused) and
   `requiredCapabilities` (optional). See spec §5.3 and
   [workload-coordination.md](workload-coordination.md#ga-scope).
 - **Transitive workload-on-workload dependencies are not supported

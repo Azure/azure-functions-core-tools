@@ -142,22 +142,14 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
 
     private static void ValidateRequirements(WorkloadMetadata metadata, string metadataPath)
     {
-        bool isV2 = string.Equals(metadata.Schema, WorkloadManifestSchema.PackageManifestV2Schema, StringComparison.Ordinal);
-
-        // Code that loads into the CLI must say which CLI it needs; content, meta and pointer packages may.
-        if (isV2 && metadata.Kind == WorkloadKind.Workload && metadata.MinCliVersion is null)
-        {
-            throw new InvalidWorkloadRequirementException(
-                $"'{metadataPath}' uses schema '{WorkloadManifestSchema.PackageManifestV2Schema}' for kind 'workload' but does not declare minCliVersion.");
-        }
-
+        // A missing minimum on kind 'workload' is an incompatibility, not damage: WorkloadCompatibilityChecker refuses it in any format.
         if (metadata.MinCliVersion is null && metadata.RequiredCapabilities is null)
         {
             return;
         }
 
         // v1 CLIs ignore unknown properties, so requirements must not be smuggled into a v1 manifest.
-        if (!isV2)
+        if (!string.Equals(metadata.Schema, WorkloadManifestSchema.PackageManifestV2Schema, StringComparison.Ordinal))
         {
             throw new InvalidWorkloadRequirementException(
                 $"'{metadataPath}' declares minCliVersion or requiredCapabilities, which require schema '{WorkloadManifestSchema.PackageManifestV2Schema}'.");

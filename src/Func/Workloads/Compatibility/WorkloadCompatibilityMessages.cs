@@ -26,7 +26,7 @@ internal static class WorkloadCompatibilityMessages
     /// Formats the startup warning for a workload that was not activated.
     /// </summary>
     public static string Skipped(string packageId, string packageVersion, string reason)
-        => $"Skipped workload '{packageId}@{packageVersion}': {reason}. {Remedy}";
+        => $"Skipped workload '{packageId}@{packageVersion}': {reason}. {RemedyFor(packageId, reason)}";
 
     /// <summary>
     /// Formats the startup warning for an installed workload whose <c>workload.json</c> is damaged; updating the CLI wouldn't help.
@@ -42,6 +42,11 @@ internal static class WorkloadCompatibilityMessages
         => $"Skipped workload '{packageId}@{packageVersion}': {detail}. Install a different version of '{packageId}'; reinstalling this version won't fix it.";
 
     /// <summary>
+    /// Reason recorded for a workload that loads into the CLI but doesn't declare <c>minCliVersion</c>, in any manifest format.
+    /// </summary>
+    public const string MissingMinimumReason = "doesn't declare the lowest Azure Functions CLI version it supports (minCliVersion)";
+
+    /// <summary>
     /// Formats the reason recorded for a package whose manifest schema this CLI doesn't know.
     /// </summary>
     public static string UnsupportedSchemaReason(string schema)
@@ -51,7 +56,11 @@ internal static class WorkloadCompatibilityMessages
     /// Formats the install or update error for a package this CLI cannot use.
     /// </summary>
     public static string Incompatible(string packageId, string packageVersion, string reason)
-        => $"Workload '{packageId}@{packageVersion}' is not compatible with this CLI: {reason}. {Remedy}";
+        => $"Workload '{packageId}@{packageVersion}' is not compatible with this CLI: {reason}. {RemedyFor(packageId, reason)}";
+
+    // Updating the CLI can't fix a package that doesn't declare its minimum; a newer version of the package can.
+    private static string RemedyFor(string packageId, string reason)
+        => string.Equals(reason, MissingMinimumReason, StringComparison.Ordinal) ? $"Install a newer version of '{packageId}', or run 'func setup'." : Remedy;
 
     /// <summary>
     /// Formats the reason recorded for a missing-member or type-load failure raised from workload code.

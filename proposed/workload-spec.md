@@ -573,8 +573,8 @@ The metadata the CLI needs is split between two sources:
      abstract `Workload` base class. Same required/forbidden rules
      as `assemblyPath`.
 
-   **v2 compatibility requirements.** A package that needs a newer CLI
-   uses the v2 schema
+   **v2 compatibility requirements.** Every `kind: workload` package,
+   and any package that needs a newer CLI, uses the v2 schema
    (`https://aka.ms/func-workloads/package/v2/schema.json`), which adds
    two top-level properties. `minCliVersion` is required for
    `kind: workload`; `requiredCapabilities` is optional. Other kinds
@@ -594,9 +594,10 @@ The metadata the CLI needs is split between two sources:
    - `minCliVersion` → lowest CLI version that can use the package.
      SemVer 2.0: exactly three numeric parts without leading zeros and
      an optional prerelease label, no build metadata (for example
-     `5.0.0-rc.3`). NuGet prerelease ordering applies. A v2
-     `kind: workload` manifest without it, or with a malformed value,
-     is rejected.
+     `5.0.0-rc.3`). NuGet prerelease ordering applies. A
+     `kind: workload` manifest without it, in either format, is refused
+     at install and update and skipped at startup. A malformed value is
+     rejected.
    - `requiredCapabilities` → CLI capabilities the package needs.
      Identifiers are lowercase letters and digits separated by single
      `.` or `-`, ending in a version segment such as `.v1`; malformed
@@ -605,7 +606,7 @@ The metadata the CLI needs is split between two sources:
    - Authors set them with the SDK's `WorkloadMinCliVersion` property
      and `WorkloadRequiredCapability` items; the SDK switches the
      manifest to v2 when either is set, and fails the build when a
-     `kind: workload` package sets a capability without a minimum.
+     `kind: workload` package has no minimum.
    - The CLI checks them before deploying a package at install and
      update, and before reusing an installed copy (unpinned requests
      fall back to the newest compatible version, and a newer version

@@ -38,11 +38,18 @@ internal sealed class WorkloadCompatibilityChecker
 
     /// <summary>
     /// Returns why this CLI cannot use the package, or <see langword="null"/> when it can.
-    /// Manifests that declare no requirements are always compatible.
+    /// A <c>kind: workload</c> manifest without <c>minCliVersion</c> is never usable, in any manifest format;
+    /// other manifests that declare no requirements are always compatible.
     /// </summary>
     public string? GetIncompatibilityReason(WorkloadMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
+
+        // Code that loads into the CLI must say which CLI it needs; content, meta and pointer packages may.
+        if (metadata.Kind == WorkloadKind.Workload && metadata.MinCliVersion is null)
+        {
+            return WorkloadCompatibilityMessages.MissingMinimumReason;
+        }
 
         List<string> reasons = [];
         if (metadata.MinCliVersion is { } minimum && NuGetVersion.TryParse(minimum, out NuGetVersion? minimumVersion))
@@ -71,7 +78,8 @@ internal sealed class WorkloadCompatibilityChecker
     /// <summary>
     /// Throws when this CLI cannot use the package.
     /// </summary>
-    /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI or a capability this CLI lacks.</exception>
+    /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI or a capability this CLI lacks, or it loads
+    /// into the CLI without declaring <c>minCliVersion</c>.</exception>
     public void EnsureCompatible(string packageId, string packageVersion, WorkloadMetadata metadata)
     {
         if (GetIncompatibilityReason(metadata) is { } reason)
