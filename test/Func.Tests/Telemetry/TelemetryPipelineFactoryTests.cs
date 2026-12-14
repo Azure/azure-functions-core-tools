@@ -40,8 +40,6 @@ public class TelemetryPipelineFactoryTests
         _ = new TelemetryPipelineFactory();
 
         AppContext.GetData(TelemetryPipelineFactory.ShutdownDrainBudgetSwitch).Should().Be(0);
-        AppContext.TryGetSwitch(TelemetryPipelineFactory.PersistOnForceFlushSwitch, out bool persistOnForceFlush).Should().BeTrue();
-        persistOnForceFlush.Should().BeFalse();
     }
 
     [Fact]
@@ -56,9 +54,7 @@ public class TelemetryPipelineFactoryTests
 
         try
         {
-            TelemetryExportSettings settings = new(
-                "InstrumentationKey=11111111-1111-1111-1111-111111111111",
-                Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            TelemetryExportSettings settings = new("InstrumentationKey=11111111-1111-1111-1111-111111111111", Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
             using TelemetryPipeline pipeline = new TelemetryPipelineFactory().CreateCommandPipeline(settings);
 
             eagerDrain.GetValue(null).Should().Be(true);

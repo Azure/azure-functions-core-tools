@@ -71,9 +71,8 @@ internal sealed class TelemetryUploader(
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
         long started = _timeProvider.GetTimestamp();
-        bool cancellationRequested = false;
 
-        while (_timeProvider.GetElapsedTime(started) < _options.MaxLifetime && !cancellationRequested)
+        while (_timeProvider.GetElapsedTime(started) < _options.MaxLifetime)
         {
             using (IDisposable? uploaderLock = _storage.TryAcquireUploaderLock())
             {
@@ -103,14 +102,14 @@ internal sealed class TelemetryUploader(
                     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                     {
                         // Stopping early is fine: anything not uploaded stays in storage for the next uploader.
-                        cancellationRequested = true;
+                        return 0;
                     }
                 }
             }
 
             // A foreground process can persist telemetry after the empty check but before this
             // uploader releases its lock. Recheck after release so this process or a successor drains it.
-            if (cancellationRequested || !_storage.HasPendingTelemetry())
+            if (!_storage.HasPendingTelemetry())
             {
                 return 0;
             }

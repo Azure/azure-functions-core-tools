@@ -39,7 +39,6 @@ internal sealed class TelemetryPipelineFactory : ITelemetryPipelineFactory
         // The default storage name hashes the process name and install directory, which would split
         // the backlog between installs and 'dotnet func.dll' launches. Share one store instead.
         AppContext.SetData(StorageSubDirectorySwitch, StorageSubDirectoryName);
-        AppContext.SetSwitch(PersistOnForceFlushSwitch, false);
     }
 
     /// <inheritdoc/>
