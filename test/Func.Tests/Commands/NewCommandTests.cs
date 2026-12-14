@@ -208,14 +208,15 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task MissingPath_FailsWithoutResolvingProject()
+    public async Task MissingPath_ReportsMissingProjectConfigWithoutCreatingDirectory()
     {
         string missing = Path.Combine(_root, "missing");
 
         int exitCode = await InvokeAsync(CreateCommand(), ["http", "--output", missing, "--name", "Orders"]);
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().Equal($"ERROR: The specified path does not exist: '{missing}'");
+        _interaction.Lines.Should().Equal(
+            $"ERROR: Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. Run 'func init' in the project directory first.");
         await _projectResolver.DidNotReceiveWithAnyArgs()
             .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         Directory.Exists(missing).Should().BeFalse();

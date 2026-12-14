@@ -77,8 +77,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 directory, paths.Home, workloads.Home, directory, args, cancellation.Token);
 
             result.ExitCode.Should().Be(1, "stdout: {0}; stderr: {1}", result.StandardOutput, result.StandardError);
-            string expectedError = !exists ? "The specified path does not exist"
-                : list ? "temporarily unavailable" : "does not identify an installed";
+            string expectedError = list ? "temporarily unavailable"
+                : !exists ? $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'" : "does not identify an installed";
             result.StandardError.Should().Contain(expectedError);
             Directory.Exists(project).Should().Be(exists);
             if (exists)

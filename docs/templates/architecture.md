@@ -441,10 +441,10 @@ Creation proceeds as follows:
    Without `--force`, any existing item-template output blocks
    creation. With `--force`, only files the item template changes may be overwritten; the project directory is never
    cleared.
-6. Write the generated files using the selected template, dispatch post actions, and report generated files. A failed
-   or unsupported action leaves those files intact and returns exit code 1 in either output mode. As in `func init`, a
-   declined script alone does not fail the command, and unexpected exceptions and cancellation propagate; the created
-   files stay in place.
+6. Generate the template files, creating the output directory if needed only after preflight succeeds. Dispatch post
+   actions and report generated files. A failed or unsupported action leaves those files intact and returns exit code 1
+   in either output mode. As in `func init`, a declined script alone does not fail the command, and unexpected
+   exceptions and cancellation propagate; the created files stay in place.
 
 An exact-identity failure cannot fall back to a sibling. Malformed template host metadata is reported as a discovery
 failure. `func new` does not write `func init` configuration or acquire packages during discovery.

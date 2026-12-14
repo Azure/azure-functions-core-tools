@@ -120,12 +120,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         bool json = outputMode == "json";
         string? reference = parseResult.GetValue(TemplateArgument)?.Trim();
         WorkingDirectory workingDirectory = parseResult.GetValue(OutputOption)!;
-        if (!workingDirectory.Exists)
-        {
-            string path = workingDirectory.OriginalPath ?? workingDirectory.Info.FullName;
-            WriteError($"The specified path does not exist: '{path}'");
-            return 1;
-        }
 
         if (GetInvalidBooleanValueError(parseResult) is { } booleanError)
         {

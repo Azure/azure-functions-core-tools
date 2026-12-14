@@ -203,6 +203,34 @@ public sealed class TemplaterTests : IDisposable
         });
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstantiateAsync_ItemTemplate_CreatesMissingOutputOnlyOnGeneration(bool dryRun)
+    {
+        string packageDirectory = Path.Combine(_root, "templates");
+        TemplateFixtures.WriteFunctionTemplate(packageDirectory, "Test.Http", "C#");
+        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        using Templater templater = CreateTemplater();
+        FuncTemplateInfo template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates
+            .Single(candidate => candidate.Identity == "Test.Http");
+        string parent = Path.Combine(_root, "missing");
+        string output = Path.Combine(parent, "nested");
+
+        ITemplateCreationResult result = await template.InstantiateAsync(
+            "Orders", output, new Dictionary<string, string>(), force: false, dryRun, TestContext.Current.CancellationToken);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        if (dryRun)
+        {
+            Directory.Exists(parent).Should().BeFalse();
+        }
+        else
+        {
+            File.ReadAllText(Path.Combine(output, "Orders.cs")).Should().Be("class Orders { Function }");
+        }
+    }
+
     [Fact]
     public async Task InstantiateAsync_EmptyChoiceValue_IsAcceptedByTheTemplateEngine()
     {
