@@ -13,7 +13,7 @@ internal sealed class TemplatesCommand : FuncCliCommand, IBuiltInCommand
     public TemplatesCommand(
         TemplatesSearchCommand search, TemplatesInstallCommand install, TemplatesUninstallCommand uninstall,
         TemplatesListCommand list, TemplatesDetailsCommand details, TemplatesUpdateCommand update)
-        : base("templates", "Search and list templates and manage template packages.")
+        : base("template", "Search and list templates and manage template packages.")
     {
         ArgumentNullException.ThrowIfNull(search);
         ArgumentNullException.ThrowIfNull(install);

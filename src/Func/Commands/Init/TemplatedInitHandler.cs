@@ -103,7 +103,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             _workflow.Interaction.WriteError(
                 $"Expected one installed project template with identity '{identity}' for stack '{stackId}' " +
                 $"and language '{language}', but found {matches.Length}. " +
-                $"Install a compatible template package with 'func templates install <package-id>'. Available templates: {identities}.");
+                $"Install a compatible template package with 'func template install <package-id>'. Available templates: {identities}.");
             return 1;
         }
 

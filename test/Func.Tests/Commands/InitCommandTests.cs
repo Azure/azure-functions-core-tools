@@ -480,7 +480,7 @@ public class InitCommandTests : IAsyncLifetime
 
             exitCode.Should().Be(1);
             Directory.Exists(output).Should().BeFalse();
-            _interaction.AllOutput.Should().Contain("Missing.Project.Identity").And.Contain("func templates install");
+            _interaction.AllOutput.Should().Contain("Missing.Project.Identity").And.Contain("func template install");
         }
         finally
         {
@@ -1135,7 +1135,7 @@ public class InitCommandTests : IAsyncLifetime
             exitCode.Should().Be(1);
             _interaction.AllOutput.Should().Contain(
                 $"Azure.Functions.Cli.DotNet.Project.{(language == "csharp" ? "CSharp" : "FSharp")}")
-                .And.Contain("func templates install").And.Contain("found 0");
+                .And.Contain("func template install").And.Contain("found 0");
             dotnetCli!.ReceivedCalls().Should().BeEmpty();
             if (existingOutput)
             {
@@ -4097,7 +4097,7 @@ public class InitCommandTests : IAsyncLifetime
         });
         if (failure == "unknown")
         {
-            _interaction.AllOutput.Should().Contain("Run 'func templates list'").And.Contain("type 'project'");
+            _interaction.AllOutput.Should().Contain("Run 'func template list'").And.Contain("type 'project'");
         }
 
         python.Selections.Should().BeEmpty();

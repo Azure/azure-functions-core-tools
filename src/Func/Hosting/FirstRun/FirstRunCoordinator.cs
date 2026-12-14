@@ -51,7 +51,7 @@ internal sealed class FirstRunCoordinator(
     // running setup first. Template package management is independent of
     // workload setup.
     private static readonly HashSet<string> _skippedRootCommands =
-        [with(StringComparer.OrdinalIgnoreCase), "new", "setup", "templates", "update", "version", "workload"];
+        [with(StringComparer.OrdinalIgnoreCase), "new", "setup", "template", "update", "version", "workload"];
 
     private static readonly HashSet<string> _skippedTokens =
         [with(StringComparer.OrdinalIgnoreCase), "--help", "-h", "-?", "/?", "--version", "-v"];

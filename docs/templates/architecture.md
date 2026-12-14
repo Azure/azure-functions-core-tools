@@ -18,10 +18,10 @@ Host metadata uses the dotnet host JSON shape: `symbolInfo` supplies parameter a
 Bundled templates share a display name and `groupIdentity` per family across all stacks and languages: `Azure.Functions.Cli.Project`
 for projects, `Azure.Functions.Cli.HttpTrigger` for HTTP triggers, and equivalent groups for other trigger families.
 Project short names are `func-proj` plus the canonical language name: `csharp`, `fsharp`, `go`, `java`, `javascript`,
-`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. `func templates list`
+`typescript`, `powershell`, or `python`. Concrete template identities remain distinct. `func template list`
 collapses each explicit group into one row within its type's table; JSON output keeps one entry per template.
 
-`func templates list` evaluates native constraints before grouping and hides templates with any result other than
+`func template list` evaluates native constraints before grouping and hides templates with any result other than
 `Allowed`. Its `func-stack` evaluation checks only whether the named CLI stack is installed, ignoring project facts
 and attribute comparisons while retaining declaration validation. `--ignore-constraints` skips constraint evaluation
 entirely, with no per-template warnings; it does not expose host-hidden templates. If constraints hide all matching
@@ -72,7 +72,7 @@ These are responsibilities and useful object-model concepts, not a requirement t
 
 ## Installed sources, hive, and cache
 
-`Templater.ListAsync` lists the templates found in the roots that active workloads declare, plus packages installed in the isolated CLI hive. `func templates list` uses this discovery path; `func init` and `func new` use the filtered project- and item-template APIs respectively.
+`Templater.ListAsync` lists the templates found in the roots that active workloads declare, plus packages installed in the isolated CLI hive. `func template list` uses this discovery path; `func init` and `func new` use the filtered project- and item-template APIs respectively.
 
 `TemplaterFactory` uses `<CLI home>/templates` for `EngineEnvironmentSettings`. Microsoft.TemplateEngine stores `templatecache.json` under its host-version settings directory inside that hive. Its managed provider also keeps installed-package state in the hive. Workload payloads remain in the workload store; exposing them through a read-only provider still uses the same engine and hive. There is no second CLI-owned template inventory or cache.
 
@@ -99,9 +99,9 @@ The workload provider does not watch for mutations during an existing command. I
 | Mount folders/archives, find template definitions, parse native template metadata, build/reuse the local cache, and normalize duplicate identities | Microsoft.TemplateEngine |
 | Native filtering, parameter evaluation, and instantiation APIs | Microsoft.TemplateEngine; `func init` and `func new` use them |
 | Project/Stack context, supported command behavior, prompts, errors, destination permissions, and explicitly supported follow-up work | CLI commands and services |
-| Standalone NuGet template acquisition, managed-package state, install/uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by `func templates install/uninstall` |
+| Standalone NuGet template acquisition, managed-package state, install/uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by `func template install/uninstall` |
 | Constraint eligibility | Native constraint manager and `func-stack` component |
-| Remote template index client and `func templates search` UX | CLI `TemplateSearch`, reading a configured CDN index; index production is separate |
+| Remote template index client and `func template search` UX | CLI `TemplateSearch`, reading a configured CDN index; index production is separate |
 
 The engine's native scanner validates its template format and filters invalid templates while reporting diagnostics;
 cached listing is not a fail-closed package-validation API. `WorkloadTemplateSource` checks declared directories, not
@@ -178,7 +178,7 @@ The entry key (`stack` above) is arbitrary. `name` is the CLI stack ID, matched 
 When a template has no `func-stack` constraint, the CLI synthesizes a stack-only constraint from its nonblank
 `stack` tag, with no version or attribute requirements. Authored `func-stack` constraints are preserved, including
 invalid declarations; templates without a stack tag receive no synthesized constraint. Synthesis uses the existing
-constraint evaluator. Creation compares project facts; `func templates list` supplies installed-stack context instead.
+constraint evaluator. Creation compares project facts; `func template list` supplies installed-stack context instead.
 
 The Template Engine loads and evaluates the declarations; the CLI adds no separate shape check. A constraint whose
 `type` names no registered constraint is `NotEvaluated`. Within a `func-stack` entry, missing or non-object `args`,
@@ -426,7 +426,7 @@ Creation proceeds as follows:
 2. Match the template reference against eligible identities before short names; otherwise prompt with stable, unique
    display labels when interactive prompting is available. Without a template and without prompting (`--non-interactive`,
    JSON output, or no terminal), fail and list the available templates with an example such as `func new httptrigger`.
-   Like `func templates list`, the picker and these lists omit templates whose `func.host.json` sets `isHidden`; an
+   Like `func template list`, the picker and these lists omit templates whose `func.host.json` sets `isHidden`; an
    explicit identity or short name still selects them, as in `dotnet new`.
 3. Evaluate the selected template through `Templater.EvaluateConstraintsAsync`, as in `func init`. Any result other
    than `Allowed` exits 1 with the native reason and guidance before name prompting, preflight or writes. `--force`
@@ -501,11 +501,11 @@ The existing .NET project-template workflow uses its own `dotnet new` hive, whic
 
 ### Standalone template packages
 
-[`func templates install/uninstall/update`](package-management.md) manages independently
+[`func template install/uninstall/update`](package-management.md) manages independently
 packaged templates rather than using the historical `func new` package-management
-commands. `func templates list` shows discovered templates from those
+commands. `func template list` shows discovered templates from those
 packages and active workloads, grouping table rows by explicit `groupIdentity`.
-`func templates search` reads package and template metadata from a configured
+`func template search` reads package and template metadata from a configured
 remote JSON index.
 
 `TemplateCatalog.ResolvePackageAsync` validates the package ID and feed and
@@ -515,7 +515,7 @@ installed/already-installed result; `Templater.UninstallPackageAsync` removes an
 installed package by ID.
 `Templater.ListVisibleTemplatesAsync` uses the engine's discovery path, excludes
 hidden templates, and optionally filters template names and short names.
-`func templates list` renders separate tables by template type by default,
+`func template list` renders separate tables by template type by default,
 with command hints for project and item templates, or a flat `--format json`
 array. The engine can scan installed content to refresh its
 cache, but listing does not contact template package feeds. The normal CLI
@@ -561,7 +561,7 @@ For a known NuGet package ID, the CLI command delegates acquisition and lifecycl
 
 Managed-provider changes raise `TemplatePackagesChanged`; the engine refreshes its source list and checks/rebuilds the cache on subsequent discovery. A package can contain multiple templates; one package per authoring repository is the default publishing model, not an engine restriction.
 
-Remote template search reads a JSON manifest built by scanning NuGet template packages and indexing individual templates. A required name matches template names or short names, ignoring case, and each result identifies its owning package ID; additional filters are deferred. The CLI does not query NuGet SearchQueryService. The search index cache is separate from the local template engine cache, and installation by known package ID does not depend on the search index. Until the Functions index is published to the CDN, `func templates search` defaults to the temporary index checked into this repository (`eng/templates/search-index.json`); `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it. The package-management documentation describes the current package/template fields, Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
+Remote template search reads a JSON manifest built by scanning NuGet template packages and indexing individual templates. A required name matches template names or short names, ignoring case, and each result identifies its owning package ID; additional filters are deferred. The CLI does not query NuGet SearchQueryService. The search index cache is separate from the local template engine cache, and installation by known package ID does not depend on the search index. Until the Functions index is published to the CDN, `func template search` defaults to the temporary index checked into this repository (`eng/templates/search-index.json`); `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it. The package-management documentation describes the current package/template fields, Functions package-type validation, allowed install feeds, source/version UX, and failure handling implemented by the catalog, lifecycle, and command layers.
 <a id="normative-authority"></a>
 
 ## Scope and compatibility
@@ -574,7 +574,7 @@ This document defines the proposed initial contract. Archived task lists are not
 | `func init` | Explicit short-name or stack-owned exact identity selection; template-only generation; optional additive adoption templates; CLI-owned configuration. New noninteractive/dry-run options and a general action framework remain deferred. |
 | Engine integration | Retain host context, engine metadata, native duplicate precedence, func-host aliases and exact invocation. Blanket duplicate-ID rejection, projection-driven conditional evaluation and full-ID widening are superseded. Richer grouping/selection frameworks and authored action plumbing are deferred. |
 | Constraints | Native `func-stack` evaluation and shape validation protect `func init` and the selected `func new` item; constraint-based item listing is separate. |
-| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func templates install/uninstall/list/update` commands are shipped. `func templates search` defaults to a temporary repository-hosted index and can be configured separately from the install feed. |
+| Package lifecycle | `Templater` package operations acquire packages over one feed through a source-aware custom engine installer, with identity/type and archive-integrity checks but no template pre-scan or rollback. The managed provider owns replacement and persistence in the existing hive. Public `func template install/uninstall/list/update` commands are shipped. `func template search` defaults to a temporary repository-hosted index and can be configured separately from the install feed. |
 | Quickstarts | The `func quickstart` command has been removed. Template-first, multi-project, topology/action and browse proposals are deferred. |
 | Umbrella and producer pipeline | Preserve program and producer history, not a requirement to complete all historical changes before the first engine proof. Producer automation remains deferred. |
 

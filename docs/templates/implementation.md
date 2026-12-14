@@ -42,7 +42,7 @@ The current CLI includes:
 The project-template discovery path, post-action dispatcher, and native `func-stack` constraints are integrated with
 `func init`; selected-item constraint evaluation, creation and post-action dispatch are integrated with `func new`.
 Constraint-based filtering of `func new` choices, selected-content integrity checks, and private rendering remain
-out of scope. `func templates list` filters native constraints by default and supports `--ignore-constraints`.
+out of scope. `func template list` filters native constraints by default and supports `--ignore-constraints`.
 The previous session, catalog projection, and custom constraint helpers are not part of the current foundation.
 No separate constraint catalog, resolver, or evaluator is introduced.
 
@@ -53,7 +53,7 @@ case-insensitive stack ID and attribute names, with exact attribute values, usin
 `FuncTemplateInfo` appends a stack-only constraint from the template's nonblank `stack` tag when no authored
 `func-stack` constraint exists. `Templater.EvaluateConstraintsAsync` passes that wrapper to
 `TemplateConstraintManager`, so synthesized and authored constraints share the same evaluator.
-`func templates list` sets only an installed-stack evaluation switch in `TemplateEngineContext`, which the host
+`func template list` sets only an installed-stack evaluation switch in `TemplateEngineContext`, which the host
 exposes as a mode parameter. `FuncStackConstraintFactory` receives a lazy `InstalledProjectStackCatalog` through DI
 and creates one of two constraints from that mode: `ProjectFuncStackConstraint` for project facts, or
 `InstalledFuncStackConstraint`, which resolves the catalog only in listing mode so other template operations don't
@@ -139,7 +139,7 @@ Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Comma
 `func init` creates projects and `func new` adds items. The next steps qualify those flows rather than adding another
 creation path.
 
-The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages; F# also has Queue, Event Grid and Event Grid Blob triggers. F# items declare `.fsproj` extension-package references and print instructions to include each generated source file before `Program.fs`; post-actions do not update source order automatically. F# Event Grid Blob items also print an instruction to register `BlobStorageExtensionStartup` in `Program.fs`, because F# does not run the source generator that registers extension startup code. `func new` evaluates constraints for the selected item; filtering choices by constraints remains a follow-up. `func templates install` and `func templates uninstall` are now available. Additional Stack content, advanced post-actions and remote search remain separate increments.
+The initial command slice includes .NET 10 isolated C# and F# project templates, with HTTP and Timer trigger templates for both languages; F# also has Queue, Event Grid and Event Grid Blob triggers. F# items declare `.fsproj` extension-package references and print instructions to include each generated source file before `Program.fs`; post-actions do not update source order automatically. F# Event Grid Blob items also print an instruction to register `BlobStorageExtensionStartup` in `Program.fs`, because F# does not run the source generator that registers extension startup code. `func new` evaluates constraints for the selected item; filtering choices by constraints remains a follow-up. `func template install` and `func template uninstall` are now available. Additional Stack content, advanced post-actions and remote search remain separate increments.
 
 F# also includes Service Bus queue, Service Bus topic, Event Hubs and Cosmos DB item templates. Each always prints the compile-order instruction and the connection settings named by `--connection` (identity-based and connection-string forms); like Timer, the add-reference post-action adds the extension package and prints the package and version only if that fails. Their binding options and defaults match the corresponding C# templates.
 

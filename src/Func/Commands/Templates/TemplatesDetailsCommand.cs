@@ -56,7 +56,7 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
         bool json = UsesJsonFormat(parseResult, FormatOption);
         if (reference.Length == 0)
         {
-            throw new GracefulException("Specify a template identity, name, or short name. Run 'func templates list' to see installed templates.",
+            throw new GracefulException("Specify a template identity, name, or short name. Run 'func template list' to see installed templates.",
                 isUserError: true);
         }
 
@@ -84,7 +84,7 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
         if (matches.Count == 0)
         {
             throw new GracefulException(
-                $"No template matches '{reference}'. Run 'func templates list' to see installed templates.", isUserError: true);
+                $"No template matches '{reference}'. Run 'func template list' to see installed templates.", isUserError: true);
         }
 
         TemplateDetailsItem[] items = [.. matches.Select(CreateItem)];

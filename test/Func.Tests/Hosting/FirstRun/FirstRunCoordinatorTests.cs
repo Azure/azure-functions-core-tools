@@ -96,10 +96,10 @@ public sealed class FirstRunCoordinatorTests
     }
 
     [Theory]
-    [InlineData("templates install test.templates", false)]
-    [InlineData("templates uninstall test.templates", false)]
-    [InlineData("templates install test.templates", true)]
-    [InlineData("templates uninstall test.templates", true)]
+    [InlineData("template install test.templates", false)]
+    [InlineData("template uninstall test.templates", false)]
+    [InlineData("template install test.templates", true)]
+    [InlineData("template uninstall test.templates", true)]
     public async Task Templates_SkipFirstRunStateSetupAndPrompts(string invocation, bool markerPresent)
     {
         _stateStore.GetStateAsync(Arg.Any<CancellationToken>())
@@ -108,7 +108,7 @@ public sealed class FirstRunCoordinatorTests
         ParseResult parseResult = root.Parse(invocation);
         parseResult.Errors.Should().BeEmpty();
         string commandName = CommandNameResolver.ResolveCommandName(parseResult, root);
-        commandName.Should().StartWith("templates ");
+        commandName.Should().StartWith("template ");
         FirstRunCoordinator coordinator = CreateCoordinator();
 
         int? result = await coordinator.EnsureFirstRunPromptedAsync(commandName, parseResult, TestContext.Current.CancellationToken);

@@ -85,7 +85,7 @@ Paths can include nested subcommands and aliases; an unknown path reports an err
 adds a top-level group separate from function generation:
 
 ```text
-func templates
+func template
 ├── search <name> [--force-refresh]  Search templates and show the package that provides each one
 ├── details <template> [--format <table|default|json>]  Show a template's details and providing package
 ├── install <package-id>  Install a template NuGet package

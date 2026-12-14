@@ -420,7 +420,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return null;
         }
 
-        // Like `func templates list`, suggestions and the picker omit hidden templates; naming one still selects it.
+        // Like `func template list`, suggestions and the picker omit hidden templates; naming one still selects it.
         candidates = [.. candidates.Where(template => !template.HostData.IsHidden)];
         if (candidates.Count == 0)
         {

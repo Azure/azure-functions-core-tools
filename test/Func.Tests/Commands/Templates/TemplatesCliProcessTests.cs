@@ -37,13 +37,13 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         feed.Add("1.0.0", archive);
         string home = Path.Combine(_root, "signed-home");
 
-        var result = await RunCliAsync(home, ["templates", "install", "test.templates", "--source", feed.Source, "--version", "1.0.0"]);
+        var result = await RunCliAsync(home, ["template", "install", "test.templates", "--source", feed.Source, "--version", "1.0.0"]);
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
         await AssertCliPackageAsync(home, "1.0.0", feed.Source, archive);
         await File.WriteAllTextAsync(new CliConfigurationPathsOptions(home).VersionCachePath, "9999.0.0", TestContext.Current.CancellationToken);
 
-        var listed = await RunCliAsync(home, ["templates", "list", "--format", "json"]);
+        var listed = await RunCliAsync(home, ["template", "list", "--format", "json"]);
 
         listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
         using var document = JsonDocument.Parse(listed.StandardOutput);
@@ -54,10 +54,10 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         template.GetProperty("type").GetString().Should().Be("item");
         template.TryGetProperty("packageId", out _).Should().BeFalse();
 
-        var defaultTable = await RunCliAsync(home, ["templates", "list"]);
-        var explicitDefault = await RunCliAsync(home, ["templates", "list", "--format", "default"]);
-        var caseInsensitiveDefault = await RunCliAsync(home, ["templates", "list", "--format", "DEFAULT"]);
-        var explicitTable = await RunCliAsync(home, ["templates", "list", "--format", "table"]);
+        var defaultTable = await RunCliAsync(home, ["template", "list"]);
+        var explicitDefault = await RunCliAsync(home, ["template", "list", "--format", "default"]);
+        var caseInsensitiveDefault = await RunCliAsync(home, ["template", "list", "--format", "DEFAULT"]);
+        var explicitTable = await RunCliAsync(home, ["template", "list", "--format", "table"]);
 
         defaultTable.ExitCode.Should().Be(0, defaultTable.StandardOutput + defaultTable.StandardError);
         defaultTable.StandardOutput.Should().Contain("Template").And.Contain("Short names").And.Contain("Test");
@@ -68,14 +68,14 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         explicitTable.ExitCode.Should().Be(0, explicitTable.StandardOutput + explicitTable.StandardError);
         explicitTable.StandardOutput.Should().Be(defaultTable.StandardOutput);
 
-        var filtered = await RunCliAsync(home, ["templates", "list", "TeS", "--format", "json"]);
+        var filtered = await RunCliAsync(home, ["template", "list", "TeS", "--format", "json"]);
 
         filtered.ExitCode.Should().Be(0, filtered.StandardOutput + filtered.StandardError);
         using var filteredDocument = JsonDocument.Parse(filtered.StandardOutput);
         filteredDocument.RootElement.EnumerateArray().Should().ContainSingle()
             .Which.GetProperty("identity").GetString().Should().Be("Test.1.0.0");
 
-        var unmatched = await RunCliAsync(home, ["templates", "list", "test.templates", "--format", "json"]);
+        var unmatched = await RunCliAsync(home, ["template", "list", "test.templates", "--format", "json"]);
 
         unmatched.ExitCode.Should().Be(0, unmatched.StandardOutput + unmatched.StandardError);
         unmatched.StandardOutput.Trim().Should().Be("[]");
@@ -84,7 +84,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
     [Fact]
     public async Task List_EmptyHiveOutsideProjectEmitsJsonWithoutSetupOutput()
     {
-        var result = await RunCliAsync(Path.Combine(_root, "empty-home"), ["templates", "list", "--format", "json"]);
+        var result = await RunCliAsync(Path.Combine(_root, "empty-home"), ["template", "list", "--format", "json"]);
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
         result.StandardOutput.Trim().Should().Be("[]");
@@ -100,9 +100,9 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
             constraints: """{"unknown":{"type":"unregistered"}}""");
         await TemplateFixtures.InstallAsync(package, Path.Combine(home, "templates"));
 
-        var filtered = await RunCliAsync(home, ["templates", "list", "--format", "json"]);
-        var hint = await RunCliAsync(home, ["templates", "list", "Unavailable"]);
-        var ignored = await RunCliAsync(home, ["templates", "list", "--ignore-constraints", "--format", "json"]);
+        var filtered = await RunCliAsync(home, ["template", "list", "--format", "json"]);
+        var hint = await RunCliAsync(home, ["template", "list", "Unavailable"]);
+        var ignored = await RunCliAsync(home, ["template", "list", "--ignore-constraints", "--format", "json"]);
 
         filtered.ExitCode.Should().Be(0, filtered.StandardOutput + filtered.StandardError);
         filtered.StandardOutput.Trim().Should().Be("[]");
@@ -117,7 +117,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
     [Fact]
     public async Task List_HelpDescribesTableAndJsonFormats()
     {
-        var result = await RunCliAsync(Path.Combine(_root, "help-home"), ["templates", "list", "--help"]);
+        var result = await RunCliAsync(Path.Combine(_root, "help-home"), ["template", "list", "--help"]);
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
         result.StandardOutput.Should().Contain("Output format: default (table) or json.")
@@ -140,7 +140,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         CliConfigurationPathsOptions paths = new(home);
         await File.WriteAllTextAsync(paths.VersionCachePath, cachedVersion, TestContext.Current.CancellationToken);
 
-        var result = await RunCliAsync(home, ["templates", "list", .. options]);
+        var result = await RunCliAsync(home, ["template", "list", .. options]);
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
         result.StandardError.Should().BeEmpty();
@@ -173,7 +173,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         await using LoopbackTemplateFeed feed = new();
         Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL"] = feed.SearchIndexUrl };
 
-        var result = await RunCliAsync(home, ["templates", "search", "TiMeR", .. options], environment);
+        var result = await RunCliAsync(home, ["template", "search", "TiMeR", .. options], environment);
 
         result.ExitCode.Should().Be(0, result.StandardOutput + result.StandardError);
         result.StandardError.Should().BeEmpty();
@@ -203,7 +203,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         await using LoopbackTemplateFeed feed = new();
         Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL"] = feed.SearchIndexUrl + "-missing" };
 
-        var result = await RunCliAsync(home, ["templates", "search", "timer", "--format=json"], environment);
+        var result = await RunCliAsync(home, ["template", "search", "timer", "--format=json"], environment);
 
         result.ExitCode.Should().Be(1);
         result.StandardError.Should().Contain("HTTP 404")
@@ -217,7 +217,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
     [Fact]
     public async Task Search_JsonMissingNameWritesParseErrorAsJson()
     {
-        var result = await RunCliAsync(Path.Combine(_root, "search-missing-name-home"), ["templates", "search", "--format", "json"]);
+        var result = await RunCliAsync(Path.Combine(_root, "search-missing-name-home"), ["template", "search", "--format", "json"]);
 
         result.ExitCode.Should().Be(1);
         using var document = JsonDocument.Parse(result.StandardOutput);
@@ -237,12 +237,12 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         feed.Add("2.0.0", replacement);
         feed.Add("4.0.0-preview.1", TemplatePackageArchives.MakeArchive("4.0.0-preview.1"));
         string home = Path.Combine(_root, "update-home");
-        (await RunCliAsync(home, ["templates", "install", "test.templates", "--version", "1.0.0", "--source", feed.Source]))
+        (await RunCliAsync(home, ["template", "install", "test.templates", "--version", "1.0.0", "--source", feed.Source]))
             .ExitCode.Should().Be(0);
         Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SOURCE"] = CliProcessTestRunner.UnusedSource };
 
-        var updated = await RunCliAsync(home, ["templates", "update", "TEST.TEMPLATES"], environment);
-        var noOp = await RunCliAsync(home, ["templates", "update"], environment);
+        var updated = await RunCliAsync(home, ["template", "update", "TEST.TEMPLATES"], environment);
+        var noOp = await RunCliAsync(home, ["template", "update"], environment);
 
         updated.ExitCode.Should().Be(0, updated.StandardOutput + updated.StandardError);
         updated.StandardOutput.Should().Contain("Updated template package 'test.templates' from 1.0.0 to 2.0.0.");
@@ -250,7 +250,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         noOp.StandardOutput.Should().Contain("is up to date");
         await AssertCliPackageAsync(home, "2.0.0", feed.Source, replacement);
 
-        var listed = await RunCliAsync(home, ["templates", "list", "--format", "json"]);
+        var listed = await RunCliAsync(home, ["template", "list", "--format", "json"]);
 
         listed.ExitCode.Should().Be(0, listed.StandardOutput + listed.StandardError);
         using (var document = JsonDocument.Parse(listed.StandardOutput))
@@ -260,18 +260,18 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         }
 
         feed.Add("3.0.0", TemplatePackageArchives.MakeArchive("3.0.0", types: "Other"));
-        var failed = await RunCliAsync(home, ["templates", "update"], environment);
+        var failed = await RunCliAsync(home, ["template", "update"], environment);
 
         failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
         (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed")
-            .And.Contain("func templates install test.templates")
+            .And.Contain("func template install test.templates")
             .And.Contain("--version 2.0.0")
             .And.Contain(feed.Source);
         using Templater templater = CreateFactory(home).Create(Context());
         (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
 
         var recovered = await RunCliAsync(home,
-            ["templates", "install", "test.templates", "--version", "2.0.0", "--source", feed.Source], environment);
+            ["template", "install", "test.templates", "--version", "2.0.0", "--source", feed.Source], environment);
 
         recovered.ExitCode.Should().Be(0, recovered.StandardOutput + recovered.StandardError);
         await AssertCliPackageAsync(home, "2.0.0", feed.Source, replacement);
@@ -293,13 +293,13 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
         string home = Path.Combine(_root, "cli-home");
         Dictionary<string, string> environment = new() { ["FUNC_CLI_TEMPLATES_SOURCE"] = feed.Source };
 
-        (await RunCliAsync(home, ["templates", "install", "test.templates"], environment)).ExitCode.Should().Be(0);
+        (await RunCliAsync(home, ["template", "install", "test.templates"], environment)).ExitCode.Should().Be(0);
         await AssertCliPackageAsync(home, "1.0.0", feed.Source, stable);
-        (await RunCliAsync(home, ["templates", "install", "test.templates", "--prerelease"], environment)).ExitCode.Should().Be(0);
+        (await RunCliAsync(home, ["template", "install", "test.templates", "--prerelease"], environment)).ExitCode.Should().Be(0);
         await AssertCliPackageAsync(home, "3.0.0-preview.1", feed.Source, prerelease);
         feed.Add("2.0.0", TemplatePackageArchives.MakeArchive("2.0.0", types: "Dependency"));
 
-        var failed = await RunCliAsync(home, ["templates", "install", "test.templates", "--version", "2.0.0"], environment);
+        var failed = await RunCliAsync(home, ["template", "install", "test.templates", "--version", "2.0.0"], environment);
 
         failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
         (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed");
@@ -308,9 +308,9 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
             (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
         }
 
-        (await RunCliAsync(home, ["templates", "install", "test.templates", "--version", "1.0.0"], environment)).ExitCode.Should().Be(0);
+        (await RunCliAsync(home, ["template", "install", "test.templates", "--version", "1.0.0"], environment)).ExitCode.Should().Be(0);
         await AssertCliPackageAsync(home, "1.0.0", feed.Source, stable);
-        (await RunCliAsync(home, ["templates", "uninstall", "test.templates"], environment)).ExitCode.Should().Be(0);
+        (await RunCliAsync(home, ["template", "uninstall", "test.templates"], environment)).ExitCode.Should().Be(0);
         using (Templater templater = CreateFactory(home).Create(Context()))
         {
             (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
