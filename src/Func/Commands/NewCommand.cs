@@ -27,10 +27,6 @@ namespace Azure.Functions.Cli.Commands;
 /// </remarks>
 internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 {
-    private const string ListUnavailableMessage =
-        "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new "
-            + "templating engine.";
-
     // As with func init's template name, a '-'-prefixed token, which may be a template option, is never the template.
     // The argument accepts the whole run of argument tokens and passes the rest on in their original order.
     public new Argument<string?> TemplateArgument { get; } = new("template")
@@ -57,11 +53,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     };
 
     public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
-
-    public Option<bool> ListOption { get; } = new("--list", "-l")
-    {
-        Description = "List available templates (temporarily unavailable).",
-    };
 
     public Option<string?> FormatOption { get; } = new("--format")
     {
@@ -96,7 +87,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         Options.Add(ForceOption);
         Options.Add(NonInteractiveOption);
         Options.Add(AllowScriptsOption);
-        Options.Add(ListOption);
         Options.Add(FormatOption);
     }
 
@@ -134,16 +124,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
 
         IReadOnlyList<string> templateTokens = GetTemplateTokens(parseResult, []);
-        if (parseResult.GetValue(ListOption))
-        {
-            if (templateTokens.Count > 0)
-            {
-                return RejectUnrecognizedTokens(templateTokens);
-            }
-
-            WriteError(ListUnavailableMessage);
-            return 1;
-        }
 
         if (!File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Info)))
         {

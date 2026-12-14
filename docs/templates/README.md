@@ -5,7 +5,6 @@ CLI v5 Templates Architecture describes the Template Engine for creating Functio
 `func init [template-name] [--output <path>]` uses an installed project template's short name, or asks the selected `IProjectStack` for its default identity when no name is supplied. The output defaults to the current directory. For a fresh scaffold, use `func init --output my-app` with a new or empty directory. Dry runs validate parameters and conflicts before writes. Adoption and missing-language completion preserve existing files and use the stack's optional template; omit the template name for either operation. PowerShell creation requires a compatible template that is not yet shipped.
 
 Template-driven project initialization and `func new` function generation are implemented but not release-qualified.
-`func new --list` remains temporarily unavailable.
 
 Use `--allow-scripts yes|no|prompt` with `func init` or `func new` to control template script post-actions. `yes` runs them without confirmation, `no` skips them and shows manual instructions, and `prompt` asks before each script (skipping when confirmation is unavailable). When omitted, the CLI prompts on interactive consoles and skips otherwise. Allowed scripts run with your full permissions; this is consent, not a sandbox. Skipping a script fails neither `func init` nor `func new`; both keep the files they created. `func new` never prompts with `--non-interactive` or `--format json`, so `prompt` skips there. This option does not control Stack scaffolding or setup.
 

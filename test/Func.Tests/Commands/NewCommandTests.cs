@@ -66,7 +66,7 @@ public sealed class NewCommandTests : IDisposable
         NewCommand command = CreateCommand();
 
         command.Options.Select(option => option.Name).Should()
-            .Contain(["--output", "--name", "--force", "--non-interactive", "--list", "--format"])
+            .Contain(["--output", "--name", "--force", "--non-interactive", "--format"])
             .And.NotContain("--template");
     }
 
@@ -100,21 +100,6 @@ public sealed class NewCommandTests : IDisposable
             parameterName == "configuration" ? null! : _configuration);
 
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameterName);
-    }
-
-    [Theory]
-    [InlineData("plain")]
-    [InlineData("json")]
-    public async Task List_FailsWithMigrationDiagnosticWithoutResolvingProject(string format)
-    {
-        int exitCode = await RunAsync(CreateCommand(), "--list", "--format", format);
-
-        exitCode.Should().Be(1);
-        _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
-            .And.Contain("temporarily unavailable");
-        await _projectResolver.DidNotReceiveWithAnyArgs()
-            .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
-        Directory.EnumerateFileSystemEntries(_project).Should().BeEmpty();
     }
 
     [Theory]

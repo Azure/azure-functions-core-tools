@@ -399,7 +399,7 @@ Invalid CLI configuration is reported without replacing it.
 ## `func new`
 
 `func new` skips first-run setup. It resolves the target as an initialized Functions project and fails without
-initializing or modifying an unrecognized project. `--list` remains temporarily unavailable.
+initializing or modifying an unrecognized project.
 
 The implemented `func new` path adds a function to an existing, initialized Functions project. It resolves the
 project language in this order: the language detected from the project (`project.Language`), then `stack.language` in
@@ -408,11 +408,11 @@ language that the stack doesn't support, or matches ambiguously, fails instead o
 resolved, it fails without selecting a template.
 
 The command surface is `func new [template]` with `--output`/`-o`, `--name`, `--force`, `--non-interactive`,
-`--allow-scripts`, `--list`, and `--format`; it has no `--template`/`-t`, `--path`, positional path, or public dry-run.
+`--allow-scripts`, and `--format`; it has no `--template`/`-t`, `--list`, `--path`, positional path, or public dry-run.
 `--output` is the same option `func init` uses; for `func new` it names the existing project directory and defaults to
 the current directory. The template is named only by the positional argument, which leaves `--template` and `-t` free
 for template-defined options. A token that starts with `-` is never read as the template. It
-validates `--format` before discovery or writes. Supported formats are `plain` and `json`; listing remains unavailable.
+validates `--format` before discovery or writes. Supported formats are `plain` and `json`.
 
 Creation proceeds as follows:
 

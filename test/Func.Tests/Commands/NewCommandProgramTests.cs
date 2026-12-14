@@ -20,15 +20,11 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
 
     [Theory]
     [Trait("Category", "Integration")]
-    [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, true)]
-    [InlineData(false, true, true)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, true)]
-    public async Task Program_New_WithoutProject_LeavesTargetUnchanged(bool exists, bool force, bool list)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Program_New_WithoutProject_LeavesTargetUnchanged(bool exists, bool force)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"func-new-process-{Guid.NewGuid():N}");
         string project = Path.Combine(directory, "project");
@@ -56,29 +52,19 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             Dictionary<string, byte[]> filesBefore = exists
                 ? Directory.GetFiles(project, "*", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllBytes)
                 : [];
-            List<string> args = list
-                ? ["new", "--output", project, "--non-interactive"]
-                : ["new", "HttpTrigger", "--output", project, "--non-interactive"];
+            List<string> args = ["new", "HttpTrigger", "--output", project, "--non-interactive"];
             if (force)
             {
                 args.Add("--force");
             }
 
-            if (list)
-            {
-                args.AddRange(["--list", "--format", "json"]);
-            }
-            else
-            {
-                args.AddRange(["--name", "Example"]);
-            }
+            args.AddRange(["--name", "Example"]);
 
             CliProcessTestRunner.CliResult result = await runner.RunAsync(
                 directory, paths.Home, workloads.Home, directory, args, cancellation.Token);
 
             result.ExitCode.Should().Be(1, "stdout: {0}; stderr: {1}", result.StandardOutput, result.StandardError);
-            string expectedError = !exists ? "The specified path does not exist"
-                : list ? "temporarily unavailable" : "does not identify an installed";
+            string expectedError = !exists ? "The specified path does not exist" : "does not identify an installed";
             result.StandardError.Should().Contain(expectedError);
             Directory.Exists(project).Should().Be(exists);
             if (exists)
@@ -445,46 +431,6 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             else
             {
                 result.StandardOutput.Should().Contain(marker);
-            }
-        }
-        finally
-        {
-            root.Delete(recursive: true);
-        }
-    }
-
-    [Theory]
-    [Trait("Category", "Integration")]
-    [InlineData("plain")]
-    [InlineData("json")]
-    public async Task Program_New_ListWithoutInitialization_ReportsUnavailable(string format)
-    {
-        DirectoryInfo root = Directory.CreateTempSubdirectory("func-new-list-");
-        CancellationToken token = TestContext.Current.CancellationToken;
-        try
-        {
-            CliConfigurationPathsOptions paths = new(Path.Combine(root.FullName, "home"));
-            WorkloadPathsOptions workloads = new(Path.Combine(root.FullName, "workloads"));
-            DirectoryInfo project = root.CreateSubdirectory("project");
-            Directory.CreateDirectory(paths.Home);
-            await File.WriteAllTextAsync(paths.VersionCachePath, "9999.0.0", token);
-            CliProcessTestRunner.CliResult result = await new CliProcessTestRunner(output).RunAsync(
-                root.FullName,
-                paths.Home,
-                workloads.Home,
-                project.FullName,
-                ["new", "--list", "--format", format],
-                token);
-
-            result.ExitCode.Should().Be(1);
-            result.StandardError.Should().Contain("temporarily unavailable").And.NotContain("func init");
-            Directory.EnumerateFileSystemEntries(project.FullName).Should().BeEmpty();
-            if (format == "json")
-            {
-                using var document = JsonDocument.Parse(result.StandardOutput);
-                document.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
-                document.RootElement.GetProperty("exit_code").GetInt32().Should().Be(1);
-                document.RootElement.GetProperty("error").GetString().Should().Contain("temporarily unavailable");
             }
         }
         finally

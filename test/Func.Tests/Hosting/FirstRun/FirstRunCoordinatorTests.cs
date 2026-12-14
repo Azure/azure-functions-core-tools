@@ -123,11 +123,8 @@ public sealed class FirstRunCoordinatorTests
 
     [Theory]
     [InlineData(false)]
-    [InlineData(false, "--list")]
     [InlineData(false, "--force")]
-    [InlineData(false, "--list", "--force")]
     [InlineData(true)]
-    [InlineData(true, "--list")]
     public async Task New_UninitializedProject_FailsWithoutSetupOrWrites(bool markerPresent, params string[] args)
     {
         _stateStore.GetStateAsync(Arg.Any<CancellationToken>())
@@ -159,7 +156,7 @@ public sealed class FirstRunCoordinatorTests
 
             exitCode.Should().Be(1);
             _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
-                .And.Contain(args.Contains("--list") ? "temporarily unavailable" : "Run 'func init'");
+                .And.Contain("Run 'func init'");
             Directory.GetFileSystemEntries(directory.FullName).Should().Equal(file);
             File.ReadAllText(file).Should().Be("<Project />");
             _interaction.ConfirmCalls.Should().Be(0);

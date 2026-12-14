@@ -32,8 +32,8 @@ The current CLI includes:
   before writes. JSON includes `success`, `exit_code`, `error` on failure, template/name/language/output-path metadata,
   `files`, and one overall `post_action_status` (`success`, `failure`, or `cancelled`), using snake_case keys and
   lowercase status values like `func setup`; failed or unsupported actions retain the created files in the result, a
-  declined script does not fail the command (as in `func init`), and unexpected exceptions propagate. `--list` reports
-  unavailable before the initialization check. The first-run coordinator skips `func new`.
+  declined script does not fail the command (as in `func init`), and unexpected exceptions propagate. The first-run
+  coordinator skips `func new`.
 - `FirstRunCoordinator`: for eligible commands, setup can complete before the handler and ask the user to rerun. `func new` skips first-run setup.
 - Workload template roots: a workload can declare an optional `templateRoot` in `workload.json`. The workload store persists it and hydrates the package root, the loader resolves it for active runtime workloads, and `WorkloadTemplatePackageProviderFactory` exposes the roots to the engine as read-only template packages. The .NET, Go, Node.js, Python, and PowerShell workloads package their project and trigger templates under `content/templates` and declare that directory as `templateRoot`. The .NET workload includes C# and F# project and trigger templates. Both .NET HTTP trigger templates declare an `AuthorizationLevel` parameter (`Anonymous`, `Function`, or `Admin`; default `Function`) with `--auth-level` and `-a` host aliases. Installs that predate `templateRoot` persistence need a reinstall.
 - Test-only local template installation in isolated hives.
