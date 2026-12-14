@@ -179,6 +179,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData("--force")]
     [InlineData("--force true")]
+    [InlineData("--force false")]
     public async Task InitCommand_Force_FailsAsReservedBeforeCreatingProject(string option)
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();

@@ -104,7 +104,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        if (parseResult.GetValue(ForceOption))
+        if (parseResult.GetResult(ForceOption) is { Implicit: false })
         {
             throw new Common.GracefulException("The '--force' option of 'func init' is reserved for future use.", isUserError: true);
         }
