@@ -111,14 +111,13 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         else
         {
             var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
-            bool ownsTerminal = commandParseResult.CommandResult.Command is StartCommand startCommand
-                && startCommand.UsesFullScreen(commandParseResult);
-            if (ownsTerminal)
+            bool ownsTermination = selectedCommand?.OwnsProcessTermination(commandParseResult) is true;
+            if (ownsTermination)
             {
                 config.ProcessTerminationTimeout = null;
             }
 
-            using PosixSignalRegistration? termination = ownsTerminal
+            using PosixSignalRegistration? termination = ownsTermination
                 ? PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
                 {
                     context.Cancel = true;

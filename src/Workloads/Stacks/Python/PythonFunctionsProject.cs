@@ -296,7 +296,7 @@ internal sealed class PythonFunctionsProject : FunctionsProject
             (int exitCode, string output) = await RunUvExport(
                 root,
                 uv,
-                [.. _uvExportArguments, "--project", root],
+                [.. _uvExportArguments, "--directory", ".", "--project", "."],
                 line => context.Reporter.WriteLog(line, FunctionsReportSeverity.Info),
                 cancellationToken).ConfigureAwait(false);
 

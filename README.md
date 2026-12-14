@@ -87,7 +87,8 @@ func <command> [arguments] [options]
 `func init` uses the current directory unless `--output` (or `-o`) specifies a
 destination. A positional argument selects an installed template by short name,
 so replace the former `func init my-app` directory syntax with
-`func init --output my-app`.
+`func init --output my-app`. For a fresh scaffold, point `--output` at a new
+or empty directory.
 
 `func run` uses a full-screen log dashboard in supported interactive terminals.
 Scroll with the mouse or keyboard, drag to select logs, and press Ctrl+C to copy
