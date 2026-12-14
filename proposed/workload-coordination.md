@@ -476,14 +476,36 @@ packed `workload.json` and fails the release if the rule is broken.
 1. In one change, set the CLI version to `5.0.0` with no prerelease label
    and set the shared stack minimum to `5.0.0`. Never change the minimum
    first: intermediate builds would refuse their own stacks.
+
+   This change must pass its own CI. Its PR checks, and every vnext CI or
+   local build until step 3, report `5.0.0-pr.<n>`, `5.0.0-ci.<n>` or
+   `5.0.0-dev`. All sort below `5.0.0`, so the end-to-end job refuses the
+   stacks it just built.
+
+   - **Recommended:** the same change makes the end-to-end job
+     (`eng/ci/templates/jobs/e2e-dotnet-windows.yml`) build with release
+     versioning by adding `-p:PublicRelease=true` to its `dotnet test`
+     arguments. The official release uses this mode for release tags and
+     `release/*` branches (see [`Release.props`](../eng/build/Release.props)),
+     so the job builds exactly `5.0.0`. Step 3 removes the setting. Checked
+     against #6245 with the GA settings applied: without the setting, the
+     job's CLI reports `5.0.0-pr.<n>.0` and the .NET journey refuses the
+     stack; with it, the CLI reports `5.0.0` and both end-to-end tests pass.
+   - **Other option:** build the GA release from a `release/*` branch, where
+     release versioning applies on its own. On vnext, land the `5.0.1`
+     `VersionPrefix` bump in the same change that sets the `5.0.0` minimum,
+     so vnext never builds `5.0.0-ci.<n>`. No CI setting is needed, but GA
+     ships from a branch instead of vnext.
 2. Publish the GA CLI. Smoke-test it with all six GA stacks, then publish
    the stacks. The workload release owner verifies the published CLI and
    each packed minimum before publishing.
 3. The same day, before the next scheduled CI build, bump vnext's
-   `VersionPrefix` to the next version, such as `5.0.1`. With the GA
-   settings left unchanged, local and CI builds report `5.0.0-dev` and
-   `5.0.0-ci.<n>`. Both sort below `5.0.0` and refuse the GA stacks.
-   `5.0.1-dev` satisfies their minimum.
+   `VersionPrefix` to the next version, such as `5.0.1`, and remove the
+   end-to-end job's `-p:PublicRelease=true`. Until then, local builds report
+   `5.0.0-dev` and refuse the GA stacks; to test them locally, build with
+   `-p:CI=true -p:PublicRelease=true`. `5.0.1-dev` and `5.0.1-ci.<n>`
+   satisfy their minimum. With the other option, the bump already landed in
+   step 1, so this step only confirms that vnext builds report `5.0.1`.
 
 After later CLI releases, advance the development version before the next
 scheduled build for the same reason. Automating this checklist is after GA.
@@ -537,7 +559,9 @@ How local and CI builds compare (checked with NuGet.Versioning):
 
 A minimum is a release-level check, not proof that a specific API is present.
 The preview schema transition protects released RC1 and RC2 from the newer
-post-action API. If a CLI can't parse its own version, it
+post-action API. Merge #6256 before #6245, or accept that dev and CI builds
+between the two merges are not protected: they meet the `5.0.0-rc.2` floor
+but lack the newer post-action API. If a CLI can't parse its own version, it
 refuses any workload that sets a minimum and says it can't establish its
 version.
 
@@ -751,7 +775,7 @@ the gate into a shipped CLI.
 | Two CLI previews have the same Abstractions assembly version but different package versions | Use the author-set full-SemVer minimum to reject the older CLI; automatic generation follows later | GA | `WorkloadCompatibilityCheckerTests` |
 | Our six stacks are packed for release candidates | Each manifest is v2 with `minCliVersion` `5.0.0-rc.2`; the normal gate-aware dev build installs all six, and Node and .NET `func init` and `func new` work; released RC1 and RC2 refuse the schema | GA | Pack and real runs in #6245 |
 | A Node stack requires `5.1.0` | The current dev CLI refuses installation and skips an already installed copy with update guidance | GA | Real runs in #6245 |
-| Our six stacks are packed for GA | The release build reports exactly `5.0.0`; all six stacks with minimum `5.0.0` install; Node and .NET `func init` and `func new` work; `5.0.0-dev` refuses them and `5.0.1-dev` loads them | GA | GA rehearsal in #6245; manual release-checklist step |
+| Our six stacks are packed for GA | The release build reports exactly `5.0.0`; the GA change's end-to-end job builds with release versioning and passes; all six stacks with minimum `5.0.0` install; Node and .NET `func init` and `func new` work; `5.0.0-dev` refuses them and `5.0.1-dev` loads them | GA | GA rehearsal in #6245; manual release-checklist step |
 | Prune is called | Warn for every installed workload with a different Abstractions reference; do not remove it for that reason | After GA | — |
 | A command needs a provided capability | Check that capability on only the individual workload the command will use | After GA | — |
 | An unrelated command is called | Startup reads the manifests of installed versions for this machine; it neither scans packages nor uses the network | GA | `CliHostFactoryTests` |
