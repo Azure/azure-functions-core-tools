@@ -73,6 +73,7 @@ internal sealed class AzuriteProcess : IAzuriteProcess
 
     public int ProcessId => _process.Id;
 
+    // For tests only: reports whether the kill-on-close job was assigned. Don't build behavior on it.
     internal bool StopsWhenFuncExits => _job is not null;
 
     public async Task<int> WaitForExitAsync(CancellationToken cancellationToken)
