@@ -5,6 +5,8 @@ using System.CommandLine;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start;
 using Azure.Functions.Cli.Commands.Start.Azurite;
+using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
+using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
@@ -788,6 +790,38 @@ public class StartCommandTests : IDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain("WARNING: Project cleanup failed: cleanup failed");
+    }
+
+    [Fact]
+    public async Task StartCommand_CancelledBeforeTakingOwnership_StopsHostAndManagedAzurite()
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        IHostEventStream hostStream = Substitute.For<IHostEventStream>();
+        IAzuriteProcess azurite = Substitute.For<IAzuriteProcess>();
+        StartInitializationResult initializationResult = CreateInitializationResult(hostStream) with
+        {
+            ManagedAzurite = ManagedAzuriteHandle.Owning(azurite, AzuriteLaunchMode.Native),
+        };
+        _initializationRunner.RunAsync(Arg.Any<StartInitializationContext>(), Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                // Ctrl+C arrives after startup finished but before the completion event is rendered.
+                cts.Cancel();
+                return initializationResult;
+            });
+        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction, services =>
+        {
+            services.AddSingleton(_cliVersionProvider);
+            services.AddSingleton(_initializationRunner);
+        });
+
+        Func<Task> act = () => Parser.CreateCommand(services).Parse($"run \"{_tempDir}\" --format=plain")
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        await hostStream.Received(1).DisposeAsync();
+        await azurite.Received(1).StopAsync(Arg.Any<CancellationToken>());
+        await azurite.Received(1).DisposeAsync();
     }
 
     private static StartInitializationResult CreateInitializationResult(IHostEventStream eventStream, TestFunctionsProject? project = null)
