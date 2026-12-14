@@ -176,6 +176,25 @@ public class InitCommandTests : IAsyncLifetime
         stack.Selections.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("--force")]
+    [InlineData("--force true")]
+    public async Task InitCommand_Force_FailsAsReservedBeforeCreatingProject(string option)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string output = Path.Combine(directory.Path, "App");
+        FakeProjectStack stack = new("python", [_python]);
+        RootCommand root = [CreateCommand([stack])];
+
+        Func<Task> invoke = () => root.Parse($"init --output \"{output}\" --stack python {option}")
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken);
+
+        (await invoke.Should().ThrowAsync<GracefulException>())
+            .Which.Message.Should().Be("The '--force' option of 'func init' is reserved for future use.");
+        Directory.Exists(output).Should().BeFalse();
+        stack.Selections.Should().BeEmpty();
+    }
+
     [Fact]
     public void InitCommand_StackOptionDescription_ListsCanonicalIdsSorted()
     {

@@ -139,6 +139,39 @@ public sealed class NewCommandTests : IDisposable
             Arg.Any<CancellationToken>());
     }
 
+    [Theory]
+    [InlineData("list")]
+    [InlineData("search")]
+    [InlineData("details")]
+    [InlineData("install")]
+    [InlineData("uninstall")]
+    [InlineData("update")]
+    [InlineData("create")]
+    public async Task ReservedSubcommand_FailsAsReservedWithoutResolvingProject(string subcommand)
+    {
+        NewCommand command = CreateCommand();
+
+        Func<Task> invoke = () => InvokeAsync(command, [subcommand, "http", "--output", _project, "--unknown"]);
+
+        (await invoke.Should().ThrowAsync<GracefulException>())
+            .Which.Message.Should().Be($"'func new {subcommand}' is reserved for future use.");
+        command.Subcommands.Single(c => c.Name == subcommand).Hidden.Should().BeTrue();
+        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, default);
+    }
+
+    [Fact]
+    public async Task ReservedSubcommandName_AsOptionValue_IsNotTreatedAsSubcommand()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await InvokeAsync(CreateCommand(), ["http", "--output", _project, "--name", "list"]);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.Exists(Path.Combine(_project, "list.cs")).Should().BeTrue();
+    }
+
     [Fact]
     public async Task Output_PreservesExplicitPathInTemplateProjectContext()
     {

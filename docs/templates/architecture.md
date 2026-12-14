@@ -369,7 +369,7 @@ See [workload authoring](../building-a-workload.md#template-post-actions) for re
 
 `InitCommand` resolves the installed stack, canonical language, and project state before writes. Without a template name, `TemplatedInitHandler` calls `IProjectStack.GetInitTemplateAsync` once with a `ProjectInitContext`: operation, resolved language, directory, and optional project name. The operation is `Create` for new projects and `Adopt` for adoption or missing-language completion. Selection is read-only and returns an exact `template.json` identity; the CLI does not infer a `func-{stack}` short name.
 
-The grammar is `func init [template-name] [--output|-o <path>] [options]`. The output defaults to the current directory, and the name must precede template-specific options. A positional value is a template name, not a path: use `func init --output my-app` to scaffold into a new or empty `my-app` directory. Explicit names match installed project-template short names exactly, ignoring case. Their `stack` and `language` tags are matched against installed stack descriptors; `--stack` and `--language` constrain the candidates. An absent stack tag uses normal stack selection, limited to installed stacks that support the template's language. Ambiguous choices prompt interactively or fail with guidance. Omit the template name to adopt or repair an eligible project. The chosen identity is resolved again in the final output, stack, and language context.
+The grammar is `func init [template-name] [--output|-o <path>] [options]`. The hidden `--force` option is reserved for future use and fails before any writes, so templates cannot define it. The output defaults to the current directory, and the name must precede template-specific options. A positional value is a template name, not a path: use `func init --output my-app` to scaffold into a new or empty `my-app` directory. Explicit names match installed project-template short names exactly, ignoring case. Their `stack` and `language` tags are matched against installed stack descriptors; `--stack` and `--language` constrain the candidates. An absent stack tag uses normal stack selection, limited to installed stacks that support the template's language. Ambiguous choices prompt interactively or fail with guidance. Omit the template name to adopt or repair an eligible project. The chosen identity is resolved again in the final output, stack, and language context.
 
 Templates own parameter definitions, aliases, defaults, and native post-actions:
 
@@ -411,7 +411,10 @@ The command surface is `func new [template]` with `--output`/`-o`, `--name`, `--
 `--allow-scripts`, `--list`, and `--format`; it has no `--template`/`-t`, `--path`, positional path, or public dry-run.
 `--output` is the same option `func init` uses; for `func new` it names the existing project directory and defaults to
 the current directory. The template is named only by the positional argument, which leaves `--template` and `-t` free
-for template-defined options. A token that starts with `-` is never read as the template. It
+for template-defined options. A token that starts with `-` is never read as the template. The subcommand names `list`,
+`search`, `details`, `install`, `uninstall`, `update`, and `create` are reserved for template discovery and management:
+they take precedence over template short names, are hidden from help, and fail as reserved for future use. Option values
+such as `--name list` are not treated as subcommands. It
 validates `--format` before discovery or writes. Supported formats are `plain` and `json`; listing remains unavailable.
 
 Creation proceeds as follows:

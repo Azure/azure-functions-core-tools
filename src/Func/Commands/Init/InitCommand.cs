@@ -42,6 +42,12 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
 
+    public Option<bool> ForceOption { get; } = new("--force")
+    {
+        Description = "Reserved for future use.",
+        Hidden = true,
+    };
+
     private readonly InitWorkflow _workflow;
     private readonly TemplatedInitHandler _templatedInit;
 
@@ -89,6 +95,7 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         Options.Add(NameOption);
         Options.Add(LanguageOption);
         Options.Add(AllowScriptsOption);
+        Options.Add(ForceOption);
     }
 
     protected override string HelpFooterHint =>
@@ -97,6 +104,11 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
+        if (parseResult.GetValue(ForceOption))
+        {
+            throw new Common.GracefulException("The '--force' option of 'func init' is reserved for future use.", isUserError: true);
+        }
+
         InitRequest request = CreateRequest(parseResult);
         try
         {

@@ -31,6 +31,10 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new "
             + "templating engine.";
 
+    // Held for template discovery and management; a subcommand takes precedence over a template short name.
+    private static readonly string[] _reservedSubcommandNames =
+        ["list", "search", "details", "install", "uninstall", "update", "create"];
+
     // As with func init's template name, a '-'-prefixed token, which may be a template option, is never the template.
     // The argument accepts the whole run of argument tokens and passes the rest on in their original order.
     public new Argument<string?> TemplateArgument { get; } = new("template")
@@ -98,6 +102,11 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         Options.Add(AllowScriptsOption);
         Options.Add(ListOption);
         Options.Add(FormatOption);
+
+        foreach (string reserved in _reservedSubcommandNames)
+        {
+            Subcommands.Add(new ReservedCommand(reserved));
+        }
     }
 
     // Built-in Boolean values are validated when the command runs, after --format, so JSON output reports them.
