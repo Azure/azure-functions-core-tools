@@ -31,20 +31,28 @@ internal sealed record TelemetryExportSettings(string ConnectionString, string S
     public static TelemetryExportSettings? Resolve()
     {
         return Create(
-            Constants.TelemetryInstrumentationKey,
+            Constants.TelemetryConnectionString,
             Environment.GetEnvironmentVariable(Constants.TelemetryOptOutEnvVar),
             Environment.GetEnvironmentVariable(Constants.LegacyTelemetryOptOutEnvVar),
             Abstractions.Common.FuncHomeResolver.Resolve());
     }
 
     /// <summary>
-    /// Evaluates the configured key, opt-out values, and CLI home without reading process state.
+    /// Evaluates the configured connection string, opt-out values, and CLI home without reading process state.
     /// </summary>
-    internal static TelemetryExportSettings? Create(string? key, string? optOutValue, string? legacyOptOutValue, string home)
+    internal static TelemetryExportSettings? Create(
+        string? configuredConnectionString,
+        string? optOutValue,
+        string? legacyOptOutValue,
+        string home)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(home);
 
-        return CliTelemetry.TryGetConnectionString(key, optOutValue, legacyOptOutValue, out string? connectionString)
+        return CliTelemetry.TryGetConnectionString(
+            configuredConnectionString,
+            optOutValue,
+            legacyOptOutValue,
+            out string? connectionString)
             ? new TelemetryExportSettings(connectionString, Path.Combine(home, StorageDirectoryName))
             : null;
     }

@@ -47,6 +47,8 @@ internal sealed class UploaderProcessStarter : IUploaderProcessStarter
             WorkingDirectory = workingDirectory,
         };
 
+        RemoveOpenTelemetryEnvironmentVariables(startInfo.Environment);
+
         if (IsDotnetHost(processPath) && !string.IsNullOrWhiteSpace(entryPath))
         {
             startInfo.ArgumentList.Add(entryPath);
@@ -54,6 +56,14 @@ internal sealed class UploaderProcessStarter : IUploaderProcessStarter
 
         startInfo.ArgumentList.Add(TelemetryUploader.CommandName);
         return startInfo;
+    }
+
+    internal static void RemoveOpenTelemetryEnvironmentVariables(IDictionary<string, string?> environment)
+    {
+        foreach (string name in environment.Keys.Where(name => name.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            environment.Remove(name);
+        }
     }
 
     private static bool IsDotnetHost(string processPath)

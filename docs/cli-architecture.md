@@ -355,18 +355,18 @@ The CLI uses [OpenTelemetry](https://opentelemetry.io/) with the Azure Monitor e
 ### How It Works
 
 - `CliTelemetry` owns a single `ActivitySource` and `Meter`, both named `Azure.Functions.Cli`.
-- The OTel SDK is registered on the host via `AddOpenTelemetry().WithTracing/.WithMetrics` only when an instrumentation key is baked in. The hosted services subscribe listeners on `host.StartAsync` and flush + dispose on `host.StopAsync`.
+- The OTel SDK is registered on the host via `AddOpenTelemetry().WithTracing/.WithMetrics` only when a connection string is baked in. The hosted services subscribe listeners on `host.StartAsync` and flush + dispose on `host.StopAsync`.
 - The root activity wraps the entire command invocation; command name, exit code, OS, and runtime version land as activity tags / resource attributes.
 - A `Counter<long>` records command-execution counts with the same dimensions, plus a `Histogram<double>` for command duration in milliseconds.
 - `host.StopAsync(TimeSpan.FromSeconds(3))` bounds the export flush so a slow exporter can't hang the CLI on exit.
 
 ### Opt-Out
 
-The CLI is opt-out: when no instrumentation key is baked in (the default for local builds) or `CliTelemetry.TryGetConnectionString` returns `false`, no OTel services are added to the host and the `ActivitySource` / `Meter` calls become no-ops.
+The CLI is opt-out: when no connection string is baked in (the default for local builds) or `CliTelemetry.TryGetConnectionString` returns `false`, no OTel services are added to the host and the `ActivitySource` / `Meter` calls become no-ops.
 
-### Instrumentation Key
+### Connection String
 
-The telemetry instrumentation key is injected at build time via `eng/build/Telemetry.props` as an assembly attribute. Local builds use an all-zeros placeholder (which disables telemetry). CI builds override via `/p:TelemetryInstrumentationKey=<key>`.
+The complete telemetry connection string is injected at build time via `eng/build/Telemetry.props` as an assembly attribute. Local builds leave it empty, which disables telemetry. Release CI supplies it through the `TelemetryConnectionString` environment variable so its semicolon-delimited value reaches MSBuild intact.
 
 ## CLI Home Directory
 

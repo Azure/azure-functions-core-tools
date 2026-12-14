@@ -12,7 +12,7 @@ extends:
   parameters:
     public: ${{ parameters.public }}
     folder: abstractions
-    build_args: -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
+    telemetry_connection_string: $(TELEMETRY_CONNECTION_STRING)
     projects: |
       $(Build.SourcesDirectory)/src/Abstractions/Abstractions.csproj
       $(Build.SourcesDirectory)/test/Func.Tests/Func.Tests.csproj

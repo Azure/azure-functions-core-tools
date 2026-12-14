@@ -40,4 +40,24 @@ public class UploaderProcessStarterTests
 
         startInfo.ArgumentList.Should().Equal(entryPath, TelemetryUploader.CommandName);
     }
+
+    [Fact]
+    public void RemoveOpenTelemetryEnvironmentVariables_RemovesAllOtelVariablesAndPreservesOthers()
+    {
+        Dictionary<string, string?> environment = new(StringComparer.Ordinal)
+        {
+            ["OTEL_SERVICE_NAME"] = "functions-app",
+            ["OTEL_RESOURCE_ATTRIBUTES"] = "service.namespace=functions",
+            ["otel_arbitrary_setting"] = "private",
+            ["FUNC_CLI_HOME"] = _workingDirectory,
+        };
+
+        UploaderProcessStarter.RemoveOpenTelemetryEnvironmentVariables(environment);
+
+        environment.Should().NotContainKey("OTEL_SERVICE_NAME");
+        environment.Should().NotContainKey("OTEL_RESOURCE_ATTRIBUTES");
+        environment.Should().NotContainKey("otel_arbitrary_setting");
+        environment.Keys.Should().NotContain(name => name.StartsWith("OTEL_", StringComparison.OrdinalIgnoreCase));
+        environment.Should().ContainKey("FUNC_CLI_HOME").WhoseValue.Should().Be(_workingDirectory);
+    }
 }

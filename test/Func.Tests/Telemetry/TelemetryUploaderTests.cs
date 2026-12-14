@@ -68,6 +68,81 @@ public class TelemetryUploaderTests
     }
 
     [Fact]
+    public async Task RunAsync_TelemetryAppearsWhileExiting_ReacquiresLockAndContinues()
+    {
+        IDisposable firstLock = Substitute.For<IDisposable>();
+        IDisposable secondLock = Substitute.For<IDisposable>();
+        bool firstLockDisposed = false;
+        bool telemetryArrived = false;
+        int pendingCheck = 0;
+        firstLock.When(x => x.Dispose()).Do(_ => firstLockDisposed = true);
+        _storage.TryAcquireUploaderLock().Returns(firstLock, secondLock);
+        _storage.HasPendingTelemetry().Returns(_ =>
+        {
+            pendingCheck++;
+            switch (pendingCheck)
+            {
+                case 1:
+                    return true;
+                case 2:
+                    firstLockDisposed.Should().BeFalse();
+                    telemetryArrived = true;
+                    return false;
+                case 3:
+                    firstLockDisposed.Should().BeTrue();
+                    return telemetryArrived;
+                case 4:
+                case 5:
+                    return true;
+                default:
+                    return false;
+            }
+        });
+
+        int exitCode = await CreateUploader(maxLifetime: TimeSpan.FromMinutes(1)).RunAsync(TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        _storage.Received(2).TryAcquireUploaderLock();
+        _factory.Received(2).CreateUploadSession(_settings);
+        _session.Received(1).RequestUpload();
+        firstLock.Received(1).Dispose();
+        secondLock.Received(1).Dispose();
+    }
+
+    [Fact]
+    public async Task RunAsync_TelemetryAppearsWhileExiting_SuccessorOwnsLockAndExits()
+    {
+        IDisposable firstLock = Substitute.For<IDisposable>();
+        bool firstLockDisposed = false;
+        int pendingCheck = 0;
+        firstLock.When(x => x.Dispose()).Do(_ => firstLockDisposed = true);
+        _storage.TryAcquireUploaderLock().Returns(firstLock, (IDisposable?)null);
+        _storage.HasPendingTelemetry().Returns(_ =>
+        {
+            pendingCheck++;
+            if (pendingCheck == 2)
+            {
+                firstLockDisposed.Should().BeFalse();
+                return false;
+            }
+
+            if (pendingCheck == 3)
+            {
+                firstLockDisposed.Should().BeTrue();
+            }
+
+            return true;
+        });
+
+        int exitCode = await CreateUploader(maxLifetime: TimeSpan.FromMinutes(1)).RunAsync(TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        _storage.Received(2).TryAcquireUploaderLock();
+        _factory.Received(1).CreateUploadSession(_settings);
+        firstLock.Received(1).Dispose();
+    }
+
+    [Fact]
     public async Task RunAsync_StorageNeverDrains_StopsAtMaxLifetime()
     {
         _storage.HasPendingTelemetry().Returns(true);

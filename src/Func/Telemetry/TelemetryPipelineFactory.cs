@@ -24,6 +24,8 @@ internal sealed class TelemetryPipelineFactory : ITelemetryPipelineFactory
 
     internal const string PersistOnForceFlushSwitch = "Azure.Monitor.OpenTelemetry.Exporter.PersistOnForceFlush";
 
+    internal const int UploadDrainBudgetMilliseconds = 5000;
+
     public TelemetryPipelineFactory()
     {
         // The exporter reads these when providers are built, so they must be set first. A zero budget
@@ -47,13 +49,13 @@ internal sealed class TelemetryPipelineFactory : ITelemetryPipelineFactory
         TracerProvider tracerProvider = Sdk.CreateTracerProviderBuilder()
             .SetResourceBuilder(resource)
             .AddSource(CliTelemetry.SourceName)
-            .AddAzureMonitorTraceExporter(o => Configure(o, settings))
+            .AddAzureMonitorTraceExporter(o => ConfigureExporter(o, settings))
             .Build();
 
         MeterProvider meterProvider = Sdk.CreateMeterProviderBuilder()
             .SetResourceBuilder(resource)
             .AddMeter(CliTelemetry.SourceName)
-            .AddAzureMonitorMetricExporter(o => Configure(o, settings))
+            .AddAzureMonitorMetricExporter(o => ConfigureExporter(o, settings))
             .Build();
 
         return new TelemetryPipeline(tracerProvider, meterProvider);
@@ -64,24 +66,27 @@ internal sealed class TelemetryPipelineFactory : ITelemetryPipelineFactory
     {
         ArgumentNullException.ThrowIfNull(settings);
 
-        // Makes ForceFlush start a storage upload, so the uploader can retry on its own schedule
-        // rather than the exporter's two-minute timer. Only the uploader process sets this.
+        // The uploader is a separate process, so it can spend a bounded interval waiting for each
+        // drain without delaying the foreground command that persisted the telemetry.
+        AppContext.SetData(ShutdownDrainBudgetSwitch, UploadDrainBudgetMilliseconds);
         AppContext.SetSwitch(PersistOnForceFlushSwitch, true);
 
         // No sources: constructing the exporter starts its storage transmitter, which uploads
         // every persisted blob for this connection string (traces and metrics share one store).
         TracerProvider tracerProvider = Sdk.CreateTracerProviderBuilder()
             .SetResourceBuilder(CliTelemetry.CreateResourceBuilder())
-            .AddAzureMonitorTraceExporter(o => Configure(o, settings))
+            .AddAzureMonitorTraceExporter(o => ConfigureExporter(o, settings))
             .Build();
 
         return new UploadSession(tracerProvider);
     }
 
-    private static void Configure(AzureMonitorExporterOptions options, TelemetryExportSettings settings)
+    internal static void ConfigureExporter(AzureMonitorExporterOptions options, TelemetryExportSettings settings)
     {
         options.ConnectionString = settings.ConnectionString;
         options.StorageDirectory = settings.StorageDirectory;
+        options.EnablePerformanceCounters = false;
+        options.EnableStandardMetrics = false;
     }
 
     private void DisableExporterBackgroundDrains()
@@ -109,7 +114,7 @@ internal sealed class TelemetryPipelineFactory : ITelemetryPipelineFactory
 
     private sealed class UploadSession(TracerProvider tracerProvider) : ITelemetryUploadSession
     {
-        public void RequestUpload() => tracerProvider.ForceFlush(0);
+        public void RequestUpload() => tracerProvider.ForceFlush(UploadDrainBudgetMilliseconds);
 
         public void Dispose() => tracerProvider.Dispose();
     }
