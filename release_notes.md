@@ -13,3 +13,4 @@
 
 #### Changes
 - Fixed `func kubernetes deploy` not completing for LoadBalancer services whose ingress reports only a hostname (such as Docker Desktop). The command now falls back to the ingress hostname when no IP is set, and keeps polling until an ingress entry has an address. (#3215)
+- `func init` now picks the right Dockerfile when `--target-framework` is given in a different casing (for example `NET10.0`); it used to fall back to the .NET 6 Dockerfile. `func init --docker-only` now also rejects an unsupported `--target-framework` for .NET projects instead of writing the .NET 6 Dockerfile. (#5600)
