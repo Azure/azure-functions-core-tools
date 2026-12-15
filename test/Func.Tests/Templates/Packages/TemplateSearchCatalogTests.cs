@@ -14,10 +14,20 @@ using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Templates.Packages;
 
-public sealed class TemplateSearchCatalogTests
+public sealed class TemplateSearchCatalogTests : IDisposable
 {
     private const string IndexUrl = "https://cdn.test/templates/search-index.json";
     private const string Index = TemplateSearchIndexTests.Index;
+
+    private readonly List<HttpClient> _clients = [];
+
+    public void Dispose()
+    {
+        foreach (HttpClient client in _clients)
+        {
+            client.Dispose();
+        }
+    }
 
     [Fact]
     public async Task GetIndexAsync_DownloadsConfiguredIndexAndReturnsCompleteCatalog()
@@ -454,23 +464,19 @@ public sealed class TemplateSearchCatalogTests
     private static TemplateSearchCacheEntry CacheEntry(string content = Index, Uri? resource = null, DateTimeOffset? lastModified = null) =>
         new(FileTemplateSearchCache.GetUriKey(resource ?? new Uri(IndexUrl)), "\"v1\"", lastModified, Encoding.UTF8.GetBytes(content));
 
-    private static TemplateSearchCatalog CreateCatalog(
+    private TemplateSearchCatalog CreateCatalog(
         string? indexUrl, HttpMessageHandler handler, TimeSpan? timeout = null, ITemplateSearchCache? cache = null)
     {
-        var factory = Substitute.For<IHttpClientFactory>();
-        factory.CreateClient(TemplateSearchCatalog.HttpClientName).Returns(_ =>
+        var client = new HttpClient(handler, disposeHandler: false);
+        _clients.Add(client);
+        if (timeout is { } value)
         {
-            var client = new HttpClient(handler, disposeHandler: false);
-            if (timeout is { } value)
-            {
-                client.Timeout = value;
-            }
+            client.Timeout = value;
+        }
 
-            return client;
-        });
         cache ??= new MemoryTemplateSearchCache();
         return new TemplateSearchCatalog(
-            factory, Options.Create(new TemplateSearchOptions { IndexUrl = indexUrl }), cache, NullLogger<TemplateSearchCatalog>.Instance);
+            client, Options.Create(new TemplateSearchOptions { IndexUrl = indexUrl }), cache, NullLogger<TemplateSearchCatalog>.Instance);
     }
 
     private sealed class MemoryTemplateSearchCache : ITemplateSearchCache

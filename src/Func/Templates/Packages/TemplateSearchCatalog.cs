@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Net.Http.Headers;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using static Azure.Functions.Cli.Templates.Packages.UrlRedaction;
@@ -13,14 +14,14 @@ namespace Azure.Functions.Cli.Templates.Packages;
 /// Acquires the configured template search index, independently of package acquisition and query matching.
 /// </summary>
 internal sealed class TemplateSearchCatalog(
-    IHttpClientFactory httpClientFactory,
+    [FromKeyedServices(TemplateSearchCatalog.HttpClientName)] HttpClient httpClient,
     IOptions<TemplateSearchOptions> options,
     ITemplateSearchCache cache,
     ILogger<TemplateSearchCatalog> logger) : ITemplateSearchCatalog
 {
     internal const string HttpClientName = "FuncTemplateSearch";
 
-    private readonly IHttpClientFactory _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
+    private readonly HttpClient _httpClient = httpClient ?? throw new ArgumentNullException(nameof(httpClient));
     private readonly TemplateSearchOptions _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
     private readonly ITemplateSearchCache _cache = cache ?? throw new ArgumentNullException(nameof(cache));
     private readonly ILogger<TemplateSearchCatalog> _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -59,9 +60,8 @@ internal sealed class TemplateSearchCatalog(
                 }
             }
 
-            using HttpClient client = _httpClientFactory.CreateClient(HttpClientName);
             (HttpResponseMessage response, string resourceKey, bool sentValidators) =
-                await SendAsync(client, indexUri, cached, forceRefresh, cancellationToken);
+                await SendAsync(indexUri, cached, forceRefresh, cancellationToken);
             using HttpResponseMessage responseLifetime = response;
             if (response.StatusCode != HttpStatusCode.NotModified)
             {
@@ -107,7 +107,7 @@ internal sealed class TemplateSearchCatalog(
                 }
             }
 
-            (HttpResponseMessage retry, string retryResourceKey, _) = await SendAsync(client, indexUri, cached: null, forceRefresh: true, cancellationToken);
+            (HttpResponseMessage retry, string retryResourceKey, _) = await SendAsync(indexUri, cached: null, forceRefresh: true, cancellationToken);
             using HttpResponseMessage retryLifetime = retry;
             return await ReadResponseAsync(retry, indexUri, retryResourceKey, displayUrl, cancellationToken);
         }
@@ -148,12 +148,12 @@ internal sealed class TemplateSearchCatalog(
         return uri;
     }
 
-    private static async Task<(HttpResponseMessage Response, string ResourceKey, bool SentValidators)> SendAsync(
-        HttpClient client, Uri indexUri, TemplateSearchCacheEntry? cached, bool forceRefresh, CancellationToken cancellationToken)
+    private async Task<(HttpResponseMessage Response, string ResourceKey, bool SentValidators)> SendAsync(
+        Uri indexUri, TemplateSearchCacheEntry? cached, bool forceRefresh, CancellationToken cancellationToken)
     {
         // Use one timeout for the request, any redirects, and the final body download.
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(client.Timeout);
+        timeout.CancelAfter(_httpClient.Timeout);
         using HttpRequestMessage request = new(HttpMethod.Get, indexUri);
         if (forceRefresh)
         {
@@ -170,13 +170,13 @@ internal sealed class TemplateSearchCatalog(
             request.Headers.IfModifiedSince = cached.LastModified;
         }
 
-        HttpResponseMessage response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
+        HttpResponseMessage response = await _httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         bool owned = true;
         try
         {
             if (response.IsSuccessStatusCode)
             {
-                await response.Content.LoadIntoBufferAsync(client.MaxResponseContentBufferSize, timeout.Token);
+                await response.Content.LoadIntoBufferAsync(_httpClient.MaxResponseContentBufferSize, timeout.Token);
             }
 
             // The redirect handler updates the request URI to the final hop.
@@ -205,10 +205,11 @@ internal sealed class TemplateSearchCatalog(
         }
 
         await _cache.InvalidateAsync(indexUri, cancellationToken);
-        byte[] content = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-        TemplateSearchIndex index = await ReadIndexAsync(content, cancellationToken);
+        using Stream stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        TemplateSearchIndex index = await TemplateSearchIndex.ReadAsync(stream, cancellationToken);
         if (response.Headers.CacheControl?.NoStore is not true)
         {
+            byte[] content = await response.Content.ReadAsByteArrayAsync(cancellationToken);
             TemplateSearchCacheEntry entry = new(resourceKey, response.Headers.ETag?.ToString(), response.Content.Headers.LastModified, content)
             {
                 FreshnessLifetime = GetFreshnessLifetime(response, TimeSpan.FromHours(1)),
