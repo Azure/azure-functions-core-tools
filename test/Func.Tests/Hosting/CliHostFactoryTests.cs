@@ -189,6 +189,8 @@ public sealed class CliHostFactoryTests : IDisposable
     public async Task CreateHostAsync_ContentWorkloads_AreIncludedInProviderInventory()
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        StageContentPackage("host.content", "4.0.0");
+        StageContentPackage("host.content", "4.1.0");
         WriteRegistry(
             ("withcommand.fixture", "1.0.0", CommandWorkloadType, WorkloadKind.Workload),
             ("host.content", "4.0.0", null, WorkloadKind.Content),
@@ -522,6 +524,65 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CreateHostAsync_NewerContractWithoutAManifest_IsSkippedAsNeedingANewerCliAndRecordsNoMarker(bool ridPackage)
+    {
+        string runtimeIdentifier = new WorkloadRuntimeIdentifierProvider().Current;
+        string packageId = ridPackage ? $"withcommand.fixture.{runtimeIdentifier}" : "withcommand.fixture";
+        StageFixtureWorkload(packageId, "1.0.0", CommandWorkloadType);
+        await new WorkloadStore(new WorkloadPathsOptions(_home)).SaveWorkloadAsync(new WorkloadEntry
+        {
+            PackageId = packageId,
+            PackageVersion = "1.0.0",
+            RuntimeIdentifier = ridPackage ? runtimeIdentifier : null,
+            LogicalPackage = ridPackage ? new LogicalPackage { PackageId = "withcommand.fixture", PackageVersion = "1.0.0", Aliases = ["fixture"] } : null,
+            EntryPoint = new() { AssemblyPath = FixtureAssembly, Type = CommandWorkloadType },
+        }, TestContext.Current.CancellationToken);
+        WriteManifest(packageId, "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1", ridPackage ? WorkloadPackageTypes.RuntimeIdentifierPackage : WorkloadPackageTypes.Workload);
+        File.Delete(Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory(packageId, "1.0.0"), WorkloadMetadataReader.MetadataFileName));
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        string updateId = ridPackage ? "fixture" : "withcommand.fixture";
+        Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Should().Contain($"WARNING: Version 1.0.0 of the {packageId} workload requires a newer version of the Azure Functions CLI, so it wasn't loaded. Update the CLI, or run func workload uninstall {updateId}, then func workload install {updateId}.");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a skipped package is not a clean check");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_MissingManifest_IsSkippedAsDamagedAndRecordsNoMarker()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        File.Delete(Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory("withcommand.fixture", "1.0.0"), WorkloadMetadataReader.MetadataFileName));
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Should().Contain(l => l.StartsWith("WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (No workload.json found in ", StringComparison.Ordinal)
+            && l.EndsWith("), so it wasn't loaded. Reinstall it with func workload install withcommand.fixture --version 1.0.0 --exact --force.", StringComparison.Ordinal));
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_MissingPackageFolder_IsSkippedAsDamagedAndRecordsNoMarker()
+    {
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        string packageRoot = new WorkloadPathsOptions(_home).GetInstallDirectory("withcommand.fixture", "1.0.0");
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().ContainSingle()
+            .Which.Should().Be($"WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (No package folder found at '{packageRoot}'), so it wasn't loaded. Reinstall it with func workload install withcommand.fixture --version 1.0.0 --exact --force.");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
+    }
+
+    [Theory]
     [InlineData("0.0")]
     [InlineData("")]
     public async Task CreateHostAsync_WorkloadWithoutAContractVersion_Loads(string contract)
@@ -701,10 +762,10 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     /// <summary>
-    /// Lays out one workload's runtime payload at the path the loader expects:
-    /// <c>&lt;Home&gt;/workloads/&lt;pkg&gt;/&lt;ver&gt;/tools/any/</c>, copying the
-    /// fixture's DLL/deps/runtimeconfig from where the test build's
-    /// <c>LayoutFixtureWorkloadsForTests</c> target staged them.
+    /// Lays out one installed workload package the way install leaves it: the runtime payload at
+    /// <c>&lt;Home&gt;/workloads/&lt;pkg&gt;/&lt;ver&gt;/tools/any/</c>, copied from where the test build's
+    /// <c>LayoutFixtureWorkloadsForTests</c> target staged it, plus a v1 <c>workload.json</c> and a contract <c>1.0</c>
+    /// <c>.nuspec</c> at the package root.
     /// </summary>
     private void StageFixtureWorkload(string packageId, string version, string typeName)
     {
@@ -720,10 +781,24 @@ public sealed class CliHostFactoryTests : IDisposable
             var dest = Path.Combine(installDir, Path.GetFileName(file));
             File.Copy(file, dest, overwrite: true);
         }
+
+        WriteManifest(packageId, version, WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
     }
 
-    // contract: the package type version; empty writes the type without a version, as RC1 and RC2 packages do; null writes no .nuspec.
-    private void WriteManifest(string packageId, string version, string schema, string extraProperties, string? contract = "1.0")
+    /// <summary>
+    /// Lays out one installed content package: a v1 <c>workload.json</c> of kind <c>content</c> and a contract <c>1.0</c>
+    /// <c>.nuspec</c>.
+    /// </summary>
+    private void StageContentPackage(string packageId, string version)
+    {
+        string directory = new WorkloadPathsOptions(_home).GetInstallDirectory(packageId, version);
+        Directory.CreateDirectory(Path.Combine(directory, "tools", "any"));
+        WriteManifest(packageId, version, WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+        File.WriteAllText(Path.Combine(directory, WorkloadMetadataReader.MetadataFileName), $$"""{ "$schema": "{{WorkloadManifestSchema.PackageManifestV1Schema}}", "kind": "content" }""");
+    }
+
+    // contract: the package type version; empty writes the type without a version, as RC1 and RC2 packages do; null removes the .nuspec.
+    private void WriteManifest(string packageId, string version, string schema, string extraProperties, string? contract = "1.0", string packageType = WorkloadPackageTypes.Workload)
     {
         string directory = new WorkloadPathsOptions(_home).GetInstallDirectory(packageId, version);
         File.WriteAllText(
@@ -735,10 +810,15 @@ public sealed class CliHostFactoryTests : IDisposable
               "entryPoint": { "assemblyPath": "{{FixtureAssembly}}", "type": "{{CommandWorkloadType}}" }{{extraProperties}}
             }
             """);
-        if (contract is not null)
+        string nuspec = Path.Combine(directory, $"{packageId}.nuspec");
+        if (contract is null)
+        {
+            File.Delete(nuspec);
+        }
+        else
         {
             string versionAttribute = contract.Length == 0 ? string.Empty : $" version=\"{contract}\"";
-            File.WriteAllText(Path.Combine(directory, $"{packageId}.nuspec"), $"""
+            File.WriteAllText(nuspec, $"""
                 <?xml version="1.0" encoding="utf-8"?>
                 <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
                   <metadata>
@@ -746,7 +826,7 @@ public sealed class CliHostFactoryTests : IDisposable
                     <version>{version}</version>
                     <authors>test</authors>
                     <description>Fixture.</description>
-                    <packageTypes><packageType name="{WorkloadPackageTypes.Workload}"{versionAttribute} /></packageTypes>
+                    <packageTypes><packageType name="{packageType}"{versionAttribute} /></packageTypes>
                   </metadata>
                 </package>
                 """);

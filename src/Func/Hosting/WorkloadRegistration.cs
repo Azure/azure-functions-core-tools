@@ -228,13 +228,15 @@ internal static class WorkloadRegistration
     private static bool IsProjectStack(ServiceDescriptor registration) => !registration.IsKeyedService && registration.ServiceType == typeof(IProjectStack);
 
     /// <summary>
-    /// Drops entries this CLI can't use: a contract version outside the range it accepts.
-    /// Reads the installed <c>.nuspec</c> first, then <c>workload.json</c> only when the contract version fits; no workload code
-    /// runs and no network is used. Every skipped version is recorded for <c>func workload list</c>,
+    /// Drops entries this CLI can't use: a contract version outside the range it accepts, or a damaged package.
+    /// For every registered package, including a RID package a pointer selected, reads the installed <c>.nuspec</c> first, even
+    /// when <c>workload.json</c> is missing, then <c>workload.json</c> only when the contract version fits; no workload code runs
+    /// and no network is used. Every skipped version is recorded for <c>func workload list</c>,
     /// but the warning is written only when no other installed version of that package remains usable, so a
-    /// skipped newer version that an older one replaces does not warn on every command. A manifest that cannot be read
-    /// (locked, no permission, removed mid-read) keeps the entry, as before this check existed; a damaged or missing manifest
-    /// or .nuspec is skipped with reinstall guidance rather than advice to update the CLI.
+    /// skipped newer version that an older one replaces does not warn on every command. A file that cannot be read right now
+    /// (locked, no permission, removed mid-read) keeps the entry, as before this check existed; a missing package folder, a
+    /// missing or damaged <c>.nuspec</c>, or a missing or damaged <c>workload.json</c> is skipped with reinstall guidance rather
+    /// than advice to update the CLI. Only meta rows and rows not bound to a store, which have no package folder, aren't read.
     /// </summary>
     /// <param name="clean"><see langword="true"/> when every entry was read and none was skipped.</param>
     private static IReadOnlyList<WorkloadEntry> SelectCliCompatibleEntries(
@@ -250,10 +252,8 @@ internal static class WorkloadRegistration
         bool unread = false;
         foreach (WorkloadEntry entry in entries)
         {
-            // Registries written by tests or older CLIs may point at roots without a manifest; nothing is declared there.
-            if (entry.Kind == WorkloadKind.Meta
-                || string.IsNullOrWhiteSpace(entry.PackageRoot)
-                || !File.Exists(Path.Combine(entry.PackageRoot, WorkloadMetadataReader.MetadataFileName)))
+            // Meta rows carry no payload, and a row not bound to a store has no package folder; every other row is a package.
+            if (entry.Kind == WorkloadKind.Meta || string.IsNullOrWhiteSpace(entry.PackageRoot))
             {
                 compatible.Add(entry);
                 continue;
@@ -263,12 +263,17 @@ internal static class WorkloadRegistration
             string? damage = null;
             try
             {
-                // The contract version comes first: a package built for a newer CLI may have a workload.json this CLI can't read.
+                // The contract version comes first, even without a workload.json: a package built for a newer CLI may have a
+                // manifest this CLI can't read, or none.
                 incompatibility = compatibility.GetIncompatibility(reader.ReadContractVersion(entry.PackageRoot));
                 if (incompatibility is null)
                 {
                     _ = reader.Read(entry.PackageRoot);
                 }
+            }
+            catch (DirectoryNotFoundException)
+            {
+                damage = $"No package folder found at '{entry.PackageRoot}'";
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

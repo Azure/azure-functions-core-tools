@@ -490,6 +490,8 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         File.Copy(
             Path.Combine(AppContext.BaseDirectory, "tools", "any", fixtureName + ".dll"),
             Path.Combine(installDirectory, fixtureName + ".dll"));
+        File.WriteAllText(Path.Combine(installDirectory, WorkloadMetadataReader.MetadataFileName), $$"""{ "$schema": "{{WorkloadManifestSchema.PackageManifestV1Schema}}", "kind": "workload", "entryPoint": { "assemblyPath": "{{fixtureName}}.dll", "type": "{{fixtureName}}.PostActionWorkload" } }""");
+        File.WriteAllText(Path.Combine(installDirectory, "Fixture.PostActions.nuspec"), $"""<package><metadata><id>Fixture.PostActions</id><version>1.0.0</version><packageTypes><packageType name="{WorkloadPackageTypes.Workload}" version="1.0" /></packageTypes></metadata></package>""");
 
         await store.SaveWorkloadAsync(
             new WorkloadEntry
