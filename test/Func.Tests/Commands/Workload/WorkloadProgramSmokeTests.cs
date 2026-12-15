@@ -463,7 +463,7 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             string checkMarker = Path.Combine(workloads.Home, WorkloadCheckMarker.FileName);
             Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories).Should().BeEquivalentTo([.. inventory, checkMarker]);
             (await File.ReadAllTextAsync(checkMarker, cancellation.Token)).Should().Be(
-                $"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{await new WorkloadStore(workloads).GetFingerprintAsync(cancellation.Token)}\n");
+                $"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{new WorkloadStore(workloads).ReadFingerprint(cancellation.Token)}\n");
             Directory.EnumerateFileSystemEntries(paths.Home, "*", SearchOption.AllDirectories)
                 .Should().ContainSingle().Which.Should().Be(paths.VersionCachePath);
             Directory.EnumerateFileSystemEntries(project, "*", SearchOption.AllDirectories)

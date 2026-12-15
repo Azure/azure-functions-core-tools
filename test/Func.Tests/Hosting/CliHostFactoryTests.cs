@@ -294,7 +294,7 @@ public sealed class CliHostFactoryTests : IDisposable
 
         using IHost host = await StartHostAsync(new TestInteractionService());
 
-        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(await CurrentMarkerContentAsync()).And.StartWith(AssemblyCliVersionProvider.Instance.InformationalVersion + "\nsha256:");
+        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(CurrentMarkerContent()).And.StartWith(AssemblyCliVersionProvider.Instance.InformationalVersion + "\nsha256:");
     }
 
     [Fact]
@@ -323,7 +323,7 @@ public sealed class CliHostFactoryTests : IDisposable
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
         WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1");
-        File.WriteAllText(Path.Combine(_home, WorkloadCheckMarker.FileName), await CurrentMarkerContentAsync());
+        File.WriteAllText(Path.Combine(_home, WorkloadCheckMarker.FileName), CurrentMarkerContent());
         var interaction = new TestInteractionService();
 
         using IHost host = await StartHostAsync(interaction);
@@ -359,7 +359,7 @@ public sealed class CliHostFactoryTests : IDisposable
         }
 
         fixedInteraction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
-        File.ReadAllText(marker).Should().Be(await CurrentMarkerContentAsync());
+        File.ReadAllText(marker).Should().Be(CurrentMarkerContent());
     }
 
     [Fact]
@@ -413,7 +413,7 @@ public sealed class CliHostFactoryTests : IDisposable
 
         using IHost host = await StartHostAsync(new TestInteractionService());
 
-        File.ReadAllText(markerPath).Should().Be(await CurrentMarkerContentAsync(), "the next command checks the new store and records it");
+        File.ReadAllText(markerPath).Should().Be(CurrentMarkerContent(), "the next command checks the new store and records it");
     }
 
     [Fact]
@@ -666,8 +666,8 @@ public sealed class CliHostFactoryTests : IDisposable
         }
     }
 
-    private async Task<string> CurrentMarkerContentAsync()
-        => $"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{await new WorkloadStore(new WorkloadPathsOptions(_home)).GetFingerprintAsync()}\n";
+    private string CurrentMarkerContent()
+        => $"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{new WorkloadStore(new WorkloadPathsOptions(_home)).ReadFingerprint()}\n";
 
     /// <summary>
     /// Builds a host with a pre-registered <see cref="WorkloadPathsOptions"/>

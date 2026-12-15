@@ -97,11 +97,11 @@ internal static class WorkloadRegistration
         }
     }
 
-    private static async Task<bool> IsRegistryUnchangedAsync(WorkloadStore store, WorkloadRegistrySnapshot snapshot, CancellationToken cancellationToken)
+    private static bool IsRegistryUnchanged(WorkloadStore store, WorkloadRegistrySnapshot snapshot, CancellationToken cancellationToken)
     {
         try
         {
-            return string.Equals(await store.GetFingerprintAsync(cancellationToken), snapshot.Fingerprint, StringComparison.Ordinal);
+            return string.Equals(store.ReadFingerprint(cancellationToken), snapshot.Fingerprint, StringComparison.Ordinal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -144,7 +144,7 @@ internal static class WorkloadRegistration
                 // Record nothing after a check that skipped a workload, so the warning repeats until the store fits.
                 checkMarker.Clear();
             }
-            else if (await IsRegistryUnchangedAsync(store, snapshot, cancellationToken))
+            else if (IsRegistryUnchanged(store, snapshot, cancellationToken))
             {
                 // Records the registry this check read, even for an empty store; the marker never creates a missing workload home.
                 checkMarker.Write(cliVersion, snapshot.Fingerprint);

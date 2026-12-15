@@ -33,7 +33,7 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
     /// </summary>
     internal async Task<WorkloadRegistrySnapshot> ReadSnapshotAsync(CancellationToken cancellationToken = default)
     {
-        byte[]? bytes = await ReadRegistryBytesAsync(cancellationToken);
+        byte[]? bytes = ReadRegistryBytes(cancellationToken);
         WorkloadRegistry registry = bytes is null ? new WorkloadRegistry() : await ParseRegistryAsync(bytes, cancellationToken);
         return new WorkloadRegistrySnapshot([.. registry.Workloads], GetFingerprint(bytes));
     }
@@ -41,8 +41,8 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
     /// <summary>
     /// Reads the registry fingerprint described in <see cref="ReadSnapshotAsync"/> without parsing the registry.
     /// </summary>
-    internal async Task<string> GetFingerprintAsync(CancellationToken cancellationToken = default)
-        => GetFingerprint(await ReadRegistryBytesAsync(cancellationToken));
+    internal string ReadFingerprint(CancellationToken cancellationToken = default)
+        => GetFingerprint(ReadRegistryBytes(cancellationToken));
 
     public async Task SaveWorkloadAsync(WorkloadEntry entry, CancellationToken cancellationToken = default)
     {
@@ -316,14 +316,17 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
 
     private async Task<WorkloadRegistry> ReadRegistryAsync(CancellationToken cancellationToken)
     {
-        byte[]? bytes = await ReadRegistryBytesAsync(cancellationToken);
+        byte[]? bytes = ReadRegistryBytes(cancellationToken);
         return bytes is null ? new WorkloadRegistry() : await ParseRegistryAsync(bytes, cancellationToken);
     }
 
-    private async Task<byte[]?> ReadRegistryBytesAsync(CancellationToken cancellationToken)
+    // A synchronous read: every command reads this small file at startup, and an asynchronous read would finish on the thread
+    // pool and move the rest of startup there, which costs more than the read itself.
+    private byte[]? ReadRegistryBytes(CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         string path = _paths.WorkloadRegistryPath;
-        return File.Exists(path) ? await File.ReadAllBytesAsync(path, cancellationToken) : null;
+        return File.Exists(path) ? File.ReadAllBytes(path) : null;
     }
 
     private async Task<WorkloadRegistry> ParseRegistryAsync(byte[] bytes, CancellationToken cancellationToken)
