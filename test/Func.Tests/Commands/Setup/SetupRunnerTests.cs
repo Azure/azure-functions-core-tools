@@ -1068,6 +1068,30 @@ public sealed class SetupRunnerTests : IDisposable
             cancellationToken: Arg.Any<CancellationToken>());
     }
 
+    [Fact]
+    public async Task RunAsync_NewestStackNeedsNewerCli_FallsBackToAnOlderVersionOfTheStack()
+    {
+        var node = SetupTestInventory.Row("Contoso.DevKit", "node", "node", "Custom node", "2.0.0");
+        FakeCatalog catalog = Catalog().WithLatest(_hostPackageId, "4.1.0")
+            .WithStack(node)
+            .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.0.0");
+        var newestFailure = new IncompatibleWorkloadException("Contoso.DevKit", "2.0.0", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
+        _installer.InstallFromCatalogAsync(Arg.Is<string>(id => id.Equals("Contoso.DevKit", StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool?>(), true, false,
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        Func<NuGetVersion, bool>? isCandidate = null;
+        _installer.InstallOlderCompatibleAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Do<Func<NuGetVersion, bool>>(f => isCandidate = f), newestFailure, Arg.Any<string?>(), Arg.Any<bool?>(), false,
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), new WorkloadStackRequirement("node", "win-x64"), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(StackEntry(node with { LatestVersion = NuGetVersion.Parse("1.4.0") }), AlreadyInstalled: false, SkippedIncompatibleVersion: "note"));
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["node"]), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        isCandidate.Should().NotBeNull();
+        isCandidate!(NuGetVersion.Parse("1.4.0")).Should().BeTrue("setup picked 2.0.0 itself, so an older version of the stack can stand in");
+        _interaction.AllOutput.Should().Contain("note");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

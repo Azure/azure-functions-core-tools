@@ -278,7 +278,10 @@ internal sealed class SetupDependencyInstaller(
         BundleChannel? channel = dependency.Channel is { } requested
             ? (BundleHelpers.MatchesChannel(resolvedVersion, requested, includePrerelease) ? requested : BundleChannel.Stable)
             : null;
-        return version => (dependency.VersionRange is null || dependency.VersionRange.Satisfies(version))
+        // A stack's range is the newest version setup discovered, not a constraint, so any older version of the stack can
+        // stand in; the install still requires it to provide the same stack.
+        VersionRange? range = dependency.Kind == SetupDependencyKind.Stack ? null : dependency.VersionRange;
+        return version => (range is null || range.Satisfies(version))
             && (channel is null || BundleHelpers.MatchesChannel(version, channel.Value, includePrerelease));
     }
 
