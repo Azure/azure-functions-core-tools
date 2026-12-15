@@ -43,7 +43,7 @@ internal static class WorkloadRegistration
     /// <summary>
     /// How long startup waits for another CLI process that is replacing a workload directory.
     /// </summary>
-    internal static readonly TimeSpan StartupRecoveryWait = TimeSpan.FromSeconds(10);
+    internal static readonly TimeSpan StartupRecoveryWait = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// Loads every live workload, publishes them via
