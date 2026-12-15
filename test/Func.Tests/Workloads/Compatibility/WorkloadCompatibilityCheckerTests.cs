@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
+using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
 
@@ -33,7 +34,7 @@ public sealed class WorkloadCompatibilityCheckerTests
             }
             else
             {
-                incompatibility.Should().Be(new WorkloadIncompatibility(WorkloadIncompatibilityKind.NeedsNewerCli, "needs a newer Azure Functions CLI"), kind.ToString());
+                incompatibility.Should().Be(new WorkloadIncompatibility(WorkloadIncompatibilityKind.NeedsNewerCli, "requires a newer version of the Azure Functions CLI"), kind.ToString());
             }
         }
     }
@@ -44,7 +45,7 @@ public sealed class WorkloadCompatibilityCheckerTests
         WorkloadCompatibilityChecker checker = Checker(new Version(1, 0), new Version(2, 0));
 
         checker.GetIncompatibility(Metadata(WorkloadKind.Workload, new Version(0, 0)))
-            .Should().Be(new WorkloadIncompatibility(WorkloadIncompatibilityKind.NeedsNewerWorkload, "was built for an older Azure Functions CLI"));
+            .Should().Be(new WorkloadIncompatibility(WorkloadIncompatibilityKind.NeedsNewerWorkload, "was built for an older version of the Azure Functions CLI"));
         checker.GetIncompatibility(Metadata(WorkloadKind.Workload, null))!.Kind.Should().Be(WorkloadIncompatibilityKind.NeedsNewerWorkload);
         checker.GetIncompatibility(Metadata(WorkloadKind.Workload, new Version(1, 5))).Should().BeNull();
         checker.GetIncompatibility(Metadata(WorkloadKind.Workload, new Version(2, 0))).Should().BeNull();
@@ -57,16 +58,28 @@ public sealed class WorkloadCompatibilityCheckerTests
         Action act = () => Checker().EnsureCompatible("Contoso.Python", "1.1.0", "Python", Metadata(WorkloadKind.Workload, new Version(2, 0)));
 
         act.Should().Throw<InvalidWorkloadException>().Which.Should().BeOfType<IncompatibleWorkloadException>()
-            .Which.Message.Should().Be("Python 1.1.0 needs a newer Azure Functions CLI. Update the CLI, or install a version this CLI supports.");
+            .Which.Message.Should().Be("Version 1.1.0 of the Python workload requires a newer version of the Azure Functions CLI. Update the CLI and try again.");
     }
 
     [Fact]
-    public void IncompatibleWorkloadException_NamesTheNewestCompatibleVersion()
+    public void Messages_NameTheWorkloadAndVersionAndSayWhatToDo()
     {
-        var refused = new IncompatibleWorkloadException("Contoso.Python", "1.1.0", "Python", new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
+        WorkloadIncompatibility needsNewerCli = new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason);
+        var newest = new IncompatibleWorkloadException("Contoso.Python", "2.0.0", "Python", needsNewerCli);
+        WorkloadFallback python = new("Python", "Contoso.Python", "2.0.0", "1.4.0");
+        WorkloadFallback node = new("Node.js", "Contoso.Node", "5.0.0", "4.2.0");
+        WorkloadFallback java = new("Java", "Contoso.Java", "3.0.0", "2.9.0");
 
-        refused.WithNewestCompatibleVersion("1.0.0").Message.Should().Be("Python 1.1.0 needs a newer Azure Functions CLI. Update the CLI, or install 1.0.0, the newest version this CLI supports.");
-        WorkloadCompatibilityMessages.SkippedNewer(refused, "1.0.0", "Installed").Should().Be("Python 1.1.0 needs a newer Azure Functions CLI. Installed 1.0.0, the newest version this CLI supports. Update the CLI to get 1.1.0.");
+        newest.Message.Should().Be("Version 2.0.0 of the Python workload requires a newer version of the Azure Functions CLI. Update the CLI and try again.");
+        newest.WithNoCompatibleVersion().Message.Should().Be("No version of the Python workload works with this CLI. The latest version (2.0.0) requires a newer version of the Azure Functions CLI. Update the CLI and try again.");
+        WorkloadCompatibilityMessages.InstalledOlder(newest, "1.4.0").Should().Be("Installed Python 1.4.0. The latest version of the Python workload (2.0.0) requires a newer version of the Azure Functions CLI.");
+        WorkloadCompatibilityMessages.AlreadyLatestCompatible(newest, "1.4.0").Should().Be("Python 1.4.0 is the latest version that works with this CLI. The latest version of the Python workload (2.0.0) requires a newer version of the Azure Functions CLI.");
+        WorkloadCompatibilityMessages.OlderVersionPrompt([python]).Should().Be("The latest version of the Python workload (2.0.0) requires a newer version of the Azure Functions CLI. Would you like to install Python 1.4.0 instead?");
+        WorkloadCompatibilityMessages.OlderVersionPrompt([python, node]).Should().Be("The latest versions of the Python (2.0.0) and Node.js (5.0.0) workloads require a newer version of the Azure Functions CLI. Would you like to install Python 1.4.0 and Node.js 4.2.0 instead?");
+        WorkloadCompatibilityMessages.OlderVersionPrompt([python, node, java]).Should().Be("The latest versions of the Python (2.0.0), Node.js (5.0.0), and Java (3.0.0) workloads require a newer version of the Azure Functions CLI. Would you like to install Python 1.4.0, Node.js 4.2.0, and Java 2.9.0 instead?");
+        WorkloadCompatibilityMessages.Declined.Should().Be("Nothing was installed. Update the Azure Functions CLI, then run the command again.");
+        WorkloadCompatibilityMessages.SkippedInstalled("Python", "2.0.0", needsNewerCli, "python").Should().Be("Version 2.0.0 of the Python workload requires a newer version of the Azure Functions CLI, so it wasn't loaded. Update the CLI, or run func workload uninstall python, then func workload install python.");
+        WorkloadCompatibilityMessages.BinaryMismatch(new WorkloadReference("Python", "1.4.0", "python"), "5.0.0", "Method not found: 'X.Y()'.").Should().Be("Python 1.4.0 was built for a different version of the Azure Functions CLI than 5.0.0 and can't run (Method not found: 'X.Y()'). Update the CLI, or run func workload update python.");
     }
 
     private static WorkloadMetadata Metadata(WorkloadKind kind, Version? contract) => new()

@@ -425,19 +425,17 @@ public class WorkloadInstallCommandTests
     }
 
     [Fact]
-    public async Task Install_PinnedVersionNeedsNewerCli_NamesTheNewestVersionThisCliSupports()
+    public async Task Install_PinnedVersionNeedsNewerCli_SaysToUpdateTheCli()
     {
-        var refused = new IncompatibleWorkloadException("Contoso.Python", "1.1.0", "Python", new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
+        var refused = new IncompatibleWorkloadException("Contoso.Python", "2.0.0", "Python", new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
         _installer.InstallFromCatalogAsync(
                 Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(),
                 Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
             .Throws(refused);
-        _installer.FindNewestCompatibleVersionAsync("Contoso.Python", NuGetVersion.Parse("1.1.0"), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<CancellationToken>())
-            .Returns("1.0.0");
 
-        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(NewInstall(), "python", "--version", "1.1.0")).Should().ThrowAsync<GracefulException>()).Which;
+        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(NewInstall(), "python", "--version", "2.0.0")).Should().ThrowAsync<GracefulException>()).Which;
 
-        ex.Message.Should().Be("Python 1.1.0 needs a newer Azure Functions CLI. Update the CLI, or install 1.0.0, the newest version this CLI supports.");
+        ex.Message.Should().Be("Version 2.0.0 of the Python workload requires a newer version of the Azure Functions CLI. Update the CLI and try again.");
         ex.IsUserError.Should().BeTrue();
     }
 

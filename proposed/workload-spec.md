@@ -591,7 +591,12 @@ The metadata the CLI needs is split between two sources:
      compatible version and say which newer version was skipped, and a
      newer version with a manifest schema this CLI doesn't know is
      skipped the same way; pinned and local packages fail; `--force`
-     does not bypass it), and again before loading. An installed
+     does not bypass it), and again before loading. When a person is at
+     the console, `func workload install`, `func workload update` and
+     `func setup` ask once before taking an older version (Enter means
+     yes; `n` installs nothing and fails); scripts, CI, auto-install
+     and `func setup --non-interactive`, `--yes`, `--check` or
+     `--format json` don't ask. An installed
      package that this CLI can't use is skipped with a warning, and
      `func workload list` marks it `(incompatible)`. See
      [workload-coordination.md](workload-coordination.md#ga-scope).

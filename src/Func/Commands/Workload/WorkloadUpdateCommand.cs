@@ -5,6 +5,7 @@ using System.CommandLine;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -136,19 +137,64 @@ internal sealed class WorkloadUpdateCommand : FuncCliCommand
 
         if (all)
         {
+            await ConfirmOlderVersionsAsync(BuildUpdateAllTargets(await _store.GetWorkloadsAsync(cancellationToken)), installedVersion: null, source, includePrerelease, allowMajor, cancellationToken);
             return await UpdateAllAsync(source, includePrerelease, allowMajor, allowUntrusted, cancellationToken);
         }
 
         UpdateTarget target = await ResolveInstalledTargetAsync(identifier!, exact, cancellationToken);
+        NuGetVersion? targetInstalledVersion = string.IsNullOrEmpty(versionText) ? null : NuGetVersion.Parse(versionText);
+        await ConfirmOlderVersionsAsync([target], targetInstalledVersion, source, includePrerelease, allowMajor, cancellationToken);
 
         return await UpdateOneAsync(
             target,
-            string.IsNullOrEmpty(versionText) ? null : NuGetVersion.Parse(versionText),
+            targetInstalledVersion,
             source,
             includePrerelease,
             allowMajor,
             allowUntrusted,
             cancellationToken);
+    }
+
+    // Asks once, before anything is updated, when updates would skip versions that need a newer CLI. Nothing is installed
+    // while checking; failures are left to the update itself, which reports them per workload.
+    private async Task ConfirmOlderVersionsAsync(IReadOnlyList<UpdateTarget> targets, NuGetVersion? installedVersion, string? source, bool? includePrerelease,
+        bool allowMajor, CancellationToken cancellationToken)
+    {
+        if (!_interaction.IsInteractive || targets.Count == 0)
+        {
+            return;
+        }
+
+        IReadOnlyList<WorkloadFallback> fallbacks = await _interaction.RunWithProgressAsync(
+            targets.Count == 1 ? $"Checking workload '{targets[0].PackageId}'" : "Checking workloads",
+            async (_, ct) =>
+            {
+                List<WorkloadFallback> found = [];
+                foreach (UpdateTarget target in targets)
+                {
+                    try
+                    {
+                        if (await _installer.FindUpdateFallbackAsync(target.PackageId, installedVersion, source, includePrerelease, allowMajor, target.Ownership, ct) is { } fallback
+                            && !found.Any(f => string.Equals(f.PackageId, fallback.PackageId, StringComparison.OrdinalIgnoreCase) && f.Version == fallback.Version))
+                        {
+                            found.Add(fallback);
+                        }
+                    }
+                    catch (Exception ex) when (ex is WorkloadCatalogException or WorkloadPackageNotFoundException or FileNotFoundException or InvalidWorkloadException or InvalidOperationException)
+                    {
+                        // The update reports this workload's failure.
+                    }
+                }
+
+                return (IReadOnlyList<WorkloadFallback>)found;
+            },
+            cancellationToken,
+            writeCompletion: false);
+
+        if (!await WorkloadFallbackPrompt.ConfirmAsync(_interaction, fallbacks, cancellationToken))
+        {
+            throw new GracefulException(WorkloadCompatibilityMessages.Declined, isUserError: true);
+        }
     }
 
     private async Task<UpdateTarget> ResolveInstalledTargetAsync(string identifier, bool exact, CancellationToken cancellationToken)
@@ -300,17 +346,14 @@ internal sealed class WorkloadUpdateCommand : FuncCliCommand
 
         if (result.SkippedIncompatibleVersion is { } skipped)
         {
+            // The note names the version that was installed or kept, so it replaces the usual line.
             _interaction.WriteWarning(skipped);
+            return;
         }
 
         if (result.NoUpdateAvailable)
         {
-            // The skipped-version warning already says the installed version was kept.
-            if (result.SkippedIncompatibleVersion is null)
-            {
-                _interaction.WriteWarning($"Workload '{display}' is already at the latest available version ({version}).");
-            }
-
+            _interaction.WriteWarning($"Workload '{display}' is already at the latest available version ({version}).");
             return;
         }
 

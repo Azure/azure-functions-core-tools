@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using System.Runtime.Loader;
+using Azure.Functions.Cli.Workloads.Compatibility;
 
 namespace Azure.Functions.Cli.Workloads.Loading;
 
@@ -35,22 +36,22 @@ internal sealed class WorkloadLoadContext : AssemblyLoadContext
 {
     private readonly AssemblyDependencyResolver _resolver;
 
-    public WorkloadLoadContext(string packageId, string packageVersion, string assemblyPath)
+    public WorkloadLoadContext(string packageId, WorkloadReference workload, string assemblyPath)
         : base(name: packageId, isCollectible: true)
     {
-        Workload = $"{packageId}@{packageVersion}";
+        Workload = workload ?? throw new ArgumentNullException(nameof(workload));
         _resolver = new AssemblyDependencyResolver(assemblyPath);
     }
 
     /// <summary>
-    /// Package id and version of the workload loaded into this context, formatted as <c>id@version</c>.
+    /// How messages name the workload loaded into this context.
     /// </summary>
-    public string Workload { get; }
+    public WorkloadReference Workload { get; }
 
     /// <summary>
     /// Returns the <see cref="Workload"/> that owns <paramref name="assembly"/>, or <see langword="null"/> for CLI assemblies.
     /// </summary>
-    public static string? FindWorkload(Assembly assembly)
+    public static WorkloadReference? FindWorkload(Assembly assembly)
         => GetLoadContext(assembly) is WorkloadLoadContext context ? context.Workload : null;
 
     protected override Assembly? Load(AssemblyName assemblyName)

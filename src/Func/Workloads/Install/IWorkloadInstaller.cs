@@ -119,21 +119,31 @@ internal interface IWorkloadInstaller
         bool? includePrerelease, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Returns the newest version of <paramref name="packageId"/> other than <paramref name="excludedVersion"/> that this CLI can
-    /// use, checking candidates newest first by downloading and inspecting each; <c>null</c> when none is compatible or the
-    /// package source is unavailable. Installs nothing. Used to name an alternative when an explicit version is refused.
+    /// Finds, without installing anything, the older version an unpinned request would take because the newest version needs a
+    /// newer CLI, so a command can ask before installing it. Resolves the newest version (or uses <paramref name="newestVersion"/>),
+    /// then downloads it and older candidates that <paramref name="isCandidate"/> accepts, newest first, to read their
+    /// <c>.nuspec</c> and <c>workload.json</c>. Runs no trust check and no workload code, and changes nothing on disk.
     /// </summary>
-    /// <param name="packageId">Resolved package id to look up.</param>
-    /// <param name="excludedVersion">Refused version, which isn't checked again.</param>
+    /// <param name="packageId">Package id or alias, as the install would resolve it.</param>
+    /// <param name="newestVersion">Version the caller picked as the newest; <see langword="null"/> resolves the newest version.</param>
+    /// <param name="isCandidate">Limits older versions, for example to a setup range or channel.</param>
     /// <param name="source">Optional <c>--source</c> override forwarded to the catalog.</param>
-    /// <param name="includePrerelease">
-    /// <c>true</c> to allow prerelease versions; <c>false</c> to forbid them;
-    /// <c>null</c> to use the catalog's configured default.
-    /// </param>
-    /// <param name="cancellationToken">Token to cancel the lookup.</param>
-    public Task<string?> FindNewestCompatibleVersionAsync(string packageId, NuGetVersion excludedVersion, string? source,
-        bool? includePrerelease, CancellationToken cancellationToken = default);
+    /// <param name="includePrerelease">Prerelease policy; <c>null</c> uses the configured default.</param>
+    /// <param name="exact">Disables alias matching.</param>
+    /// <param name="cancellationToken">Token to cancel resolution and downloads.</param>
+    /// <returns>The older version and the refused newest version; <see langword="null"/> when the newest version works, its
+    /// refusal isn't about the CLI version, or no older version works.</returns>
+    public Task<WorkloadFallback?> FindOlderCompatibleAsync(string packageId, NuGetVersion? newestVersion, Func<NuGetVersion, bool> isCandidate,
+        string? source, bool? includePrerelease, bool exact, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Same as <see cref="FindOlderCompatibleAsync"/> for <c>func workload update</c>: resolves the same target and newest version
+    /// as <see cref="UpdateAsync(string, NuGetVersion?, string?, bool?, bool, WorkloadOwnershipKind, IProgress{WorkloadInstallProgress}?, bool, CancellationToken)"/>,
+    /// and considers only versions above the installed one.
+    /// </summary>
+    /// <returns>The older version and the refused newest version; <see langword="null"/> when no update would skip a version this CLI can't use.</returns>
+    public Task<WorkloadFallback?> FindUpdateFallbackAsync(string packageId, NuGetVersion? targetInstalledVersion, string? source,
+        bool? includePrerelease, bool allowMajor, WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default);
     /// <summary>
     /// In-place version swap for an installed workload (spec §6.4). Stages
     /// and validates a new version before touching the existing install;

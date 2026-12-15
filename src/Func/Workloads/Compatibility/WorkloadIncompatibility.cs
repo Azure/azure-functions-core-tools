@@ -21,6 +21,6 @@ internal enum WorkloadIncompatibilityKind
 
 /// <summary>
 /// Why this CLI can't use a package. <see cref="Reason"/> is a lowercase phrase that follows the package name and version,
-/// such as "needs a newer Azure Functions CLI".
+/// such as "requires a newer version of the Azure Functions CLI".
 /// </summary>
 internal sealed record WorkloadIncompatibility(WorkloadIncompatibilityKind Kind, string Reason);

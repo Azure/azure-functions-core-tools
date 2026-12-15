@@ -15,18 +15,18 @@ namespace Azure.Functions.Cli.Console;
 internal sealed class UnexpectedErrorReporter(
     IInteractionService interaction,
     ICliVersionProvider? cliVersion = null,
-    Func<Assembly, string?>? identifyWorkload = null)
+    Func<Assembly, WorkloadReference?>? identifyWorkload = null)
 {
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
     private readonly ICliVersionProvider _cliVersion = cliVersion ?? AssemblyCliVersionProvider.Instance;
-    private readonly Func<Assembly, string?> _identifyWorkload = identifyWorkload ?? WorkloadLoadContext.FindWorkload;
+    private readonly Func<Assembly, WorkloadReference?> _identifyWorkload = identifyWorkload ?? WorkloadLoadContext.FindWorkload;
 
     /// <summary>Writes the error and returns the one-line message that was reported.</summary>
     public string Report(Exception exception, bool verbose)
     {
         ArgumentNullException.ThrowIfNull(exception);
         Exception? mismatch = WorkloadBinaryMismatch.Find(exception);
-        string? workload = mismatch is null ? null : WorkloadBinaryMismatch.FindWorkload(mismatch, _identifyWorkload);
+        WorkloadReference? workload = mismatch is null ? null : WorkloadBinaryMismatch.FindWorkload(mismatch, _identifyWorkload);
         string message = workload is null
             ? $"An unexpected error occurred: {Describe(exception)}"
             : WorkloadCompatibilityMessages.BinaryMismatch(workload, _cliVersion.Version, Describe(mismatch!));

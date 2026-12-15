@@ -20,16 +20,16 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     private const string NoContract = "0.0";
 
     [Theory]
-    [InlineData("2.0", "needs a newer Azure Functions CLI. Update the CLI, or install a version this CLI supports.")]
-    [InlineData("1.1", "needs a newer Azure Functions CLI. Update the CLI, or install a version this CLI supports.")]
-    public async Task InstallFromPackage_UnsupportedContract_IsRefusedBeforeCopying(string contract, string expected)
+    [InlineData("2.0")]
+    [InlineData("1.1")]
+    public async Task InstallFromPackage_UnsupportedContract_IsRefusedBeforeCopying(string contract)
     {
         string nupkg = BuildManifestNupkg("1.0.0", contract);
         WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
 
         Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, force: true, cancellationToken: TestContext.Current.CancellationToken);
 
-        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Message.Should().Be($"Test.Workload 1.0.0 {expected}");
+        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Message.Should().Be("Version 1.0.0 of the Test.Workload workload requires a newer version of the Azure Functions CLI. Update the CLI and try again.");
         Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
         await Store.DidNotReceive().SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
         await Store.DidNotReceive().AddOwnershipAsync(Arg.Any<WorkloadEntry>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
@@ -74,7 +74,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
 
         result.Entry.PackageVersion.Should().Be("1.0.0");
         result.SkippedIncompatibleVersion.Should().Be(
-            "Test.Workload 1.1.0 needs a newer Azure Functions CLI. Installed 1.0.0, the newest version this CLI supports. Update the CLI to get 1.1.0.");
+            "Installed Test.Workload 1.0.0. The latest version of the Test.Workload workload (1.1.0) requires a newer version of the Azure Functions CLI.");
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
             cancellationToken: TestContext.Current.CancellationToken);
 
         (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Message.Should().Be(
-            "Test.Workload 2.0.0 needs a newer Azure Functions CLI, and no version of Test.Workload on the package source works with this CLI. Update the CLI.");
+            "No version of the Test.Workload workload works with this CLI. The latest version (2.0.0) requires a newer version of the Azure Functions CLI. Update the CLI and try again.");
         await Catalog.Received(1).DownloadAsync(v1, Arg.Any<CancellationToken>());
         await Store.DidNotReceive().AddOwnershipAsync(Arg.Any<WorkloadEntry>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
         Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
@@ -134,20 +134,58 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     }
 
     [Fact]
-    public async Task FindNewestCompatibleVersion_SkipsTheRefusedAndIncompatibleVersionsAndInstallsNothing()
+    public async Task FindOlderCompatible_NewestNeedsANewerCli_NamesTheNewestVersionThatWorksAndInstallsNothing()
     {
         ResolvedPackage v1 = Publish("1.0.0", Supported);
         ResolvedPackage v11 = Publish("1.1.0", NewerContract);
         ResolvedPackage v2 = Publish("2.0.0", "2.0");
+        Catalog.ResolveLatestVersionAsync("test.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns(v2);
         Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v1.Version, v11.Version, v2.Version]);
         WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
 
-        string? newest = await installer.FindNewestCompatibleVersionAsync("test.workload", v2.Version, source: null, includePrerelease: false, TestContext.Current.CancellationToken);
+        WorkloadFallback? fallback = await installer.FindOlderCompatibleAsync(
+            "test.workload", newestVersion: null, static _ => true, source: null, includePrerelease: false, exact: true, TestContext.Current.CancellationToken);
 
-        newest.Should().Be("1.0.0");
-        await Catalog.DidNotReceive().DownloadAsync(v2, Arg.Any<CancellationToken>());
+        fallback.Should().Be(new WorkloadFallback("Test.Workload", "test.workload", "2.0.0", "1.0.0"));
         await Store.DidNotReceive().AddOwnershipAsync(Arg.Any<WorkloadEntry>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
+        await Store.DidNotReceive().SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
         Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task FindOlderCompatible_NewestWorks_FindsNothingWithoutListingVersions()
+    {
+        ResolvedPackage v1 = Publish("1.0.0", Supported);
+        Catalog.ResolveLatestVersionAsync("test.workload", false, null, true, null, Arg.Any<CancellationToken>()).Returns(v1);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        WorkloadFallback? fallback = await installer.FindOlderCompatibleAsync(
+            "test.workload", newestVersion: null, static _ => true, source: null, includePrerelease: false, exact: true, TestContext.Current.CancellationToken);
+
+        fallback.Should().BeNull();
+        await Catalog.DidNotReceive().ListVersionsAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("1.0.0", "1.5.0")]
+    [InlineData("1.5.0", null)]
+    public async Task FindUpdateFallback_OnlyOffersVersionsAboveTheInstalledOne(string installed, string? expected)
+    {
+        WorkloadEntry current = ExistingEntry("test.workload", installed);
+        Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([current]);
+        ResolvedPackage v05 = Publish("0.5.0", Supported);
+        ResolvedPackage v15 = Publish("1.5.0", Supported);
+        ResolvedPackage v19 = Publish("1.9.0", NewerContract);
+        Catalog.ResolveLatestVersionAsync("test.workload", false, NuGetVersion.Parse(installed), false, null, Arg.Any<CancellationToken>()).Returns(v19);
+        Catalog.ListVersionsAsync("test.workload", null, Arg.Any<CancellationToken>()).Returns([v05.Version, v15.Version, v19.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        WorkloadFallback? fallback = await installer.FindUpdateFallbackAsync(
+            "test.workload", targetInstalledVersion: null, source: null, includePrerelease: false, allowMajor: false, WorkloadOwnershipKind.Explicit, TestContext.Current.CancellationToken);
+
+        fallback.Should().Be(expected is null ? null : new WorkloadFallback("Test.Workload", "test.workload", "1.9.0", expected));
+        await Catalog.DidNotReceive().DownloadAsync(v05, Arg.Any<CancellationToken>());
+        await Store.DidNotReceive().MoveExplicitOwnershipAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -165,7 +203,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.Entry.PackageVersion.Should().Be("1.4.0", "an unpinned install has no major-version constraint");
-        result.SkippedIncompatibleVersion.Should().StartWith("Test.Workload 2.1.0 ");
+        result.SkippedIncompatibleVersion.Should().Be("Installed Test.Workload 1.4.0. The latest version of the Test.Workload workload (2.1.0) requires a newer version of the Azure Functions CLI.");
         Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "2.0.0")).Should().BeFalse();
     }
 
@@ -239,7 +277,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
 
         result.Entry.PackageVersion.Should().Be("1.0.0");
         result.SkippedIncompatibleVersion.Should().Be(
-            "Test.Workload 2.0.0 needs a newer Azure Functions CLI. Installed 1.0.0, the newest version this CLI supports. Update the CLI to get 2.0.0.");
+            "Installed Test.Workload 1.0.0. The latest version of the Test.Workload workload (2.0.0) requires a newer version of the Azure Functions CLI.");
         await Catalog.DidNotReceive().DownloadAsync(v2, Arg.Any<CancellationToken>());
         await Store.DidNotReceive().AddOwnershipAsync(
             Arg.Is<WorkloadEntry>(e => e.PackageVersion == "2.0.0"), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
@@ -262,7 +300,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
             cancellationToken: TestContext.Current.CancellationToken);
 
         unpinned.Entry.PackageVersion.Should().Be("1.0.0");
-        unpinned.SkippedIncompatibleVersion.Should().Be("test.workload 2.0.0 needs a newer Azure Functions CLI. Installed 1.0.0, the newest version this CLI supports. Update the CLI to get 2.0.0.");
+        unpinned.SkippedIncompatibleVersion.Should().Be("Installed test.workload 1.0.0. The latest version of the test.workload workload (2.0.0) requires a newer version of the Azure Functions CLI.");
         (await pinned.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.InnerException.Should().BeOfType<UnsupportedWorkloadSchemaException>();
     }
 
@@ -284,7 +322,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
             cancellationToken: TestContext.Current.CancellationToken);
 
         result.Entry.PackageVersion.Should().Be("1.0.0", "1.5.0 is newer but outside the caller's range");
-        result.SkippedIncompatibleVersion.Should().StartWith("Test.Workload 2.0.0 ");
+        result.SkippedIncompatibleVersion.Should().StartWith("Installed Test.Workload 1.0.0. ");
         (await none.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Message.Should().Be(newestFailure.WithNoCompatibleVersion().Message);
     }
 
@@ -313,7 +351,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
 
         result.NoUpdateAvailable.Should().BeTrue();
         result.Entry.Should().BeSameAs(current);
-        result.SkippedIncompatibleVersion.Should().Be("Test.Workload 2.0.0 needs a newer Azure Functions CLI. Kept 1.0.0, the newest version this CLI supports. Update the CLI to get 2.0.0.");
+        result.SkippedIncompatibleVersion.Should().Be("Test.Workload 1.0.0 is the latest version that works with this CLI. The latest version of the Test.Workload workload (2.0.0) requires a newer version of the Azure Functions CLI.");
     }
 
     [Fact]
@@ -335,7 +373,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
         result.NoUpdateAvailable.Should().BeFalse();
         result.PreviousVersion.Should().Be("1.0.0");
         result.Entry.PackageVersion.Should().Be("1.5.0");
-        result.SkippedIncompatibleVersion.Should().Be("Test.Workload 1.9.0 needs a newer Azure Functions CLI. Updated to 1.5.0, the newest version this CLI supports. Update the CLI to get 1.9.0.");
+        result.SkippedIncompatibleVersion.Should().Be("Installed Test.Workload 1.5.0. The latest version of the Test.Workload workload (1.9.0) requires a newer version of the Azure Functions CLI.");
         await Store.Received(1).MoveExplicitOwnershipAsync(
             current.PackageId, current.PackageVersion, Arg.Is<WorkloadEntry>(entry => entry.PackageVersion == "1.5.0"), Arg.Any<CancellationToken>());
         Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.9.0")).Should().BeFalse();
@@ -359,7 +397,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
 
         result.NoUpdateAvailable.Should().BeTrue();
         result.Entry.Should().BeSameAs(current);
-        result.SkippedIncompatibleVersion.Should().StartWith("Test.Workload 1.9.0 needs a newer Azure Functions CLI. Kept 1.0.0");
+        result.SkippedIncompatibleVersion.Should().Be("Test.Workload 1.0.0 is the latest version that works with this CLI. The latest version of the Test.Workload workload (1.9.0) requires a newer version of the Azure Functions CLI.");
         await Catalog.Received(1).DownloadAsync(v15, Arg.Any<CancellationToken>());
         await Store.DidNotReceive().MoveExplicitOwnershipAsync(
             Arg.Any<string>(), Arg.Any<string>(), Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
@@ -383,7 +421,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
 
         result.NoUpdateAvailable.Should().BeTrue();
         result.Entry.Should().BeSameAs(current);
-        result.SkippedIncompatibleVersion.Should().StartWith("Test.Workload 1.9.0 ");
+        result.SkippedIncompatibleVersion.Should().StartWith("Test.Workload 1.5.0 is the latest version that works with this CLI. ");
         await Catalog.DidNotReceive().DownloadAsync(v1, Arg.Any<CancellationToken>());
     }
 

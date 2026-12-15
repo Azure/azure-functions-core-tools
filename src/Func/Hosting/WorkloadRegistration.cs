@@ -150,7 +150,7 @@ internal static class WorkloadRegistration
             catch (Exception ex)
             {
                 interaction.WriteWarning(
-                    DescribeFailure(entry.PackageId, entry.PackageVersion, ex, "could not be loaded", compatibility, skipped));
+                    DescribeFailure(entry.PackageId, WorkloadReference.From(entry), ex, "could not be loaded", compatibility, skipped));
             }
         }
 
@@ -185,8 +185,10 @@ internal static class WorkloadRegistration
                 // still needs `func workload uninstall` to remove it.
                 // Not transactional: services registered before the throw
                 // remain in the collection. Tracked in #4948.
+                WorkloadEntry entry = liveEntries.First(e => string.Equals(e.PackageId, workload.PackageId, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(e.PackageVersion, workload.PackageVersion, StringComparison.Ordinal));
                 interaction.WriteWarning(
-                    DescribeFailure(workload.PackageId, workload.PackageVersion, ex, "failed to initialize", compatibility, skipped));
+                    DescribeFailure(workload.PackageId, WorkloadReference.From(entry), ex, "failed to initialize", compatibility, skipped));
             }
 
             foreach (ServiceDescriptor registration in services.Where(IsProjectStack).Except(existingStacks))
@@ -267,10 +269,11 @@ internal static class WorkloadRegistration
             }
 
             var workload = new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, incompatibility?.Reason ?? damage!);
+            var reference = WorkloadReference.From(entry);
             skipped.Add(workload);
             skippedHere.Add((workload, incompatibility is not null
-                ? WorkloadCompatibilityMessages.SkippedInstalled(GetDisplayName(entry), entry.PackageVersion, incompatibility, GetUpdateId(entry))
-                : WorkloadCompatibilityMessages.SkippedDamaged(entry.PackageId, entry.PackageVersion, damage!)));
+                ? WorkloadCompatibilityMessages.SkippedInstalled(reference.Name, reference.Version, incompatibility, reference.UpdateId)
+                : WorkloadCompatibilityMessages.SkippedDamaged(reference.Name, entry.PackageId, entry.PackageVersion, damage!)));
         }
 
         foreach ((IncompatibleWorkload workload, string warning) in skippedHere)
@@ -285,13 +288,9 @@ internal static class WorkloadRegistration
         return compatible;
     }
 
-    // func workload update accepts an alias, so name the short one users know (for example 'python').
-    private static string GetUpdateId(WorkloadEntry entry)
-        => entry.LogicalPackage?.Aliases.FirstOrDefault() ?? entry.Aliases.FirstOrDefault() ?? entry.LogicalPackage?.PackageId ?? entry.PackageId;
-
     private static string DescribeFailure(
         string packageId,
-        string packageVersion,
+        WorkloadReference workload,
         Exception exception,
         string verb,
         WorkloadCompatibilityChecker compatibility,
@@ -299,12 +298,11 @@ internal static class WorkloadRegistration
     {
         if (WorkloadBinaryMismatch.Find(exception) is not { } mismatch)
         {
-            return $"Workload '{packageId}@{packageVersion}' {verb}: {exception.Message}";
+            return $"Workload '{packageId}@{workload.Version}' {verb}: {exception.Message}";
         }
 
-        string reason = WorkloadCompatibilityMessages.BinaryMismatchReason(compatibility.CliVersion, mismatch.Message);
-        skipped.Add(new IncompatibleWorkload(packageId, packageVersion, reason));
-        return WorkloadCompatibilityMessages.Skipped(packageId, packageVersion, reason);
+        skipped.Add(new IncompatibleWorkload(packageId, workload.Version, WorkloadCompatibilityMessages.BinaryMismatchReason(compatibility.CliVersion, mismatch.Message)));
+        return WorkloadCompatibilityMessages.BinaryMismatch(workload, compatibility.CliVersion, mismatch.Message);
     }
 
     private static IReadOnlyList<WorkloadEntry> SelectRuntimeCompatibleEntries(

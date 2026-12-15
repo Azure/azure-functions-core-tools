@@ -1,24 +1,30 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Workloads.Install;
+
 namespace Azure.Functions.Cli.Workloads.Compatibility;
 
 /// <summary>
-/// User-facing wording shared by install, update, startup, and error reporting so every path says the same thing.
+/// User-facing wording shared by install, update, setup, startup, and error reporting so every path says the same thing.
+/// Each message names the workload and version and says what to do.
 /// </summary>
 internal static class WorkloadCompatibilityMessages
 {
-    public const string Remedy = "Update the CLI, or install a workload version compatible with this CLI.";
-
     /// <summary>
     /// Reason for a package whose contract version or manifest schema is newer than this CLI supports.
     /// </summary>
-    public const string NeedsNewerCliReason = "needs a newer Azure Functions CLI";
+    public const string NeedsNewerCliReason = "requires a newer version of the Azure Functions CLI";
 
     /// <summary>
     /// Reason for a package whose contract version is older than this CLI accepts.
     /// </summary>
-    public const string OlderContractReason = "was built for an older Azure Functions CLI";
+    public const string OlderContractReason = "was built for an older version of the Azure Functions CLI";
+
+    /// <summary>
+    /// Error after the person declines the older version offered by <see cref="OlderVersionPrompt"/>.
+    /// </summary>
+    public const string Declined = "Nothing was installed. Update the Azure Functions CLI, then run the command again.";
 
     /// <summary>
     /// Hint for a missing-member or type-load failure that cannot be traced to a specific workload.
@@ -38,16 +44,13 @@ internal static class WorkloadCompatibilityMessages
     /// <param name="name">Workload display name or package id.</param>
     /// <param name="version">Refused version.</param>
     /// <param name="incompatibility">Why it was refused.</param>
-    /// <param name="newestCompatibleVersion">Newest version this CLI supports, when it was looked up.</param>
-    public static string Refused(string name, string version, WorkloadIncompatibility incompatibility, string? newestCompatibleVersion)
+    public static string Refused(string name, string version, WorkloadIncompatibility incompatibility)
     {
         ArgumentNullException.ThrowIfNull(incompatibility);
-        string install = newestCompatibleVersion is null
-            ? "install a version this CLI supports."
-            : $"install {newestCompatibleVersion}, the newest version this CLI supports.";
-        return incompatibility.Kind == WorkloadIncompatibilityKind.NeedsNewerCli
-            ? $"{name} {version} {incompatibility.Reason}. Update the CLI, or {install}"
-            : $"{name} {version} {incompatibility.Reason}. {char.ToUpperInvariant(install[0])}{install[1..]}";
+        string remedy = incompatibility.Kind == WorkloadIncompatibilityKind.NeedsNewerCli
+            ? "Update the CLI and try again."
+            : "Install a newer version of the workload and try again.";
+        return $"Version {version} of the {name} workload {incompatibility.Reason}. {remedy}";
     }
 
     /// <summary>
@@ -56,23 +59,49 @@ internal static class WorkloadCompatibilityMessages
     public static string NoCompatibleVersion(string name, string version, WorkloadIncompatibility incompatibility)
     {
         ArgumentNullException.ThrowIfNull(incompatibility);
-        string message = $"{name} {version} {incompatibility.Reason}, and no version of {name} on the package source works with this CLI.";
-        return incompatibility.Kind == WorkloadIncompatibilityKind.NeedsNewerCli ? $"{message} Update the CLI." : message;
+        string message = $"No version of the {name} workload works with this CLI. The latest version ({version}) {incompatibility.Reason}.";
+        return incompatibility.Kind == WorkloadIncompatibilityKind.NeedsNewerCli ? $"{message} Update the CLI and try again." : message;
     }
 
     /// <summary>
-    /// Formats the warning when a newer version was skipped and an older compatible one was used instead.
+    /// Formats the note after a newer version was skipped and an older compatible one was installed instead.
     /// </summary>
-    /// <param name="skipped">Refusal of the newer version.</param>
-    /// <param name="usedVersion">Version that was installed, kept or updated to.</param>
-    /// <param name="action">What happened to <paramref name="usedVersion"/>, such as "Installed", "Kept" or "Updated to".</param>
-    public static string SkippedNewer(IncompatibleWorkloadException skipped, string usedVersion, string action)
+    /// <param name="newest">Refusal of the newest version.</param>
+    /// <param name="version">Version that was installed.</param>
+    public static string InstalledOlder(IncompatibleWorkloadException newest, string version)
     {
-        ArgumentNullException.ThrowIfNull(skipped);
-        string message = $"{skipped.DisplayName} {skipped.PackageVersion} {skipped.Reason}. {action} {usedVersion}, the newest version this CLI supports.";
-        return skipped.Incompatibility.Kind == WorkloadIncompatibilityKind.NeedsNewerCli
-            ? $"{message} Update the CLI to get {skipped.PackageVersion}."
-            : message;
+        ArgumentNullException.ThrowIfNull(newest);
+        return $"Installed {newest.DisplayName} {version}. {Latest(newest)}";
+    }
+
+    /// <summary>
+    /// Formats the note when a newer version was skipped and the newest compatible version is already installed.
+    /// </summary>
+    /// <param name="newest">Refusal of the newest version.</param>
+    /// <param name="version">Installed version that was kept.</param>
+    public static string AlreadyLatestCompatible(IncompatibleWorkloadException newest, string version)
+    {
+        ArgumentNullException.ThrowIfNull(newest);
+        return $"{newest.DisplayName} {version} is the latest version that works with this CLI. {Latest(newest)}";
+    }
+
+    /// <summary>
+    /// Formats the question asked before installing older versions because the newest ones need a newer CLI. The
+    /// interaction service adds the answer choices.
+    /// </summary>
+    public static string OlderVersionPrompt(IReadOnlyList<WorkloadFallback> fallbacks)
+    {
+        ArgumentNullException.ThrowIfNull(fallbacks);
+        ArgumentOutOfRangeException.ThrowIfZero(fallbacks.Count);
+        if (fallbacks.Count == 1)
+        {
+            WorkloadFallback only = fallbacks[0];
+            return $"The latest version of the {only.Name} workload ({only.NewestVersion}) {NeedsNewerCliReason}. "
+                + $"Would you like to install {only.Name} {only.Version} instead?";
+        }
+
+        return $"The latest versions of the {Join(fallbacks.Select(f => $"{f.Name} ({f.NewestVersion})"))} workloads require a newer version of the Azure Functions CLI. "
+            + $"Would you like to install {Join(fallbacks.Select(f => $"{f.Name} {f.Version}"))} instead?";
     }
 
     /// <summary>
@@ -81,38 +110,49 @@ internal static class WorkloadCompatibilityMessages
     /// <param name="name">Workload display name or package id.</param>
     /// <param name="version">Installed version.</param>
     /// <param name="incompatibility">Why it wasn't loaded.</param>
-    /// <param name="updateId">Id or alias for <c>func workload update</c>.</param>
+    /// <param name="updateId">Id or alias for <c>func workload</c> commands.</param>
     public static string SkippedInstalled(string name, string version, WorkloadIncompatibility incompatibility, string updateId)
     {
         ArgumentNullException.ThrowIfNull(incompatibility);
         string remedy = incompatibility.Kind == WorkloadIncompatibilityKind.NeedsNewerWorkload
             ? $"Run func workload update {updateId}."
-            : "Update the CLI, or install a version this CLI supports.";
-        return $"{name} {version} {incompatibility.Reason}. {remedy}";
+            : $"Update the CLI, or run func workload uninstall {updateId}, then func workload install {updateId}.";
+        return $"Version {version} of the {name} workload {incompatibility.Reason}, so it wasn't loaded. {remedy}";
     }
-
-    /// <summary>
-    /// Formats the startup warning for a workload that was not activated because its code failed to load.
-    /// </summary>
-    public static string Skipped(string packageId, string packageVersion, string reason)
-        => $"Skipped workload '{packageId}@{packageVersion}': {reason}. {Remedy}";
 
     /// <summary>
     /// Formats the startup warning for an installed workload whose <c>workload.json</c> or <c>.nuspec</c> is damaged; updating
     /// the CLI wouldn't help.
     /// </summary>
-    public static string SkippedDamaged(string packageId, string packageVersion, string detail)
-        => $"Skipped workload '{packageId}@{packageVersion}': {detail}. Reinstall it with 'func workload install {packageId} --version {packageVersion} --exact --force'.";
+    public static string SkippedDamaged(string name, string packageId, string packageVersion, string detail)
+        => $"Version {packageVersion} of the {name} workload can't be read ({detail}), so it wasn't loaded. Reinstall it with func workload install {packageId} --version {packageVersion} --exact --force.";
 
     /// <summary>
     /// Formats the reason recorded for a missing-member or type-load failure raised from workload code.
     /// </summary>
     public static string BinaryMismatchReason(string cliVersion, string detail)
-        => $"it was built for a different version of Azure Functions CLI than {cliVersion} ({detail.TrimEnd('.')})";
+        => $"was built for a different version of the Azure Functions CLI than {cliVersion} and can't run ({detail.TrimEnd('.')})";
 
     /// <summary>
-    /// Formats the command error for a missing-member or type-load failure raised from workload code.
+    /// Formats the error or warning for a missing-member or type-load failure raised from workload code.
     /// </summary>
-    public static string BinaryMismatch(string workload, string cliVersion, string detail)
-        => $"Workload '{workload}' is not compatible with this CLI: {BinaryMismatchReason(cliVersion, detail)}. {Remedy}";
+    public static string BinaryMismatch(WorkloadReference workload, string cliVersion, string detail)
+    {
+        ArgumentNullException.ThrowIfNull(workload);
+        return $"{workload.Name} {workload.Version} {BinaryMismatchReason(cliVersion, detail)}. Update the CLI, or run func workload update {workload.UpdateId}.";
+    }
+
+    private static string Latest(IncompatibleWorkloadException newest)
+        => $"The latest version of the {newest.DisplayName} workload ({newest.PackageVersion}) {newest.Reason}.";
+
+    private static string Join(IEnumerable<string> items)
+    {
+        string[] list = [.. items];
+        return list.Length switch
+        {
+            1 => list[0],
+            2 => $"{list[0]} and {list[1]}",
+            _ => $"{string.Join(", ", list[..^1])}, and {list[^1]}",
+        };
+    }
 }

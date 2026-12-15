@@ -4,6 +4,7 @@
 using System.Reflection;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Console;
@@ -65,12 +66,12 @@ public sealed class UnexpectedErrorReporterTests
         var version = Substitute.For<ICliVersionProvider>();
         version.Version.Returns("5.0.0-rc.1");
         Assembly workloadAssembly = typeof(UnexpectedErrorReporterTests).Assembly;
-        var reporter = new UnexpectedErrorReporter(interaction, version, a => a == workloadAssembly ? "Azure.Functions.Cli.Workloads.Node@5.0.0" : null);
+        var reporter = new UnexpectedErrorReporter(interaction, version, a => a == workloadAssembly ? new WorkloadReference("Node.js", "5.0.0", "node") : null);
         Exception exception = Capture(() => throw new MissingMethodException("Method not found: 'System.IO.TextWriter IFunctionsReporter.get_Output()'."));
 
         string reported = reporter.Report(new InvalidOperationException("wrapped", exception), verbose: false);
 
-        reported.Should().Be("Workload 'Azure.Functions.Cli.Workloads.Node@5.0.0' is not compatible with this CLI: it was built for a different version of Azure Functions CLI than 5.0.0-rc.1 (Method not found: 'System.IO.TextWriter IFunctionsReporter.get_Output()'). Update the CLI, or install a workload version compatible with this CLI.");
+        reported.Should().Be("Node.js 5.0.0 was built for a different version of the Azure Functions CLI than 5.0.0-rc.1 and can't run (Method not found: 'System.IO.TextWriter IFunctionsReporter.get_Output()'). Update the CLI, or run func workload update node.");
         interaction.DidNotReceive().WriteHint(Arg.Any<string>());
     }
 
@@ -81,12 +82,12 @@ public sealed class UnexpectedErrorReporterTests
         var version = Substitute.For<ICliVersionProvider>();
         version.Version.Returns("5.0.0-rc.2");
         Assembly workloadAssembly = typeof(UnexpectedErrorReporterTests).Assembly;
-        var reporter = new UnexpectedErrorReporter(interaction, version, a => a == workloadAssembly ? "Azure.Functions.Cli.Workloads.Node@1.0.0" : null);
+        var reporter = new UnexpectedErrorReporter(interaction, version, a => a == workloadAssembly ? new WorkloadReference("Node.js", "1.0.0", "node") : null);
         Exception exception = Capture(() => throw new MissingFieldException("Field not found: 'Azure.Functions.Cli.Abstractions.Contract.Value'."));
 
         string reported = reporter.Report(exception, verbose: false);
 
-        reported.Should().Be("Workload 'Azure.Functions.Cli.Workloads.Node@1.0.0' is not compatible with this CLI: it was built for a different version of Azure Functions CLI than 5.0.0-rc.2 (Field not found: 'Azure.Functions.Cli.Abstractions.Contract.Value'). Update the CLI, or install a workload version compatible with this CLI.");
+        reported.Should().Be("Node.js 1.0.0 was built for a different version of the Azure Functions CLI than 5.0.0-rc.2 and can't run (Field not found: 'Azure.Functions.Cli.Abstractions.Contract.Value'). Update the CLI, or run func workload update node.");
         interaction.DidNotReceive().WriteHint(Arg.Any<string>());
     }
 

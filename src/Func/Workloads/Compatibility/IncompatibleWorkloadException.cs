@@ -14,27 +14,25 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 /// </remarks>
 internal sealed class IncompatibleWorkloadException : InvalidWorkloadException
 {
-    public IncompatibleWorkloadException(string packageId, string packageVersion, string? displayName, WorkloadIncompatibility incompatibility,
-        string? newestCompatibleVersion = null)
-        : this(packageId, packageVersion, displayName, incompatibility, newestCompatibleVersion, noneCompatible: false, innerException: null)
+    public IncompatibleWorkloadException(string packageId, string packageVersion, string? displayName, WorkloadIncompatibility incompatibility)
+        : this(packageId, packageVersion, displayName, incompatibility, noneCompatible: false, innerException: null)
     {
     }
 
     public IncompatibleWorkloadException(string packageId, string packageVersion, string? displayName, WorkloadIncompatibility incompatibility,
         Exception innerException)
-        : this(packageId, packageVersion, displayName, incompatibility, newestCompatibleVersion: null, noneCompatible: false, innerException)
+        : this(packageId, packageVersion, displayName, incompatibility, noneCompatible: false, innerException)
     {
     }
 
     private IncompatibleWorkloadException(string packageId, string packageVersion, string? displayName, WorkloadIncompatibility incompatibility,
-        string? newestCompatibleVersion, bool noneCompatible, Exception? innerException)
-        : base(CreateMessage(GetName(displayName, packageId), packageVersion, incompatibility, newestCompatibleVersion, noneCompatible), innerException)
+        bool noneCompatible, Exception? innerException)
+        : base(CreateMessage(GetName(displayName, packageId), packageVersion, incompatibility, noneCompatible), innerException)
     {
         PackageId = packageId;
         PackageVersion = packageVersion;
         DisplayName = GetName(displayName, packageId);
         Incompatibility = incompatibility;
-        NewestCompatibleVersion = newestCompatibleVersion;
     }
 
     public string PackageId { get; }
@@ -49,31 +47,20 @@ internal sealed class IncompatibleWorkloadException : InvalidWorkloadException
     public WorkloadIncompatibility Incompatibility { get; }
 
     /// <summary>
-    /// Lowercase phrase that explains the incompatibility, such as "needs a newer Azure Functions CLI".
+    /// Lowercase phrase that explains the incompatibility, such as "requires a newer version of the Azure Functions CLI".
     /// </summary>
     public string Reason => Incompatibility.Reason;
-
-    /// <summary>
-    /// Newest version on the package source this CLI can use, when the caller looked it up.
-    /// </summary>
-    public string? NewestCompatibleVersion { get; }
-
-    /// <summary>
-    /// Returns the same refusal, naming <paramref name="version"/> as the newest version this CLI supports.
-    /// </summary>
-    public IncompatibleWorkloadException WithNewestCompatibleVersion(string? version)
-        => new(PackageId, PackageVersion, DisplayName, Incompatibility, version, noneCompatible: false, InnerException);
 
     /// <summary>
     /// Returns the same refusal, saying that no version on the package source works with this CLI.
     /// </summary>
     public IncompatibleWorkloadException WithNoCompatibleVersion()
-        => new(PackageId, PackageVersion, DisplayName, Incompatibility, newestCompatibleVersion: null, noneCompatible: true, InnerException);
+        => new(PackageId, PackageVersion, DisplayName, Incompatibility, noneCompatible: true, InnerException);
 
     private static string GetName(string? displayName, string packageId) => string.IsNullOrWhiteSpace(displayName) ? packageId : displayName;
 
-    private static string CreateMessage(string name, string version, WorkloadIncompatibility incompatibility, string? newest, bool noneCompatible)
+    private static string CreateMessage(string name, string version, WorkloadIncompatibility incompatibility, bool noneCompatible)
         => noneCompatible
             ? WorkloadCompatibilityMessages.NoCompatibleVersion(name, version, incompatibility)
-            : WorkloadCompatibilityMessages.Refused(name, version, incompatibility, newest);
+            : WorkloadCompatibilityMessages.Refused(name, version, incompatibility);
 }

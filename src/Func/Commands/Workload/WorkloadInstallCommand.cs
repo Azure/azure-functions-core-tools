@@ -134,6 +134,12 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
 
         try
         {
+            if (version is null && !LooksLikeLocalPackagePath(workload) && _interaction.IsInteractive
+                && !await ConfirmOlderVersionAsync(workload, source, includePrerelease, exact, cancellationToken))
+            {
+                throw new GracefulException(WorkloadCompatibilityMessages.Declined, isUserError: true);
+            }
+
             WorkloadInstallResult result = await _interaction.RunWithProgressAsync(
                 LooksLikeLocalPackagePath(workload)
                     ? $"Installing '{Path.GetFileName(workload)}'"
@@ -161,16 +167,20 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             string message = BuildSuccessMessage(result);
             if (result.SkippedIncompatibleVersion is { } skipped)
             {
+                // The note names the version that was installed or kept, so it replaces the usual line.
                 _interaction.WriteWarning(skipped);
             }
-
-            if (result.AlreadyInstalled)
+            else if (result.AlreadyInstalled)
             {
                 _interaction.WriteWarning(message);
             }
             else
             {
                 _interaction.WriteSuccess(message);
+            }
+
+            if (!result.AlreadyInstalled)
+            {
                 WriteNextStepsHintIfApplicable(result.Entry);
             }
 
@@ -206,12 +216,6 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         {
             throw new GracefulException(ex.Message, isUserError: true);
         }
-        catch (IncompatibleWorkloadException ex) when (version is not null && !LooksLikeLocalPackagePath(workload))
-        {
-            // A pinned version stays exact; name the newest version this CLI could install instead.
-            string? newest = await _installer.FindNewestCompatibleVersionAsync(ex.PackageId, NuGetVersion.Parse(ex.PackageVersion), source, includePrerelease, cancellationToken);
-            throw new GracefulException(ex.WithNewestCompatibleVersion(newest).Message, ex, isUserError: true);
-        }
         catch (InvalidWorkloadException ex)
         {
             throw new GracefulException(ex.Message, isUserError: true);
@@ -240,6 +244,20 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
     /// </remarks>
     private static bool LooksLikeLocalPackagePath(string value)
         => value.EndsWith(".nupkg", StringComparison.OrdinalIgnoreCase);
+
+    // Asks before an unpinned install takes an older version because the newest one needs a newer CLI. Nothing is installed
+    // while checking; the install that follows repeats the same selection.
+    private async Task<bool> ConfirmOlderVersionAsync(string workload, string? source, bool? includePrerelease, bool exact, CancellationToken cancellationToken)
+    {
+        WorkloadFallback? fallback = await _interaction.RunWithProgressAsync(
+            $"Checking workload '{workload}'",
+            async (_, ct) => await _installer.FindOlderCompatibleAsync(workload, newestVersion: null, static _ => true, source, includePrerelease, exact, ct),
+            cancellationToken,
+            writeCompletion: false);
+        return fallback is null
+            || WorkloadFallbackPrompt.IsInstalled(await _store.GetWorkloadsAsync(cancellationToken), fallback)
+            || await WorkloadFallbackPrompt.ConfirmAsync(_interaction, [fallback], cancellationToken);
+    }
 
     private async Task<int?> HandleAlreadyInstalledAsync(
         string identifier,

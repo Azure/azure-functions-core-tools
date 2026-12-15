@@ -792,7 +792,7 @@ public sealed class SetupRunnerTests : IDisposable
             .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
         _installer.InstallOlderCompatibleAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure, Arg.Any<string?>(), Arg.Any<bool?>(), false,
                 Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>())
-            .Returns(new WorkloadInstallResult(Entry(_hostPackageId, "4.0.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: $"{_hostPackageId} 4.1.0 needs a newer Azure Functions CLI. Installed 4.0.0, the newest version this CLI supports. Update the CLI to get 4.1.0."));
+            .Returns(new WorkloadInstallResult(Entry(_hostPackageId, "4.0.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: $"Installed {_hostPackageId} 4.0.0. The latest version of the {_hostPackageId} workload (4.1.0) requires a newer version of the Azure Functions CLI."));
         SetupRunner runner = CreateRunner(catalog);
 
         SetupRunResult result = await runner.RunAsync(Options(), CancellationToken.None);
@@ -801,7 +801,7 @@ public sealed class SetupRunnerTests : IDisposable
         await _installer.Received(1).InstallOlderCompatibleAsync(
             Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Is<NuGetVersion>(v => v.ToNormalizedString() == "4.1.0"), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure,
             Arg.Any<string?>(), Arg.Any<bool?>(), false, Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>());
-        _interaction.Lines.Should().Contain(line => line.Contains($"{_hostPackageId} 4.1.0 needs a newer Azure Functions CLI. Installed 4.0.0", StringComparison.Ordinal));
+        _interaction.Lines.Should().Contain(line => line.Contains($"Installed {_hostPackageId} 4.0.0. The latest version of the {_hostPackageId} workload (4.1.0) requires", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -22,6 +22,18 @@ internal interface ISetupDependencyInstaller
         SetupCommandOptions options,
         SetupDependency dependency,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Finds, without installing anything, the older version <see cref="EnsureDependencyAsync"/> would install because the
+    /// newest version in the dependency's range and channel needs a newer CLI. Downloads the newest version and older
+    /// candidates to read their <c>.nuspec</c>.
+    /// </summary>
+    /// <returns>The older version; <see langword="null"/> when setup would install nothing, the newest version works, no older
+    /// version works, or the older version is already installed.</returns>
+    public Task<WorkloadFallback?> FindFallbackAsync(
+        SetupCommandOptions options,
+        SetupDependency dependency,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -49,97 +61,16 @@ internal sealed class SetupDependencyInstaller(
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(dependency);
 
-        IReadOnlyList<WorkloadEntry> installed = await _workloadStore.GetWorkloadsAsync(cancellationToken);
-        if (dependency.Kind == SetupDependencyKind.Stack)
+        (SetupDependencyResult? decided, PreparedInstall? prepared) = await PrepareAsync(options, dependency, cancellationToken);
+        if (decided is not null)
         {
-            NuGetVersion target = dependency.VersionRange?.MinVersion ?? throw new InvalidOperationException("Stack setup requires a version selected from stack metadata.");
-            string rid = _runtimeIdentifierProvider.Current;
-            IReadOnlyList<WorkloadEntry> live = WorkloadActivation.SelectLiveRuntimeEntries(installed.Where(e => WorkloadActivation.IsCompatible(e.RuntimeIdentifier, rid)));
-            InstalledCandidate? active = live.Where(e => MatchesPackageId(e, dependency.PackageId))
-                .Select(e => new InstalledCandidate(e, WorkloadActivation.ParseVersionOrZero(e.LogicalPackage?.PackageVersion ?? e.PackageVersion)))
-                .MaxBy(candidate => candidate.Version);
-            bool providesStack = string.Equals(active?.Entry.Stack?.Identifier, dependency.Name, StringComparison.OrdinalIgnoreCase);
-            if (active is not null && (active.Version > target || (active.Version == target && !providesStack)))
-            {
-                return SetupDependencyResult.Failed(dependency, $"Installing {dependency.PackageId} {target} would not activate stack '{dependency.Name}': version {active.Version} is active for {rid}. Run 'func workload list' to review installed versions.");
-            }
-
-            // An older side-by-side copy or a package for another RID cannot satisfy the requested stack.
-            installed = active is not null && providesStack ? [active.Entry] : [];
+            return decided;
         }
 
-        IReadOnlyList<InstalledCandidate> compatibleInstalled = GetInstalledCandidates(installed, dependency, options.IncludePrerelease)
-            .Where(candidate => dependency.VersionRange is null || dependency.VersionRange.Satisfies(candidate.Version))
-            .OrderByDescending(static candidate => candidate.Version)
-            .ToArray();
-
-        if (options.InstallPolicy == SetupInstallPolicy.IfNeeded && compatibleInstalled.Count > 0)
-        {
-            InstalledCandidate selected = compatibleInstalled[0];
-            return SetupDependencyResult.Satisfied(
-                dependency,
-                selected.Entry.PackageId,
-                selected.Version.ToNormalizedString(),
-                $"{dependency.DisplayName} is already installed.");
-        }
-
-        CatalogResolution resolution = await ResolveLatestFromCatalogAsync(dependency, options.Source, options.IncludePrerelease, cancellationToken);
-        if (resolution.FailureMessage is not null)
-        {
-            if (compatibleInstalled.Count > 0)
-            {
-                InstalledCandidate selected = compatibleInstalled[0];
-                return SetupDependencyResult.SatisfiedFallback(
-                    dependency,
-                    selected.Entry.PackageId,
-                    selected.Version.ToNormalizedString(),
-                    $"{dependency.DisplayName} is satisfied by installed version {selected.Version.ToNormalizedString()} because catalog resolution failed: {resolution.FailureMessage}");
-            }
-
-            if (resolution.PackageMissing && dependency.Optional)
-            {
-                return SetupDependencyResult.Skipped(
-                    dependency,
-                    $"Skipped {dependency.DisplayName}: no workload package published for this runtime.");
-            }
-
-            if (resolution.PackageMissing && dependency.Kind == SetupDependencyKind.Worker)
-            {
-                return SetupDependencyResult.Failed(
-                    dependency,
-                    $"Cannot resolve setup feature '{dependency.Name}': {resolution.FailureMessage} "
-                    + "Check the feature name or use '--source' to select a catalog containing its worker workload.");
-            }
-
-            return SetupDependencyResult.Failed(dependency, resolution.FailureMessage);
-        }
-
-        ResolvedPackage package = resolution.Package!;
-        string? channelWarning = resolution.Warning;
-        dependency = dependency with { ResolvedPackageId = package.PackageId };
-
-        // Match the exact resolved version directly: the version string already
-        // encodes the channel, so this stays correct when a channeled dependency
-        // fell back to the stable channel (where the installed version's channel
-        // no longer equals dependency.Channel).
-        bool exactInstalled = IsExactVersionInstalled(installed, dependency, package.Version);
-
+        dependency = prepared!.Dependency;
+        ResolvedPackage package = prepared.Package;
+        string? channelWarning = prepared.ChannelWarning;
         string targetVersion = package.Version.ToNormalizedString();
-        if (exactInstalled)
-        {
-            return SetupDependencyResult.Satisfied(
-                dependency,
-                package.PackageId,
-                targetVersion,
-                $"{dependency.DisplayName} {targetVersion} is already installed.") with { Warning = channelWarning };
-        }
-
-        if (options.Check)
-        {
-            return SetupDependencyResult.Failed(
-                dependency,
-                $"{dependency.DisplayName} {targetVersion} is not installed.") with { Warning = channelWarning };
-        }
 
         try
         {
@@ -201,6 +132,134 @@ internal sealed class SetupDependencyInstaller(
         {
             return SetupDependencyResult.Failed(dependency, ex.Message);
         }
+    }
+
+    public async Task<WorkloadFallback?> FindFallbackAsync(
+        SetupCommandOptions options,
+        SetupDependency dependency,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(dependency);
+
+        (_, PreparedInstall? prepared) = await PrepareAsync(options, dependency, cancellationToken);
+        if (prepared is null)
+        {
+            return null;
+        }
+
+        ResolvedPackage package = prepared.Package;
+        WorkloadFallback? fallback = await _workloadInstaller.FindOlderCompatibleAsync(
+            package.PackageId,
+            package.Version,
+            CreateOlderVersionFilter(prepared.Dependency, package.Version, options.IncludePrerelease),
+            options.Source,
+            options.IncludePrerelease,
+            exact: true,
+            cancellationToken);
+        return fallback is not null && !WorkloadFallbackPrompt.IsInstalled(await _workloadStore.GetWorkloadsAsync(cancellationToken), fallback) ? fallback : null;
+    }
+
+    // Everything EnsureDependencyAsync decides before installing: the result when nothing needs to be installed, or the
+    // newest version to install. Shared with FindFallbackAsync so the question before setup matches what setup installs.
+    private async Task<(SetupDependencyResult? Decided, PreparedInstall? Install)> PrepareAsync(
+        SetupCommandOptions options,
+        SetupDependency dependency,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<WorkloadEntry> installed = await _workloadStore.GetWorkloadsAsync(cancellationToken);
+        if (dependency.Kind == SetupDependencyKind.Stack)
+        {
+            NuGetVersion target = dependency.VersionRange?.MinVersion ?? throw new InvalidOperationException("Stack setup requires a version selected from stack metadata.");
+            string rid = _runtimeIdentifierProvider.Current;
+            IReadOnlyList<WorkloadEntry> live = WorkloadActivation.SelectLiveRuntimeEntries(installed.Where(e => WorkloadActivation.IsCompatible(e.RuntimeIdentifier, rid)));
+            InstalledCandidate? active = live.Where(e => MatchesPackageId(e, dependency.PackageId))
+                .Select(e => new InstalledCandidate(e, WorkloadActivation.ParseVersionOrZero(e.LogicalPackage?.PackageVersion ?? e.PackageVersion)))
+                .MaxBy(candidate => candidate.Version);
+            bool providesStack = string.Equals(active?.Entry.Stack?.Identifier, dependency.Name, StringComparison.OrdinalIgnoreCase);
+            if (active is not null && (active.Version > target || (active.Version == target && !providesStack)))
+            {
+                return (SetupDependencyResult.Failed(dependency, $"Installing {dependency.PackageId} {target} would not activate stack '{dependency.Name}': version {active.Version} is active for {rid}. Run 'func workload list' to review installed versions."), null);
+            }
+
+            // An older side-by-side copy or a package for another RID cannot satisfy the requested stack.
+            installed = active is not null && providesStack ? [active.Entry] : [];
+        }
+
+        IReadOnlyList<InstalledCandidate> compatibleInstalled = GetInstalledCandidates(installed, dependency, options.IncludePrerelease)
+            .Where(candidate => dependency.VersionRange is null || dependency.VersionRange.Satisfies(candidate.Version))
+            .OrderByDescending(static candidate => candidate.Version)
+            .ToArray();
+
+        if (options.InstallPolicy == SetupInstallPolicy.IfNeeded && compatibleInstalled.Count > 0)
+        {
+            InstalledCandidate selected = compatibleInstalled[0];
+            return (SetupDependencyResult.Satisfied(
+                dependency,
+                selected.Entry.PackageId,
+                selected.Version.ToNormalizedString(),
+                $"{dependency.DisplayName} is already installed."), null);
+        }
+
+        CatalogResolution resolution = await ResolveLatestFromCatalogAsync(dependency, options.Source, options.IncludePrerelease, cancellationToken);
+        if (resolution.FailureMessage is not null)
+        {
+            if (compatibleInstalled.Count > 0)
+            {
+                InstalledCandidate selected = compatibleInstalled[0];
+                return (SetupDependencyResult.SatisfiedFallback(
+                    dependency,
+                    selected.Entry.PackageId,
+                    selected.Version.ToNormalizedString(),
+                    $"{dependency.DisplayName} is satisfied by installed version {selected.Version.ToNormalizedString()} because catalog resolution failed: {resolution.FailureMessage}"), null);
+            }
+
+            if (resolution.PackageMissing && dependency.Optional)
+            {
+                return (SetupDependencyResult.Skipped(
+                    dependency,
+                    $"Skipped {dependency.DisplayName}: no workload package published for this runtime."), null);
+            }
+
+            if (resolution.PackageMissing && dependency.Kind == SetupDependencyKind.Worker)
+            {
+                return (SetupDependencyResult.Failed(
+                    dependency,
+                    $"Cannot resolve setup feature '{dependency.Name}': {resolution.FailureMessage} "
+                    + "Check the feature name or use '--source' to select a catalog containing its worker workload."), null);
+            }
+
+            return (SetupDependencyResult.Failed(dependency, resolution.FailureMessage), null);
+        }
+
+        ResolvedPackage package = resolution.Package!;
+        string? channelWarning = resolution.Warning;
+        dependency = dependency with { ResolvedPackageId = package.PackageId };
+
+        // Match the exact resolved version directly: the version string already
+        // encodes the channel, so this stays correct when a channeled dependency
+        // fell back to the stable channel (where the installed version's channel
+        // no longer equals dependency.Channel).
+        bool exactInstalled = IsExactVersionInstalled(installed, dependency, package.Version);
+
+        string targetVersion = package.Version.ToNormalizedString();
+        if (exactInstalled)
+        {
+            return (SetupDependencyResult.Satisfied(
+                dependency,
+                package.PackageId,
+                targetVersion,
+                $"{dependency.DisplayName} {targetVersion} is already installed.") with { Warning = channelWarning }, null);
+        }
+
+        if (options.Check)
+        {
+            return (SetupDependencyResult.Failed(
+                dependency,
+                $"{dependency.DisplayName} {targetVersion} is not installed.") with { Warning = channelWarning }, null);
+        }
+
+        return (null, new PreparedInstall(dependency, package, channelWarning));
     }
 
     private Task<WorkloadInstallResult> InstallWithProgressAsync(SetupDependency dependency, string targetVersion, SetupCommandOptions options,
@@ -407,4 +466,6 @@ internal sealed class SetupDependencyInstaller(
     }
 
     private sealed record InstalledCandidate(WorkloadEntry Entry, NuGetVersion Version);
+
+    private sealed record PreparedInstall(SetupDependency Dependency, ResolvedPackage Package, string? ChannelWarning);
 }

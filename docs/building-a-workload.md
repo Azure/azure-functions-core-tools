@@ -136,7 +136,7 @@ The Workload SDK packs every workload as package type `FuncCliWorkload` version 
 
 A package with no contract version reads as 0.0, so packages built before the contract existed keep installing and running.
 
-The SDK writes `workload.json` with the v1 schema for every kind. A CLI that doesn't support the contract version refuses an explicit install, picks the newest compatible version for unpinned installs, updates and `func setup`, and skips an installed copy on its first start after a CLI update. Publish a workload that needs a new contract version only after a CLI that supports it is released. See [workload-coordination.md](../proposed/workload-coordination.md).
+The SDK writes `workload.json` with the v1 schema for every kind. A CLI that doesn't support the contract version refuses an explicit install, picks the newest compatible version for unpinned installs, updates and `func setup` (asking first when a person is at the console), and skips an installed copy on its first start after a CLI update. Publish a workload that needs a new contract version only after a CLI that supports it is released. See [workload-coordination.md](../proposed/workload-coordination.md).
 
 > **Pack scope.** The package must contain the publish output (workload `.dll`, `.deps.json`, optional `.pdb`, every transitive managed dependency, and any `runtimes/<rid>/` assets the dependencies ship). Use the Workload SDK's `PackAsWorkload` targets rather than manually copying only the primary assembly when a workload has a runtime dependency closure.
 

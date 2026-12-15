@@ -8,6 +8,9 @@ using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
+using Azure.Functions.Cli.Workloads.Discovery;
+using Azure.Functions.Cli.Workloads.Install;
 
 namespace Azure.Functions.Cli.Commands.Setup;
 
@@ -63,6 +66,22 @@ internal sealed class SetupRunner(
             IReadOnlyList<SetupProfileScope> profileScopes = await _profileScopeResolver.ResolveProfileScopesAsync(options, renderer, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
 
+            Dictionary<SetupProfileScope, SetupDependencyPlan>? plans = null;
+            if (CanAsk(options))
+            {
+                plans = [];
+                foreach (SetupProfileScope profileScope in profileScopes)
+                {
+                    plans[profileScope] = await _dependencyPlanBuilder.BuildDependencyPlanAsync(options.WorkingDirectory, featurePlan, profileScope, cancellationToken);
+                }
+
+                if (!await ConfirmOlderVersionsAsync(options, plans.Values, cancellationToken))
+                {
+                    renderer.SetupFailed(WorkloadCompatibilityMessages.Declined);
+                    return new SetupRunResult(1);
+                }
+            }
+
             renderer.SetupStarted(options, featurePlan, profileScopes);
 
             int failureCount = 0;
@@ -72,7 +91,7 @@ internal sealed class SetupRunner(
                 renderer.ProfileStarted(profileScope);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                ProfileSetupOutcome outcome = await RunProfileAsync(options, featurePlan, profileScope, renderer, cancellationToken);
+                ProfileSetupOutcome outcome = await RunProfileAsync(options, featurePlan, profileScope, plans?.GetValueOrDefault(profileScope), renderer, cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
                 failureCount += outcome.FailureCount;
                 renderer.ProfileCompleted(profileScope, outcome);
@@ -120,6 +139,44 @@ internal sealed class SetupRunner(
         }
     }
 
+    // Ask only when a person is at the console: not with --non-interactive, --yes or --format json, and not for --check,
+    // which installs nothing.
+    private bool CanAsk(SetupCommandOptions options)
+        => !options.NonInteractive && !options.AssumeYes && !options.Check && options.OutputMode != SetupOutputMode.Json && _interaction.IsInteractive;
+
+    // Asks once, before setup installs anything, when it would install older versions because the newest ones need a newer CLI.
+    // Nothing is installed while checking; failures are left to the install, which reports them per dependency.
+    private async Task<bool> ConfirmOlderVersionsAsync(SetupCommandOptions options, IEnumerable<SetupDependencyPlan> plans, CancellationToken cancellationToken)
+    {
+        IReadOnlyList<WorkloadFallback> fallbacks = await _interaction.RunWithProgressAsync(
+            "Checking workload versions",
+            async (_, ct) =>
+            {
+                List<WorkloadFallback> found = [];
+                foreach (SetupDependency dependency in plans.SelectMany(plan => plan.Dependencies))
+                {
+                    try
+                    {
+                        if (await _dependencyInstaller.FindFallbackAsync(options, dependency, ct) is { } fallback
+                            && !found.Any(f => string.Equals(f.PackageId, fallback.PackageId, StringComparison.OrdinalIgnoreCase) && f.Version == fallback.Version))
+                        {
+                            found.Add(fallback);
+                        }
+                    }
+                    catch (Exception ex) when (ex is WorkloadCatalogException or WorkloadPackageNotFoundException or InvalidWorkloadException or IOException or HttpRequestException or InvalidOperationException)
+                    {
+                        // The install reports this dependency's failure.
+                    }
+                }
+
+                return (IReadOnlyList<WorkloadFallback>)found;
+            },
+            cancellationToken,
+            writeCompletion: false);
+
+        return await WorkloadFallbackPrompt.ConfirmAsync(_interaction, fallbacks, cancellationToken);
+    }
+
     private async Task TryMarkFirstRunCompleteAsync(CancellationToken cancellationToken)
     {
         if (_firstRunStateStore is null)
@@ -143,9 +200,9 @@ internal sealed class SetupRunner(
         }
     }
 
-    private async Task<ProfileSetupOutcome> RunProfileAsync(SetupCommandOptions options, SetupFeaturePlan featurePlan, SetupProfileScope profileScope, SetupRenderer renderer, CancellationToken cancellationToken)
+    private async Task<ProfileSetupOutcome> RunProfileAsync(SetupCommandOptions options, SetupFeaturePlan featurePlan, SetupProfileScope profileScope, SetupDependencyPlan? builtPlan, SetupRenderer renderer, CancellationToken cancellationToken)
     {
-        SetupDependencyPlan plan = await _dependencyPlanBuilder.BuildDependencyPlanAsync(options.WorkingDirectory, featurePlan, profileScope, cancellationToken);
+        SetupDependencyPlan plan = builtPlan ?? await _dependencyPlanBuilder.BuildDependencyPlanAsync(options.WorkingDirectory, featurePlan, profileScope, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         int failures = 0;
 

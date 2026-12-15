@@ -277,12 +277,12 @@ public sealed class CliHostFactoryTests : IDisposable
 
         rootCommand.Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "version", StringComparison.OrdinalIgnoreCase));
-        interaction.Lines.Should().Contain("WARNING: withcommand.fixture 1.0.0 needs a newer Azure Functions CLI. Update the CLI, or install a version this CLI supports.");
+        interaction.Lines.Should().Contain("WARNING: Version 1.0.0 of the withcommand.fixture workload requires a newer version of the Azure Functions CLI, so it wasn't loaded. Update the CLI, or run func workload uninstall withcommand.fixture, then func workload install withcommand.fixture.");
         host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().BeEmpty();
         IncompatibleWorkload skipped = host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Subject;
         skipped.PackageId.Should().Be("withcommand.fixture");
         skipped.PackageVersion.Should().Be("1.0.0");
-        skipped.Reason.Should().Be("needs a newer Azure Functions CLI");
+        skipped.Reason.Should().Be("requires a newer version of the Azure Functions CLI");
     }
 
     [Fact]
@@ -327,7 +327,7 @@ public sealed class CliHostFactoryTests : IDisposable
             using IHost host = await StartHostAsync(interaction);
 
             Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
-            interaction.Lines.Should().ContainSingle(l => l.StartsWith("WARNING: withcommand.fixture 1.0.0 needs a newer Azure Functions CLI.", StringComparison.Ordinal));
+            interaction.Lines.Should().ContainSingle(l => l.StartsWith("WARNING: Version 1.0.0 of the withcommand.fixture workload requires a newer version of the Azure Functions CLI, so it wasn't loaded.", StringComparison.Ordinal));
             File.Exists(marker).Should().BeFalse("a check that skipped a workload records nothing");
         }
 
@@ -372,8 +372,8 @@ public sealed class CliHostFactoryTests : IDisposable
 
         rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "version", StringComparison.OrdinalIgnoreCase));
         interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
-            && l.Contains("mismatch.fixture@1.5.0", StringComparison.Ordinal)
-            && l.Contains("built for a different version of Azure Functions CLI", StringComparison.Ordinal));
+            && l.Contains("mismatch.fixture 1.5.0 was built for a different version of the Azure Functions CLI than ", StringComparison.Ordinal)
+            && l.Contains("Update the CLI, or run func workload update mismatch.fixture.", StringComparison.Ordinal));
         host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.PackageVersion.Should().Be("1.5.0");
     }
 
@@ -410,8 +410,8 @@ public sealed class CliHostFactoryTests : IDisposable
         using IHost host = await StartHostAsync(interaction);
 
         interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
-            && l.Contains("Skipped workload 'withcommand.fixture@1.0.0'", StringComparison.Ordinal)
-            && l.Contains("Reinstall it with 'func workload install withcommand.fixture --version 1.0.0 --exact --force'", StringComparison.Ordinal)
+            && l.Contains("Version 1.0.0 of the withcommand.fixture workload can't be read (", StringComparison.Ordinal)
+            && l.EndsWith("), so it wasn't loaded. Reinstall it with func workload install withcommand.fixture --version 1.0.0 --exact --force.", StringComparison.Ordinal)
             && !l.Contains("Update the CLI", StringComparison.Ordinal));
     }
 

@@ -4,6 +4,7 @@
 using System.Reflection;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
 
@@ -87,7 +88,7 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
                 $"[{entry.PackageId}] Could not load workload: assembly '{entryPoint.AssemblyPath}' was not found at '{installPath}'.");
         }
 
-        WorkloadLoadContext loadContext = new(entry.PackageId, entry.PackageVersion, assemblyPath);
+        WorkloadLoadContext loadContext = new(entry.PackageId, WorkloadReference.From(entry), assemblyPath);
         Assembly assembly = loadContext.LoadFromAssemblyPath(assemblyPath);
 
         Type? type = assembly.GetType(entryPoint.Type, throwOnError: false) ?? throw new InvalidWorkloadException(

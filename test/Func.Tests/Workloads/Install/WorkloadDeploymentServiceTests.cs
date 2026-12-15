@@ -63,7 +63,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
 
         Func<Task> act = () => DeploymentFor().TryReuseExplicitAsync(entry.PackageId, entry.PackageVersion, cancellationToken: TestContext.Current.CancellationToken);
 
-        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Reason.Should().Be("needs a newer Azure Functions CLI");
+        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Reason.Should().Be("requires a newer version of the Azure Functions CLI");
         await _store.DidNotReceive().AddOwnershipAsync(Arg.Any<WorkloadEntry>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
         Directory.Exists(entry.PackageRoot).Should().BeTrue();
     }

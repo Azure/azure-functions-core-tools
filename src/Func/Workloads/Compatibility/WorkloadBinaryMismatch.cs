@@ -36,7 +36,7 @@ internal static class WorkloadBinaryMismatch
     /// The runtime raises these errors when it compiles the calling method, so the workload frame is the caller of the
     /// missing member and appears on the stack even when the CLI invoked the workload.
     /// </remarks>
-    public static string? FindWorkload(Exception mismatch, Func<Assembly, string?> identifyWorkload)
+    public static WorkloadReference? FindWorkload(Exception mismatch, Func<Assembly, WorkloadReference?> identifyWorkload)
     {
         ArgumentNullException.ThrowIfNull(mismatch);
         ArgumentNullException.ThrowIfNull(identifyWorkload);
