@@ -91,7 +91,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         WorkloadDeploymentService current = new(_paths, store, new WorkloadMetadataReader(), Checker());
         WorkloadMetadata incompatible = new()
         {
-            Schema = WorkloadManifestSchema.PackageManifestV2Schema,
+            Schema = WorkloadManifestSchema.PackageManifestV1Schema,
             EntryPoint = new EntryPointSpec { AssemblyPath = "Example.dll", Type = "Example.Workload" },
             ContractVersion = new Version(2, 0),
         };
@@ -618,7 +618,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     private static WorkloadMetadata TemplateMetadata(string? templateRoot)
         => new()
         {
-            Schema = WorkloadManifestSchema.PackageManifestV2Schema,
+            Schema = WorkloadManifestSchema.PackageManifestV1Schema,
             EntryPoint = new EntryPointSpec { AssemblyPath = "Example.dll", Type = "Example.Workload" },
             ContractVersion = new Version(1, 0),
             TemplateRoot = templateRoot,
@@ -664,7 +664,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     private static WorkloadMetadata Metadata(string runtimeIdentifier)
         => new()
         {
-            Schema = WorkloadManifestSchema.PackageManifestV2Schema,
+            Schema = WorkloadManifestSchema.PackageManifestV1Schema,
             Kind = WorkloadKind.Workload,
             RuntimeIdentifier = runtimeIdentifier,
             ContractVersion = new Version(1, 0),
@@ -673,7 +673,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     private static WorkloadMetadata RequiringMetadata(Version contractVersion, string? runtimeIdentifier = null)
         => new()
         {
-            Schema = WorkloadManifestSchema.PackageManifestV2Schema,
+            Schema = WorkloadManifestSchema.PackageManifestV1Schema,
             Kind = WorkloadKind.Workload,
             RuntimeIdentifier = runtimeIdentifier,
             ContractVersion = contractVersion,

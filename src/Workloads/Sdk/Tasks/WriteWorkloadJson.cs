@@ -9,8 +9,6 @@ namespace Azure.Functions.Cli.Workloads.Sdk.Tasks;
 
 public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
 {
-    private const string PackageManifestV2Schema = "https://aka.ms/func-workloads/package/v2/schema.json";
-
     [Required]
     public string OutputPath { get; set; } = string.Empty;
 
@@ -69,12 +67,9 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             }
         }
 
-        // Released CLIs that predate the contract version can't read v2, so they refuse CLI-loaded workloads instead of loading
-        // code built for a different contract.
-        bool useV2 = string.Equals(Kind, "workload", StringComparison.Ordinal);
         WorkloadJsonModel model = new()
         {
-            Schema = useV2 ? PackageManifestV2Schema : Schema,
+            Schema = Schema,
             Kind = Kind,
             DisplayName = string.IsNullOrEmpty(DisplayName) ? null : DisplayName,
             Description = string.IsNullOrEmpty(Description) ? null : Description,

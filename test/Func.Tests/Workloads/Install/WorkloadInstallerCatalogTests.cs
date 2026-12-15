@@ -220,7 +220,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
     {
         WorkloadMetadata metadata = new()
         {
-            Schema = implementation is null ? WorkloadManifestSchema.PackageManifestV2Schema : WorkloadManifestSchema.PackageManifestV1Schema,
+            Schema = WorkloadManifestSchema.PackageManifestV1Schema,
             Kind = implementation is null ? WorkloadKind.Workload : WorkloadKind.RidPointer,
             EntryPoint = implementation is null ? new() { AssemblyPath = "Test.dll", Type = "Fixture.Stub" } : null,
             ContractVersion = implementation is null ? new Version(1, 0) : null,

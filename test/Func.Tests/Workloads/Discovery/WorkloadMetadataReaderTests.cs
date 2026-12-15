@@ -634,18 +634,27 @@ public class WorkloadMetadataReaderTests : IDisposable
     }
 
     [Fact]
-    public void Read_IgnoresAMinCliVersionProperty()
+    public void Read_IgnoresUnknownProperties()
     {
+        // workload.json stays v1; later fields that a CLI must understand come with a new contract version instead.
         WriteMetadata($$"""
             {
-              "$schema": "{{WorkloadManifestSchema.PackageManifestV2Schema}}",
+              "$schema": "{{WorkloadManifestSchema.PackageManifestV1Schema}}",
               "kind": "workload",
-              "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload" },
-              "minCliVersion": "5.0.0-rc.2"
+              "displayName": "Foo",
+              "stack": { "stackIdentifier": "foo", "workerRuntime": "foo", "displayName": "Foo", "futureStackField": 1 },
+              "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload", "futureEntryPointField": true },
+              "minCliVersion": "5.0.0-rc.2",
+              "requiredCapabilities": [ "future.contract.v1" ],
+              "futureObject": { "nested": [ 1, 2 ] }
             }
             """);
 
-        _reader.Read(_tempDir).Kind.Should().Be(WorkloadKind.Workload);
+        WorkloadMetadata metadata = _reader.Read(_tempDir);
+
+        metadata.Kind.Should().Be(WorkloadKind.Workload);
+        metadata.EntryPoint!.Type.Should().Be("Foo.MyWorkload");
+        metadata.Stack!.Identifier.Should().Be("foo");
     }
 
     [Theory]
@@ -657,7 +666,7 @@ public class WorkloadMetadataReaderTests : IDisposable
     [InlineData("", "0.0")]
     public void Read_ContractVersion_ComesFromTheNuspecPackageType(string packageTypes, string expected)
     {
-        WriteWorkload(WorkloadManifestSchema.PackageManifestV2Schema);
+        WriteWorkload(WorkloadManifestSchema.PackageManifestV1Schema);
         WriteNuspec(packageTypes);
 
         _reader.Read(_tempDir).ContractVersion.Should().Be(Version.Parse(expected));
@@ -666,7 +675,7 @@ public class WorkloadMetadataReaderTests : IDisposable
     [Fact]
     public void Read_WithoutANuspec_HasNoContractVersion()
     {
-        WriteWorkload(WorkloadManifestSchema.PackageManifestV2Schema);
+        WriteWorkload(WorkloadManifestSchema.PackageManifestV1Schema);
 
         _reader.Read(_tempDir).ContractVersion.Should().BeNull();
     }
@@ -678,7 +687,7 @@ public class WorkloadMetadataReaderTests : IDisposable
     [InlineData("<package><metadata><packageTypes><packageType name=\"FuncCliWorkload\" version=\"one\" /></packageTypes></metadata></package>")]
     public void Read_MalformedNuspec_IsRejected(string nuspec)
     {
-        WriteWorkload(WorkloadManifestSchema.PackageManifestV2Schema);
+        WriteWorkload(WorkloadManifestSchema.PackageManifestV1Schema);
         File.WriteAllText(Path.Combine(_tempDir, "Contoso.Workload.nuspec"), nuspec);
 
         var act = () => _reader.Read(_tempDir);

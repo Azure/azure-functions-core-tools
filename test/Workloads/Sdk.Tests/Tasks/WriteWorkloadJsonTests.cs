@@ -366,15 +366,15 @@ public sealed class WriteWorkloadJsonTests : IDisposable
     }
 
     [Fact]
-    public void Execute_Workload_AlwaysWritesTheV2SchemaWithoutAMinimumCliVersion()
+    public void Execute_Workload_WritesTheGivenSchemaAndNoCompatibilityProperties()
     {
         string outputPath = Path.Combine(_tempDir, "workload.json");
-        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
+        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", schema: "https://aka.ms/func-workloads/package/v1/schema.json", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
 
         task.Execute().Should().BeTrue();
 
         using JsonDocument doc = ParseOutput(outputPath);
-        doc.RootElement.GetProperty("$schema").GetString().Should().Be("https://aka.ms/func-workloads/package/v2/schema.json");
+        doc.RootElement.GetProperty("$schema").GetString().Should().Be("https://aka.ms/func-workloads/package/v1/schema.json");
         doc.RootElement.TryGetProperty("minCliVersion", out _).Should().BeFalse();
         doc.RootElement.TryGetProperty("requiredCapabilities", out _).Should().BeFalse();
     }

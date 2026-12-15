@@ -86,7 +86,7 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
         {
             string manifest = $$"""
                 {
-                  "$schema": "{{WorkloadManifestSchema.PackageManifestV2Schema}}",
+                  "$schema": "{{WorkloadManifestSchema.PackageManifestV1Schema}}",
                   "entryPoint": { "assemblyPath": "Test.dll", "type": "Fixture.Stub" },
                   "stack": { "stackIdentifier": "comet", "workerRuntime": "{{runtime}}", "displayName": "{{title}}", "description": "{{title}} tooling" }
                 }

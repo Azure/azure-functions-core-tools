@@ -503,10 +503,8 @@ That's the entire v1 schema. The manifest is intentionally minimal:
   properties (spec §5.3) — no duplication.
 - **Compatibility.** The workload contract is the version of the
   `FuncCliWorkload` (or `FuncCliWorkloadRidPackage`) package type in
-  the `.nuspec`; the Workload SDK writes 1.0. Every `kind: workload`
-  manifest uses the v2 schema
-  (`https://aka.ms/func-workloads/package/v2/schema.json`), so CLIs
-  that predate the contract refuse it. See spec §5.3 and
+  the `.nuspec`; the Workload SDK writes 1.0. `workload.json` stays
+  on the v1 schema. See spec §5.3 and
   [workload-coordination.md](workload-coordination.md#ga-scope).
 - **Transitive workload-on-workload dependencies are not supported
   in v1** for `workload` or `content` packages. They are
@@ -530,10 +528,10 @@ interpreting a future schema risks loading a workload whose contract
 the CLI doesn't fully understand (e.g., a v2 field marks the
 workload as requiring a CLI capability that's missing). Strict
 rejection forces an explicit opt-in (`func upgrade` or installing a
-newer CLI) before such workloads are honoured. A CLI that knows v2
-skips a newer candidate with an unknown schema during unpinned
-install, update and `func setup`, and takes the newest version it can
-use instead.
+newer CLI) before such workloads are honoured. During unpinned
+install, update and `func setup`, the CLI skips a newer candidate
+with an unknown schema and takes the newest version it can use
+instead.
 
 #### Why a manifest instead of attribute scanning
 

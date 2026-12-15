@@ -11,7 +11,7 @@ namespace Azure.Functions.Cli.EndToEnd.Tests;
 public sealed class WorkloadPackageContractTests(WorkloadFeedFixture feed)
 {
     [Fact(Explicit = true)]
-    public async Task Pack_WritesTheWorkloadContractVersion()
+    public async Task Pack_WritesTheWorkloadContractVersionAndAV1Manifest()
     {
         IReadOnlyDictionary<string, string> packages = await feed.GetPackagesAsync(TestContext.Current.CancellationToken);
 
@@ -28,7 +28,7 @@ public sealed class WorkloadPackageContractTests(WorkloadFeedFixture feed)
         using ZipArchive stack = ZipFile.OpenRead(packages["Azure.Functions.Cli.Workloads.DotNet"]);
         using Stream manifest = stack.GetEntry("workload.json")!.Open();
         using JsonDocument json = await JsonDocument.ParseAsync(manifest, cancellationToken: TestContext.Current.CancellationToken);
-        json.RootElement.GetProperty("$schema").GetString().Should().Be("https://aka.ms/func-workloads/package/v2/schema.json");
+        json.RootElement.GetProperty("$schema").GetString().Should().Be("https://aka.ms/func-workloads/package/v1/schema.json");
         json.RootElement.TryGetProperty("minCliVersion", out _).Should().BeFalse();
     }
 }

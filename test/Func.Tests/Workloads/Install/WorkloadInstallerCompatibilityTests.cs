@@ -221,7 +221,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
         Directory.CreateDirectory(installed.PackageRoot);
         File.WriteAllText(Path.Combine(installed.PackageRoot, WorkloadMetadataReader.MetadataFileName), $$"""
             {
-              "$schema": "{{WorkloadManifestSchema.PackageManifestV2Schema}}",
+              "$schema": "{{WorkloadManifestSchema.PackageManifestV1Schema}}",
               "kind": "workload",
               "entryPoint": { "assemblyPath": "Test.dll", "type": "Test.Type" }
             }
@@ -420,7 +420,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     }
 
     private string BuildManifestNupkg(string version, string contract)
-        => BuildRawManifestNupkg(version, WorkloadManifestSchema.PackageManifestV2Schema, contract);
+        => BuildRawManifestNupkg(version, WorkloadManifestSchema.PackageManifestV1Schema, contract);
 
     private string BuildRawManifestNupkg(string version, string schema, string contract)
     {

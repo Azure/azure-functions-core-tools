@@ -585,10 +585,8 @@ The metadata the CLI needs is split between two sources:
    an explicit install and skipped at startup with
    `Run func workload update <id>`; other kinds keep loading.
 
-   Every `kind: workload` package uses the v2 manifest schema
-   (`https://aka.ms/func-workloads/package/v2/schema.json`), so CLIs
-   that predate the contract (RC1 and RC2) refuse it at install. v2
-   has the same properties as v1.
+   `workload.json` stays on the v1 schema for every kind; the CLI
+   ignores properties it doesn't know.
 
    - The CLI checks the contract version before
      deploying a package at install and update, and before reusing an

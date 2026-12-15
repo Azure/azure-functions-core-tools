@@ -115,7 +115,7 @@ public sealed class WorkloadCompatibilityCheckerTests
 
     private static WorkloadMetadata Metadata(WorkloadKind kind, Version? contract) => new()
     {
-        Schema = WorkloadManifestSchema.PackageManifestV2Schema,
+        Schema = WorkloadManifestSchema.PackageManifestV1Schema,
         Kind = kind,
         ContractVersion = contract,
     };
