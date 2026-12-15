@@ -70,7 +70,7 @@ public sealed class TemplaterTests : IDisposable
         await TemplateFixtures.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
-        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("shared", TestContext.Current.CancellationToken);
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("shared", null, TestContext.Current.CancellationToken);
 
         matches.Select(match => match.Info.Identity).Should().BeEquivalentTo(["Func.Item", "Func.Project", "Func.Other"]);
     }
@@ -83,7 +83,7 @@ public sealed class TemplaterTests : IDisposable
         await TemplateFixtures.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
-        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("HTTP trigger", TestContext.Current.CancellationToken);
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("HTTP trigger", null, TestContext.Current.CancellationToken);
 
         matches.Should().ContainSingle().Which.Info.Identity.Should().Be("Func.Tests.Http");
     }
@@ -137,7 +137,7 @@ public sealed class TemplaterTests : IDisposable
         await TemplateFixtures.InstallAsync(functions, _hive);
         using Templater templater = CreateTemplater();
 
-        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("SHARED", TestContext.Current.CancellationToken);
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("SHARED", null, TestContext.Current.CancellationToken);
 
         matches.Select(match => match.Info.Identity).Should().BeEquivalentTo(["Func.A", "Func.B", "shared"]);
         matches.Single(match => match.Info.Identity == "shared").MatchDisposition.Should().Contain(
@@ -153,11 +153,27 @@ public sealed class TemplaterTests : IDisposable
         await TemplateFixtures.InstallAsync(functions, _hive);
         using Templater templater = CreateTemplater();
 
-        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("HTTP", TestContext.Current.CancellationToken);
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("HTTP", null, TestContext.Current.CancellationToken);
 
         matches.Select(match => match.Info.Identity).Should().BeEquivalentTo(["Func.A", "Func.B"]);
         matches.Single(match => match.Info.Identity == "Func.B").MatchDisposition.Should()
             .Contain(info => info.Name == MatchInfo.BuiltIn.ShortName && info.Kind == MatchKind.Exact);
+    }
+
+    [Theory]
+    [InlineData("F#", "Func.Tests.Http.FSharp")]
+    [InlineData(null, "Func.Tests.Http.CSharp", "Func.Tests.Http.FSharp")]
+    public async Task ListAsync_NarrowsByLanguageWhenProvided(string? language, params string[] expected)
+    {
+        string functions = Path.Combine(_root, "functions");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.Tests.Http.CSharp", "C#");
+        TemplateFixtures.WriteFunctionTemplate(functions, "Func.Tests.Http.FSharp", "F#");
+        await TemplateFixtures.InstallAsync(functions, _hive);
+        using Templater templater = CreateTemplater();
+
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("http", language, TestContext.Current.CancellationToken);
+
+        matches.Select(match => match.Info.Identity).Should().BeEquivalentTo(expected);
     }
 
     [Fact]
@@ -184,7 +200,7 @@ public sealed class TemplaterTests : IDisposable
         await TemplateFixtures.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
-        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync(name, TestContext.Current.CancellationToken);
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync(name, null, TestContext.Current.CancellationToken);
 
         string[] expected = identity is null ? [] : [identity];
         matches.Select(match => match.Info.Identity).Should().BeEquivalentTo(expected);
@@ -198,7 +214,7 @@ public sealed class TemplaterTests : IDisposable
     {
         using Templater templater = CreateTemplater();
 
-        Func<Task> act = () => templater.ListAsync(name!, TestContext.Current.CancellationToken);
+        Func<Task> act = () => templater.ListAsync(name!, null, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
     }

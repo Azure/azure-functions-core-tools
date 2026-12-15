@@ -509,6 +509,35 @@ public class NewAppCommandTests : IAsyncLifetime
         }
     }
 
+    [Theory]
+    [InlineData("py", true)]
+    [InlineData(null, false)]
+    public async Task NewCommand_NamedProjectTemplate_NarrowsSharedShortNameByLanguage(string? language, bool expected)
+    {
+        string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
+        string output = Path.Combine(root, "App");
+        try
+        {
+            FakeProjectStack python = new("python", [_python]);
+            FakeProjectStack dotnet = new("dotnet", [_csharp, _fsharp]);
+            RootCommand rootCommand = [CreateCommand([python, dotnet])];
+            string[] languageArgs = language is null ? [] : ["--language", language];
+
+            int exitCode = await rootCommand
+                .Parse(["new", TemplateFixtures.InitProjectTemplateShortName, "--output", output, "--non-interactive", .. languageArgs])
+                .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+            exitCode.Should().Be(expected ? 0 : 1, _interaction.AllOutput);
+            _interaction.AllOutput.Should().Contain(expected
+                ? "Project initialized for python."
+                : $"Multiple templates match '{TemplateFixtures.InitProjectTemplateShortName}'");
+        }
+        finally
+        {
+            CleanupDirectory(root);
+        }
+    }
+
     [Fact]
     public async Task NewAppCommand_DuplicateShortNamesDoNotOverrideSelectedIdentity()
     {
@@ -3537,7 +3566,8 @@ public class NewAppCommandTests : IAsyncLifetime
         exitCode.Should().Be(expectedExit, _interaction.AllOutput);
         if (expectedExit != 0)
         {
-            _interaction.AllOutput.Should().Contain("Multiple templates match 'custom'").And.Contain("Named.CSharp, Named.FSharp");
+            _interaction.AllOutput.Should().Contain("Multiple templates match 'custom'").And.Contain("Named.CSharp").And.Contain("Named.FSharp")
+                .And.Contain("Re-run with --language");
         }
         else
         {
@@ -3686,7 +3716,7 @@ public class NewAppCommandTests : IAsyncLifetime
         if (expectedExitCode != 0)
         {
             Directory.Exists(output).Should().BeFalse();
-            interaction.AllOutput.Should().Contain("Multiple templates match").And.Contain("Named.CSharp, Named.FSharp");
+            interaction.AllOutput.Should().Contain("Multiple templates match").And.Contain("Named.CSharp").And.Contain("Named.FSharp");
         }
         else
         {
@@ -4150,6 +4180,7 @@ public class NewAppCommandTests : IAsyncLifetime
             "unknown" => "No installed template has the name or identity 'not-installed'.",
             "item-template" => "Run 'func new app' in the project directory first to create a function.",
             "unknown-option" => "Unrecognized option",
+            "language-conflict" => "No installed template has the name or identity 'custom' for language 'TypeScript'.",
             _ => "No project template named 'custom' is compatible",
         });
         if (failure == "unknown")

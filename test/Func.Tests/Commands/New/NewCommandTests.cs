@@ -110,6 +110,7 @@ public sealed class NewCommandTests : IDisposable
     [InlineData("templaterFactory")]
     [InlineData("configuration")]
     [InlineData("appTemplateHandler")]
+    [InlineData("catalog")]
     [InlineData("fileSystem")]
     public void NewCreateCommand_NullDependency_Throws(string parameterName)
     {
@@ -119,6 +120,7 @@ public sealed class NewCommandTests : IDisposable
             parameterName == "templaterFactory" ? null! : TemplateFixtures.CreateTemplaterFactory(_home),
             parameterName == "configuration" ? null! : _configuration,
             parameterName == "appTemplateHandler" ? null! : CreateAppTemplateHandler(_interaction, TemplateFixtures.CreateTemplaterFactory(_home)),
+            parameterName == "catalog" ? null! : new InstalledProjectStackCatalog([]),
             parameterName == "fileSystem" ? null! : new SystemFileSystem());
 
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameterName);
@@ -478,7 +480,7 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunTemplateAsync(CreateCommand(), " HTTP ", "--name", "Orders");
 
         exitCode.Should().Be(1);
-        _interaction.AllOutput.Should().Contain($"Multiple templates match 'HTTP': {CSharpHttp}, http.");
+        _interaction.AllOutput.Should().Contain("Multiple templates match 'HTTP':").And.Contain(CSharpHttp).And.Contain("ROW: [http,");
         AssertOnlyProjectConfig();
     }
 
@@ -550,8 +552,73 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: Multiple templates match '{reference}': Func.Tests.A, Func.Tests.B. "
-                + "Specify a template identity instead.");
+            $"ERROR: Multiple templates match '{reference}':",
+            "TABLE: [Identity, Name, Language, Type]",
+            "  ROW: [Func.Tests.A, HTTP trigger, C#, item]",
+            "  ROW: [Func.Tests.B, http, C#, item]",
+            $"HINT: Use one of the identities above instead of '{reference}'.");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task NamedItemHelp_LanguageDifferentFromProject_ShowsThatLanguagesTemplate()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", name: "C# HTTP trigger");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Http.FSharp", "F#", name: "F# HTTP trigger");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await InvokeWithParserAsync("new", "http", "--language", "F#", "--output", _project, "-?");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        _interaction.AllOutput.Should().Contain("F# HTTP trigger").And.NotContain("C# HTTP trigger");
+        AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task NamedItemHelp_OutsideProject_ShowsTemplate()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", name: "C# HTTP trigger");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Http.FSharp", "F#", name: "F# HTTP trigger");
+        await InstallAsync();
+
+        int exitCode = await InvokeWithParserAsync("new", "http", "--language", "F#", "--output", _project, "-?");
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        _interaction.AllOutput.Should().Contain("F# HTTP trigger").And.NotContain("C# HTTP trigger");
+        Directory.EnumerateFileSystemEntries(_project).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task NamedItemHelp_WithStack_StillFails()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await InvokeWithParserAsync("new", "http", "--stack", "dotnet", "--output", _project, "-?");
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("--stack can only be used when creating a project.");
+    }
+
+    [Fact]
+    public async Task NamedItemHelp_Ambiguous_ListsMatchingTemplates()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.B", "C#", name: "Other HTTP");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.A", "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await InvokeWithParserAsync("new", "http", "--output", _project, "-?");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            "ERROR: Multiple templates match 'http':",
+            "TABLE: [Identity, Name, Language, Type]",
+            "  ROW: [Func.Tests.A, HTTP trigger, C#, item]",
+            "  ROW: [Func.Tests.B, Other HTTP, C#, item]",
+            "HINT: Use one of the identities above instead of 'http'.");
         AssertOnlyProjectConfig();
     }
 

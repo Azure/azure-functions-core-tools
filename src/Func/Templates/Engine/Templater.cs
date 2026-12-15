@@ -185,16 +185,16 @@ internal sealed class Templater : IDisposable
         => ListTemplatesAsync("item", language, cancellationToken);
 
     /// <summary>
-    /// Matches an exact identity, name, or short name across template types without loading host configuration.
+    /// Matches an exact identity, name, or short name across template types without loading host configuration,
+    /// narrowed to <paramref name="language"/> when one is given.
     /// </summary>
-    internal async Task<IReadOnlyList<ITemplateMatchInfo>> ListAsync(string name, CancellationToken cancellationToken)
+    internal async Task<IReadOnlyList<ITemplateMatchInfo>> ListAsync(string name, string? language, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         string reference = name.Trim();
         Func<ITemplateInfo, MatchInfo?> matchReference = CreateReferenceFilter(reference);
-        string? language = Context.Project?.Language;
-        Func<ITemplateInfo, MatchInfo?>[] filters = language is null
+        Func<ITemplateInfo, MatchInfo?>[] filters = string.IsNullOrWhiteSpace(language)
             ? [matchReference]
             : [matchReference, WellKnownSearchFilters.LanguageFilter(language)];
 

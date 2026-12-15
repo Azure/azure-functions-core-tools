@@ -30,7 +30,8 @@ internal static class NewCommandBuilder
         return new(
             interaction,
             new NewAppCommand(appTemplateHandler, stacks ?? []),
-            new NewCreateCommand(interaction, projectResolver, templaterFactory, configuration, appTemplateHandler, new SystemFileSystem()),
+            new NewCreateCommand(interaction, projectResolver, templaterFactory, configuration, appTemplateHandler,
+                new InstalledProjectStackCatalog(stacks ?? []), new SystemFileSystem()),
             new NewListCommand(templaterFactory, interaction),
             new NewSearchCommand(new TemplateSearch(Substitute.For<ITemplateSearchCatalog>()), interaction),
             new NewDetailsCommand(templaterFactory, interaction),

@@ -34,6 +34,7 @@ internal sealed class NewCreateCommand : TemplateCommand
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IProjectStackConfiguration _configuration;
     private readonly NewAppTemplateHandler _appTemplateHandler;
+    private readonly InstalledProjectStackCatalog _catalog;
     private readonly IFileSystem _fileSystem;
 
     public NewCreateCommand(
@@ -42,6 +43,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         ITemplaterFactory templaterFactory,
         IProjectStackConfiguration configuration,
         NewAppTemplateHandler appTemplateHandler,
+        InstalledProjectStackCatalog catalog,
         IFileSystem fileSystem)
         : base("create", "Create from an explicitly named template.", addTemplateNameArgument: false)
     {
@@ -50,6 +52,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _appTemplateHandler = appTemplateHandler ?? throw new ArgumentNullException(nameof(appTemplateHandler));
+        _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
         _options.AddTo(this);
@@ -127,7 +130,8 @@ internal sealed class NewCreateCommand : TemplateCommand
         string reference = request.Template?.Trim() ?? throw new ArgumentException("A template is required.", nameof(request));
         ProjectContext? project = await ResolveProjectContextAsync(request.Output, cancellationToken);
         using Templater templater = CreateTemplater(request.Output, project);
-        FuncTemplateInfo? template = await ResolveNamedTemplateAsync(templater, reference, canPrompt: false, cancellationToken);
+        FuncTemplateInfo? template = await ResolveNamedTemplateAsync(
+            templater, reference, request.Language, canPrompt: false, preferRequestedLanguage: true, cancellationToken);
         if (template is null)
         {
             return 1;
@@ -138,8 +142,10 @@ internal sealed class NewCreateCommand : TemplateCommand
             NewAppRequest appRequest = CreateProjectRequest(request with { TemplateTokens = [] }, reference, template);
             template = _appTemplateHandler.GetNamedTemplateForHelp(appRequest, reference);
         }
-        else if (ValidateItemContext(request, project, template) is null)
+        // Help only describes the template, so it doesn't require a project or a matching project language.
+        else if (GetItemContextError(request, project, template, requireProject: false) is { } itemError)
         {
+            WriteError(itemError);
             return 1;
         }
 
@@ -174,7 +180,8 @@ internal sealed class NewCreateCommand : TemplateCommand
         ProjectContext? project = await ResolveProjectContextAsync(output, cancellationToken);
         using Templater templater = CreateTemplater(output, project);
         bool canPrompt = !request.NonInteractive && _interaction.IsInteractive;
-        FuncTemplateInfo? template = await ResolveNamedTemplateAsync(templater, reference, canPrompt, cancellationToken);
+        FuncTemplateInfo? template = await ResolveNamedTemplateAsync(
+            templater, reference, request.Language, canPrompt, preferRequestedLanguage: false, cancellationToken);
         if (template is null)
         {
             return 1;
@@ -191,10 +198,13 @@ internal sealed class NewCreateCommand : TemplateCommand
             return await _appTemplateHandler.RunAsync(CreateProjectRequest(request, reference, template), cancellationToken);
         }
 
-        if (ValidateItemContext(request, project, template) is not { } itemProject)
+        if (GetItemContextError(request, project, template) is { } itemError)
         {
+            WriteError(itemError);
             return 1;
         }
+
+        ItemProject itemProject = project!.Item!;
 
         string outputPath = output.Info.FullName;
         IReadOnlyList<TemplateConstraintResult> results = await templater.EvaluateConstraintsAsync(template, cancellationToken);
@@ -351,43 +361,62 @@ internal sealed class NewCreateCommand : TemplateCommand
         return new(new ItemProject(engine, language), null);
     }
 
-    private ItemProject? ValidateItemContext(TemplateCreationRequest request, ProjectContext? project, FuncTemplateInfo template)
-    {
-        string? error = (request, project, template) switch
+    private static string? GetItemContextError(
+        TemplateCreationRequest request, ProjectContext? project, FuncTemplateInfo template, bool requireProject = true)
+        => (request, project, template) switch
         {
-            (_, _, { Type: not TemplateType.Item }) =>
-                $"Template '{template.Identity}' is not a supported project or function template.",
-            (_, null, _) => $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
-                + "Run 'func new app' in the project directory first to create a function.",
+            (_, _, { Type: not TemplateType.Item }) => GetUnsupportedTemplateError(template),
             ({ Stack: not null }, _, _) =>
                 "--stack can only be used when creating a project. Use --output <empty-directory> to create a new project.",
+            _ when !requireProject => null,
+            (_, null, _) => $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
+                + "Run 'func new app' in the project directory first to create a function.",
             (_, { Error: { } projectError }, _) => projectError,
             ({ Language: { } requested }, { Item.Language: { } language }, _) when !language.IsMatch(requested) =>
                 $"--language '{requested}' does not match the project's language '{language.LanguageIdentifier}'.",
             _ => null,
         };
-        if (error is null)
-        {
-            return project?.Item;
-        }
 
-        WriteError(error);
-        return null;
-    }
+    private static string GetUnsupportedTemplateError(FuncTemplateInfo template)
+        => $"Template '{template.Identity}' is not a supported project or function template.";
 
     private Templater CreateTemplater(WorkingDirectory output, ProjectContext? project)
         => _templaterFactory.Create(new TemplateEngineContext(output, project?.Item?.Engine));
 
+    // Creation lets the project language win so a conflicting --language reports the mismatch instead of no match;
+    // help lets --language win so users can inspect another language's template.
+    private (string? Language, bool FromProject) GetLanguageFilter(Templater templater, string? requestedLanguage, bool preferRequested)
+    {
+        string? projectLanguage = templater.Context.Project?.Language;
+        if (projectLanguage is not null && (!preferRequested || string.IsNullOrWhiteSpace(requestedLanguage)))
+        {
+            return (projectLanguage, true);
+        }
+
+        if (string.IsNullOrWhiteSpace(requestedLanguage))
+        {
+            return (null, false);
+        }
+
+        string language = _catalog.Stacks.SelectMany(stack => stack.SupportedLanguages)
+            .FirstOrDefault(language => language.IsMatch(requestedLanguage)) is { } installed
+            ? TemplateLanguage.ToTemplateTag(installed)
+            : requestedLanguage.Trim();
+        return (language, false);
+    }
+
     private async Task<FuncTemplateInfo?> ResolveNamedTemplateAsync(
-        Templater templater, string reference, bool canPrompt, CancellationToken cancellationToken)
+        Templater templater, string reference, string? requestedLanguage, bool canPrompt, bool preferRequestedLanguage,
+        CancellationToken cancellationToken)
     {
         try
         {
-            IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync(reference, cancellationToken);
+            (string? language, bool fromProject) = GetLanguageFilter(templater, requestedLanguage, preferRequestedLanguage);
+            IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync(reference, language, cancellationToken);
             if (matches.Count == 0)
             {
                 WriteError($"No installed template has the name or identity '{reference}'"
-                    + (templater.Context.Project?.Language is { } language ? $" for the project language '{language}'" : string.Empty)
+                    + (language is null ? string.Empty : fromProject ? $" for the project language '{language}'" : $" for language '{language}'")
                     + ". Run 'func new list' to find installed templates.");
                 return null;
             }
@@ -400,8 +429,7 @@ internal sealed class NewCreateCommand : TemplateCommand
             ITemplateInfo[] candidates = [.. matches.Select(match => match.Info).OrderBy(template => template.Identity, StringComparer.Ordinal)];
             if (!canPrompt)
             {
-                WriteError($"Multiple templates match '{reference}': {string.Join(", ", candidates.Select(template => template.Identity))}. "
-                    + "Specify a template identity instead.");
+                WriteAmbiguousTemplates(reference, candidates, languageFiltered: language is not null);
                 return null;
             }
 
@@ -414,6 +442,29 @@ internal sealed class NewCreateCommand : TemplateCommand
             WriteError(ex.Message);
             return null;
         }
+    }
+
+    private void WriteAmbiguousTemplates(string reference, IReadOnlyList<ITemplateInfo> candidates, bool languageFiltered)
+    {
+        WriteError($"Multiple templates match '{reference}':");
+        _interaction.WriteTable(
+            ["Identity", "Name", "Language", "Type"],
+            candidates.Select(template => new[]
+            {
+                template.Identity,
+                template.Name,
+                template.TagsCollection.GetValueOrDefault("language", string.Empty),
+                template.TagsCollection.GetValueOrDefault("type", string.Empty),
+            }));
+
+        bool languagesDiffer = candidates
+            .Select(template => template.TagsCollection.GetValueOrDefault("language", string.Empty))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Skip(1)
+            .Any();
+        _interaction.WriteHint(!languageFiltered && languagesDiffer
+            ? $"Re-run with --language <language>, or use one of the identities above instead of '{reference}'."
+            : $"Use one of the identities above instead of '{reference}'.");
     }
 
     private static NewAppRequest CreateProjectRequest(

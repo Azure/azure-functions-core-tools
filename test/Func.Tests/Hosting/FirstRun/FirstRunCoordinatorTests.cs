@@ -151,7 +151,7 @@ public sealed class FirstRunCoordinatorTests
 
             exitCode.Should().Be(1);
             _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
-                .And.Contain(args.Contains("--force") ? "reserved for future use" : "Run 'func new app'");
+                .And.Contain(args.Contains("--force") ? "reserved for future use" : "Specify a template name after 'func new'");
             Directory.GetFileSystemEntries(directory.FullName).Should().Equal(file);
             File.ReadAllText(file).Should().Be("<Project />");
             _interaction.ConfirmCalls.Should().Be(0);
