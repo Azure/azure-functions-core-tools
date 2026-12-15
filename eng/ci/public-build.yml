@@ -57,6 +57,8 @@ extends:
           parameters:
             projects: Azure.Functions.Cli.slnx
             sign: false
+            # Avoid running multiple memory-intensive ReadyToRun compilations on one agent.
+            publish_args: '-m:1'
 
         - template: /eng/ci/templates/jobs/e2e-dotnet-windows.yml@self
 

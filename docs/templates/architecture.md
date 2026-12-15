@@ -101,7 +101,7 @@ The workload provider does not watch for mutations during an existing command. I
 | Project/Stack context, supported command behavior, prompts, errors, destination permissions, and explicitly supported follow-up work | CLI commands and services |
 | Standalone NuGet template acquisition, managed-package state, install/uninstall, and archive mounting | Microsoft.TemplateEngine's managed provider, called by `func templates install/uninstall` |
 | Constraint eligibility | Native constraint manager and `func-stack` component |
-| Remote template index client and `func templates search` UX | CLI `TemplateSearch`, reading a configured CDN index; index production is separate |
+| Remote template index client and `func templates search` UX | CLI `TemplateSearchCatalog` acquires the typed index; `TemplateSearch` queries it; index production is separate |
 
 The engine's native scanner validates its template format and filters invalid templates while reporting diagnostics;
 cached listing is not a fail-closed package-validation API. `WorkloadTemplateSource` checks declared directories, not
