@@ -44,12 +44,14 @@ public sealed class SetupProgramAdvisoryTests(ITestOutputHelper output)
 
             // If-needed host setup uses inventory without loading an assembly or consulting a feed.
             WorkloadStore store = new(workloads);
-            await store.SaveWorkloadAsync(new WorkloadEntry
+            WorkloadEntry host = new()
             {
                 PackageId = SetupDependency.Host(null).PackageId,
                 PackageVersion = "1.0.0",
                 Kind = WorkloadKind.Content,
-            }, cancellation.Token);
+            };
+            InstalledWorkloadPackage.WriteMetadata(workloads.GetInstallDirectory(host.PackageId, host.PackageVersion), host);
+            await store.SaveWorkloadAsync(host, cancellation.Token);
             byte[] registryBefore = await File.ReadAllBytesAsync(workloads.WorkloadRegistryPath, cancellation.Token);
             List<string> args =
             [

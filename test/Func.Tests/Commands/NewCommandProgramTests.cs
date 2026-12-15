@@ -146,6 +146,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
             Directory.CreateDirectory(payload);
             File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
+            InstalledWorkloadPackage.WriteMetadata(payload, entry);
             string os = OperatingSystem.IsWindows() ? "Linux" : "Windows";
             string? constraints = constraint switch
             {
@@ -271,6 +272,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
             Directory.CreateDirectory(payload);
             File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
+            InstalledWorkloadPackage.WriteMetadata(payload, entry);
             Guid actionId = runScript ? PostActionDispatcher.RunScriptActionId : new("B5E7292B-D023-4BD0-B02F-4F271FBD8A74");
             string templates = Path.Combine(payload, entry.TemplateRoot);
             TemplateFixtures.WriteFunctionTemplate(templates, "Test.Http", "C#", postActionId: actionId);
@@ -301,6 +303,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
                 Directory.CreateDirectory(fixturePayload);
                 File.Copy(Path.Combine(AppContext.BaseDirectory, "tools", "any", fixtureAssembly),
                     Path.Combine(fixturePayload, fixtureAssembly));
+                InstalledWorkloadPackage.WriteMetadata(fixturePayload, fixture);
                 await store.SaveWorkloadAsync(fixture, token);
             }
 
@@ -407,6 +410,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
             string payload = workloads.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
             Directory.CreateDirectory(payload);
             File.Copy(stack.Assembly.Location, Path.Combine(payload, assembly));
+            InstalledWorkloadPackage.WriteMetadata(payload, entry);
             string templates = Path.Combine(payload, entry.TemplateRoot);
             TemplateFixtures.WriteFunctionTemplate(templates, "Test.Http", "C#", postActionId: PostActionDispatcher.RunScriptActionId);
             string configPath = Path.Combine(templates, "Test.Http", ".template.config", "template.json");
