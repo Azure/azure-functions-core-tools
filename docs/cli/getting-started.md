@@ -66,7 +66,7 @@ func setup --features dotnet
 
 ## Create a project
 
-`func init` creates a project from a project template. Pass the folder with `--output` (`-o`); without it, `func init` uses the current folder. The optional positional argument is a template short name, not a folder.
+`func init` creates a project from a project template. Pass the folder with `--output` (`-o`); without it, `func init` uses the current folder. The optional positional argument is a template short name, not a folder. `func init` doesn't overwrite an existing project; to start over, use a new or empty folder.
 
 ### JavaScript
 
@@ -143,7 +143,8 @@ func templates list http
 func templates details httptrigger
 ```
 
-- `func templates list` shows the installed templates, optionally filtered by name or short name. It hides templates for stacks that aren't installed and says how many it hid; add `--ignore-constraints` to show them.
+- `func templates list` shows the installed templates in two tables: Project templates, which you use with `func init <short-name>`, and Item templates, which you use with `func new <short-name>` in a project. Add a filter to match names and short names.
+- It hides templates for stacks that aren't installed; when every matching template is hidden, it says how many. Add `--ignore-constraints` to show them.
 - `func templates details <template>` shows the package that provides a template and its options with their defaults. When a short name matches more than one template, such as the JavaScript and TypeScript `httptrigger`, it shows all of them.
 
 ## Run the app
@@ -206,6 +207,8 @@ Quickstart sample apps (HTTP, timer, Cosmos DB, Event Hubs, Service Bus, SQL, Du
 | --- | --- |
 | `func init` says no installed stack matches `--stack` | Run `func setup --features <stack>`, for example `func setup --features node`. `func workload search --stack` lists the available stacks. Use `dotnet`, not `dotnet-isolated`. |
 | `func init MyFolder ...` fails | The positional argument is a template name. Use `func init --output MyFolder ...`. |
+| `func init` says the folder already contains a Functions project | `func init` doesn't overwrite a project. Use `--output` with a new or empty folder. |
+| `func init` says a template is an item template, or `func new` says it's a project template | Use project templates with `func init` and item templates with `func new` in a project folder. `func templates list` shows each kind in its own table. |
 | `func new` says `Missing '.func\config.json'` | Run `func new` in the project folder, or pass the project folder with `--output`. If the folder isn't a project yet, run `func init` first. |
 | `func new --template ...` isn't recognized | Pass the template as the first argument: `func new httptrigger --name MyFunction`. |
 | An installed template doesn't appear in `func templates list` | Its stack isn't installed. Run `func setup --features <stack>`, or use `func templates list --ignore-constraints`. |

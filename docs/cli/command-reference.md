@@ -39,12 +39,11 @@ func init [template-name] [options]
 
 | Argument or option | Description |
 | --- | --- |
-| `<template-name>` | Short name of a project template, such as `javascript`, `typescript`, `python`, `csharp`, or the short name of an installed sample template. It isn't a folder; use `--output` for the folder. |
-| `--output`, `-o` | The folder to create the project in. Default: the current folder. |
+| `<template-name>` | Short name of a project template, such as `javascript`, `typescript`, `python`, `csharp`, or the short name of an installed sample template. `func templates list` shows these in its Project templates table. It isn't a folder; use `--output` for the folder. |
+| `--output`, `-o` | The folder to create the project in. Default: the current folder. `func init` doesn't overwrite an existing project; to start over, use a new or empty folder. |
 | `--stack`, `-s` | The stack to use. Supported values are the installed stacks: `dotnet`, `go`, `node`, `powershell`, `python`. |
 | `--name`, `-n` | The name of the function app project. |
 | `--language`, `-l` | The programming language: `csharp`, `fsharp`, `go`, `javascript`, `powershell`, `python` or `typescript`, depending on the installed stacks. |
-| `--force` | Re-initialize the folder: delete its contents, except a `.git` file or folder, before creating the project. |
 | `--allow-scripts` | Template scripts: `yes` runs them without asking, `no` skips them, `prompt` asks before each one. Default: `prompt` in an interactive console, otherwise `no`. A skipped script doesn't fail the command; its manual steps are printed instead. |
 
 `--stack` takes a stack ID. Host runtime names such as `dotnet-isolated` aren't stack IDs. When no installed stack matches, `func init` lists the installed stacks and suggests `func workload search --stack`.
@@ -115,7 +114,7 @@ Search and list templates, and manage template packages. These commands don't ne
 | `func templates search <name>` | Search the online template index. `<name>` is required and matches template names and short names, ignoring case. Results show the template, short names, language, stacks, package ID and version. `--format`: `default` (table) or `json`. `--force-refresh`: download a fresh index instead of using the cached one. |
 | `func templates install <package-id>` | Install a template package, by default the latest stable version. `--version`: an exact version, including prerelease versions. `--source`: a NuGet V3 feed URL (HTTP or HTTPS); default: nuget.org. `--prerelease`: include prerelease versions when resolving the latest version. |
 | `func templates uninstall <package-id>` | Uninstall a template package. |
-| `func templates list [filter]` | List installed templates, optionally filtered by name or short name. `--format`: `default` (table) or `json`. `--ignore-constraints`: include templates whose stack isn't installed, which are hidden by default. The table says how many templates are hidden. |
+| `func templates list [filter]` | List installed templates, optionally filtered by name or short name. The default output has two tables: Project templates, for `func init <short-name>`, and Item templates, for `func new <short-name>`. `--format`: `default` (tables) or `json`. `--ignore-constraints`: include templates whose stack isn't installed, which are hidden by default. When every matching template is hidden, the command says how many. |
 | `func templates details <template>` | Show a template's package and options. `<template>` is an identity, name or short name; when it matches more than one template, all of them are shown. Only installed templates are shown. `--format`: `default` (table) or `json`. |
 | `func templates update [package-id]` | Update one or all template packages from the feed they were installed from. `--check-only`, `--dry-run`: check for updates without changing anything. |
 
