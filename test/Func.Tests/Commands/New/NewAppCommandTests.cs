@@ -3567,7 +3567,7 @@ public class NewAppCommandTests : IAsyncLifetime
         if (expectedExit != 0)
         {
             _interaction.AllOutput.Should().Contain("Multiple templates match 'custom'").And.Contain("Named.CSharp").And.Contain("Named.FSharp")
-                .And.Contain("Re-run with --language");
+                .And.Contain("Tip: pass --language <language> to narrow the matches.");
         }
         else
         {
@@ -3766,7 +3766,7 @@ public class NewAppCommandTests : IAsyncLifetime
             else
             {
                 actualLanguage.Should().BeOneOf("csharp", "fsharp");
-                interaction.AllOutput.Should().Contain("SELECT: Select a template named 'func-dotnet'");
+                interaction.AllOutput.Should().Contain("SELECT: Multiple templates match 'func-dotnet'. Select one:");
             }
         }
     }

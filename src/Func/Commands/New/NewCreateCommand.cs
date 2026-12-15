@@ -426,15 +426,24 @@ internal sealed class NewCreateCommand : TemplateCommand
                 return templater.CreateTemplateInfo(only.Info);
             }
 
-            ITemplateInfo[] candidates = [.. matches.Select(match => match.Info).OrderBy(template => template.Identity, StringComparer.Ordinal)];
+            ITemplateInfo[] candidates = [.. matches.Select(match => match.Info)
+                .OrderBy(GetTemplateLanguage, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(template => template.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(template => template.Identity, StringComparer.Ordinal)];
             if (!canPrompt)
             {
                 WriteAmbiguousTemplates(reference, candidates, languageFiltered: language is not null);
                 return null;
             }
 
-            ITemplateInfo selected = await _interaction.PromptForSelectionAsync(
-                $"Select a template named '{reference}'", candidates, template => template.Identity, cancellationToken);
+            WriteSelectionTip(reference, candidates);
+            int languageWidth = candidates.Max(template => GetTemplateLanguage(template).Length);
+            int nameWidth = candidates.Max(template => template.Name.Length);
+            ITemplateInfo selected = await _interaction.PromptForSelectionWithStyleAsync(
+                $"Multiple templates match '{reference}'. Select one:",
+                candidates,
+                template => CreateTemplateChoiceLabel(template, languageWidth, nameWidth),
+                cancellationToken);
             return templater.CreateTemplateInfo(selected);
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
@@ -448,24 +457,52 @@ internal sealed class NewCreateCommand : TemplateCommand
     {
         WriteError($"Multiple templates match '{reference}':");
         _interaction.WriteTable(
-            ["Identity", "Name", "Language", "Type"],
+            ["Language", "Name", "Type", "Identity"],
             candidates.Select(template => new[]
             {
-                template.Identity,
+                GetTemplateLanguage(template),
                 template.Name,
-                template.TagsCollection.GetValueOrDefault("language", string.Empty),
-                template.TagsCollection.GetValueOrDefault("type", string.Empty),
+                GetTemplateType(template),
+                GetShortIdentity(template.Identity),
             }));
 
+        WriteSelectionTip(reference, candidates, languageFiltered);
+    }
+
+    private void WriteSelectionTip(string reference, IReadOnlyList<ITemplateInfo> candidates, bool languageFiltered = false)
+    {
         bool languagesDiffer = candidates
-            .Select(template => template.TagsCollection.GetValueOrDefault("language", string.Empty))
+            .Select(GetTemplateLanguage)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Skip(1)
             .Any();
         _interaction.WriteHint(!languageFiltered && languagesDiffer
-            ? $"Re-run with --language <language>, or use one of the identities above instead of '{reference}'."
-            : $"Use one of the identities above instead of '{reference}'.");
+            ? "Tip: pass --language <language> to narrow the matches."
+            : $"Tip: use a template identity instead of '{reference}' to choose directly.");
     }
+
+    private InlineLine CreateTemplateChoiceLabel(ITemplateInfo template, int languageWidth, int nameWidth)
+    {
+        InlineLine line = new(_interaction.Theme);
+        line.Command(GetTemplateLanguage(template).PadRight(languageWidth))
+            .Plain("  ")
+            .Plain(template.Name.PadRight(nameWidth))
+            .Plain($" [{GetTemplateType(template)}] (")
+            .Muted(GetShortIdentity(template.Identity))
+            .Plain(")");
+        return line;
+    }
+
+    private static string GetTemplateLanguage(ITemplateInfo template)
+        => template.TagsCollection.GetValueOrDefault("language", string.Empty);
+
+    private static string GetTemplateType(ITemplateInfo template)
+        => template.TagsCollection.GetValueOrDefault("type", string.Empty);
+
+    private static string GetShortIdentity(string identity)
+        => identity.StartsWith("Azure.Functions.Cli.", StringComparison.Ordinal)
+            ? identity["Azure.Functions.Cli.".Length..]
+            : identity;
 
     private static NewAppRequest CreateProjectRequest(
         TemplateCreationRequest request, string reference, FuncTemplateInfo template)

@@ -161,6 +161,16 @@ public class SpectreInteractionServiceTests
         AssertStderrPrompt(stdout, stderr, canSelect, 2);
     }
 
+    [Fact]
+    public void InlineLine_ToMarkupString_UsesThemeStylesAndEscapesText()
+    {
+        DefaultTheme theme = new();
+        InlineLine line = new(theme);
+        line.Plain("[template]").Muted("[identity]");
+
+        line.ToMarkupString().Should().Be($"[[template]][{theme.Muted.ToMarkup()}][[identity]][/]");
+    }
+
     [Theory]
     [MemberData(nameof(Capabilities))]
     public async Task PromptForMultiSelectionAsync_StringChoices_UsesStderrInputAndAnsi(bool input, bool stdoutAnsi, bool stderrAnsi, bool noColor)
@@ -364,6 +374,7 @@ public class SpectreInteractionServiceTests
             Type t when t == typeof(CancellationToken) => CancellationToken.None,
             Type t when t == typeof(IEnumerable<string>) => new[] { "first", "second" },
             Type t when t == typeof(Func<string, string>) => (Func<string, string>)(value => value),
+            Type t when t == typeof(Func<string, InlineLine>) => (Func<string, InlineLine>)(value => new InlineLine(new DefaultTheme()).Plain(value)),
             Type t when t == typeof(IEnumerable<MultiSelectionChoice>) => new[] { new MultiSelectionChoice("first") },
             _ => throw new InvalidOperationException($"Uncovered prompt parameter: {parameter}"),
         })];
@@ -389,6 +400,7 @@ public class SpectreInteractionServiceTests
             Type t when t == typeof(CancellationToken) => cancellation.Token,
             Type t when t == typeof(IEnumerable<string>) => Array.Empty<string>(),
             Type t when t == typeof(Func<string, string>) => (Func<string, string>)(value => value),
+            Type t when t == typeof(Func<string, InlineLine>) => (Func<string, InlineLine>)(value => new InlineLine(new DefaultTheme()).Plain(value)),
             Type t when t == typeof(IEnumerable<MultiSelectionChoice>) => Array.Empty<MultiSelectionChoice>(),
             _ => throw new InvalidOperationException($"Uncovered prompt parameter: {parameter}"),
         })];

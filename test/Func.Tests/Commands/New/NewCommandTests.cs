@@ -480,7 +480,9 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunTemplateAsync(CreateCommand(), " HTTP ", "--name", "Orders");
 
         exitCode.Should().Be(1);
-        _interaction.AllOutput.Should().Contain("Multiple templates match 'HTTP':").And.Contain(CSharpHttp).And.Contain("ROW: [http,");
+        _interaction.AllOutput.Should().Contain("Multiple templates match 'HTTP':")
+            .And.Contain("ROW: [C#, Exact, item, http]")
+            .And.Contain("Func.Tests.Http.CSharp");
         AssertOnlyProjectConfig();
     }
 
@@ -553,10 +555,10 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
             $"ERROR: Multiple templates match '{reference}':",
-            "TABLE: [Identity, Name, Language, Type]",
-            "  ROW: [Func.Tests.A, HTTP trigger, C#, item]",
-            "  ROW: [Func.Tests.B, http, C#, item]",
-            $"HINT: Use one of the identities above instead of '{reference}'.");
+            "TABLE: [Language, Name, Type, Identity]",
+            "  ROW: [C#, http, item, Func.Tests.B]",
+            "  ROW: [C#, HTTP trigger, item, Func.Tests.A]",
+            $"HINT: Tip: use a template identity instead of '{reference}' to choose directly.");
         AssertOnlyProjectConfig();
     }
 
@@ -615,11 +617,33 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
             "ERROR: Multiple templates match 'http':",
-            "TABLE: [Identity, Name, Language, Type]",
-            "  ROW: [Func.Tests.A, HTTP trigger, C#, item]",
-            "  ROW: [Func.Tests.B, Other HTTP, C#, item]",
-            "HINT: Use one of the identities above instead of 'http'.");
+            "TABLE: [Language, Name, Type, Identity]",
+            "  ROW: [C#, HTTP trigger, item, Func.Tests.A]",
+            "  ROW: [C#, Other HTTP, item, Func.Tests.B]",
+            "HINT: Tip: use a template identity instead of 'http' to choose directly.");
         AssertOnlyProjectConfig();
+    }
+
+    [Fact]
+    public async Task NamedProjectHelp_Ambiguous_ListsLanguagesFirstAndSuggestsLanguage()
+    {
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Azure.Functions.Cli.Node.Project.TypeScript", "Functions project", ["func-proj"],
+            language: "TypeScript", type: "project");
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Azure.Functions.Cli.DotNet.Project.CSharp", "Functions project", ["func-proj"],
+            language: "C#", type: "project");
+        await InstallAsync();
+
+        int exitCode = await InvokeWithParserAsync("new", "func-proj", "--output", _project, "-?");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            "ERROR: Multiple templates match 'func-proj':",
+            "TABLE: [Language, Name, Type, Identity]",
+            "  ROW: [C#, Functions project, project, DotNet.Project.CSharp]",
+            "  ROW: [TypeScript, Functions project, project, Node.Project.TypeScript]",
+            "HINT: Tip: pass --language <language> to narrow the matches.");
     }
 
     [Theory]
@@ -631,13 +655,25 @@ public sealed class NewCommandTests : IDisposable
         TemplateFixtures.WriteListedTemplate(_packages, "Func.Tests.Project", "App", ["http"], language: "C#", type: "project");
         await InstallAsync();
         ResolveProject();
-        ScriptedInteractionService interaction = new(selections: [CSharpHttp]);
+        ScriptedInteractionService interaction = new(selections: [$"C#  HTTP trigger [item] ({CSharpHttp})"]);
         string[] args = interactive ? ["http", "--name", "Orders"] : ["http", "--name", "Orders", "--non-interactive"];
 
         int exitCode = await RunAsync(CreateCommand(interaction), args);
 
         exitCode.Should().Be(expected, interaction.AllOutput);
-        interaction.AllOutput.Should().Contain(interactive ? "SELECT: Select a template named 'http'" : "Multiple templates match 'http'");
+        if (interactive)
+        {
+            interaction.AllOutput.Should().Contain("SELECT: Multiple templates match 'http'. Select one:")
+                .And.Contain("C#  App")
+                .And.Contain("C#  HTTP trigger")
+                .And.Contain("Func.Tests.Project")
+                .And.Contain(CSharpHttp);
+        }
+        else
+        {
+            interaction.AllOutput.Should().Contain("Multiple templates match 'http'");
+        }
+        interaction.AllOutput.Should().Contain("Tip: use a template identity instead of 'http' to choose directly.");
         File.Exists(Path.Combine(_project, "Orders.cs")).Should().Be(interactive);
     }
 
