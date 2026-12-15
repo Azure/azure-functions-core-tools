@@ -97,6 +97,12 @@ internal interface IInteractionService
     /// </summary>
     public void WriteDefinitionList(IEnumerable<DefinitionItem> items);
 
+    /// <summary>
+    /// Writes a definition list whose columns have names, so accessible output can label each value.
+    /// </summary>
+    public void WriteDefinitionList(IEnumerable<DefinitionItem> items, string labelHeading, string descriptionHeading)
+        => WriteDefinitionList(items);
+
     /// <summary>Writes a bordered data table.</summary>
     public void WriteTable(string[] columns, IEnumerable<string[]> rows);
 

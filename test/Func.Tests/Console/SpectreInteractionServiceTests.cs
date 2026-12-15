@@ -77,6 +77,48 @@ public class SpectreInteractionServiceTests
     }
 
     [Fact]
+    public void WriteTable_AccessibleOutput_LabelsEveryCellWithoutWrapping()
+    {
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        stdout.Profile.Width = 20;
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr, accessibleOutput: true);
+
+        service.WriteTable(["Name", "Source", "Status"], [["flex", "built-in", ""], ["[custom]", "user", "active"]]);
+
+        stdout.Output.Should().Be(
+            $"Name: flex, Source: built-in, Status: {Environment.NewLine}" +
+            $"Name: [custom], Source: user, Status: active{Environment.NewLine}");
+    }
+
+    [Fact]
+    public void WriteDefinitionList_AccessibleOutput_LabelsColumnsWhenHeadingsAreProvided()
+    {
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr, accessibleOutput: true);
+
+        service.WriteDefinitionList([new("--verbose", "Enable verbose output")], "Option", "Description");
+        service.WriteDefinitionList([new("Version", "4.30.0")]);
+
+        stdout.Output.Should().Be(
+            $"Option: --verbose, Description: Enable verbose output{Environment.NewLine}" +
+            $"Version: 4.30.0{Environment.NewLine}");
+    }
+
+    [Fact]
+    public void WriteDefinitionList_WithHeadings_DefaultOutputIsUnchanged()
+    {
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+
+        service.WriteDefinitionList([new("--verbose", "Enable verbose output")], "Option", "Description");
+
+        stdout.Output.Should().Contain("--verbose").And.Contain("Enable verbose output").And.NotContain("Option:");
+    }
+
+    [Fact]
     public void WriteRawLine_NullText_ThrowsBeforeWriting()
     {
         using var stdout = new BufferedConsole(interactive: false, ansi: false);

@@ -298,6 +298,10 @@ These values are case-insensitive and ignore surrounding whitespace. An unset or
 
 [Microsoft privacy statement](https://privacy.microsoft.com/privacystatement)
 
+## Screen-reader friendly output
+
+Set the `FUNC_CLI_ACCESSIBLE_OUTPUT` environment variable to `1` to print tables and option lists as one labeled line per row (for example, `Option: --verbose, Description: Enable verbose output`), so screen readers keep column context. Use `export FUNC_CLI_ACCESSIBLE_OUTPUT=1` in a POSIX shell or `$env:FUNC_CLI_ACCESSIBLE_OUTPUT = "1"` in PowerShell. Unset the variable to restore the default output.
+
 ## License
 
 This project is under the benevolent umbrella of the [.NET Foundation](http://www.dotnetfoundation.org/) and is licensed under [the MIT License](LICENSE).
