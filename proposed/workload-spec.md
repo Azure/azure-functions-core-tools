@@ -577,13 +577,10 @@ The metadata the CLI needs is split between two sources:
    version of the package's `FuncCliWorkload` package type (or
    `FuncCliWorkloadRidPackage` for a runtime-specific implementation)
    in its `.nuspec`. The Workload SDK writes version 1.0; authors don't
-   set it. The CLI lists the contract versions it supports and matches
-   them exactly; the GA CLI lists only 1.0, and any other version is
-   refused for every kind. A package without a version (NuGet reads it
-   as 0.0) is a preview package: if the CLI would load its code
-   (`kind: workload`) it is left out of version selection, refused at
-   an explicit install and skipped at startup with
-   `Run func workload update <id>`; other kinds keep loading.
+   set it. The CLI accepts a range of contract versions; the GA CLI
+   accepts 0.0 to 1.0, inclusive, and refuses a newer version for
+   every kind. A package without a version (NuGet reads it as 0.0),
+   such as the RC1 and RC2 stacks, is in range: it installs and runs.
 
    `workload.json` stays on the v1 schema for every kind; the CLI
    ignores properties it doesn't know.

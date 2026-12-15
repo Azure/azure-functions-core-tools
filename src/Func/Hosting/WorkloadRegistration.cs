@@ -31,8 +31,8 @@ namespace Azure.Functions.Cli.Hosting;
 /// throw becomes a stderr warning and the remaining workloads still load.
 /// Only the highest installed semver per <c>packageId</c> goes live; older
 /// versions stay in the on-disk registry for rollback but aren't loaded into
-/// the process. Versions this CLI can't use (an unsupported contract version or a
-/// preview package) are skipped first, so an older compatible version
+/// the process. Versions this CLI can't use (a contract version outside the range
+/// it accepts) are skipped first, so an older compatible version
 /// goes live instead. Content-only entries are added to the provider inventory;
 /// meta entries are skipped.
 /// <para>
@@ -185,7 +185,7 @@ internal static class WorkloadRegistration
     private static bool IsProjectStack(ServiceDescriptor registration) => !registration.IsKeyedService && registration.ServiceType == typeof(IProjectStack);
 
     /// <summary>
-    /// Drops entries this CLI can't use: a contract version it doesn't list, or a preview package whose code it would load.
+    /// Drops entries this CLI can't use: a contract version outside the range it accepts.
     /// Reads the installed <c>workload.json</c> and <c>.nuspec</c> only; no workload code runs and no network is used. Every skipped version is recorded for <c>func workload list</c>,
     /// but the warning is written only when no other installed version of that package remains usable, so a
     /// skipped newer version that an older one replaces does not warn on every command. A manifest that cannot be read

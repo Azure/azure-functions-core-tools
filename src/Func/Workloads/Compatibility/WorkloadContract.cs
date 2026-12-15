@@ -5,29 +5,30 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 
 /// <summary>
 /// Workload contract versions. A workload declares its contract as the version of its <c>FuncCliWorkload</c> or
-/// <c>FuncCliWorkloadRidPackage</c> package type, which the Workload SDK writes; the CLI accepts only the versions it lists.
+/// <c>FuncCliWorkloadRidPackage</c> package type, which the Workload SDK writes; the CLI accepts every version from
+/// <see cref="Minimum"/> to <see cref="Maximum"/>, inclusive.
 /// </summary>
 /// <remarks>
-/// Contract 1.0 is frozen at GA. A breaking change becomes a new major version, which a later CLI adds here, possibly
-/// beside 1.0. Removing a version is itself a breaking change.
+/// Contract 1.0 is frozen at GA. An additive change raises <see cref="Maximum"/> (for example to 1.1); a breaking change raises
+/// <see cref="Minimum"/> or moves to 2.0, and raising the minimum is itself a breaking change for users. A CLI that accepts a new
+/// maximum ships before the workloads that need it.
 /// </remarks>
 internal static class WorkloadContract
 {
     /// <summary>
-    /// Contract versions this CLI build supports, matched exactly (1.0 and 1.0.0 are the same version).
+    /// Oldest contract version this CLI accepts. 0.0 accepts packages with no contract version, such as the RC1 and RC2 stacks.
     /// </summary>
-    public static IReadOnlyCollection<Version> Supported { get; } = [new Version(1, 0)];
+    public static Version Minimum { get; } = new(0, 0);
+
+    /// <summary>
+    /// Newest contract version this CLI accepts: the version the Workload SDK writes.
+    /// </summary>
+    public static Version Maximum { get; } = new(1, 0);
 
     /// <summary>
     /// Version NuGet reports for a package type that has no version: 0.0, the same as <c>PackageType.EmptyVersion</c>.
     /// </summary>
     public static Version Undeclared { get; } = new(0, 0);
-
-    /// <summary>
-    /// Returns <see langword="true"/> when <paramref name="version"/> declares a contract; a package type without a version
-    /// reads as <see cref="Undeclared"/>.
-    /// </summary>
-    public static bool IsDeclared(Version? version) => version is not null && Normalize(version) != Normalize(Undeclared);
 
     /// <summary>
     /// Treats missing build and revision parts as zero so 1.0, 1.0.0 and 1.0.0.0 compare equal.

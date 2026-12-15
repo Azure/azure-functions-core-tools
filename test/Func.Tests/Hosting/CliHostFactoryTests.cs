@@ -268,7 +268,7 @@ public sealed class CliHostFactoryTests : IDisposable
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
-        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "2.0");
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1");
         var interaction = new TestInteractionService();
 
         using IHost host = await StartHostAsync(interaction);
@@ -291,7 +291,7 @@ public sealed class CliHostFactoryTests : IDisposable
         StageFixtureWorkload("withcommand.fixture", "2.0.0", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType), ("withcommand.fixture", "2.0.0", CommandWorkloadType));
         WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
-        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "2.0");
+        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1");
         var interaction = new TestInteractionService();
 
         using IHost host = await StartHostAsync(interaction);
@@ -358,24 +358,22 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Theory]
-    [InlineData(WorkloadManifestSchema.PackageManifestV1Schema, "0.0")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV1Schema, null)]
-    public async Task CreateHostAsync_PreviewWorkload_IsSkippedAloneWithGuidanceToRunUpdate(string schema, string? contract)
+    [InlineData("0.0")]
+    [InlineData(null)]
+    public async Task CreateHostAsync_WorkloadWithoutAContractVersion_Loads(string? contract)
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0-rc.2", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0-rc.2", CommandWorkloadType));
-        await StageWorkloadAsync("stack.fixture", StackWorkloadType, new("comet", "native", "Comet"), TestContext.Current.CancellationToken);
-        WriteManifest("withcommand.fixture", "1.0.0-rc.2", schema, string.Empty, contract);
-        WriteManifest("stack.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+        WriteManifest("withcommand.fixture", "1.0.0-rc.2", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract);
         var interaction = new TestInteractionService();
 
         using IHost host = await StartHostAsync(interaction);
 
-        Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
-        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Equal("WARNING: withcommand.fixture 1.0.0-rc.2 was built for a preview CLI. Run func workload update withcommand.fixture.");
-        host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().ContainSingle().Which.PackageId.Should().Be("stack.fixture");
-        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.Reason.Should().Be("was built for a preview CLI");
+        Parser.CreateCommand(host.Services).Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().BeEmpty();
     }
+
     [Fact]
     public async Task CreateHostAsync_ReadingWorkloadManifests_MakesNoNetworkCalls()
     {
@@ -383,7 +381,7 @@ public sealed class CliHostFactoryTests : IDisposable
         StageFixtureWorkload("withcommand.fixture", "2.0.0", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType), ("withcommand.fixture", "2.0.0", CommandWorkloadType));
         WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
-        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "2.0");
+        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1");
         using var root = new Activity(nameof(CreateHostAsync_ReadingWorkloadManifests_MakesNoNetworkCalls));
         root.Start();
         List<string> networkActivities = [];

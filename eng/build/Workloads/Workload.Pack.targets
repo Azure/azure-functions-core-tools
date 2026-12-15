@@ -3,7 +3,7 @@
   <PropertyGroup>
     <!--
       Workload contract version, written as the version of the FuncCliWorkload and FuncCliWorkloadRidPackage package types.
-      The CLI accepts only the contract versions it lists. The SDK owns it; authors don't set it.
+      The CLI accepts a range of contract versions. The SDK owns it; authors don't set it.
     -->
     <_FuncCliWorkloadContractVersion>1.0</_FuncCliWorkloadContractVersion>
 

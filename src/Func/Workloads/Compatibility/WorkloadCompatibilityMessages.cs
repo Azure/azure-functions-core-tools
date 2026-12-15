@@ -16,12 +16,7 @@ internal static class WorkloadCompatibilityMessages
     public const string NeedsNewerCliReason = "needs a newer Azure Functions CLI";
 
     /// <summary>
-    /// Reason for a package the CLI would load code from that declares no contract version.
-    /// </summary>
-    public const string PreviewReason = "was built for a preview CLI";
-
-    /// <summary>
-    /// Reason for a package whose contract version is older than every version this CLI supports.
+    /// Reason for a package whose contract version is older than this CLI accepts.
     /// </summary>
     public const string OlderContractReason = "was built for an older Azure Functions CLI";
 

@@ -9,12 +9,12 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 internal enum WorkloadIncompatibilityKind
 {
     /// <summary>
-    /// The package needs a newer CLI: an unlisted, newer contract version or an unsupported manifest schema.
+    /// The package needs a newer CLI: a contract version above the range this CLI accepts, or an unsupported manifest schema.
     /// </summary>
     NeedsNewerCli,
 
     /// <summary>
-    /// The package was built for a preview or older CLI; a newer version of the workload fixes it.
+    /// The package was built for a contract older than this CLI accepts; a newer version of the workload fixes it.
     /// </summary>
     NeedsNewerWorkload,
 }

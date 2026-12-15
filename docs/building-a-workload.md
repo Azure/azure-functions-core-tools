@@ -132,9 +132,9 @@ Users install, update, uninstall, and list the pointer identity. The CLI records
 
 ### The workload contract
 
-The Workload SDK packs every workload as package type `FuncCliWorkload` version 1.0, and every runtime-specific implementation as `FuncCliWorkloadRidPackage` version 1.0. That version is the workload contract: the CLI lists the contract versions it supports (GA supports only 1.0) and refuses a package with any other version. Don't set the package type or its version yourself.
+The Workload SDK packs every workload as package type `FuncCliWorkload` version 1.0, and every runtime-specific implementation as `FuncCliWorkloadRidPackage` version 1.0. That version is the workload contract: the CLI accepts a range of contract versions (GA accepts 0.0 to 1.0) and refuses a package with a newer one. Don't set the package type or its version yourself.
 
-A package that loads code into the CLI (`kind: workload`) and has no contract version was built for a preview CLI. The CLI leaves it out when it picks a version, refuses it at an explicit install, and skips an installed copy at startup with "Run func workload update <id>". `content`, `meta` and `rid-pointer` packages without a contract version keep loading.
+A package with no contract version reads as 0.0, so packages built before the contract existed keep installing and running.
 
 The SDK writes `workload.json` with the v1 schema for every kind. A CLI that doesn't support the contract version refuses an explicit install, picks the newest compatible version for unpinned installs, updates and `func setup`, and skips an installed copy at startup. Publish a workload that needs a new contract version only after a CLI that supports it is released. See [workload-coordination.md](../proposed/workload-coordination.md).
 

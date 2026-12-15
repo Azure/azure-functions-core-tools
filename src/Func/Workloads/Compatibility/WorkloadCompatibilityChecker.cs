@@ -12,25 +12,23 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 internal sealed class WorkloadCompatibilityChecker
 {
     private readonly ICliVersionProvider _cliVersion;
-    private readonly HashSet<Version> _contracts;
-    private readonly Version _newestContract;
+    private readonly Version _minimumContract;
+    private readonly Version _maximumContract;
 
     public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion)
-        : this(cliVersion, WorkloadContract.Supported)
+        : this(cliVersion, WorkloadContract.Minimum, WorkloadContract.Maximum)
     {
     }
 
-    public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion, IEnumerable<Version> supportedContracts)
+    public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion, Version minimumContract, Version maximumContract)
     {
         _cliVersion = cliVersion ?? throw new ArgumentNullException(nameof(cliVersion));
-        ArgumentNullException.ThrowIfNull(supportedContracts);
-        _contracts = [.. supportedContracts.Select(WorkloadContract.Normalize)];
-        if (_contracts.Count == 0)
+        _minimumContract = WorkloadContract.Normalize(minimumContract);
+        _maximumContract = WorkloadContract.Normalize(maximumContract);
+        if (_minimumContract > _maximumContract)
         {
-            throw new ArgumentException("At least one contract version must be supported.", nameof(supportedContracts));
+            throw new ArgumentException("The minimum contract version must not be above the maximum.", nameof(minimumContract));
         }
-
-        _newestContract = _contracts.Max()!;
     }
 
     /// <summary>
@@ -39,33 +37,22 @@ internal sealed class WorkloadCompatibilityChecker
     public string CliVersion => _cliVersion.Version;
 
     /// <summary>
-    /// Returns why this CLI cannot use the package, or <see langword="null"/> when it can.
-    /// A declared contract version must be listed, for every kind. A package without one is a preview package when the CLI
-    /// would load its code (<c>kind: workload</c>); other kinds keep loading without one.
+    /// Returns why this CLI cannot use the package, or <see langword="null"/> when it can. The contract version must be in the
+    /// accepted range for every kind; a package without one, or a directory without a <c>.nuspec</c>, reads as 0.0.
     /// </summary>
     public WorkloadIncompatibility? GetIncompatibility(WorkloadMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
 
-        if (!WorkloadContract.IsDeclared(metadata.ContractVersion))
+        Version contract = WorkloadContract.Normalize(metadata.ContractVersion ?? WorkloadContract.Undeclared);
+        if (contract > _maximumContract)
         {
-            if (metadata.Kind == WorkloadKind.Workload)
-            {
-                return new(WorkloadIncompatibilityKind.NeedsNewerWorkload, WorkloadCompatibilityMessages.PreviewReason);
-            }
-        }
-        else
-        {
-            Version contract = WorkloadContract.Normalize(metadata.ContractVersion!);
-            if (!_contracts.Contains(contract))
-            {
-                return contract > _newestContract
-                    ? new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason)
-                    : new(WorkloadIncompatibilityKind.NeedsNewerWorkload, WorkloadCompatibilityMessages.OlderContractReason);
-            }
+            return new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason);
         }
 
-        return null;
+        return contract < _minimumContract
+            ? new(WorkloadIncompatibilityKind.NeedsNewerWorkload, WorkloadCompatibilityMessages.OlderContractReason)
+            : null;
     }
 
     /// <summary>
@@ -80,8 +67,7 @@ internal sealed class WorkloadCompatibilityChecker
     /// <param name="packageVersion">Package version.</param>
     /// <param name="displayName">Name shown to users; the package id when empty.</param>
     /// <param name="metadata">Package manifest with its contract version.</param>
-    /// <exception cref="IncompatibleWorkloadException">The package needs a newer CLI, or the CLI would load its code and it has no
-    /// supported contract version.</exception>
+    /// <exception cref="IncompatibleWorkloadException">The package's contract version is outside the range this CLI accepts.</exception>
     public void EnsureCompatible(string packageId, string packageVersion, string? displayName, WorkloadMetadata metadata)
     {
         if (GetIncompatibility(metadata) is { } incompatibility)
