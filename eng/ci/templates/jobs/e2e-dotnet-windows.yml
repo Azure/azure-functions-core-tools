@@ -37,6 +37,7 @@ jobs:
       $expected = [ordered]@{
           'CLI version' = 'VersionSmokeTests.Version_FromReferencedCliBuild_PrintsExpectedVersion'
           '.NET' = 'DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'
+          'Workload package contract' = 'WorkloadPackageContractTests.Pack_WritesTheWorkloadContractVersionAndAV1Manifest'
       }
       dotnet test @testArgs
       $testExitCode = $LASTEXITCODE
@@ -70,6 +71,9 @@ jobs:
           $outcome = if ($testResults.Count -eq 0) { 'Not reported' } else { $testResults.outcome -join ', ' }
           $checks = if ($scenario -eq 'CLI version') {
               '`func version`'
+          }
+          elseif ($scenario -eq 'Workload package contract') {
+              '`dotnet pack` of the workload packages, `FuncCliWorkload` package type version 1.0 and a v1 `workload.json`'
           }
           else {
               '`dotnet pack`, `func workload install`, `func workload list --format json`, `func init`, `func run`, HTTP response and listener shutdown'
