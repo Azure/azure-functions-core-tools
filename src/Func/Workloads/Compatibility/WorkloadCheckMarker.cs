@@ -6,8 +6,9 @@ using Azure.Functions.Cli.Workloads.Storage;
 namespace Azure.Functions.Cli.Workloads.Compatibility;
 
 /// <summary>
-/// Default <see cref="IWorkloadCheckMarker"/>: a one-line text file, <see cref="FileName"/>, in the workload home next to
-/// <c>workloads.json</c>. CLIs that predate it ignore the file.
+/// Default <see cref="IWorkloadCheckMarker"/>: a text file, <see cref="FileName"/>, in the workload home next to
+/// <c>workloads.json</c>. The first line is the CLI version and the second the registry fingerprint. CLIs that predate it
+/// ignore the file.
 /// </summary>
 internal sealed class WorkloadCheckMarker(IWorkloadPaths paths) : IWorkloadCheckMarker
 {
@@ -19,12 +20,16 @@ internal sealed class WorkloadCheckMarker(IWorkloadPaths paths) : IWorkloadCheck
     private string MarkerPath => Path.Combine(paths.Home, FileName);
 
     /// <inheritdoc />
-    public bool Matches(string cliVersion)
+    public bool Matches(string cliVersion, string storeFingerprint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cliVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(storeFingerprint);
         try
         {
-            return string.Equals(File.ReadAllText(MarkerPath).Trim(), cliVersion, StringComparison.Ordinal);
+            string[] lines = File.ReadAllLines(MarkerPath);
+            return lines.Length == 2
+                && string.Equals(lines[0], cliVersion, StringComparison.Ordinal)
+                && string.Equals(lines[1], storeFingerprint, StringComparison.Ordinal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -34,9 +39,10 @@ internal sealed class WorkloadCheckMarker(IWorkloadPaths paths) : IWorkloadCheck
     }
 
     /// <inheritdoc />
-    public void Write(string cliVersion)
+    public void Write(string cliVersion, string storeFingerprint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cliVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(storeFingerprint);
 
         // Don't create the workload home just to record that there is nothing in it.
         if (!Directory.Exists(paths.Home))
@@ -47,7 +53,7 @@ internal sealed class WorkloadCheckMarker(IWorkloadPaths paths) : IWorkloadCheck
         string temporary = $"{MarkerPath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllText(temporary, cliVersion);
+            File.WriteAllText(temporary, $"{cliVersion}\n{storeFingerprint}\n");
             File.Move(temporary, MarkerPath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

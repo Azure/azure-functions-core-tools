@@ -462,7 +462,8 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             // The first command of this CLI records its clean compatibility check beside the inventory.
             string checkMarker = Path.Combine(workloads.Home, WorkloadCheckMarker.FileName);
             Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories).Should().BeEquivalentTo([.. inventory, checkMarker]);
-            (await File.ReadAllTextAsync(checkMarker, cancellation.Token)).Should().Be(AssemblyCliVersionProvider.Instance.InformationalVersion);
+            (await File.ReadAllTextAsync(checkMarker, cancellation.Token)).Should().Be(
+                $"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{await new WorkloadStore(workloads).GetFingerprintAsync(cancellation.Token)}\n");
             Directory.EnumerateFileSystemEntries(paths.Home, "*", SearchOption.AllDirectories)
                 .Should().ContainSingle().Which.Should().Be(paths.VersionCachePath);
             Directory.EnumerateFileSystemEntries(project, "*", SearchOption.AllDirectories)

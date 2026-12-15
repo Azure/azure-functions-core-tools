@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Security.Cryptography;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
 
@@ -12,6 +13,11 @@ namespace Azure.Functions.Cli.Workloads.Storage;
 /// </summary>
 internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
 {
+    /// <summary>
+    /// Fingerprint of a store with no registry file.
+    /// </summary>
+    internal const string NoRegistryFingerprint = "none";
+
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
 
     public async Task<IReadOnlyList<WorkloadEntry>> GetWorkloadsAsync(CancellationToken cancellationToken = default)
@@ -19,6 +25,24 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
         WorkloadRegistry registry = await ReadRegistryAsync(cancellationToken);
         return [.. registry.Workloads];
     }
+
+    /// <summary>
+    /// Reads the installed workloads and the fingerprint of the registry bytes they came from, in one read of
+    /// <see cref="IWorkloadPaths.WorkloadRegistryPath"/>. Every CLI that adds, removes or updates a workload rewrites the
+    /// registry, including CLIs that don't know about the fingerprint, so any such change gives a different fingerprint.
+    /// </summary>
+    internal async Task<WorkloadRegistrySnapshot> ReadSnapshotAsync(CancellationToken cancellationToken = default)
+    {
+        byte[]? bytes = await ReadRegistryBytesAsync(cancellationToken);
+        WorkloadRegistry registry = bytes is null ? new WorkloadRegistry() : await ParseRegistryAsync(bytes, cancellationToken);
+        return new WorkloadRegistrySnapshot([.. registry.Workloads], GetFingerprint(bytes));
+    }
+
+    /// <summary>
+    /// Reads the registry fingerprint described in <see cref="ReadSnapshotAsync"/> without parsing the registry.
+    /// </summary>
+    internal async Task<string> GetFingerprintAsync(CancellationToken cancellationToken = default)
+        => GetFingerprint(await ReadRegistryBytesAsync(cancellationToken));
 
     public async Task SaveWorkloadAsync(WorkloadEntry entry, CancellationToken cancellationToken = default)
     {
@@ -287,18 +311,27 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
             EntryPoint = entry.EntryPoint,
         };
 
+    private static string GetFingerprint(byte[]? registryBytes)
+        => registryBytes is null ? NoRegistryFingerprint : $"sha256:{Convert.ToHexStringLower(SHA256.HashData(registryBytes))}";
+
     private async Task<WorkloadRegistry> ReadRegistryAsync(CancellationToken cancellationToken)
     {
-        string path = _paths.WorkloadRegistryPath;
-        if (!File.Exists(path))
-        {
-            return new WorkloadRegistry();
-        }
+        byte[]? bytes = await ReadRegistryBytesAsync(cancellationToken);
+        return bytes is null ? new WorkloadRegistry() : await ParseRegistryAsync(bytes, cancellationToken);
+    }
 
+    private async Task<byte[]?> ReadRegistryBytesAsync(CancellationToken cancellationToken)
+    {
+        string path = _paths.WorkloadRegistryPath;
+        return File.Exists(path) ? await File.ReadAllBytesAsync(path, cancellationToken) : null;
+    }
+
+    private async Task<WorkloadRegistry> ParseRegistryAsync(byte[] bytes, CancellationToken cancellationToken)
+    {
+        string path = _paths.WorkloadRegistryPath;
         try
         {
-            await using var stream = new FileStream(
-                path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, useAsync: true);
+            await using var stream = new MemoryStream(bytes, writable: false);
 
             WorkloadRegistry registry = await JsonSerializer.DeserializeAsync(
                 stream, WorkloadJsonContext.Default.WorkloadRegistry, cancellationToken)

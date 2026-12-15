@@ -34,7 +34,8 @@ namespace Azure.Functions.Cli.Hosting;
 /// the process. Versions this CLI can't use (a contract version outside the range
 /// it accepts) are skipped first, so an older compatible version
 /// goes live instead. The installed packages are rechecked only when
-/// <see cref="IWorkloadCheckMarker"/> shows that a different CLI, or no clean check, came last.
+/// <see cref="IWorkloadCheckMarker"/> shows that a different CLI, no clean check, or a change to the installed workloads
+/// came last.
 /// Content-only entries are added to the provider inventory; meta entries are skipped.
 /// <para>
 /// Boot duration is captured by the <c>cli.workload.boot</c> activity opened
@@ -96,6 +97,19 @@ internal static class WorkloadRegistration
         }
     }
 
+    private static async Task<bool> IsRegistryUnchangedAsync(WorkloadStore store, WorkloadRegistrySnapshot snapshot, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return string.Equals(await store.GetFingerprintAsync(cancellationToken), snapshot.Fingerprint, StringComparison.Ordinal);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Another CLI is replacing the registry right now; the next command checks again.
+            return false;
+        }
+    }
+
     private static async Task<int> RegisterCoreAsync(
         IServiceCollection services,
         WorkloadPathsOptions paths,
@@ -109,30 +123,34 @@ internal static class WorkloadRegistration
         var loader = new WorkloadLoader(runtimeIdentifierProvider);
         List<IncompatibleWorkload> skipped = [];
 
-        IReadOnlyList<WorkloadEntry> allEntries = await store.GetWorkloadsAsync(cancellationToken);
+        WorkloadRegistrySnapshot snapshot = await store.ReadSnapshotAsync(cancellationToken);
+        IReadOnlyList<WorkloadEntry> allEntries = snapshot.Workloads;
         IReadOnlyList<WorkloadEntry> runtimeCompatibleEntries = SelectRuntimeCompatibleEntries(
             allEntries,
             runtimeIdentifierProvider.Current,
             interaction);
 
         // Install, update, setup and auto-install check every package before copying it, so the installed workloads need a
-        // recheck only after the CLI changes. Filter before picking the live version so an older compatible version takes over
-        // from a skipped newer one. Until a recheck is clean, every command rechecks and repeats its warnings.
+        // recheck only after the CLI changes or another CLI (including one that predates the marker) changes the registry.
+        // Filter before picking the live version so an older compatible version takes over from a skipped newer one. Until a
+        // recheck is clean, every command rechecks and repeats its warnings.
         IReadOnlyList<WorkloadEntry> compatibleEntries = runtimeCompatibleEntries;
         string cliVersion = compatibility.CliInformationalVersion;
-        if (!checkMarker.Matches(cliVersion))
+        if (!checkMarker.Matches(cliVersion, snapshot.Fingerprint))
         {
             compatibleEntries = SelectCliCompatibleEntries(runtimeCompatibleEntries, compatibility, interaction, skipped, out bool clean);
-            if (clean)
-            {
-                // Records the check even for an empty store; the marker never creates a missing workload home.
-                checkMarker.Write(cliVersion);
-            }
-            else
+            if (!clean)
             {
                 // Record nothing after a check that skipped a workload, so the warning repeats until the store fits.
                 checkMarker.Clear();
             }
+            else if (await IsRegistryUnchangedAsync(store, snapshot, cancellationToken))
+            {
+                // Records the registry this check read, even for an empty store; the marker never creates a missing workload home.
+                checkMarker.Write(cliVersion, snapshot.Fingerprint);
+            }
+
+            // Otherwise another CLI changed the store during the check: record nothing, so the next command checks it again.
         }
 
         IReadOnlyList<WorkloadEntry> liveEntries = WorkloadActivation.SelectLiveRuntimeEntries(compatibleEntries);

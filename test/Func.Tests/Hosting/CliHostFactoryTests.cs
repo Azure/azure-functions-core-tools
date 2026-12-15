@@ -294,7 +294,7 @@ public sealed class CliHostFactoryTests : IDisposable
 
         using IHost host = await StartHostAsync(new TestInteractionService());
 
-        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(AssemblyCliVersionProvider.Instance.InformationalVersion);
+        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(await CurrentMarkerContentAsync()).And.StartWith(AssemblyCliVersionProvider.Instance.InformationalVersion + "\nsha256:");
     }
 
     [Fact]
@@ -306,7 +306,7 @@ public sealed class CliHostFactoryTests : IDisposable
 
         using IHost host = await StartHostAsync(new TestInteractionService());
 
-        File.ReadAllText(marker).Should().Be(AssemblyCliVersionProvider.Instance.InformationalVersion);
+        File.ReadAllText(marker).Should().Be($"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{WorkloadStore.NoRegistryFingerprint}\n");
     }
 
     [Fact]
@@ -318,12 +318,12 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateHostAsync_MarkerMatchesThisCli_DoesNotRecheckInstalledWorkloads()
+    public async Task CreateHostAsync_MarkerMatchesThisCliAndTheStore_DoesNotRecheckInstalledWorkloads()
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
         WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1");
-        File.WriteAllText(Path.Combine(_home, WorkloadCheckMarker.FileName), AssemblyCliVersionProvider.Instance.InformationalVersion);
+        File.WriteAllText(Path.Combine(_home, WorkloadCheckMarker.FileName), await CurrentMarkerContentAsync());
         var interaction = new TestInteractionService();
 
         using IHost host = await StartHostAsync(interaction);
@@ -359,7 +359,61 @@ public sealed class CliHostFactoryTests : IDisposable
         }
 
         fixedInteraction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
-        File.ReadAllText(marker).Should().Be(AssemblyCliVersionProvider.Instance.InformationalVersion);
+        File.ReadAllText(marker).Should().Be(await CurrentMarkerContentAsync());
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_OlderCliChangesTheStoreAfterACleanCheck_RechecksAndSkipsTheNewVersion()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+        using (IHost host = await StartHostAsync(new TestInteractionService()))
+        {
+            Parser.CreateCommand(host.Services).Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        }
+
+        string marker = Path.Combine(_home, WorkloadCheckMarker.FileName);
+        string recorded = File.ReadAllText(marker);
+
+        // A CLI that predates the marker updates the workload to a package built for a newer CLI: it adds the package folder and
+        // replaces the registry entry, and leaves the marker alone.
+        StageFixtureWorkload("withcommand.fixture", "2.0.0", CommandWorkloadType);
+        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1");
+        WriteRegistry(("withcommand.fixture", "2.0.0", CommandWorkloadType));
+        File.ReadAllText(marker).Should().Be(recorded);
+
+        var interaction = new TestInteractionService();
+        using IHost after = await StartHostAsync(interaction);
+
+        Parser.CreateCommand(after.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Should().ContainSingle(l => l.StartsWith("WARNING: Version 2.0.0 of the withcommand.fixture workload requires a newer version of the Azure Functions CLI, so it wasn't loaded.", StringComparison.Ordinal));
+        File.Exists(marker).Should().BeFalse("a check that skipped a workload records nothing");
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_StoreChangesDuringTheCheck_RecordsNothingUntilACheckReadsTheNewStore()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        StageFixtureWorkload("withcommand.fixture", "2.0.0", CommandWorkloadType);
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+        WriteManifest("withcommand.fixture", "2.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        var marker = new StoreChangingMarker(
+            new WorkloadCheckMarker(paths),
+            () => WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType), ("withcommand.fixture", "2.0.0", CommandWorkloadType)));
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(
+            new ServiceCollection(), paths, new TestInteractionService(), new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, TestContext.Current.CancellationToken);
+
+        marker.Writes.Should().Be(0, "the check didn't read the store as it is now");
+        string markerPath = Path.Combine(_home, WorkloadCheckMarker.FileName);
+        File.Exists(markerPath).Should().BeFalse();
+
+        using IHost host = await StartHostAsync(new TestInteractionService());
+
+        File.ReadAllText(markerPath).Should().Be(await CurrentMarkerContentAsync(), "the next command checks the new store and records it");
     }
 
     [Fact]
@@ -612,6 +666,9 @@ public sealed class CliHostFactoryTests : IDisposable
         }
     }
 
+    private async Task<string> CurrentMarkerContentAsync()
+        => $"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{await new WorkloadStore(new WorkloadPathsOptions(_home)).GetFingerprintAsync()}\n";
+
     /// <summary>
     /// Builds a host with a pre-registered <see cref="WorkloadPathsOptions"/>
     /// pointing at <paramref name="home"/>, so tests can redirect the
@@ -767,5 +824,28 @@ public sealed class CliHostFactoryTests : IDisposable
         Directory.CreateDirectory(_home);
         string json = JsonSerializer.Serialize(registry, WorkloadJsonContext.Default.WorkloadRegistry);
         File.WriteAllText(Path.Combine(_home, WorkloadPathsOptions.WorkloadRegistryFileName), json);
+    }
+
+    /// <summary>
+    /// Changes the store after startup read the registry and before it checks the packages, as another CLI writing at that
+    /// moment would.
+    /// </summary>
+    private sealed class StoreChangingMarker(IWorkloadCheckMarker inner, Action changeStore) : IWorkloadCheckMarker
+    {
+        public int Writes { get; private set; }
+
+        public bool Matches(string cliVersion, string storeFingerprint)
+        {
+            changeStore();
+            return inner.Matches(cliVersion, storeFingerprint);
+        }
+
+        public void Write(string cliVersion, string storeFingerprint)
+        {
+            Writes++;
+            inner.Write(cliVersion, storeFingerprint);
+        }
+
+        public void Clear() => inner.Clear();
     }
 }

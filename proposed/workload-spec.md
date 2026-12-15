@@ -606,16 +606,20 @@ The metadata the CLI needs is split between two sources:
    can decide whether to activate without re-reading `workload.json`
    for every package on every CLI invocation. The one exception is the
    compatibility recheck: on the first start of a different CLI
-   (another version or build), the CLI re-reads the `.nuspec` and then
-   the manifest of each runtime workload it is about to activate (no
-   workload code runs) and skips any it can't use. It then writes its
-   full version to `workloads.check` in the workload home, only if the
-   recheck skipped nothing, including when no workloads are installed;
-   it never creates a missing workload home. While the file matches the
-   running CLI,
-   startup doesn't recheck. Install, update, `func setup` and
-   auto-install check every package before copying it, so the store
-   only drifts when the CLI changes.
+   (another version or build), or after the installed workloads change,
+   the CLI re-reads the `.nuspec` and then the manifest of each runtime
+   workload it is about to activate (no workload code runs) and skips
+   any it can't use. It then writes its full version and a fingerprint
+   of the registry it checked (the SHA-256 of `workloads.json`) to
+   `workloads.check` in the workload home, only if the recheck skipped
+   nothing and the registry still matches what it read, including when
+   no workloads are installed; it never creates a missing workload
+   home. While both match the running CLI and the registry, startup
+   doesn't recheck. Install, update, `func setup` and auto-install
+   check every package before copying it. Every CLI that adds, removes
+   or updates a workload rewrites `workloads.json`, including CLIs
+   that predate the marker, so the next command rechecks what they
+   changed.
 
    **Package layout.** A workload `.nupkg` follows this convention:
 
