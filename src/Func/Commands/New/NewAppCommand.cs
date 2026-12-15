@@ -2,12 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
-using Azure.Functions.Cli.Commands.Init;
-using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.PostActions;
 
-namespace Azure.Functions.Cli.Commands;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Initializes or adopts an Azure Functions project using installed templates.
@@ -15,7 +13,7 @@ namespace Azure.Functions.Cli.Commands;
 /// <remarks>
 /// Uses the stack's default template for creation. Existing projects can be adopted or completed without overwriting files.
 /// </remarks>
-internal sealed class InitCommand : TemplateCommand
+internal sealed class NewAppCommand : TemplateCommand
 {
     public Option<string?> StackOption { get; } = new("--stack", "-s");
 
@@ -39,12 +37,12 @@ internal sealed class InitCommand : TemplateCommand
         Hidden = true,
     };
 
-    private readonly TemplatedInitHandler _templatedInit;
+    private readonly NewAppTemplateHandler _appTemplateHandler;
 
-    public InitCommand(TemplatedInitHandler templatedInit, IEnumerable<IProjectStack> stacks)
+    public NewAppCommand(NewAppTemplateHandler appTemplateHandler, IEnumerable<IProjectStack> stacks)
         : base("app", "Create, adopt, or repair an Azure Functions project.", addTemplateNameArgument: false)
     {
-        _templatedInit = templatedInit ?? throw new ArgumentNullException(nameof(templatedInit));
+        _appTemplateHandler = appTemplateHandler ?? throw new ArgumentNullException(nameof(appTemplateHandler));
         ArgumentNullException.ThrowIfNull(stacks);
 
         IReadOnlyList<IProjectStack> installed = stacks.ToList();
@@ -105,7 +103,7 @@ internal sealed class InitCommand : TemplateCommand
                 $"'func new app' does not take a template name. Run 'func new create {first}' to use a named template.", isUserError: true);
         }
 
-        return _templatedInit.RunAsync(new InitRequest(
+        return _appTemplateHandler.RunAsync(new NewAppRequest(
             parseResult.GetValue(OutputOption)!,
             null,
             parseResult.GetValue(NameOption),

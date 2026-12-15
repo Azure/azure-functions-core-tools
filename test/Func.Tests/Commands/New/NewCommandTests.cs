@@ -4,12 +4,10 @@
 using System.CommandLine;
 using System.CommandLine.Invocation;
 using Azure.Functions.Cli.Bundles;
-using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Commands.Init;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
-using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
@@ -25,7 +23,7 @@ using NSubstitute;
 using IDirectory = Azure.Functions.Cli.IO.IDirectory;
 using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
-namespace Azure.Functions.Cli.Tests.Commands;
+namespace Azure.Functions.Cli.Tests.Commands.New;
 
 public sealed class NewCommandTests : IDisposable
 {
@@ -71,7 +69,7 @@ public sealed class NewCommandTests : IDisposable
         command.Options.Select(option => option.Name).Should()
             .Contain(["--output", "--name", "--force", "--non-interactive", "--language", "--stack"])
             .And.NotContain(["--template", "--list", "--format"]);
-        command.ForceOption.Hidden.Should().BeTrue();
+        command.Options.Should().ContainSingle(option => option.Name == "--force").Which.Hidden.Should().BeTrue();
     }
 
     [Fact]
@@ -80,6 +78,22 @@ public sealed class NewCommandTests : IDisposable
         NewCommand command = CreateCommand();
 
         command.Arguments.Select(argument => argument.Name).Should().Equal("template");
+    }
+
+    [Theory]
+    [InlineData("new template", false)]
+    [InlineData("new create template", false)]
+    [InlineData("new app", true)]
+    public void StackOption_ShortFormOnlyBindsForApp(string commandLine, bool supportsShortForm)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+
+        var shortForm = root.Parse($"{commandLine} -s python");
+        var longForm = root.Parse($"{commandLine} --stack python");
+        var stackOption = longForm.CommandResult.Command.Options.OfType<Option<string?>>().Single(option => option.Name == "--stack");
+
+        shortForm.GetValue(stackOption).Should().Be(supportsShortForm ? "python" : null);
+        longForm.GetValue(stackOption).Should().Be("python");
     }
 
     [Fact]
@@ -95,18 +109,28 @@ public sealed class NewCommandTests : IDisposable
     [InlineData("projectResolver")]
     [InlineData("templaterFactory")]
     [InlineData("configuration")]
+    [InlineData("appTemplateHandler")]
     [InlineData("fileSystem")]
-    public void Constructor_NullDependency_Throws(string parameterName)
+    public void NewCreateCommand_NullDependency_Throws(string parameterName)
     {
-        Action act = () => _ = new NewCommand(
+        Action act = () => _ = new NewCreateCommand(
             parameterName == "interaction" ? null! : _interaction,
             parameterName == "projectResolver" ? null! : _projectResolver,
             parameterName == "templaterFactory" ? null! : TemplateFixtures.CreateTemplaterFactory(_home),
             parameterName == "configuration" ? null! : _configuration,
-            CreateInitHandler(_interaction, TemplateFixtures.CreateTemplaterFactory(_home)),
+            parameterName == "appTemplateHandler" ? null! : CreateAppTemplateHandler(_interaction, TemplateFixtures.CreateTemplaterFactory(_home)),
             parameterName == "fileSystem" ? null! : new SystemFileSystem());
 
         act.Should().Throw<ArgumentNullException>().WithParameterName(parameterName);
+    }
+
+    [Fact]
+    public void NewCommand_RegistersSubcommandsInOrder()
+    {
+        NewCommand command = CreateCommand();
+
+        command.Subcommands.Select(subcommand => subcommand.Name).Should()
+            .Equal("app", "create", "list", "search", "details", "install", "uninstall", "update");
     }
 
     [Theory]
@@ -260,8 +284,7 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: No function item template '{reference}' is available for this dotnet (C#) project. "
-                + $"Available templates: {CSharpHttp}.");
+            $"ERROR: No installed template has the name or identity '{reference}' for the project language 'C#'. Run 'func new list' to find installed templates.");
         AssertOnlyProjectConfig();
     }
 
@@ -282,14 +305,15 @@ public sealed class NewCommandTests : IDisposable
     [Fact]
     public async Task MissingPath_FailsWithoutResolvingProject()
     {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
         string missing = Path.Combine(_root, "missing");
 
         int exitCode = await InvokeAsync(CreateCommand(), ["http", "--output", missing, "--name", "Orders"]);
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().Equal(
-            $"ERROR: Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. Run 'func new app' in the project directory first.",
-            "HINT: Run 'func new list' to find installed templates of type 'project'.");
+        _interaction.Lines.Should().Equal($"ERROR: Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
+            + "Run 'func new app' in the project directory first to create a function.");
         await _projectResolver.DidNotReceiveWithAnyArgs()
             .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         Directory.Exists(missing).Should().BeFalse();
@@ -298,6 +322,8 @@ public sealed class NewCommandTests : IDisposable
     [Fact]
     public async Task UnresolvedProject_ReportsResolverMessage()
     {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
         WriteProjectConfig();
         _projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.NotResolved("Not a Functions project."));
@@ -342,8 +368,7 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: No function item template '{reference}' is available for this dotnet (C#) project. "
-                + $"Available templates: {CSharpHttp}.");
+            $"ERROR: No installed template has the name or identity '{reference}' for the project language 'C#'. Run 'func new list' to find installed templates.");
         AssertOnlyProjectConfig();
     }
 
@@ -357,23 +382,26 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
 
         exitCode.Should().Be(1);
-        _interaction.Lines.Should().Equal("ERROR: No function item templates are available for this dotnet (C#) project.");
+        _interaction.AllOutput.Should().Contain("No installed template has the name or identity 'http' for the project language 'C#'.");
     }
 
     [Theory]
-    [InlineData("FUNC-TESTS-PROJECT", true, "FUNC-TESTS-PROJECT")]
-    [InlineData(TemplateFixtures.ProjectTemplateIdentity, false, TemplateFixtures.ProjectTemplateShortName)]
-    public async Task ProjectTemplateReference_SuggestsInit(string reference, bool hasCSharpItem, string shortName)
+    [InlineData("FUNC-TESTS-PROJECT", true)]
+    [InlineData(TemplateFixtures.ProjectTemplateIdentity, false)]
+    public async Task ProjectTemplateReference_RejectsExistingProject(string reference, bool hasCSharpItem)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, hasCSharpItem ? CSharpHttp : FSharpHttp, hasCSharpItem ? "C#" : "F#");
-        await InstallAsync(includeBasicPackage: true);
+        TemplateFixtures.WriteListedTemplate(_packages, TemplateFixtures.ProjectTemplateIdentity, "Functions project",
+            [TemplateFixtures.ProjectTemplateShortName], language: "C#", type: "project");
+        await InstallAsync();
         ResolveProject("C#");
 
         int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: '{reference}' is a project template. Run 'func new create {shortName} --output <empty-directory>' to create a Functions project.");
+            "ERROR: A named template cannot be applied to an existing project. Use --output <empty-directory> to create a fresh project, "
+                + "or run 'func new app' to adopt or repair an eligible project.");
         AssertOnlyProjectConfig();
     }
 
@@ -409,6 +437,8 @@ public sealed class NewCommandTests : IDisposable
     [Fact]
     public async Task NullProjectLanguage_UnknownConfiguredLanguage_Fails()
     {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
         ResolveProject(language: null);
         _configuration.Read(Arg.Any<DirectoryInfo>())
             .Returns(new ProjectStackSettings(HasProjectConfig: true, StackIdentifier: "dotnet", Language: "cobol"));
@@ -425,6 +455,8 @@ public sealed class NewCommandTests : IDisposable
     [InlineData("node")]
     public async Task NullProjectLanguage_WithoutSingleLanguageStack_Fails(string stack, params string[] languages)
     {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
         ResolveProject(language: null, CreateStack(stack, languages));
 
         int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
@@ -436,7 +468,7 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task Template_PrefersIdentityOverShortName()
+    public async Task Template_IdentityAndShortNameMatch_IsAmbiguous()
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
         TemplateFixtures.WriteFunctionTemplate(_packages, "http", "C#", name: "Exact", shortName: "exact");
@@ -445,8 +477,9 @@ public sealed class NewCommandTests : IDisposable
 
         int exitCode = await RunTemplateAsync(CreateCommand(), " HTTP ", "--name", "Orders");
 
-        exitCode.Should().Be(0, _interaction.AllOutput);
-        _interaction.Lines[0].Should().Be("SUCCESS: Created function 'Orders' from template 'http'.");
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain($"Multiple templates match 'HTTP': {CSharpHttp}, http.");
+        AssertOnlyProjectConfig();
     }
 
     [Theory]
@@ -465,10 +498,8 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await RunAsync(CreateCommand(interaction), args);
 
         exitCode.Should().Be(1);
-        interaction.Lines.Should().Equal(interactive
-            ? ["SELECT: Select a template [HTTP trigger]",
-                $"ERROR: Unrecognized option '{option}'. Options for template '{CSharpHttp}': --auth-level (-a)."]
-            : ["ERROR: Specify a function template, for example 'func new http'. Available templates: http."]);
+        interaction.Lines.Should().Equal($"ERROR: Unrecognized option '{option}'. Specify the template before template options, "
+            + "or run 'func new list' to find installed templates.");
         AssertOnlyProjectConfig();
     }
 
@@ -491,8 +522,7 @@ public sealed class NewCommandTests : IDisposable
     [Theory]
     [InlineData("Func.Tests.Http")]
     [InlineData("htt")]
-    [InlineData("HTTP trigger")]
-    public async Task Template_PartialReferenceOrDisplayName_IsNotAvailable(string reference)
+    public async Task Template_PartialReference_IsNotAvailable(string reference)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
         await InstallAsync();
@@ -502,8 +532,7 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: No function item template '{reference}' is available for this dotnet (C#) project. "
-                + $"Available templates: {CSharpHttp}.");
+            $"ERROR: No installed template has the name or identity '{reference}' for the project language 'C#'. Run 'func new list' to find installed templates.");
         AssertOnlyProjectConfig();
     }
 
@@ -521,105 +550,99 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal(
-            $"ERROR: Multiple function item templates match '{reference}': Func.Tests.A, Func.Tests.B. "
+            $"ERROR: Multiple templates match '{reference}': Func.Tests.A, Func.Tests.B. "
                 + "Specify a template identity instead.");
         AssertOnlyProjectConfig();
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task Template_MatchingProjectAndItem_PromptsOnlyWhenInteractive(bool interactive, int expected)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        TemplateFixtures.WriteListedTemplate(_packages, "Func.Tests.Project", "App", ["http"], language: "C#", type: "project");
+        await InstallAsync();
+        ResolveProject();
+        ScriptedInteractionService interaction = new(selections: [CSharpHttp]);
+        string[] args = interactive ? ["http", "--name", "Orders"] : ["http", "--name", "Orders", "--non-interactive"];
+
+        int exitCode = await RunAsync(CreateCommand(interaction), args);
+
+        exitCode.Should().Be(expected, interaction.AllOutput);
+        interaction.AllOutput.Should().Contain(interactive ? "SELECT: Select a template named 'http'" : "Multiple templates match 'http'");
+        File.Exists(Path.Combine(_project, "Orders.cs")).Should().Be(interactive);
+    }
+
     [Fact]
-    public async Task Interactive_PromptsForTemplateAndName()
+    public async Task NamedTemplate_Interactive_PromptsForName()
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
         await InstallAsync();
         ResolveProject();
         ScriptedInteractionService interaction = new();
 
-        int exitCode = await RunAsync(CreateCommand(interaction));
+        int exitCode = await RunTemplateAsync(CreateCommand(interaction), "http");
 
         exitCode.Should().Be(0, interaction.AllOutput);
         interaction.Lines.Should().Equal(
-            "SELECT: Select a template [HTTP trigger]",
             "INPUT: Function name (default: HttpFunction)",
             $"SUCCESS: Created function 'HttpFunction' from template '{CSharpHttp}'.",
             "  ./HttpFunction.cs");
     }
 
-    [Fact]
-    public async Task Picker_UsesUniqueLabelsAndCreatesSelectedTemplate()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BareCommand_RequiresTemplate(bool create)
     {
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.B", "C#", shortName: "b");
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.A", "C#", shortName: "a");
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.C", "C#", name: "HTTP trigger (Func.Tests.A)", shortName: "c");
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.D", "C#", name: "http trigger", shortName: "d");
-        await InstallAsync();
-        ResolveProject();
-        ScriptedInteractionService interaction = new(selections: ["HTTP trigger (Func.Tests.A) #2"]);
-
-        int exitCode = await RunAsync(CreateCommand(interaction), "--name", "Orders");
-
-        // Names group by ordinal comparison, so a name that differs only by case keeps its plain label.
-        exitCode.Should().Be(0, interaction.AllOutput);
-        interaction.Lines[0].Should().Be(
-            "SELECT: Select a template "
-                + "[HTTP trigger (Func.Tests.A), HTTP trigger (Func.Tests.B), HTTP trigger (Func.Tests.A) #2, http trigger]");
-        interaction.Lines[1].Should().Be("SUCCESS: Created function 'Orders' from template 'Func.Tests.C'.");
-    }
-
-    [Fact]
-    public async Task Picker_ShowsTemplateNamesAsText()
-    {
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Preview", "C#", name: "HTTP trigger [preview]", shortName: "preview");
-        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
-        await InstallAsync();
-        ResolveProject();
-        using BufferedConsole stdout = new(interactive: true, ansi: true, noColor: true);
-        using BufferedConsole stderr = new(interactive: true, ansi: true, noColor: true);
-        stderr.Enqueue(ConsoleKey.DownArrow);
-        stderr.Enqueue(ConsoleKey.Enter);
-        SpectreInteractionService interaction = new(new DefaultTheme(), stdout, stderr);
-
-        int exitCode = await RunAsync(CreateCommand(interaction), "--name", "Orders");
-
-        exitCode.Should().Be(0, stderr.Output);
-        stderr.Output.Should().Contain("HTTP trigger [preview]");
-        stdout.Output.Should().Contain("Created function 'Orders' from template 'Func.Tests.Preview'.");
-    }
-
-    [Fact]
-    public async Task NonInteractive_WithoutTemplate_ListsTemplates()
-    {
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Timer", "C#", name: "Timer", shortName: "timer");
-        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
-        await InstallAsync();
-        ResolveProject();
         ScriptedInteractionService interaction = new();
+        ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
 
-        int exitCode = await RunAsync(CreateCommand(interaction), "--non-interactive", "--name", "Orders");
+        int exitCode = await InvokeAsync(CreateCommand(interaction, templaterFactory), create ? ["create"] : []);
 
         exitCode.Should().Be(1);
-        interaction.Lines.Should().Equal(
-            "ERROR: Specify a function template, for example 'func new http'. Available templates: http, timer.");
+        interaction.Lines.Should().Equal(create
+            ? "ERROR: Specify a template name after 'func new create'. Run 'func new list' to find installed templates."
+            : "ERROR: Specify a template name after 'func new'. Run 'func new list' to find installed templates.");
+        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        templaterFactory.DidNotReceiveWithAnyArgs().Create(default!);
     }
 
     [Theory]
-    [InlineData(null, "SELECT: Select a template [HTTP trigger]")]
-    [InlineData(null, "ERROR: Specify a function template, for example 'func new http'. Available templates: http.", "--non-interactive")]
-    [InlineData("missing", $"ERROR: No function item template 'missing' is available for this dotnet (C#) project. Available templates: {CSharpHttp}.")]
-    public async Task HiddenTemplate_IsOmittedFromPickerAndSuggestions(string? template, string expected, params string[] args)
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public async Task WithoutTemplate_FailsWithoutPromptOrDiscovery(bool create, bool nonInteractive, bool existingProject)
     {
-        WriteHiddenTemplate();
-        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
-        await InstallAsync();
-        ResolveProject();
+        if (existingProject)
+        {
+            WriteProjectConfig();
+        }
+
         ScriptedInteractionService interaction = new();
-        string[] options = [.. args, "--name", "Orders"];
+        ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
+        string output = existingProject ? _project : Path.Combine(_root, "missing");
+        string[] args = [.. (create ? (string[])["create"] : []), "--output", output,
+            .. (nonInteractive ? (string[])["--non-interactive"] : [])];
 
-        await (template is null
-            ? RunAsync(CreateCommand(interaction), options)
-            : RunTemplateAsync(CreateCommand(interaction), template, options));
+        int exitCode = await InvokeAsync(CreateCommand(interaction, templaterFactory), args);
 
-        interaction.Lines[0].Should().Be(expected);
-        File.Exists(Path.Combine(_project, "Hidden.cs")).Should().BeFalse();
+        exitCode.Should().Be(1);
+        interaction.Lines.Should().Equal(create
+            ? "ERROR: Specify a template name after 'func new create'. Run 'func new list' to find installed templates."
+            : "ERROR: Specify a template name after 'func new'. Run 'func new list' to find installed templates.");
+        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        templaterFactory.DidNotReceiveWithAnyArgs().Create(default!);
+        if (existingProject)
+        {
+            AssertOnlyProjectConfig();
+        }
+        else
+        {
+            Directory.Exists(output).Should().BeFalse();
+        }
     }
 
     [Theory]
@@ -637,21 +660,6 @@ public sealed class NewCommandTests : IDisposable
         exitCode.Should().Be(0, _interaction.AllOutput);
         _interaction.Lines[0].Should().Be("SUCCESS: Created function 'Hidden' from template 'Func.Tests.Hidden'.");
         File.Exists(Path.Combine(_project, "Hidden.cs")).Should().BeTrue();
-    }
-
-    [Fact]
-    public async Task OnlyHiddenTemplates_WithoutTemplate_Fails()
-    {
-        WriteHiddenTemplate();
-        await InstallAsync();
-        ResolveProject();
-        ScriptedInteractionService interaction = new();
-
-        int exitCode = await RunAsync(CreateCommand(interaction), "--name", "Orders");
-
-        exitCode.Should().Be(1);
-        interaction.Lines.Should().Equal("ERROR: No function item templates are available for this dotnet (C#) project.");
-        AssertOnlyProjectConfig();
     }
 
     [Fact]
@@ -691,17 +699,15 @@ public sealed class NewCommandTests : IDisposable
         AssertOnlyProjectConfig();
     }
 
-    [Theory]
-    [InlineData("http")]
-    [InlineData("other")]
-    public async Task MalformedHostConfiguration_FailsWithoutWriting(string reference)
+    [Fact]
+    public async Task MalformedHostConfiguration_OnSelectedTemplate_FailsWithoutWriting()
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", hostJson: "{ not json");
         TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Other", "C#", shortName: "other");
         await InstallAsync();
         ResolveProject();
 
-        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", "--name", "Orders");
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().ContainSingle().Which.Should()
@@ -1315,6 +1321,8 @@ public sealed class NewCommandTests : IDisposable
     [Fact]
     public async Task UnexpectedAttributeFailure_PropagatesWithoutWriting()
     {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
         stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns<IEnumerable<KeyValuePair<string, string>>>(_ => throw new InvalidOperationException("Workload defect."));
@@ -1347,15 +1355,12 @@ public sealed class NewCommandTests : IDisposable
     {
         IInteractionService console = interaction ?? _interaction;
         ITemplaterFactory factory = templaterFactory ?? TemplateFixtures.CreateTemplaterFactory(_home);
-        TemplatedInitHandler init = CreateInitHandler(console, factory);
-        return new(console, _projectResolver, factory, _configuration, init, new SystemFileSystem())
-        {
-            Subcommands = { new NewCommand(console, _projectResolver, factory, _configuration, init, new SystemFileSystem(), requiresTemplate: true) },
-        };
+        NewAppTemplateHandler handler = CreateAppTemplateHandler(console, factory);
+        return NewCommandBuilder.Create(console, _projectResolver, factory, _configuration, handler);
     }
 
-    private TemplatedInitHandler CreateInitHandler(IInteractionService console, ITemplaterFactory factory)
-        => new(new InitWorkflow(console, Substitute.For<IWorkloadHintRenderer>(), _configuration, new InstalledProjectStackCatalog([]),
+    private NewAppTemplateHandler CreateAppTemplateHandler(IInteractionService console, ITemplaterFactory factory)
+        => new(new NewAppWorkflow(console, Substitute.For<IWorkloadHintRenderer>(), _configuration, new InstalledProjectStackCatalog([]),
             _projectResolver, Substitute.For<IHostJsonBundleSectionReader>(), new InstalledBundleScanner(Substitute.For<IInstalledBundleWorkloads>())),
             factory, new SystemFileSystem());
 

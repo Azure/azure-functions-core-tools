@@ -19,6 +19,8 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
     [Theory]
     [Trait("Category", "Integration")]
     [InlineData("has moved", "init")]
+    [InlineData("Specify a template name after 'func new'.", "new")]
+    [InlineData("Specify a template name after 'func new create'.", "new", "create")]
     [InlineData("does not take a template name", "new", "app", "example")]
     [InlineData("Specify '--name' after 'func new app'", "new", "--name", "example", "app")]
     [InlineData("reserved for future use", "new", "--force", "app")]
@@ -97,7 +99,7 @@ public sealed class NewCommandProgramTests(ITestOutputHelper output)
 
             result.ExitCode.Should().Be(1, "stdout: {0}; stderr: {1}", result.StandardOutput, result.StandardError);
             string expectedError = force ? "reserved for future use"
-                : !exists ? "Run 'func new app'" : "does not identify an installed";
+                : "No installed template has the name or identity";
             result.StandardError.Should().Contain(expectedError);
             Directory.Exists(project).Should().Be(exists);
             if (exists)

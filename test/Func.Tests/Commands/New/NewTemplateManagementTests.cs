@@ -4,7 +4,7 @@
 using System.CommandLine;
 using System.Text.Json;
 using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Commands.Templates;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -22,9 +22,9 @@ using NSubstitute.ExceptionExtensions;
 using NuGet.Configuration;
 using NuGet.Versioning;
 
-namespace Azure.Functions.Cli.Tests.Commands.Templates;
+namespace Azure.Functions.Cli.Tests.Commands.New;
 
-public sealed class TemplatesCommandTests : IAsyncDisposable
+public sealed class NewTemplateManagementTests : IAsyncDisposable
 {
     private const string Feed = "https://feed.test/v3/index.json";
     private static readonly TemplateSearchResult _timerTemplate = new(
@@ -47,7 +47,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     private readonly InstalledProjectStackCatalog _stacks = new(
         [new TestProjectStack("python", "Python", "python", new LanguageDescriptor("python", "Python"))]);
 
-    public TemplatesCommandTests()
+    public NewTemplateManagementTests()
     {
         Directory.CreateDirectory(_root);
         byte[] archive = TemplatePackageArchives.MakeArchive();
@@ -81,20 +81,20 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         var services = new ServiceCollection().AddBuiltInCommands();
 
         services.Where(d => d.ServiceType == typeof(FuncCliCommand)).Should()
-            .NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand)
-                || d.ImplementationType == typeof(TemplatesUninstallCommand)
-                || d.ImplementationType == typeof(TemplatesSearchCommand)
-                || d.ImplementationType == typeof(TemplatesListCommand)
-                || d.ImplementationType == typeof(TemplatesDetailsCommand)
-                || d.ImplementationType == typeof(TemplatesUpdateCommand));
-        services.Should().Contain(d => d.ServiceType == typeof(TemplatesSearchCommand)
-            && d.ImplementationType == typeof(TemplatesSearchCommand));
-        services.Should().Contain(d => d.ServiceType == typeof(TemplatesDetailsCommand)
-            && d.ImplementationType == typeof(TemplatesDetailsCommand));
-        services.Should().Contain(d => d.ServiceType == typeof(TemplatesListCommand)
-            && d.ImplementationType == typeof(TemplatesListCommand));
-        services.Should().Contain(d => d.ServiceType == typeof(TemplatesUpdateCommand)
-            && d.ImplementationType == typeof(TemplatesUpdateCommand));
+            .NotContain(d => d.ImplementationType == typeof(NewInstallCommand)
+                || d.ImplementationType == typeof(NewUninstallCommand)
+                || d.ImplementationType == typeof(NewSearchCommand)
+                || d.ImplementationType == typeof(NewListCommand)
+                || d.ImplementationType == typeof(NewDetailsCommand)
+                || d.ImplementationType == typeof(NewUpdateCommand));
+        services.Should().Contain(d => d.ServiceType == typeof(NewSearchCommand)
+            && d.ImplementationType == typeof(NewSearchCommand));
+        services.Should().Contain(d => d.ServiceType == typeof(NewDetailsCommand)
+            && d.ImplementationType == typeof(NewDetailsCommand));
+        services.Should().Contain(d => d.ServiceType == typeof(NewListCommand)
+            && d.ImplementationType == typeof(NewListCommand));
+        services.Should().Contain(d => d.ServiceType == typeof(NewUpdateCommand)
+            && d.ImplementationType == typeof(NewUpdateCommand));
     }
 
     [Theory]
@@ -109,7 +109,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _catalog.ResolveVersionAsync("test.templates", resolvedVersion, Feed, false, Arg.Any<CancellationToken>()).Returns(parsedVersion);
         _catalog.OpenPackageAsync("test.templates", parsedVersion, Feed, Arg.Any<CancellationToken>())
             .Returns(_ => new MemoryStream(archive));
-        var command = new TemplatesInstallCommand(_catalog, _factory, _interaction);
+        var command = new NewInstallCommand(_catalog, _factory, _interaction);
         string[] args = version is null
             ? ["test.templates", "--source", Feed, "--prerelease"]
             : ["test.templates", "--version", version, "--source", Feed];
@@ -132,7 +132,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         var failure = new TemplatePackageException("Version not found.");
         _catalog.ResolvePackageAsync("test.templates", null, null, false, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
         var factory = Substitute.For<ITemplaterFactory>();
-        var command = new TemplatesInstallCommand(_catalog, factory, _interaction);
+        var command = new NewInstallCommand(_catalog, factory, _interaction);
 
         Func<Task> act = () => InvokeAsync(command, "test.templates");
 
@@ -147,9 +147,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         _catalog.ResolvePackageAsync("test.templates", null, null, false, Arg.Any<CancellationToken>())
             .Returns(new TemplatePackageReference("test.templates", NuGetVersion.Parse("1.0.0"), Feed));
-        await InvokeAsync(new TemplatesInstallCommand(_catalog, _factory, _interaction), "test.templates");
+        await InvokeAsync(new NewInstallCommand(_catalog, _factory, _interaction), "test.templates");
 
-        int exitCode = await InvokeAsync(new TemplatesUninstallCommand(_factory, _interaction), "test.templates");
+        int exitCode = await InvokeAsync(new NewUninstallCommand(_factory, _interaction), "test.templates");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("Uninstalled template package 'test.templates'."));
@@ -160,7 +160,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Fact]
     public async Task Uninstall_UnknownPackageIsUserErrorWithPackageIdGuidance()
     {
-        var command = new TemplatesUninstallCommand(_factory, _interaction);
+        var command = new NewUninstallCommand(_factory, _interaction);
 
         Func<Task> act = () => InvokeAsync(command, "test.templates");
 
@@ -197,7 +197,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         }
 
         _catalog.ClearReceivedCalls();
-        var command = new TemplatesListCommand(_factory, _interaction);
+        var command = new NewListCommand(_factory, _interaction);
 
         int exitCode = await InvokeAsync(command, format is null ? [] : ["--format", format]);
 
@@ -249,7 +249,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             constraints: """{"stack":{"type":"func-stack","args":{"name":"PYTHON","attributes":{"model":"v9"}}}}""");
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
-        var command = new TemplatesListCommand(_factory, _interaction);
+        var command = new NewListCommand(_factory, _interaction);
 
         List<string> args = ["Unavailable"];
         if (ignoreConstraints)
@@ -295,7 +295,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction));
+        int exitCode = await InvokeAsync(new NewListCommand(_factory, _interaction));
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
@@ -309,7 +309,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         var factory = Substitute.For<ITemplaterFactory>();
         factory.Create(Arg.Any<TemplateEngineContext>())
             .Returns(call => _factory.Create(call.Arg<TemplateEngineContext>()));
-        var command = new TemplatesListCommand(factory, _interaction);
+        var command = new NewListCommand(factory, _interaction);
 
         (await InvokeAsync(command)).Should().Be(0);
 
@@ -335,7 +335,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction));
+        int exitCode = await InvokeAsync(new NewListCommand(_factory, _interaction));
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
@@ -360,7 +360,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction));
+        int exitCode = await InvokeAsync(new NewListCommand(_factory, _interaction));
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
@@ -381,7 +381,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction), "--format", "json");
+        int exitCode = await InvokeAsync(new NewListCommand(_factory, _interaction), "--format", "json");
 
         exitCode.Should().Be(0);
         using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
@@ -407,7 +407,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             await templater.InstallPackageAsync(new("test.templates", version, Feed), TestContext.Current.CancellationToken);
         }
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction), filter, "--format", "json");
+        int exitCode = await InvokeAsync(new NewListCommand(_factory, _interaction), filter, "--format", "json");
 
         exitCode.Should().Be(0);
         using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
@@ -426,7 +426,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             new WorkloadTemplateRoot(second, "Second.Workload", "1.0.0", DateTime.UtcNow),
         ]);
 
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction), "func-tests-item", "--format", "json");
+        int exitCode = await InvokeAsync(new NewListCommand(_factory, _interaction), "func-tests-item", "--format", "json");
 
         exitCode.Should().Be(0);
         using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
@@ -447,7 +447,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _catalog.ResolveVersionAsync("test.templates", null, Feed, prerelease, Arg.Any<CancellationToken>())
             .Returns(NuGetVersion.Parse(latestVersion));
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "TEST.TEMPLATES");
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction), "TEST.TEMPLATES");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains($"Updated template package 'test.templates' from {previousVersion} to {latestVersion}."));
@@ -471,7 +471,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Returns(NuGetVersion.Parse(latestVersion));
         _catalog.ClearReceivedCalls();
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction));
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction));
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("'test.templates' 1.0.0 is up to date."));
@@ -496,7 +496,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Returns(NuGetVersion.Parse(latestVersion));
         _catalog.ClearReceivedCalls();
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction));
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction));
 
         exitCode.Should().Be(0);
         if (latestVersion == "1.0.0")
@@ -535,7 +535,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _catalog.ResolveVersionAsync("b.templates", null, Feed, false, Arg.Any<CancellationToken>())
             .Returns(NuGetVersion.Parse("1.0.0"));
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction));
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction));
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Contain(l => l.Contains("Could not repair the missing package archive")
@@ -573,7 +573,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             _catalog.OpenPackageAsync("a.templates", NuGetVersion.Parse("2.0.0"), Feed, Arg.Any<CancellationToken>()).ThrowsAsync(failure);
         }
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction));
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction));
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Contain(l => l.StartsWith("ERROR: Update failed for template package 'a.templates'") && l.Contains("Feed unavailable"));
@@ -607,7 +607,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Returns(NuGetVersion.Parse("1.0.0"));
         _catalog.ClearReceivedCalls();
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "--check-only");
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction), "--check-only");
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Contain(l => l.Contains("Update available") && l.Contains("'a.templates'") && l.Contains("1.0.0 to 2.0.0"))
@@ -644,7 +644,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Returns(NuGetVersion.Parse("2.0.0"));
         _catalog.ClearReceivedCalls();
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "TEST.TEMPLATES", option);
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction), "TEST.TEMPLATES", option);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("Update available") && l.Contains("'test.templates'") && l.Contains("1.0.0 to 2.0.0"));
@@ -670,7 +670,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _catalog.ResolveVersionAsync("test.templates", null, Feed, false, Arg.Any<CancellationToken>())
             .Returns(NuGetVersion.Parse("1.0.0"));
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "--check-only");
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction), "--check-only");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("1.0.0 is up to date") && l.Contains("local package archive is missing"));
@@ -683,7 +683,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _catalog.ResolveVersionAsync("test.templates", null, Feed, true, Arg.Any<CancellationToken>())
             .Returns(NuGetVersion.Parse("2.0.0-preview.2"));
 
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), "--check-only");
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction), "--check-only");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("2.0.0-preview.1 to 2.0.0-preview.2"));
@@ -695,7 +695,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public async Task Update_EmptyInventoryReportsNoManagedPackages(bool checkOnly)
     {
         string[] args = checkOnly ? ["--check-only"] : [];
-        int exitCode = await InvokeAsync(new TemplatesUpdateCommand(_factory, _interaction), args);
+        int exitCode = await InvokeAsync(new NewUpdateCommand(_factory, _interaction), args);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("No managed template packages installed."));
@@ -708,7 +708,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData("not a package", "remote package ID", true)]
     public async Task Update_InvalidOrUnknownPackageIsUserError(string packageId, string message, bool checkOnly)
     {
-        var command = new TemplatesUpdateCommand(_factory, _interaction);
+        var command = new NewUpdateCommand(_factory, _interaction);
         string[] args = checkOnly ? [packageId, "--check-only"] : [packageId];
 
         Func<Task> act = () => InvokeAsync(command, args);
@@ -724,7 +724,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(true)]
     public async Task List_EmptyHiveExplainsHowToInstallTemplates(bool json)
     {
-        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction), json ? ["--format", "json"] : []);
+        int exitCode = await InvokeAsync(new NewListCommand(_factory, _interaction), json ? ["--format", "json"] : []);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainSingle();
@@ -749,7 +749,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
 
         int exitCode = await InvokeAsync(
-            new TemplatesListCommand(_factory, _interaction), json ? ["missing", "--format", "json"] : ["missing"]);
+            new NewListCommand(_factory, _interaction), json ? ["missing", "--format", "json"] : ["missing"]);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainSingle();
@@ -771,7 +771,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public async Task List_RejectsUnknownFormatBeforeOpeningTemplateHive(string format)
     {
         var factory = Substitute.For<ITemplaterFactory>();
-        var command = new TemplatesListCommand(factory, _interaction);
+        var command = new NewListCommand(factory, _interaction);
         var root = new RootCommand();
         root.Subcommands.Add(command);
         var parsed = root.Parse(["list", "--format", format]);
@@ -796,7 +796,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         var factory = Substitute.For<ITemplaterFactory>();
         Exception failure = denied ? new UnauthorizedAccessException("Denied.") : new IOException("Unavailable.");
         factory.Create(Arg.Any<TemplateEngineContext>()).Throws(failure);
-        var command = new TemplatesUpdateCommand(factory, _interaction);
+        var command = new NewUpdateCommand(factory, _interaction);
 
         Func<Task> act = () => InvokeAsync(command);
 
@@ -827,7 +827,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
                 .ThrowsAsync(new OperationCanceledException());
         }
 
-        var command = new TemplatesUpdateCommand(_factory, _interaction);
+        var command = new NewUpdateCommand(_factory, _interaction);
 
         string[] args = checkOnly ? ["--check-only"] : [];
         Func<Task> act = () => InvokeAsync(command, args);
@@ -847,7 +847,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             return Task.FromResult(NuGetVersion.Parse("2.0.0"));
         });
         var root = new RootCommand();
-        root.Subcommands.Add(new TemplatesUpdateCommand(_factory, _interaction));
+        root.Subcommands.Add(new NewUpdateCommand(_factory, _interaction));
 
         Func<Task> act = () => root.Parse(["update", "--check-only"]).InvokeAsync(
             new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
@@ -874,7 +874,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             return Task.FromCanceled<NuGetVersion>(call.Arg<CancellationToken>());
         });
         var root = new RootCommand();
-        root.Subcommands.Add(new TemplatesUpdateCommand(_factory, _interaction));
+        root.Subcommands.Add(new NewUpdateCommand(_factory, _interaction));
 
         Func<Task> act = () => root.Parse(["update"]).InvokeAsync(
             new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
@@ -890,7 +890,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         var factory = Substitute.For<ITemplaterFactory>();
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
-        var command = new TemplatesUpdateCommand(factory, _interaction);
+        var command = new NewUpdateCommand(factory, _interaction);
         var root = new RootCommand();
         root.Subcommands.Add(command);
 
@@ -909,7 +909,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
 
-        Func<Task> act = () => InvokeAsync(new TemplatesListCommand(_factory, _interaction));
+        Func<Task> act = () => InvokeAsync(new NewListCommand(_factory, _interaction));
 
         var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
@@ -943,7 +943,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         var action = parsed.Action;
         var errors = parsed.Errors.ToArray();
 
-        bool suppress = TemplatesListCommand.ShouldSuppressAdvisories(parsed);
+        bool suppress = NewListCommand.ShouldSuppressAdvisories(parsed);
 
         suppress.Should().Be(expected);
         parsed.Action.Should().BeSameAs(action);
@@ -962,7 +962,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         using StringWriter stdout = new();
         using StringWriter stderr = new();
 
-        TemplatesListCommand.ShouldSuppressAdvisories(parsed).Should().BeFalse();
+        NewListCommand.ShouldSuppressAdvisories(parsed).Should().BeFalse();
         int exitCode = await parsed.InvokeAsync(new InvocationConfiguration
         {
             EnableDefaultExceptionHandler = false,
@@ -978,7 +978,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Fact]
     public void List_AdvisoryPolicyRejectsNullParseResult()
     {
-        FluentActions.Invoking(() => TemplatesListCommand.ShouldSuppressAdvisories(null!))
+        FluentActions.Invoking(() => NewListCommand.ShouldSuppressAdvisories(null!))
             .Should().ThrowExactly<ArgumentNullException>().WithParameterName("parseResult");
     }
 
@@ -1002,7 +1002,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         var action = parsed.Action;
         var errors = parsed.Errors.ToArray();
 
-        bool suppress = TemplatesSearchCommand.ShouldSuppressAdvisories(parsed);
+        bool suppress = NewSearchCommand.ShouldSuppressAdvisories(parsed);
 
         suppress.Should().Be(expected);
         parsed.Action.Should().BeSameAs(action);
@@ -1021,7 +1021,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         using StringWriter stdout = new();
         using StringWriter stderr = new();
 
-        TemplatesSearchCommand.ShouldSuppressAdvisories(parsed).Should().BeFalse();
+        NewSearchCommand.ShouldSuppressAdvisories(parsed).Should().BeFalse();
         int exitCode = await parsed.InvokeAsync(new InvocationConfiguration
         {
             EnableDefaultExceptionHandler = false,
@@ -1037,15 +1037,15 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Fact]
     public void Search_AdvisoryPolicyRejectsNullParseResult()
     {
-        FluentActions.Invoking(() => TemplatesSearchCommand.ShouldSuppressAdvisories(null!))
+        FluentActions.Invoking(() => NewSearchCommand.ShouldSuppressAdvisories(null!))
             .Should().ThrowExactly<ArgumentNullException>().WithParameterName("parseResult");
     }
 
     [Fact]
     public void List_NullDependenciesAreRejected()
     {
-        Action missingFactory = () => _ = new TemplatesListCommand(null!, _interaction);
-        Action missingInteraction = () => _ = new TemplatesListCommand(_factory, null!);
+        Action missingFactory = () => _ = new NewListCommand(null!, _interaction);
+        Action missingInteraction = () => _ = new NewListCommand(_factory, null!);
 
         missingFactory.Should().Throw<ArgumentNullException>().WithParameterName("templaterFactory");
         missingInteraction.Should().Throw<ArgumentNullException>().WithParameterName("interaction");
@@ -1064,7 +1064,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             canceledInTemplater = token.IsCancellationRequested;
             return Task.FromResult(NuGetVersion.Parse("1.0.0"));
         });
-        var command = new TemplatesUpdateCommand(_factory, _interaction);
+        var command = new NewUpdateCommand(_factory, _interaction);
         var root = new RootCommand();
         root.Subcommands.Add(command);
 
@@ -1086,7 +1086,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             return Task.FromResult(NuGetVersion.Parse("2.0.0"));
         });
         var root = new RootCommand();
-        root.Subcommands.Add(new TemplatesUpdateCommand(_factory, _interaction));
+        root.Subcommands.Add(new NewUpdateCommand(_factory, _interaction));
 
         Func<Task> act = () => root.Parse(["update", "--check-only"]).InvokeAsync(
             new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
@@ -1098,8 +1098,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Fact]
     public void Update_ConstructorsRejectNullDependencies()
     {
-        Action noFactory = () => _ = new TemplatesUpdateCommand(null!, _interaction);
-        Action noInteraction = () => _ = new TemplatesUpdateCommand(_factory, null!);
+        Action noFactory = () => _ = new NewUpdateCommand(null!, _interaction);
+        Action noInteraction = () => _ = new NewUpdateCommand(_factory, null!);
 
         noFactory.Should().Throw<ArgumentNullException>().WithParameterName("templaterFactory");
         noInteraction.Should().Throw<ArgumentNullException>().WithParameterName("interaction");
@@ -1110,7 +1110,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
 
-        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
+        int exitCode = await InvokeAsync(new NewSearchCommand(_search, _interaction), "timer");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]")
@@ -1124,7 +1124,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
 
-        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--format", "default");
+        int exitCode = await InvokeAsync(new NewSearchCommand(_search, _interaction), "timer", "--format", "default");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]");
@@ -1135,7 +1135,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         _search.SearchAsync("timer", true, Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
 
-        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--force-refresh");
+        int exitCode = await InvokeAsync(new NewSearchCommand(_search, _interaction), "timer", "--force-refresh");
 
         exitCode.Should().Be(0);
         await _search.Received(1).SearchAsync("timer", true, Arg.Any<CancellationToken>());
@@ -1150,7 +1150,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         string[] arguments = name is null ? [] : [name];
 
-        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), arguments);
+        int exitCode = await InvokeAsync(new NewSearchCommand(_search, _interaction), arguments);
 
         exitCode.Should().NotBe(0);
         await _search.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
@@ -1163,7 +1163,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
 
-        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--format", format);
+        int exitCode = await InvokeAsync(new NewSearchCommand(_search, _interaction), "timer", "--format", format);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainSingle().Which.Should().Be(
@@ -1177,7 +1177,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public void Search_InvalidFormatIsRejectedByParser()
     {
         var root = new RootCommand();
-        root.Subcommands.Add(new TemplatesSearchCommand(_search, _interaction));
+        root.Subcommands.Add(new NewSearchCommand(_search, _interaction));
 
         ParseResult result = root.Parse(["search", "timer", "--format", "yaml"]);
 
@@ -1201,7 +1201,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         _search.SearchAsync("missing", Arg.Any<CancellationToken>()).Returns([]);
 
-        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "missing");
+        int exitCode = await InvokeAsync(new NewSearchCommand(_search, _interaction), "missing");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal("WARNING: No templates match 'missing'.");
@@ -1213,7 +1213,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         var failure = new TemplateSearchException("Template search is not configured.");
         _search.SearchAsync("timer", Arg.Any<CancellationToken>()).ThrowsAsync(failure);
 
-        Func<Task> act = () => InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
+        Func<Task> act = () => InvokeAsync(new NewSearchCommand(_search, _interaction), "timer");
 
         var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
@@ -1232,7 +1232,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             await templater.InstallPackageAsync(new("test.templates", version, Feed), TestContext.Current.CancellationToken);
         }
 
-        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), "CLOCK", "--format", "json");
+        int exitCode = await InvokeAsync(new NewDetailsCommand(_factory, _interaction), "CLOCK", "--format", "json");
 
         exitCode.Should().Be(0);
         using var document = JsonDocument.Parse(_interaction.Lines.Single()["JSON: ".Length..]);
@@ -1264,7 +1264,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             await templater.InstallPackageAsync(new("test.templates", version, Feed), TestContext.Current.CancellationToken);
         }
 
-        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), reference);
+        int exitCode = await InvokeAsync(new NewDetailsCommand(_factory, _interaction), reference);
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain("  Name    Healthy template").And.Contain("  Package    Healthy.Workload");
@@ -1277,7 +1277,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
 
-        Func<Task> act = () => InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), TemplateFixtures.ItemTemplateShortName);
+        Func<Task> act = () => InvokeAsync(new NewDetailsCommand(_factory, _interaction), TemplateFixtures.ItemTemplateShortName);
 
         var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
@@ -1333,7 +1333,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Returns([new WorkloadTemplateRoot(Path.GetDirectoryName(templateRoot)!, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
 
         string[] args = format is null ? ["Test.Http"] : ["Test.Http", "--format", format];
-        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), args);
+        int exitCode = await InvokeAsync(new NewDetailsCommand(_factory, _interaction), args);
 
         exitCode.Should().Be(0);
         if (json)
@@ -1381,7 +1381,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         string templateRoot = TemplateFixtures.WriteBasicPackage(_root, itemHostJson: """{"isHidden":true}""");
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(templateRoot, "Test.Workload", "2.0.0", DateTime.UtcNow)]);
-        var command = new TemplatesDetailsCommand(_factory, _interaction);
+        var command = new NewDetailsCommand(_factory, _interaction);
 
         int exitCode = await InvokeAsync(command, TemplateFixtures.ItemTemplateIdentity.ToUpperInvariant());
         Func<Task> byShortName = () => InvokeAsync(command, TemplateFixtures.ItemTemplateShortName);
@@ -1404,7 +1404,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             new WorkloadTemplateRoot(second, "Second.Workload", "1.0.0", DateTime.UtcNow),
         ]);
 
-        int exitCode = await InvokeAsync(new TemplatesDetailsCommand(_factory, _interaction), "func-tests-item");
+        int exitCode = await InvokeAsync(new NewDetailsCommand(_factory, _interaction), "func-tests-item");
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().ContainInOrder(
@@ -1432,7 +1432,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         var action = parsed.Action;
         var errors = parsed.Errors.ToArray();
 
-        var command = parsed.CommandResult.Command.Should().BeOfType<TemplatesDetailsCommand>().Subject;
+        var command = parsed.CommandResult.Command.Should().BeOfType<NewDetailsCommand>().Subject;
         command.SuppressAdvisories(parsed).Should().Be(expected);
         command.ReservesStandardOutput(parsed).Should().BeFalse();
         parsed.Action.Should().BeSameAs(action);
@@ -1448,7 +1448,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         var factory = Substitute.For<ITemplaterFactory>();
         var root = new RootCommand();
-        root.Subcommands.Add(new TemplatesDetailsCommand(factory, _interaction));
+        root.Subcommands.Add(new NewDetailsCommand(factory, _interaction));
         var parsed = root.Parse(["details", "timer", "--format", format]);
         using StringWriter output = new();
         using StringWriter error = new();
@@ -1464,8 +1464,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Fact]
     public void Details_NullDependenciesAreRejected()
     {
-        Action missingFactory = () => _ = new TemplatesDetailsCommand(null!, _interaction);
-        Action missingInteraction = () => _ = new TemplatesDetailsCommand(_factory, null!);
+        Action missingFactory = () => _ = new NewDetailsCommand(null!, _interaction);
+        Action missingInteraction = () => _ = new NewDetailsCommand(_factory, null!);
 
         missingFactory.Should().Throw<ArgumentNullException>().WithParameterName("templaterFactory");
         missingInteraction.Should().Throw<ArgumentNullException>().WithParameterName("interaction");

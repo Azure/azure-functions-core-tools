@@ -7,19 +7,19 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 
-namespace Azure.Functions.Cli.Commands.Templates;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Uninstalls a managed NuGet identity, not a template name.
 /// </summary>
-internal sealed class TemplatesUninstallCommand : FuncCliCommand
+internal sealed class NewUninstallCommand : FuncCliCommand
 {
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
 
     private Argument<string> PackageArgument { get; } = new("package-id") { Description = "Template package ID to uninstall." };
 
-    public TemplatesUninstallCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public NewUninstallCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("uninstall", "Uninstall a managed template package.")
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));

@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Commands.Init;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
@@ -31,9 +31,9 @@ using NSubstitute;
 using IDirectory = Azure.Functions.Cli.IO.IDirectory;
 using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
-namespace Azure.Functions.Cli.Tests.Commands;
+namespace Azure.Functions.Cli.Tests.Commands.New;
 
-public class InitCommandTests : IAsyncLifetime
+public class NewAppCommandTests : IAsyncLifetime
 {
     private readonly string _templateRoot = Path.Combine(Path.GetTempPath(), $"func-init-defaults-{Guid.NewGuid():N}");
     private ITemplaterFactory _defaultTemplates = null!;
@@ -49,7 +49,7 @@ public class InitCommandTests : IAsyncLifetime
     private readonly IHostJsonBundleSectionReader _bundleReader;
     private readonly IInstalledBundleWorkloads _installedBundles;
 
-    public InitCommandTests()
+    public NewAppCommandTests()
     {
         _interaction = new TestInteractionService();
         _hintRenderer = new RecordingWorkloadHintRenderer();
@@ -120,7 +120,7 @@ public class InitCommandTests : IAsyncLifetime
             ?? new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings ?? _localSettings);
         IFunctionsProjectResolver resolver = projectResolver ?? _projectResolver;
         ITemplaterFactory factory = templaterFactory ?? _defaultTemplates;
-        InitWorkflow workflow = new(
+        NewAppWorkflow workflow = new(
             console,
             _hintRenderer,
             projectConfiguration,
@@ -128,15 +128,8 @@ public class InitCommandTests : IAsyncLifetime
             resolver,
             _bundleReader,
             new InstalledBundleScanner(_installedBundles));
-        TemplatedInitHandler handler = new(workflow, factory, new SystemFileSystem());
-        return new(console, resolver, factory, projectConfiguration, handler, new SystemFileSystem())
-        {
-            Subcommands =
-            {
-                new InitCommand(handler, selectedStacks),
-                new NewCommand(console, resolver, factory, projectConfiguration, handler, new SystemFileSystem(), requiresTemplate: true),
-            },
-        };
+        NewAppTemplateHandler handler = new(workflow, factory, new SystemFileSystem());
+        return NewCommandBuilder.Create(console, resolver, factory, projectConfiguration, handler, selectedStacks);
     }
 
     private NewCommand CreateCommand(IReadOnlyList<IProjectStack> selectedStacks,
@@ -144,7 +137,7 @@ public class InitCommandTests : IAsyncLifetime
         => CreateCommand(selectedStacks, interaction, templaterFactory: factory);
 
     [Fact]
-    public void InitCommand_HasExpectedOptions()
+    public void NewAppCommand_HasExpectedOptions()
     {
         var cmd = CreateCommand([]);
         var optionNames = cmd.Options.Select(o => o.Name).ToList();
@@ -156,9 +149,9 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public void InitCommand_StackOptionDescription_NoStacks_PointsAtSetup()
+    public void NewAppCommand_StackOptionDescription_NoStacks_PointsAtSetup()
     {
-        var cmd = CreateCommand([]).Subcommands.OfType<InitCommand>().Single();
+        var cmd = CreateCommand([]).Subcommands.OfType<NewAppCommand>().Single();
         string description = cmd.StackOption.Description ?? string.Empty;
 
         description.Should().Contain("Set up a stack");
@@ -171,7 +164,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("--allow-scripts maybe")]
     [InlineData("--allow-scripts 1")]
     [InlineData("--allow-scripts yes,no")]
-    public async Task InitCommand_InvalidAllowScripts_RejectsBeforeCreatingProject(string option)
+    public async Task NewAppCommand_InvalidAllowScripts_RejectsBeforeCreatingProject(string option)
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         string output = Path.Combine(directory.Path, "App");
@@ -191,7 +184,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("--force")]
     [InlineData("--force true")]
     [InlineData("--force false")]
-    public async Task InitCommand_Force_FailsAsReservedBeforeCreatingProject(string option)
+    public async Task NewAppCommand_Force_FailsAsReservedBeforeCreatingProject(string option)
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         string output = Path.Combine(directory.Path, "App");
@@ -208,29 +201,29 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public void InitCommand_StackOptionDescription_ListsCanonicalIdsSorted()
+    public void NewAppCommand_StackOptionDescription_ListsCanonicalIdsSorted()
     {
         var cmd = CreateCommand(
         [
             new FakeProjectStack("Python"),
             new FakeProjectStack("dotnet"),
             new FakeProjectStack("node"),
-        ]).Subcommands.OfType<InitCommand>().Single();
+        ]).Subcommands.OfType<NewAppCommand>().Single();
         string description = cmd.StackOption.Description ?? string.Empty;
 
         description.Should().Contain("Supported values: dotnet, node, Python.");
     }
 
     [Fact]
-    public void InitCommand_HelpFooterHint_PointsAtWorkloadSearch()
+    public void NewAppCommand_HelpFooterHint_PointsAtWorkloadSearch()
     {
-        var cmd = CreateCommand([]).Subcommands.OfType<InitCommand>().Single();
+        var cmd = CreateCommand([]).Subcommands.OfType<NewAppCommand>().Single();
 
         (cmd.GetHelpFooterHint() ?? string.Empty).Should().Contain("func workload search --stack");
     }
 
     [Fact]
-    public void InitCommand_RegisteredInParser()
+    public void NewAppCommand_RegisteredInParser()
     {
         var root = TestParser.CreateRoot(_interaction);
         root.Subcommands.Should().ContainSingle(c => c.Name == "init" && c.Hidden);
@@ -238,14 +231,14 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public void InitCommand_DoesNotDeclareATemplateArgument()
+    public void NewAppCommand_DoesNotDeclareATemplateArgument()
     {
-        var cmd = CreateCommand([]).Subcommands.OfType<InitCommand>().Single();
+        var cmd = CreateCommand([]).Subcommands.OfType<NewAppCommand>().Single();
         cmd.Arguments.Should().BeEmpty();
     }
 
     [Fact]
-    public async Task InitCommand_NoInstalledStacks_DoesNotCreateDirectory()
+    public async Task NewAppCommand_NoInstalledStacks_DoesNotCreateDirectory()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         Directory.Exists(newDir).Should().BeFalse();
@@ -270,7 +263,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_UsesDefaultTemplateAndBindsHostOptionAliases()
+    public async Task NewAppCommand_UsesDefaultTemplateAndBindsHostOptionAliases()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -301,7 +294,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_InvalidTemplateChoices_ReportEachOptionBeforeCreatingFiles()
+    public async Task NewAppCommand_InvalidTemplateChoices_ReportEachOptionBeforeCreatingFiles()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -345,7 +338,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_NoTelemetryAliasDisablesTelemetryInGeneratedContent()
+    public async Task NewAppCommand_NoTelemetryAliasDisablesTelemetryInGeneratedContent()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -377,7 +370,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_UnknownTemplateOptionPreservesExistingDirectory()
+    public async Task NewAppCommand_UnknownTemplateOptionPreservesExistingDirectory()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -411,7 +404,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_LeavesUnspecifiedTemplateParametersToEngineDefaults()
+    public async Task NewAppCommand_LeavesUnspecifiedTemplateParametersToEngineDefaults()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -442,7 +435,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InitCommand_InvalidTemplateParameterDoesNotModifyTarget(bool existingOutput)
+    public async Task NewAppCommand_InvalidTemplateParameterDoesNotModifyTarget(bool existingOutput)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -485,7 +478,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_MissingSelectedIdentityDoesNotFallBackToShortName()
+    public async Task NewAppCommand_MissingSelectedIdentityDoesNotFallBackToShortName()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -517,7 +510,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_DuplicateShortNamesDoNotOverrideSelectedIdentity()
+    public async Task NewAppCommand_DuplicateShortNamesDoNotOverrideSelectedIdentity()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -548,7 +541,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_TemplateAliasesCannotShadowRecursiveGlobalOptions()
+    public async Task NewAppCommand_TemplateAliasesCannotShadowRecursiveGlobalOptions()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -579,7 +572,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData("-fw")]
     [InlineData("--target-framework")]
-    public async Task InitCommand_EveryTemplateAliasBindsToNativeParameter(string alias)
+    public async Task NewAppCommand_EveryTemplateAliasBindsToNativeParameter(string alias)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -613,7 +606,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("tfm", new[] { "-tfm", "net11.0" })]
     [InlineData("fw", new[] { "-fw", "net11.0" })]
     [InlineData("tfm", new[] { "--no-http" })]
-    public async Task InitCommand_TemplateNameBeforeTemplateOptionsCreatesProject(string templateShortName, string[] options)
+    public async Task NewAppCommand_TemplateNameBeforeTemplateOptionsCreatesProject(string templateShortName, string[] options)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -647,7 +640,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("tfm", new[] { "-tfm", "net11.0" })]
     [InlineData("fw", new[] { "-fw", "net11.0" })]
     [InlineData("tfm", new[] { "--no-http" })]
-    public async Task InitCommand_TemplateNameAfterTemplateOptionIsRejectedBeforeCreation(
+    public async Task NewAppCommand_TemplateNameAfterTemplateOptionIsRejectedBeforeCreation(
         string templateShortName, string[] options)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
@@ -677,7 +670,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_TemplateShortOptionsMustBePassedSeparately()
+    public async Task NewAppCommand_TemplateShortOptionsMustBePassedSeparately()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -712,7 +705,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData("--no-http=garbage")]
     [InlineData("--no-telemetry=garbage")]
-    public async Task InitCommand_InvalidInlineTemplateBooleanValueIsReportedBeforeCreation(string option)
+    public async Task NewAppCommand_InvalidInlineTemplateBooleanValueIsReportedBeforeCreation(string option)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -747,7 +740,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("-fw", "--target-framework")]
     [InlineData("--target-framework", "-fw")]
     [InlineData("-fw", "-fw")]
-    public async Task InitCommand_TemplateParameterAssignedTwiceIsRejected(string first, string second)
+    public async Task NewAppCommand_TemplateParameterAssignedTwiceIsRejected(string first, string second)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -777,7 +770,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_TemplateCreation_RunsPostActionsBeforeSuccess()
+    public async Task NewAppCommand_TemplateCreation_RunsPostActionsBeforeSuccess()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -828,7 +821,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InitCommand_TemplateCreation_DeclinedScriptDoesNotMaskPostActionFailures(bool otherActionFails)
+    public async Task NewAppCommand_TemplateCreation_DeclinedScriptDoesNotMaskPostActionFailures(bool otherActionFails)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -898,7 +891,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("adopt", "yes", false, false, true, false)]
     [InlineData("adopt", "no", true, true, false, false)]
     [InlineData("complete", "prompt", true, true, true, true)]
-    public async Task InitCommand_AllowScripts_AppliesConsentPolicy(
+    public async Task NewAppCommand_AllowScripts_AppliesConsentPolicy(
         string mode, string? policy, bool interactive, bool consent, bool shouldRun, bool shouldPrompt)
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
@@ -961,7 +954,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_AllowScripts_TemplateCannotRedefineOption()
+    public async Task NewAppCommand_AllowScripts_TemplateCannotRedefineOption()
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         string home = Path.Combine(directory.Path, "home");
@@ -984,7 +977,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task InitCommand_TemplateCreation_FailedOrUnsupportedPostActionDoesNotReportSuccess(bool supported)
+    public async Task NewAppCommand_TemplateCreation_FailedOrUnsupportedPostActionDoesNotReportSuccess(bool supported)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -1024,7 +1017,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task InitCommand_TemplateCreation_PostActionCancellationOrBugPropagatesWithoutSuccess(bool cancel)
+    public async Task NewAppCommand_TemplateCreation_PostActionCancellationOrBugPropagatesWithoutSuccess(bool cancel)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -1078,7 +1071,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_TemplateCreation_WritesConfigBeforeCreatingFiles()
+    public async Task NewAppCommand_TemplateCreation_WritesConfigBeforeCreatingFiles()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -1120,7 +1113,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("csharp", false, true)]
     [InlineData("fsharp", true, false)]
     [InlineData("fsharp", true, true)]
-    public async Task InitCommand_DotNetStack_NoMatchingTemplateDoesNotModifyDestination(
+    public async Task NewAppCommand_DotNetStack_NoMatchingTemplateDoesNotModifyDestination(
         string language, bool includeCSharpTemplates, bool existingOutput)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-dotnet-{Guid.NewGuid():N}");
@@ -1179,7 +1172,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_DotNetStack_UsesInstalledFSharpTemplate()
+    public async Task NewAppCommand_DotNetStack_UsesInstalledFSharpTemplate()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-dotnet-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -1215,7 +1208,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_NodeStack_MalformedPackageDoesNotModifyDestination()
+    public async Task NewAppCommand_NodeStack_MalformedPackageDoesNotModifyDestination()
     {
         using TempDirectory root = new PhysicalFileSystem().CreateTempDirectory();
         string home = Path.Combine(root.Path, "home");
@@ -1260,7 +1253,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("F#", "F#", "fsharp", "fs", "net11.0", "--target-framework", false, false, false)]
     [InlineData("csharp", "C#", "csharp", "cs", "net11.0", "--target-framework", false, true, true)]
     [InlineData("fsharp", "F#", "fsharp", "fs", "net10.0", null, true, true, true)]
-    public async Task InitCommand_DotNetStack_UsesShippedLanguageTemplate(
+    public async Task NewAppCommand_DotNetStack_UsesShippedLanguageTemplate(
         string language, string templateLanguage, string languageId, string extension,
         string framework, string? frameworkOption, bool noFeatures, bool supported, bool named)
     {
@@ -1293,8 +1286,9 @@ public class InitCommandTests : IAsyncLifetime
                     templaterFactory = ActivatorUtilities.CreateInstance<TemplaterFactory>(services));
             });
 
+            string identity = extension == "cs" ? "Azure.Functions.Cli.DotNet.Project.CSharp" : "Azure.Functions.Cli.DotNet.Project.FSharp";
             List<string> args = named
-                ? ["new", "func-proj", "--output", output, "--language", language]
+                ? ["new", identity, "--output", output, "--language", language]
                 : ["new", "app", "--output", output, "--stack", "dotnet", "--language", language];
             if (frameworkOption is not null)
             {
@@ -1371,7 +1365,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("default")]
     [InlineData("options")]
     [InlineData("invalid-runtime")]
-    public async Task InitCommand_PowerShellStack_UsesShippedProjectTemplate(string scenario)
+    public async Task NewAppCommand_PowerShellStack_UsesShippedProjectTemplate(string scenario)
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         string output = Path.Combine(directory.Path, "App");
@@ -1423,7 +1417,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_TemplateCollisionDoesNotOverwriteExistingFile()
+    public async Task NewAppCommand_TemplateCollisionDoesNotOverwriteExistingFile()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -1455,7 +1449,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_TemplateCreation_FileAddedAfterPreflightIsNotOverwritten()
+    public async Task NewAppCommand_TemplateCreation_FileAddedAfterPreflightIsNotOverwritten()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -1500,7 +1494,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InitCommand_ProjectFolderCannotBeCreated_ChangesNothing(bool useTemplate)
+    public async Task NewAppCommand_ProjectFolderCannotBeCreated_ChangesNothing(bool useTemplate)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-blocked-{Guid.NewGuid():N}");
         string project = Path.Combine(root, "App");
@@ -1539,7 +1533,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("{")]
     [InlineData("not json")]
     [InlineData("""{"stack":null}""")]
-    public async Task InitCommand_MalformedProjectConfig_FailsWithoutChanges(string content)
+    public async Task NewAppCommand_MalformedProjectConfig_FailsWithoutChanges(string content)
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         Directory.CreateDirectory(Path.Combine(directory.Path, ".func"));
@@ -1575,7 +1569,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_TemplateCreationFailure_KeepsConfigAndCanRetryWithNewOutput()
+    public async Task NewAppCommand_TemplateCreationFailure_KeepsConfigAndCanRetryWithNewOutput()
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-template-{Guid.NewGuid():N}");
         string home = Path.Combine(root, "home");
@@ -1635,7 +1629,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InitCommand_ConfigCannotBeSaved_CreatesNoProjectFilesAndRetrySucceeds(bool useTemplate)
+    public async Task NewAppCommand_ConfigCannotBeSaved_CreatesNoProjectFilesAndRetrySucceeds(bool useTemplate)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-config-{Guid.NewGuid():N}");
         string project = Path.Combine(root, "App");
@@ -1676,7 +1670,7 @@ public class InitCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task InitCommand_ConfigWriteFailurePreservesExistingFiles(bool useTemplate)
+    public async Task NewAppCommand_ConfigWriteFailurePreservesExistingFiles(bool useTemplate)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-config-{Guid.NewGuid():N}");
         string project = Path.Combine(root, "App");
@@ -1735,7 +1729,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("complete", "unknown-stack")]
     [InlineData("complete", "unsupported-language")]
     [InlineData("complete", "missing-language")]
-    public async Task InitCommand_InvalidStackOrLanguage_FailsBeforeAnyRouteWrites(string route, string failure)
+    public async Task NewAppCommand_InvalidStackOrLanguage_FailsBeforeAnyRouteWrites(string route, string failure)
     {
         string root = Directory.CreateTempSubdirectory("func-init-").FullName;
         string home = Path.Combine(root, "home");
@@ -1806,7 +1800,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("template")]
     [InlineData("adopt")]
     [InlineData("complete")]
-    public async Task InitCommand_EveryRoute_WritesConfigOnlyThroughProjectStackConfiguration(string route)
+    public async Task NewAppCommand_EveryRoute_WritesConfigOnlyThroughProjectStackConfiguration(string route)
     {
         string root = Directory.CreateTempSubdirectory("func-init-").FullName;
         string home = Path.Combine(root, "home");
@@ -1868,7 +1862,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData(
         """{"stack":{"runtime":"python","language":5}}""",
         "The 'stack.language' property in .func/config.json must be a string.")]
-    public async Task InitCommand_MalformedProjectConfig_FailsBeforeWriting(
+    public async Task NewAppCommand_MalformedProjectConfig_FailsBeforeWriting(
         string config, string expectedError)
     {
         string project = Directory.CreateTempSubdirectory("func-init-").FullName;
@@ -1899,7 +1893,7 @@ public class InitCommandTests : IAsyncLifetime
             : [];
 
     [Fact]
-    public async Task InitCommand_ScaffoldsCliConfigurationFile_OnSuccess()
+    public async Task NewAppCommand_ScaffoldsCliConfigurationFile_OnSuccess()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
 
@@ -1928,7 +1922,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_PreviewChannelBundle_NoInstalledBundle_WarnsWithSearchHint()
+    public async Task NewAppCommand_PreviewChannelBundle_NoInstalledBundle_WarnsWithSearchHint()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
 
@@ -1950,7 +1944,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_PreviewChannelBundle_InstalledBundle_DoesNotWarn()
+    public async Task NewAppCommand_PreviewChannelBundle_InstalledBundle_DoesNotWarn()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
 
@@ -1974,7 +1968,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_StableChannelBundle_DoesNotWarn()
+    public async Task NewAppCommand_StableChannelBundle_DoesNotWarn()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
 
@@ -1996,7 +1990,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_DoesNotOverwriteExistingCliConfigurationFile()
+    public async Task NewAppCommand_DoesNotOverwriteExistingCliConfigurationFile()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
 
@@ -2025,7 +2019,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_OmitsLanguageWhenNotSpecified()
+    public async Task NewAppCommand_OmitsLanguageWhenNotSpecified()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
 
@@ -2092,7 +2086,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_FreshStack_RejectsUnknownOptionBeforeCreatingDestination()
+    public async Task NewAppCommand_FreshStack_RejectsUnknownOptionBeforeCreatingDestination()
     {
         string path = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2112,7 +2106,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_NoWorkloadsInstalled_ExitsWithHint()
+    public async Task NewAppCommand_NoWorkloadsInstalled_ExitsWithHint()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2130,7 +2124,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_StackProvidedButNoMatch_ExitsWithHint()
+    public async Task NewAppCommand_StackProvidedButNoMatch_ExitsWithHint()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2151,7 +2145,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_MultipleWorkloads_NoStack_NonInteractive_ExitsWithHint()
+    public async Task NewAppCommand_MultipleWorkloads_NoStack_NonInteractive_ExitsWithHint()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2171,7 +2165,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_ExplicitHostRuntime_IsNotAStackSelector()
+    public async Task NewAppCommand_ExplicitHostRuntime_IsNotAStackSelector()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2190,7 +2184,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_SingleWorkload_NoStack_AutoSelectsAndRuns()
+    public async Task NewAppCommand_SingleWorkload_NoStack_AutoSelectsAndRuns()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2212,7 +2206,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_StackProvided_WritesConfigAndInvokesStack()
+    public async Task NewAppCommand_StackProvided_WritesConfigAndInvokesStack()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2233,7 +2227,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_AdoptsExistingProject_WhenOnlyHostJsonPresent()
+    public async Task NewAppCommand_AdoptsExistingProject_WhenOnlyHostJsonPresent()
     {
         // host.json without .func/config.json means a pre-v5 project. `func new app`
         // should adopt it: write .func/config.json, preserve host.json and any
@@ -2265,7 +2259,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_RefusesEarly_WhenFullyInitialized()
+    public async Task NewAppCommand_RefusesEarly_WhenFullyInitialized()
     {
         // A directory that already has .func/config.json is not scaffolded again.
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
@@ -2287,7 +2281,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_ConvertsHostRuntimeToCliId()
+    public async Task NewAppCommand_Adopt_ConvertsHostRuntimeToCliId()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2309,7 +2303,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_ExplicitStackAgreesWithHostRuntime()
+    public async Task NewAppCommand_Adopt_ExplicitStackAgreesWithHostRuntime()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2331,7 +2325,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_ExplicitRuntimeRejectedEvenWithMatchingLocalSignal()
+    public async Task NewAppCommand_Adopt_ExplicitRuntimeRejectedEvenWithMatchingLocalSignal()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2357,7 +2351,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_SnapsStackFromLocalSettings()
+    public async Task NewAppCommand_Adopt_SnapsStackFromLocalSettings()
     {
         // host.json + local.settings.json FUNCTIONS_WORKER_RUNTIME=python → snap
         // to python, selectedStack is not invoked (existing project), config
@@ -2382,7 +2376,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_UnknownHostRuntime_ReportsSourceAndDoesNotWrite()
+    public async Task NewAppCommand_Adopt_UnknownHostRuntime_ReportsSourceAndDoesNotWrite()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2408,7 +2402,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_RefusesWhenStackOptionConflictsWithProjectRuntime()
+    public async Task NewAppCommand_Adopt_RefusesWhenStackOptionConflictsWithProjectRuntime()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2432,7 +2426,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_AllowsStackOptionWhenItMatchesProjectRuntime()
+    public async Task NewAppCommand_Adopt_AllowsStackOptionWhenItMatchesProjectRuntime()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2454,7 +2448,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_NoProjectSignal_NonInteractive_Refuses()
+    public async Task NewAppCommand_Adopt_NoProjectSignal_NonInteractive_Refuses()
     {
         // In adopt mode with no --stack and no FUNCTIONS_WORKER_RUNTIME, we
         // don't auto-select even when only one selectedStack is installed:
@@ -2497,7 +2491,7 @@ public class InitCommandTests : IAsyncLifetime
         new[] { "--no-bundles" },
         "ERROR: Option '--no-bundles' is not supported for an existing project "
             + "because no project template was selected. Remove it, or use --output <empty-directory> to create a fresh project.")]
-    public async Task InitCommand_Adopt_RejectsUnusedOptionAfterStackSelection(string[] extraArgs,
+    public async Task NewAppCommand_Adopt_RejectsUnusedOptionAfterStackSelection(string[] extraArgs,
         string expectedError)
     {
         string path = Directory.CreateTempSubdirectory("func-init-").FullName;
@@ -2525,7 +2519,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_NoProjectSignal_Interactive_PromptsForStack()
+    public async Task NewAppCommand_Adopt_NoProjectSignal_Interactive_PromptsForStack()
     {
         // Interactive callers get a prompt that names adoption explicitly so
         // they know what they're answering for. The prompt's first choice is
@@ -2556,7 +2550,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_StackOption_UninstalledStack_Refuses()
+    public async Task NewAppCommand_Adopt_StackOption_UninstalledStack_Refuses()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2695,7 +2689,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_RejectsLanguageNotInSupportedList()
+    public async Task NewAppCommand_RejectsLanguageNotInSupportedList()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2713,7 +2707,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_OmitsLanguageWhenStackHasOnlySupportedLanguage()
+    public async Task NewAppCommand_OmitsLanguageWhenStackHasOnlySupportedLanguage()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2734,7 +2728,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_ErrorsWhenMultipleLanguagesAndNonInteractive()
+    public async Task NewAppCommand_ErrorsWhenMultipleLanguagesAndNonInteractive()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2752,7 +2746,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_DetectsLanguageViaResolver_PersistsToConfig()
+    public async Task NewAppCommand_Adopt_DetectsLanguageViaResolver_PersistsToConfig()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2778,7 +2772,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_NoLanguageNonInteractive_RequiresLanguageBeforeWriting()
+    public async Task NewAppCommand_Adopt_NoLanguageNonInteractive_RequiresLanguageBeforeWriting()
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
@@ -2793,7 +2787,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_CancelLanguagePicker_DoesNotWriteOrScaffold()
+    public async Task NewAppCommand_Adopt_CancelLanguagePicker_DoesNotWriteOrScaffold()
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
@@ -2816,7 +2810,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Adopt_ExplicitLanguageConflictsWithResolvedProject_DoesNotWrite()
+    public async Task NewAppCommand_Adopt_ExplicitLanguageConflictsWithResolvedProject_DoesNotWrite()
     {
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
         try
@@ -2858,7 +2852,7 @@ public class InitCommandTests : IAsyncLifetime
         new[] { "--no-bundles" },
         "ERROR: Option '--no-bundles' is not supported for an existing project "
             + "because no project template was selected. Remove it, or use --output <empty-directory> to create a fresh project.")]
-    public async Task InitCommand_Heal_RejectsUnusedOptionBeforeUpdatingConfig(string[] extraArgs, string expectedError)
+    public async Task NewAppCommand_Heal_RejectsUnusedOptionBeforeUpdatingConfig(string[] extraArgs, string expectedError)
     {
         string path = Directory.CreateTempSubdirectory("func-init-").FullName;
         try
@@ -2885,7 +2879,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Heal_FillsMissingLanguage()
+    public async Task NewAppCommand_Heal_FillsMissingLanguage()
     {
         // Config with runtime but no language on a multi-language stack heals
         // in place: detector fills language, all other keys are preserved.
@@ -2919,7 +2913,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Heal_SingleLanguageStack_StillRefuses()
+    public async Task NewAppCommand_Heal_SingleLanguageStack_StillRefuses()
     {
         // Single-language stacks (e.g. python) don't persist 'language' even on
         // a fresh init, so a config with only 'runtime' is the correct shape.
@@ -2946,7 +2940,7 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task InitCommand_Heal_ConfigAlreadyHasLanguage_StillRefuses()
+    public async Task NewAppCommand_Heal_ConfigAlreadyHasLanguage_StillRefuses()
     {
         // Nothing to heal: config already has both keys. The refuse path runs.
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
@@ -3517,9 +3511,9 @@ public class InitCommandTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(null, 1)]
-    [InlineData("f#", 0)]
-    public async Task NamedProjectHelp_DisambiguatesByLanguageWithoutPreparingDestination(string? language, int expectedExit)
+    [InlineData("custom", 1)]
+    [InlineData("Named.FSharp", 0)]
+    public async Task NamedProjectHelp_RequiresUniqueReferenceWithoutPreparingDestination(string reference, int expectedExit)
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         string packages = Path.Combine(directory.Path, "packages");
@@ -3537,15 +3531,13 @@ public class InitCommandTests : IAsyncLifetime
             collection.AddSingleton(TemplateFixtures.CreateTemplaterFactory(home));
         });
         FuncRootCommand root = Parser.CreateCommand(services);
-        string[] languageOption = language is null ? [] : ["-l", language];
-
-        int exitCode = await root.Parse(["new", "custom", "--output", output, .. languageOption, "--help"])
+        int exitCode = await root.Parse(["new", reference, "--output", output, "--help"])
             .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(expectedExit, _interaction.AllOutput);
-        if (language is null)
+        if (expectedExit != 0)
         {
-            _interaction.AllOutput.Should().Contain("Multiple project templates named 'custom'").And.Contain("--language");
+            _interaction.AllOutput.Should().Contain("Multiple templates match 'custom'").And.Contain("Named.CSharp, Named.FSharp");
         }
         else
         {
@@ -3626,7 +3618,7 @@ public class InitCommandTests : IAsyncLifetime
     [InlineData("-o", " ")]
     public void Init_EmptyOutputIsAParseError(string option, string value)
     {
-        InitCommand command = CreateCommand([]).Subcommands.OfType<InitCommand>().Single();
+        NewAppCommand command = CreateCommand([]).Subcommands.OfType<NewAppCommand>().Single();
 
         ParseResult result = command.Parse([option, value]);
 
@@ -3675,7 +3667,13 @@ public class InitCommandTests : IAsyncLifetime
         TestInteractionService interaction = interactive ? new InteractiveTestInteractionService() : _interaction;
         RootCommand root = [CreateCommand([stack], interaction: interaction,
             templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
-        List<string> args = ["new", "func-dotnet", "--output", output];
+        string reference = expectedLanguage switch
+        {
+            "csharp" => "Named.CSharp",
+            "fsharp" => "Named.FSharp",
+            _ => "func-dotnet",
+        };
+        List<string> args = ["new", reference, "--output", output];
         if (language is not null)
         {
             args.AddRange(["--language", language]);
@@ -3688,7 +3686,7 @@ public class InitCommandTests : IAsyncLifetime
         if (expectedExitCode != 0)
         {
             Directory.Exists(output).Should().BeFalse();
-            interaction.AllOutput.Should().Contain("Multiple project templates").And.Contain("--language");
+            interaction.AllOutput.Should().Contain("Multiple templates match").And.Contain("Named.CSharp, Named.FSharp");
         }
         else
         {
@@ -3701,13 +3699,13 @@ public class InitCommandTests : IAsyncLifetime
             else
             {
                 actualLanguage.Should().BeOneOf("csharp", "fsharp");
-                interaction.AllOutput.Should().Contain("SELECT: Select a project template");
+                interaction.AllOutput.Should().Contain("SELECT: Select a template named 'func-dotnet'");
             }
         }
     }
 
     [Fact]
-    public async Task Init_NamedTemplatesCanBeDisambiguatedByStack()
+    public async Task Init_UniqueNamedTemplateValidatesRequestedStack()
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         string packages = Path.Combine(directory.Path, "packages");
@@ -3720,7 +3718,7 @@ public class InitCommandTests : IAsyncLifetime
         FakeProjectStack second = new("second", [_python]);
         RootCommand root = [CreateCommand([first, second], templaterFactory: TemplateFixtures.CreateTemplaterFactory(home))];
 
-        int exitCode = await root.Parse(["new", "shared", "--output", output, "--stack", "second"])
+        int exitCode = await root.Parse(["new", "Named.Second", "--output", output, "--stack", "second"])
             .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0, _interaction.AllOutput);
@@ -4149,13 +4147,14 @@ public class InitCommandTests : IAsyncLifetime
         SnapshotTree(output).Should().BeEquivalentTo(before);
         _interaction.AllOutput.Should().Contain(failure switch
         {
-            "unknown" or "item-template" => "Run 'func new app' in the project directory first.",
+            "unknown" => "No installed template has the name or identity 'not-installed'.",
+            "item-template" => "Run 'func new app' in the project directory first to create a function.",
             "unknown-option" => "Unrecognized option",
             _ => "No project template named 'custom' is compatible",
         });
         if (failure == "unknown")
         {
-            _interaction.AllOutput.Should().Contain("Run 'func new list'").And.Contain("type 'project'");
+            _interaction.AllOutput.Should().Contain("Run 'func new list'");
         }
 
         python.Selections.Should().BeEmpty();

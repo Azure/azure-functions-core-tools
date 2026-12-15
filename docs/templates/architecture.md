@@ -60,7 +60,7 @@ The proposed command-facing flow is:
 
 The CLI flow captures command and project context for `func new app`. The current `Templater` accepts a context and passes it and the DI-registered engine components to the func host. Template-driven project initialization uses package-manager filtering and `TemplateCreator` dry-run/instantiation; it does not introduce catalog, group, or resolved-template types.
 
-`FuncTemplateInfo` keeps the original engine template available as `Template` and forwards its metadata, including `HostConfigPlace`. Its factory parses host configuration before construction, and the read-only `HostData` remains usable without an open mount. `TemplateResolutionResult` currently holds the discovered candidates; it does not group or select them. Catalogs, groups, and resolved templates remain design concepts for later work, not current types.
+`FuncTemplateInfo` keeps the original engine template available as `Template` and forwards its metadata, including `HostConfigPlace`. Its `Type` property classifies the engine's `type` tag as `Item`, `Project`, or `Unknown` without changing the original tag. Its factory parses host configuration before construction, and the read-only `HostData` remains usable without an open mount. `TemplateResolutionResult` currently holds the discovered candidates; it does not group or select them. Catalogs, groups, and resolved templates remain design concepts for later work, not current types.
 
 For later selection, the proposed design calls for immutable catalog and group views and one canonical representation of parameter metadata. Only an exact selection issued by the `Templater` should be invoked. Selections from another command scope, or selections that are stale or disposed, must fail.
 
@@ -367,7 +367,7 @@ See [workload authoring](../building-a-workload.md#template-post-actions) for re
 
 ## `func new app`
 
-`InitCommand` resolves the installed stack, canonical language, and project state before writes. Without a template name, `TemplatedInitHandler` calls `IProjectStack.GetInitTemplateAsync` once with a `ProjectInitContext`: operation, resolved language, directory, and optional project name. The operation is `Create` for new projects and `Adopt` for adoption or missing-language completion. Selection is read-only and returns an exact `template.json` identity; the CLI does not infer a `func-{stack}` short name.
+`NewAppWorkflow` resolves the installed stack, canonical language, and project state before writes. Without a template name, `NewAppTemplateHandler` calls `IProjectStack.GetInitTemplateAsync` once with a `ProjectInitContext`: operation, resolved language, directory, and optional project name. The operation is `Create` for new projects and `Adopt` for adoption or missing-language completion. Selection is read-only and returns an exact `template.json` identity; the CLI does not infer a `func-{stack}` short name.
 
 `func new app [--output|-o <path>] [options]` takes no positional template name; it selects the default template, adopts an existing project, or fills in its missing language. Use `func new <template> --output <path>` to select a named project template by exact short name (case-insensitive). The name precedes template-specific options. Named templates cannot adopt or repair an existing project. The output defaults to the current directory.
 
@@ -400,9 +400,9 @@ Invalid CLI configuration is reported without replacing it.
 
 ## `func new`
 
-Bare `func new` and `func new create` skip first-run setup. In an initialized project, they select an item template.
-Outside one, only an exact installed project-template short name enters project creation, and the destination must be
-new or empty. Asking for an item or omitting the template outside a project reports `func new app` guidance without
+`func new` and `func new create` skip first-run setup and require a template name.
+Outside an initialized project, an exact reference to an installed project template can enter project creation, and the destination must be
+new or empty. Asking for an installed item outside a project reports `func new app` guidance without
 initializing anything.
 
 The implemented `func new` path adds a function to an existing, initialized Functions project. It resolves the
@@ -411,7 +411,7 @@ project language in this order: the language detected from the project (`project
 language that the stack doesn't support, or matches ambiguously, fails instead of falling back. If no language is
 resolved, it fails without selecting a template.
 
-`func new [template]` and `func new create <template>` share `--output`/`-o`, `--name`, `--language`/`-l`,
+`func new <template>` and `func new create <template>` share `--output`/`-o`, `--name`, `--language`/`-l`,
 `--non-interactive`, and `--allow-scripts`. For item creation, the language option must match the effective project
 language; `--stack` is only for project creation. Creation has no JSON format and rejects the hidden, reserved `--force`
 option. The template is named only by the positional argument, which leaves `--template` and `-t` available to templates.
@@ -428,21 +428,21 @@ Help uses the same template selection as creation without prompting, preflightin
 
 Creation proceeds as follows:
 
-1. Resolve the project and effective language. Call the stack's `ReadProjectAttributesAsync` once for the resolved
-   project directory, validate and snapshot its returned facts, then discover installed item templates using native
-   item-type and language filters. Facts come only from existing files, are never saved, and are read again next run.
+1. Look for an existing project to initialize the template engine with its stack, effective language, and attributes.
+   For a named template, the engine looks for exact identities, names, and short names across all types, narrowing
+   by the existing project language when available. Multiple matches prompt during interactive creation; otherwise
+   use a unique identity. Options such as `--stack` and `--language` are validated after selection, not used to break ties.
+   The selected type determines whether the command creates a new project or adds a function to an existing one.
+   Project attributes come only from existing files, are never saved, and are read again next run.
    Omitted facts stay unknown. `ProjectAttributeResolutionException` and attributes that break the shared rules use the
    existing failure path, as in `func new app`. Because this read precedes selection, such a project stops
    `func new` for every item template, including templates without constraints. Cancellation and unexpected failures
    propagate.
-2. Match the template reference against eligible identities before short names; otherwise prompt with stable, unique
-   display labels when interactive prompting is available. Without a template and without prompting, fail and list the
-   available templates with an example such as `func new httptrigger`.
-   Like `func new list`, the picker and these lists omit templates whose `func.host.json` sets `isHidden`; an
-   explicit identity or short name still selects them, as in `dotnet new`.
+2. Select the uniquely matched template, or prompt when multiple templates match and prompting is available.
+   An explicit identity or short name can select a template whose `func.host.json` sets `isHidden`.
 3. Evaluate the selected template through `Templater.EvaluateConstraintsAsync`, as in `func new app`. Any result other
    than `Allowed` exits 1 with the native reason and guidance before name prompting, preflight or writes.
-   Language-based listing and selection are unchanged; a listed template can be refused.
+   A listed template can still be refused by its constraints.
 4. Bind template-owned options with `TemplateArgumentBinder`, reject unrecognized tokens (an unrecognized option lists
    the selected template's options), and require a nonblank
    function name. Blank interactive input is prompted again. An explicitly empty choice value passes to the

@@ -19,14 +19,14 @@ The current CLI includes:
 - `FuncTemplateInfo` and `TemplateResolutionResult`: discovery returns wrappers that forward `ITemplateInfo` metadata, retain the original engine template as `Template`, and expose parsed `func.host.json` metadata through `HostData`. Filtered project-template discovery also retains each candidate's native `ITemplateMatchInfo` in `TemplateResolutionResult.Matches`, keyed by the candidate; the caller still selects among all candidates.
 - `IProjectStack.GetInitTemplateAsync`: a required selection-only contract taking `ProjectInitContext` (Create/Adopt, resolved language, directory, optional name) and returning an exact `template.json` identity. Adoption includes missing-language completion and may return null; creation requires a nonempty identity. All six stacks implement it. There are no initializer registrations, handwritten scaffolding, stack option registry, or configuration callbacks.
 - `func new app` asks the selected stack for its default identity. Outside an initialized project, `func new <template>` and `func new create <template>` route exact installed project-template short names to the same workflow and use template tags to constrain stack and language selection. Both routes re-resolve the exact identity in the final context.
-- `src/Func/Commands/Init/`: `InitWorkflow` resolves installed stack/language and existing project state. `TemplatedInitHandler` selects once, binds arguments, dry-runs, prepares the destination for creation only, persists CLI config, generates, dispatches native post-actions, checks cancellation, then reports success. Null adoption selections only persist/complete configuration and reject unused template arguments without creating an engine. Project templates must have create-only file effects; native post-actions are not sandboxed. Configuration writes use `IProjectStackConfiguration` and happen before generation. Later failures can leave config and partial content; retry a failed scaffold with `--output` pointing to a new or empty directory, or review the added content after an adoption failure. Failed/unsupported post-actions exit 1 with diagnostics/manual instructions; unexpected exceptions and cancellation propagate. No setup callback follows the actions. #6022 tracks transactional replacement.
+- `src/Func/Commands/New/`: `NewAppWorkflow` resolves installed stack/language and existing project state. `NewAppTemplateHandler` selects once, binds arguments, dry-runs, prepares the destination for creation only, persists CLI config, generates, dispatches native post-actions, checks cancellation, then reports success. Null adoption selections only persist/complete configuration and reject unused template arguments without creating an engine. Project templates must have create-only file effects; native post-actions are not sandboxed. Configuration writes use `IProjectStackConfiguration` and happen before generation. Later failures can leave config and partial content; retry a failed scaffold with `--output` pointing to a new or empty directory, or review the added content after an adoption failure. Failed/unsupported post-actions exit 1 with diagnostics/manual instructions; unexpected exceptions and cancellation propagate. No setup callback follows the actions. #6022 tracks transactional replacement.
 - `TemplateCommand` and `TemplateArgumentBinder`: shared `--output`/`-o` binds a `WorkingDirectory`, defaulting to the current directory. Unconsumed tokens are bound against the selected template; unknown arguments, reserved aliases, and repeated native assignments fail before mutation. Named templates must precede template-specific options. Explicit empty choices reach the engine unchanged. Help after a template name uses the same alias validation and shows visible options, choices, defaults, and examples without creating files.
-- For an item request, `NewCommand` finds the nearest `.func/config.json` from the requested output directory upward,
+- For an item request, `NewCreateCommand` (which `func new <template>` delegates to) finds the nearest `.func/config.json` from the requested output directory upward,
   resolves a Functions project at that root, and filters item templates by effective language. The engine writes
   into the requested output directory, creating it if needed after preflight validates the paths against the project root.
   The command takes the template only as a positional argument (`func new httptrigger`; it has no `--template`/`-t` option),
-  uses Template Engine filters for exact identity then exact short name (or prompts if neither was supplied, and
-  otherwise lists the available templates; both omit `isHidden` templates, which a name still selects), binds
+  uses Template Engine matching for exact identity, name, or short name and prompts only when multiple templates
+  match; a name can select an `isHidden` template. It binds
   template-owned options from the selected template's `func.host.json`
   (an unrecognized option exits 1 and lists that template's options; a template option that redefines a `func new`
   option fails), requires a nonblank name, runs native dry-run
@@ -67,8 +67,8 @@ The switch bypasses constraint evaluation entirely, without reading the installe
 per-template warnings, but still honors host-hidden metadata and name filtering.
 The CLI does not read template JSON itself.
 Results remain native `Allowed`, `Restricted`, or `NotEvaluated`.
-`TemplatedInitHandler` permits only `Allowed`, before preflight or configuration writes.
-`NewCommand` uses the same native evaluator and diagnostic formatter for the selected item before name prompting,
+`NewAppTemplateHandler` permits only `Allowed`, before preflight or configuration writes.
+`NewCreateCommand` uses the same native evaluator and diagnostic formatter for the selected item before name prompting,
 preflight or writes. A refusal exits 1 with a diagnostic; `--force` is reserved.
 After the dry run, `func new app` checks each planned output path as written against the project folder (`.` and `..`, either
 separator) and rejects any path under `.func/` (any case) or outside the folder before
@@ -89,10 +89,10 @@ In particular, `programmingModel`/`model2` are valid names and names differing o
 are valid; an empty value, `v 4`, and numeric `4` are invalid. A requirement of `v4` restricts `V4`, showing both.
 
 `IProjectStack.ReadProjectAttributesAsync` reads facts only from existing project files in the target working
-directory, which may not exist yet. It has no side effects and never infers values from options, defaults, or language. The default is empty. `TemplatedInitHandler` invokes it for every template run, including explicit
+directory, which may not exist yet. It has no side effects and never infers values from options, defaults, or language. The default is empty. `NewAppTemplateHandler` invokes it for every template run, including explicit
 templates and adoption, validates the result, and captures an immutable snapshot before constraints or destination
 changes. Configuration-only adoption skips detection.
-`NewCommand` likewise reads once per invocation from the resolved project's directory, before template selection, and
+`NewCreateCommand` likewise reads once per invocation from the resolved project's directory, before template selection, and
 snapshots the facts; it neither reads nor writes saved attributes. Unknown values are not inferred. Both commands read
 through `TemplateCommand.ReadValidatedProjectAttributesAsync`. A stack's `ProjectAttributeResolutionException`, or an
 attribute that breaks the shared rules, becomes a `ProjectAttributeResolutionException` whose message the command shows
@@ -132,7 +132,7 @@ trigger template, an empty authorization level produces an incomplete `Authoriza
 
 The template path validates with a dry run before generation or configuration writes and refuses planned overwrites. `func new app` does not clear the destination. Private rendering and transactional replacement remain separate work; template-only migration does not add rollback.
 
-Useful source entry points include `src/Func/Templates/Engine/`, `src/Func/Commands/Init/`, `src/Func/Commands/Templating/`, `src/Func/Commands/NewCommand.cs`, `src/Abstractions/Projects/`, and `src/Workloads/Stacks/`. Recheck the exact implementation branch before treating any type as available: the legacy cleanup and ongoing feature work may have changed the baseline.
+Useful source entry points include `src/Func/Commands/New/`, `src/Func/Templates/Engine/`, `src/Abstractions/Projects/`, and `src/Workloads/Stacks/`. Recheck the exact implementation branch before treating any type as available: the legacy cleanup and ongoing feature work may have changed the baseline.
 
 ## Next implementation steps
 

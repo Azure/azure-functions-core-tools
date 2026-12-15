@@ -61,6 +61,34 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
+    public async Task ListAsync_NameMatchesAcrossTypes()
+    {
+        string packageDirectory = Path.Combine(_root, "shared");
+        TemplateFixtures.WriteListedTemplate(packageDirectory, "Func.Item", "Function", ["shared"], type: "item");
+        TemplateFixtures.WriteListedTemplate(packageDirectory, "Func.Project", "App", ["shared"], type: "project");
+        TemplateFixtures.WriteListedTemplate(packageDirectory, "Func.Other", "Other", ["shared"], type: "other");
+        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        using Templater templater = CreateTemplater();
+
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("shared", TestContext.Current.CancellationToken);
+
+        matches.Select(match => match.Info.Identity).Should().BeEquivalentTo(["Func.Item", "Func.Project", "Func.Other"]);
+    }
+
+    [Fact]
+    public async Task ListAsync_DisplayNameMatchDoesNotLoadHostConfiguration()
+    {
+        string packageDirectory = Path.Combine(_root, "functions");
+        TemplateFixtures.WriteFunctionTemplate(packageDirectory, "Func.Tests.Http", "C#", hostJson: "{ not json");
+        await TemplateFixtures.InstallAsync(packageDirectory, _hive);
+        using Templater templater = CreateTemplater();
+
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("HTTP trigger", TestContext.Current.CancellationToken);
+
+        matches.Should().ContainSingle().Which.Info.Identity.Should().Be("Func.Tests.Http");
+    }
+
+    [Fact]
     public void Settings_DisablesGlobalSettingsFileWatcher()
     {
         using Templater templater = CreateTemplater();
@@ -100,7 +128,7 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
-    public async Task MatchItemTemplatesAsync_IdentityWinsOverAmbiguousShortName()
+    public async Task ListAsync_IncludesIdentityAndShortNameMatches()
     {
         string functions = Path.Combine(_root, "functions");
         TemplateFixtures.WriteFunctionTemplate(functions, "Func.A", "C#", name: "shared", shortName: "shared");
@@ -109,16 +137,15 @@ public sealed class TemplaterTests : IDisposable
         await TemplateFixtures.InstallAsync(functions, _hive);
         using Templater templater = CreateTemplater();
 
-        TemplateResolutionResult result = await templater.MatchItemTemplatesAsync("C#", "SHARED", TestContext.Current.CancellationToken);
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("SHARED", TestContext.Current.CancellationToken);
 
-        FuncTemplateInfo winner = result.Templates.Should().ContainSingle().Subject;
-        winner.Identity.Should().Be("shared");
-        result.Matches[winner].MatchDisposition.Should().Contain(
+        matches.Select(match => match.Info.Identity).Should().BeEquivalentTo(["Func.A", "Func.B", "shared"]);
+        matches.Single(match => match.Info.Identity == "shared").MatchDisposition.Should().Contain(
             info => info.Name == nameof(ITemplateInfo.Identity) && info.Kind == MatchKind.Exact);
     }
 
     [Fact]
-    public async Task MatchItemTemplatesAsync_ReturnsBothExactShortNamesWithNativeMatchDetails()
+    public async Task ListAsync_ReturnsBothExactShortNamesWithNativeMatchDetails()
     {
         string functions = Path.Combine(_root, "functions");
         TemplateFixtures.WriteFunctionTemplate(functions, "Func.A", "C#", name: "http");
@@ -126,13 +153,11 @@ public sealed class TemplaterTests : IDisposable
         await TemplateFixtures.InstallAsync(functions, _hive);
         using Templater templater = CreateTemplater();
 
-        TemplateResolutionResult result = await templater.MatchItemTemplatesAsync("C#", "HTTP", TestContext.Current.CancellationToken);
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync("HTTP", TestContext.Current.CancellationToken);
 
-        result.Templates.Select(template => template.Identity).Should().BeEquivalentTo(["Func.A", "Func.B"]);
-        result.Templates.Should().AllSatisfy(template => result.Matches[template].MatchDisposition.Should()
-            .Contain(info => info.Name == MatchInfo.BuiltIn.ShortName && info.Kind == MatchKind.Exact)
-            .And.Contain(info => info.Name == MatchInfo.BuiltIn.Type && info.Kind == MatchKind.Exact)
-            .And.Contain(info => info.Name == MatchInfo.BuiltIn.Language && info.Kind == MatchKind.Exact));
+        matches.Select(match => match.Info.Identity).Should().BeEquivalentTo(["Func.A", "Func.B"]);
+        matches.Single(match => match.Info.Identity == "Func.B").MatchDisposition.Should()
+            .Contain(info => info.Name == MatchInfo.BuiltIn.ShortName && info.Kind == MatchKind.Exact);
     }
 
     [Fact]
@@ -150,31 +175,30 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Theory]
-    [InlineData("func-tests-project", true)]
-    [InlineData("FUNC-TESTS-PROJECT", true)]
-    [InlineData("func-tests", false)]
-    [InlineData("func-tests-item", false)]
-    public async Task ListProjectTemplatesByNameAsync_MatchesExactShortNameAndProjectType(string name, bool matches)
+    [InlineData("FUNC-TESTS-PROJECT", TemplateFixtures.ProjectTemplateIdentity)]
+    [InlineData("func-tests", null)]
+    [InlineData("func-tests-item", TemplateFixtures.ItemTemplateIdentity)]
+    public async Task ListAsync_MatchesExactShortName(string name, string? identity)
     {
         string packageDirectory = TemplateFixtures.WriteBasicPackage(_root);
         await TemplateFixtures.InstallAsync(packageDirectory, _hive);
         using Templater templater = CreateTemplater();
 
-        TemplateResolutionResult result = await templater.ListProjectTemplatesByNameAsync(name, CancellationToken.None);
+        IReadOnlyList<ITemplateMatchInfo> matches = await templater.ListAsync(name, TestContext.Current.CancellationToken);
 
-        string[] expected = matches ? [TemplateFixtures.ProjectTemplateIdentity] : [];
-        result.Templates.Select(template => template.Identity).Should().BeEquivalentTo(expected);
+        string[] expected = identity is null ? [] : [identity];
+        matches.Select(match => match.Info.Identity).Should().BeEquivalentTo(expected);
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData(" ")]
-    public async Task ListProjectTemplatesByNameAsync_InvalidNameThrows(string? name)
+    public async Task ListAsync_InvalidNameThrows(string? name)
     {
         using Templater templater = CreateTemplater();
 
-        Func<Task> act = () => templater.ListProjectTemplatesByNameAsync(name!, CancellationToken.None);
+        Func<Task> act = () => templater.ListAsync(name!, TestContext.Current.CancellationToken);
 
         await act.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
     }

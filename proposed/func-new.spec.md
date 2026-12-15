@@ -4,7 +4,7 @@ Navigation gateway, not a competing specification. Start with [Templates Archite
 
 ## Current behavior
 
-[NewCommand](../src/Func/Commands/NewCommand.cs) takes positional `[template]`, `--output` / `-o`, `--name` / `-n`, `--force`,
+[NewCommand](../src/Func/Commands/New/NewCommand.cs) takes positional `[template]`, `--output` / `-o`, `--name` / `-n`, `--force`,
 `--non-interactive`, `--allow-scripts`, `--list` / `-l`, and `--format`, plus inherited/global options. It has no `--template` / `-t`
 (templates may define those), `--path`, positional path or public dry-run. As in `func init`, `--output` names the
 directory and defaults to the current directory; for `func new` it must be an existing project. It creates functions

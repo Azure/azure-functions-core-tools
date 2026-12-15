@@ -7,12 +7,12 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 
-namespace Azure.Functions.Cli.Commands.Templates;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Updates one or all managed template packages using their recorded feeds.
 /// </summary>
-internal sealed class TemplatesUpdateCommand : FuncCliCommand
+internal sealed class NewUpdateCommand : FuncCliCommand
 {
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
@@ -28,7 +28,7 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
         Description = "Check for updates without changing installed packages.",
     };
 
-    public TemplatesUpdateCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public NewUpdateCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("update", "Update one or all managed template packages from their recorded feeds.")
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));

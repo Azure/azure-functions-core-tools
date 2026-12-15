@@ -2,7 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
-using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -116,7 +116,7 @@ internal sealed class FirstRunCoordinator(
         {
             int spaceIndex = commandName.IndexOf(' ');
             string rootSegment = spaceIndex < 0 ? commandName : commandName[..spaceIndex];
-            bool skips = parseResult.CommandResult.Command is InitCommand app
+            bool skips = parseResult.CommandResult.Command is NewAppCommand app
                 ? app.SkipsFirstRun(parseResult)
                 : _skippedRootCommands.Contains(rootSegment);
             if (skips)

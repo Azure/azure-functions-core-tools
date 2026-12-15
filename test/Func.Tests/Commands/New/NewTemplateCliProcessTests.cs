@@ -19,10 +19,10 @@ using Microsoft.Extensions.Options;
 using NSubstitute;
 using NuGet.Configuration;
 
-namespace Azure.Functions.Cli.Tests.Commands.Templates;
+namespace Azure.Functions.Cli.Tests.Commands.New;
 
 [Trait("Category", "Integration")]
-public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDisposable
+public sealed class NewTemplateCliProcessTests(ITestOutputHelper output) : IDisposable
 {
     private readonly ITestOutputHelper _output = output ?? throw new ArgumentNullException(nameof(output));
     private readonly string _root = Directory.CreateTempSubdirectory("func-templates-cli-").FullName;

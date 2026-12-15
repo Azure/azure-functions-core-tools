@@ -11,7 +11,7 @@ using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 
-namespace Azure.Functions.Cli.Commands.Templating;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Base class for commands that accept options authored by an installed template.
@@ -276,7 +276,7 @@ internal abstract class TemplateCommand : FuncCliCommand
     /// <summary>
     /// Creates the <c>--allow-scripts</c> option that sets the consent policy for template 'Run script' post actions.
     /// </summary>
-    protected static Option<AllowRunScripts?> CreateAllowScriptsOption()
+    internal static Option<AllowRunScripts?> CreateAllowScriptsOption()
     {
         Option<AllowRunScripts?> option = new("--allow-scripts")
         {

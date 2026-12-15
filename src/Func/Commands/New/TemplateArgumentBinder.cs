@@ -6,7 +6,7 @@ using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.TemplateEngine.Abstractions;
 
-namespace Azure.Functions.Cli.Commands.Templating;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Binds command-line tokens to the native parameters of a selected template through the option names the template

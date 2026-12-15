@@ -4,7 +4,7 @@
 using Azure.Functions.Cli.Configuration;
 using Microsoft.TemplateEngine.Edge.Template;
 
-namespace Azure.Functions.Cli.Commands.Templating;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Keeps template output inside the project folder and out of the CLI-owned <c>.func/</c> folder, for every command

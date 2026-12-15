@@ -8,12 +8,12 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 
-namespace Azure.Functions.Cli.Commands.Templates;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Lists installed templates independently of a Functions project.
 /// </summary>
-internal sealed class TemplatesListCommand : FuncCliCommand
+internal sealed class NewListCommand : FuncCliCommand
 {
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
@@ -34,7 +34,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         Description = "Output format: default (table) or json.",
     };
 
-    public TemplatesListCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public NewListCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("list", "List installed templates.")
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
@@ -57,7 +57,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
     internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
-        return parseResult.CommandResult.Command is TemplatesListCommand command && command.WritesJsonOutput(parseResult);
+        return parseResult.CommandResult.Command is NewListCommand command && command.WritesJsonOutput(parseResult);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)

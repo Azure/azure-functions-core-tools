@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
-using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
@@ -12,31 +11,31 @@ using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
-namespace Azure.Functions.Cli.Commands.Init;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Executes selected templates for project creation and adoption.
 /// </summary>
 /// <remarks>
 /// Project content and template-specific options are owned by the template.
-/// The stack and language are validated by <see cref="InitWorkflow.ResolveAsync"/> before this handler runs.
+/// The stack and language are validated by <see cref="NewAppWorkflow.ResolveAsync"/> before this handler runs.
 /// </remarks>
-internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory, IFileSystem fileSystem)
+internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterFactory templaterFactory, IFileSystem fileSystem)
 {
-    private readonly InitWorkflow _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
+    private readonly NewAppWorkflow _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
     private readonly ITemplaterFactory _templaterFactory = templaterFactory
         ?? throw new ArgumentNullException(nameof(templaterFactory));
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
-    internal FuncTemplateInfo? GetNamedTemplateForHelp(InitRequest request, string name)
+    internal FuncTemplateInfo? GetNamedTemplateForHelp(NewAppRequest request, string name)
         => _workflow.GetNamedTemplateForHelp(request, name);
 
     /// <summary>
     /// Selects and preflights a template before persisting CLI configuration and running template creation.
     /// </summary>
-    public async Task<int> RunAsync(InitRequest request, CancellationToken cancellationToken)
+    public async Task<int> RunAsync(NewAppRequest request, CancellationToken cancellationToken)
     {
-        InitResolution? resolution;
+        NewAppResolution? resolution;
         try
         {
             resolution = await _workflow.ResolveAsync(request, cancellationToken);
@@ -50,13 +49,12 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         return resolution is null ? 1 : await ExecuteAsync(request, resolution, cancellationToken);
     }
 
-    private async Task<int> ExecuteAsync(InitRequest request,
-        InitResolution resolution, CancellationToken cancellationToken)
+    private async Task<int> ExecuteAsync(NewAppRequest request, NewAppResolution resolution, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(resolution);
 
-        bool creating = resolution.Mode == InitMode.Create;
+        bool creating = resolution.Mode == NewAppMode.Create;
         IDirectory projectDirectory = _fileSystem.GetDirectory(request.WorkingDirectory.Info.FullName);
         if (request.TemplateName is not null && projectDirectory.Exists && !projectDirectory.IsEmpty())
         {
@@ -135,7 +133,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         FuncTemplateInfo template = matches[0];
         if (request.TemplateName is { } templateName
-            && (!template.ShortNameList.Contains(templateName, StringComparer.OrdinalIgnoreCase)
+            && (!Templater.MatchesReference(template, templateName)
                 || (template.TagsCollection.TryGetValue("stack", out string? templateStack)
                     && !string.Equals(templateStack?.Trim(), stackId, StringComparison.OrdinalIgnoreCase))))
         {
@@ -248,21 +246,21 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         return await ReportSuccessAsync(projectDirectory, resolution, cancellationToken);
     }
 
-    private async Task<int> ReportSuccessAsync(IDirectory projectDirectory, InitResolution resolution, CancellationToken cancellationToken)
+    private async Task<int> ReportSuccessAsync(IDirectory projectDirectory, NewAppResolution resolution, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (resolution.Mode == InitMode.Create)
+        if (resolution.Mode == NewAppMode.Create)
         {
             return await _workflow.ReportInitializedAsync(projectDirectory, resolution.Stack, cancellationToken);
         }
 
-        _workflow.WriteSuccess(resolution.Mode == InitMode.Complete
+        _workflow.WriteSuccess(resolution.Mode == NewAppMode.Complete
             ? "Existing project completed for " : "Existing project adopted for ", resolution.Stack);
         return 0;
     }
 
-    private static string DescribeCreationFailure(InitResolution resolution, FuncTemplateInfo template,
-        ITemplateCreationResult result, IReadOnlyDictionary<string, string> parameters)
+    private static string DescribeCreationFailure(
+        NewAppResolution resolution, FuncTemplateInfo template, ITemplateCreationResult result, IReadOnlyDictionary<string, string> parameters)
     {
         IProjectStack stack = resolution.Stack;
         if (IsConflict(result))
@@ -271,7 +269,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 .Where(change => change.ChangeKind != ChangeKind.Create)
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
-                + (resolution.Mode == InitMode.Create
+                + (resolution.Mode == NewAppMode.Create
                     ? "Use --output <empty-directory> to create a fresh project."
                     : "Choose an adoption template that only adds new files; existing project files must be preserved.");
         }

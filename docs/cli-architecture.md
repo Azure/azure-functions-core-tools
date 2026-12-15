@@ -57,7 +57,7 @@ Program.cs
 
 ```
 func
-├── new [template]        Create a project or function from a template
+├── new <template>        Create a project or function from a template
 │   ├── app               Create a default project, adopt, or repair
 │   └── create <template> Create from an explicit template name or identity
 ├── start [path]          Start the Functions host (placeholder)
@@ -192,7 +192,7 @@ AddPathArgument(); // adds optional [path] argument
 
 A stack is a workload-owned project target. Its manifest supplies the descriptor's `Identifier`, `WorkerRuntime`, and `DisplayName`; its `IProjectStack` supplies the ordered language descriptors.
 
-- `--stack` / `-s` on `func new app` selects a stack by CLI ID. `FUNCTIONS_WORKER_RUNTIME` in `local.settings.json` identifies a stack only by its host runtime.
+- `--stack` on `func new app` selects a stack by CLI ID. The `-s` shorthand is only available on `func new app`. `FUNCTIONS_WORKER_RUNTIME` in `local.settings.json` identifies a stack only by its host runtime.
 - Each workload's project factory recognizes its own project markers. The CLI project resolver applies the persisted stack choice, or the local host runtime when no CLI config exists, before probing the eligible factories.
 
 ## Console / UI Layer
@@ -318,7 +318,7 @@ Build commands (Parser.CreateCommand):
   ├── Built-in collisions throw (CLI bug); workload commands that collide with
   │   built-ins or with each other are skipped with a warning that names the
   │   workload(s)
-  ├── InitCommand uses installed IProjectStack registrations for stack/language selection
+  ├── NewAppWorkflow uses installed IProjectStack registrations for stack/language selection
   ├── WorkloadListCommand depends on IWorkloadProvider
   └── HelpCommand built last with a back-reference to the constructed root
 

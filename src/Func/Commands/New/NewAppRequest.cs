@@ -6,7 +6,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 
-namespace Azure.Functions.Cli.Commands.Init;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// The options and candidates for project creation, adoption, or repair.
@@ -22,8 +22,8 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// Tokens not consumed by built-in options or the template name, bound against the selected template.
 /// </param>
 /// <param name="NonInteractive">Whether all prompts must be disabled.</param>
-/// <param name="NamedCandidates">The installed project templates that matched the explicit template name.</param>
-internal sealed record InitRequest(
+/// <param name="NamedTemplate">The selected project template, if any.</param>
+internal sealed record NewAppRequest(
     WorkingDirectory WorkingDirectory,
     string? TemplateName,
     string? ProjectName,
@@ -33,4 +33,4 @@ internal sealed record InitRequest(
     IReadOnlyList<Option> ReservedOptions,
     IReadOnlyList<string> UnmatchedTokens,
     bool NonInteractive,
-    IReadOnlyList<FuncTemplateInfo>? NamedCandidates = null);
+    FuncTemplateInfo? NamedTemplate = null);

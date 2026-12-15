@@ -83,6 +83,31 @@ public sealed class FuncTemplateInfoTests
     }
 
     [Theory]
+    [InlineData("item", nameof(TemplateType.Item))]
+    [InlineData("PROJECT", nameof(TemplateType.Project))]
+    [InlineData("quickstart", nameof(TemplateType.Unknown))]
+    [InlineData("1", nameof(TemplateType.Unknown))]
+    [InlineData(null, nameof(TemplateType.Unknown))]
+    public void Type_ClassifiesTheEngineTypeTag(string? type, string expected)
+    {
+        ITemplateInfo template = Substitute.For<ITemplateInfo>();
+        template.TagsCollection.Returns(type is null
+            ? []
+            : new Dictionary<string, string> { ["type"] = type });
+        FuncTemplateInfo info = new(template, FuncTemplateHostData.Empty);
+
+        info.Type.ToString().Should().Be(expected);
+    }
+
+    [Fact]
+    public void GetTemplateType_NullTemplate_Throws()
+    {
+        Action act = () => FuncTemplateInfo.GetTemplateType(null!);
+
+        act.Should().Throw<ArgumentNullException>().WithParameterName("template");
+    }
+
+    [Theory]
     [InlineData("node", "node")]
     [InlineData(" NODE ", "NODE")]
     [InlineData("custom\"stack\\id", "custom\"stack\\id")]

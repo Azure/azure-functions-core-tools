@@ -45,7 +45,7 @@ The CLI builds a `HostApplicationBuilder` at startup. Each installed workload is
      └── Call workload.Configure(builder)        ← workload registers services here
 3. CLI builds the root command tree from DI
      ├── Built-in commands resolve workload-contributed services they consume
-     │   (e.g. InitCommand consumes installed IProjectStack registrations)
+     │   (e.g. NewAppWorkflow consumes installed IProjectStack registrations)
      └── Every command registered through builder.RegisterCommand(...) is
          added as a root subcommand, tagged with the workload that registered it
 4. Command dispatch
