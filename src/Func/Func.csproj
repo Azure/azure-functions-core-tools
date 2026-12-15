@@ -11,6 +11,7 @@
     <InvariantGlobalization>false</InvariantGlobalization>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
+    <PublishReadyToRun Condition="'$(PublishReadyToRun)' == ''">true</PublishReadyToRun>
     <IsPackable>false</IsPackable>
     <IsPublishable>true</IsPublishable>
     <EnableDemoProject>true</EnableDemoProject>

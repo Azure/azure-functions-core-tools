@@ -382,10 +382,23 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             // Validate every eligible item's host configuration even when the template argument names a single item.
             TemplateResolutionResult discovered = await templater.ListItemTemplatesAsync(language, cancellationToken);
             candidates = discovered.Templates;
-            if (candidates.Count != 0 && !string.IsNullOrEmpty(reference))
+            if (!string.IsNullOrEmpty(reference))
             {
-                TemplateResolutionResult resolved = await templater.MatchItemTemplatesAsync(language, reference, cancellationToken);
-                matches = resolved.Templates;
+                if (candidates.Count != 0)
+                {
+                    matches = (await templater.MatchItemTemplatesAsync(language, reference, cancellationToken)).Templates;
+                }
+
+                if (matches is null or { Count: 0 }
+                    && await templater.FindInstalledTemplateAsync("project", reference, cancellationToken) is { } projectTemplate)
+                {
+                    string? shortName = projectTemplate.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase)
+                        ? reference : projectTemplate.ShortNameList.FirstOrDefault();
+                    WriteError(shortName is null
+                        ? $"'{reference}' is a project template. Run 'func init' to create a Functions project."
+                        : $"'{reference}' is a project template. Run 'func init {shortName}' to create a Functions project.");
+                    return null;
+                }
             }
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException

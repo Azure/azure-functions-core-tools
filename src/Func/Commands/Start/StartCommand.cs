@@ -248,10 +248,19 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         await using (var initializationRenderer = new RecordingStartInitializationRenderer(startInitializationRenderer))
         {
             initializationResult = await _initializationRunner.RunAsync(initializationContext, initializationRenderer, cancellationToken);
-            if (!initializationRenderer.HasCompleted)
+            try
             {
-                var completedEvent = new StartInitializationCompletedEvent(DateTimeOffset.UtcNow, initializationResult);
-                await initializationRenderer.OnEventAsync(completedEvent, cancellationToken);
+                if (!initializationRenderer.HasCompleted)
+                {
+                    var completedEvent = new StartInitializationCompletedEvent(DateTimeOffset.UtcNow, initializationResult);
+                    await initializationRenderer.OnEventAsync(completedEvent, cancellationToken);
+                }
+            }
+            catch
+            {
+                // Ctrl+C can land here, after startup but before this command owns the host and managed Azurite below.
+                await ReleaseStartedResourcesAsync(initializationResult);
+                throw;
             }
 
             initializationEvents = [.. initializationRenderer.Events];
@@ -341,6 +350,23 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             // Project cleanup runs after the host outcome is known, so keep the
             // original host result primary and surface cleanup as a warning.
             _interaction.WriteWarning($"Project cleanup failed: {ex.Message}");
+        }
+    }
+
+    private static async Task ReleaseStartedResourcesAsync(StartInitializationResult initializationResult)
+    {
+        try
+        {
+            await initializationResult.EventStream.DisposeAsync();
+        }
+        catch
+        {
+            // Best effort: keep the original failure primary.
+        }
+
+        if (initializationResult.ManagedAzurite is { } azurite)
+        {
+            await azurite.DisposeAsync();
         }
     }
 
@@ -483,10 +509,10 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         return Default;
     }
 
-    internal bool UsesFullScreen(ParseResult parseResult)
-        => parseResult.Action is AsynchronousCommandLineAction && parseResult.Errors.Count == 0
-            && ResolveOutputMode(parseResult) == OutputMode.Compact
-            && _terminalFactory is not null && _interaction.CanUseFullScreen(_terminalFactory);
+    // Every run format stops the host, workers and managed Azurite before returning, so it needs the whole shutdown,
+    // not the parser's two-second limit. The bounded host and Azurite stop timeouts keep the wait finite.
+    internal override bool OwnsProcessTermination(ParseResult parseResult)
+        => parseResult.Action is AsynchronousCommandLineAction && parseResult.Errors.Count == 0;
 
     private OutputMode ResolveOutputMode(ParseResult parseResult)
     {
