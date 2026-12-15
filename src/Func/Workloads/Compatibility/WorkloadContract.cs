@@ -9,8 +9,7 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 /// </summary>
 /// <remarks>
 /// Contract 1.0 is frozen at GA. A breaking change becomes a new major version, which a later CLI adds here, possibly
-/// beside 1.0. Removing a version is itself a breaking change. Additive changes use a capability in
-/// <see cref="CliCapabilities"/>.
+/// beside 1.0. Removing a version is itself a breaking change.
 /// </remarks>
 internal static class WorkloadContract
 {

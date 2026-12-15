@@ -23,8 +23,8 @@ internal static class WorkloadManifestSchema
     public const string PackageManifestV1Schema = "https://aka.ms/func-workloads/package/v1/schema.json";
 
     /// <summary>
-    /// v2 schema URL for the per-package manifest. Adds <c>requiredCapabilities</c>, which older CLIs must not silently ignore.
-    /// The Workload SDK always writes v2 for <c>kind: workload</c>, so CLIs that predate the workload contract refuse it.
+    /// v2 schema URL for the per-package manifest. The Workload SDK always writes v2 for <c>kind: workload</c>, so CLIs that
+    /// predate the workload contract refuse it.
     /// </summary>
     public const string PackageManifestV2Schema = "https://aka.ms/func-workloads/package/v2/schema.json";
 

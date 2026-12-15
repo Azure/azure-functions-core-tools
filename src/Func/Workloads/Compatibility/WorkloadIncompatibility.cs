@@ -17,11 +17,6 @@ internal enum WorkloadIncompatibilityKind
     /// The package was built for a preview or older CLI; a newer version of the workload fixes it.
     /// </summary>
     NeedsNewerWorkload,
-
-    /// <summary>
-    /// The package needs a CLI capability this CLI doesn't provide; no CLI is known to fix it until one ships the capability.
-    /// </summary>
-    MissingCapability,
 }
 
 /// <summary>

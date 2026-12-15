@@ -64,11 +64,6 @@ internal sealed class WorkloadMetadata
     public string Description { get; init; } = string.Empty;
 
     /// <summary>
-    /// CLI capabilities this package needs; an unknown identifier is unmet. Only allowed by the v2 package schema.
-    /// </summary>
-    public IReadOnlyList<string>? RequiredCapabilities { get; init; }
-
-    /// <summary>
     /// Workload contract version: the version of the <c>FuncCliWorkload</c> or <c>FuncCliWorkloadRidPackage</c> package type in
     /// the <c>.nuspec</c> beside <c>workload.json</c>, set by <see cref="Discovery.WorkloadMetadataReader"/>. 0.0 when the
     /// package type has no version or is absent; <see langword="null"/> when the directory has no <c>.nuspec</c>.

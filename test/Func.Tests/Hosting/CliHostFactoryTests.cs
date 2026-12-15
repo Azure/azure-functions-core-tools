@@ -285,21 +285,6 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateHostAsync_WorkloadNeedingAMissingCapability_IsSkippedWithoutPromisingThatUpdatingTheCliHelps()
-    {
-        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
-        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
-        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV2Schema, """, "requiredCapabilities": ["future.contract.v1"]""");
-        var interaction = new TestInteractionService();
-
-        using IHost host = await StartHostAsync(interaction);
-
-        interaction.Lines.Should().Contain(
-            "WARNING: withcommand.fixture 1.0.0 needs the CLI capability 'future.contract.v1', which this Azure Functions CLI doesn't provide. Install a version this CLI supports.");
-        host.Services.GetRequiredService<IWorkloadProvider>().GetWorkloads().Should().BeEmpty();
-    }
-
-    [Fact]
     public async Task CreateHostAsync_NewestVersionIncompatible_OlderCompatibleVersionLoads()
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);

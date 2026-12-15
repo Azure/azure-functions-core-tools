@@ -7,31 +7,23 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 
 /// <summary>
 /// Decides whether this CLI can use a package from its contract version (<see cref="WorkloadMetadata.ContractVersion"/>, read
-/// from the package's <c>.nuspec</c>) and its <c>requiredCapabilities</c>. Reads metadata only; never loads workload code.
+/// from the package's <c>.nuspec</c>). Reads metadata only; never loads workload code.
 /// </summary>
 internal sealed class WorkloadCompatibilityChecker
 {
     private readonly ICliVersionProvider _cliVersion;
-    private readonly HashSet<string> _capabilities;
     private readonly HashSet<Version> _contracts;
     private readonly Version _newestContract;
 
     public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion)
-        : this(cliVersion, CliCapabilities.Supported)
+        : this(cliVersion, WorkloadContract.Supported)
     {
     }
 
-    public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion, IEnumerable<string> supportedCapabilities)
-        : this(cliVersion, supportedCapabilities, WorkloadContract.Supported)
-    {
-    }
-
-    public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion, IEnumerable<string> supportedCapabilities, IEnumerable<Version> supportedContracts)
+    public WorkloadCompatibilityChecker(ICliVersionProvider cliVersion, IEnumerable<Version> supportedContracts)
     {
         _cliVersion = cliVersion ?? throw new ArgumentNullException(nameof(cliVersion));
-        ArgumentNullException.ThrowIfNull(supportedCapabilities);
         ArgumentNullException.ThrowIfNull(supportedContracts);
-        _capabilities = new HashSet<string>(supportedCapabilities, StringComparer.Ordinal);
         _contracts = [.. supportedContracts.Select(WorkloadContract.Normalize)];
         if (_contracts.Count == 0)
         {
@@ -73,10 +65,7 @@ internal sealed class WorkloadCompatibilityChecker
             }
         }
 
-        string[] missing = [.. (metadata.RequiredCapabilities ?? []).Where(c => !_capabilities.Contains(c))];
-        return missing.Length > 0
-            ? new(WorkloadIncompatibilityKind.MissingCapability, WorkloadCompatibilityMessages.MissingCapabilityReason(missing))
-            : null;
+        return null;
     }
 
     /// <summary>
@@ -91,8 +80,8 @@ internal sealed class WorkloadCompatibilityChecker
     /// <param name="packageVersion">Package version.</param>
     /// <param name="displayName">Name shown to users; the package id when empty.</param>
     /// <param name="metadata">Package manifest with its contract version.</param>
-    /// <exception cref="IncompatibleWorkloadException">The package needs a newer CLI or a capability this CLI lacks, or the CLI would
-    /// load its code and it has no supported contract version.</exception>
+    /// <exception cref="IncompatibleWorkloadException">The package needs a newer CLI, or the CLI would load its code and it has no
+    /// supported contract version.</exception>
     public void EnsureCompatible(string packageId, string packageVersion, string? displayName, WorkloadMetadata metadata)
     {
         if (GetIncompatibility(metadata) is { } incompatibility)

@@ -411,7 +411,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
     /// package source (<paramref name="resolved"/> is set), an unknown manifest schema is reported as incompatible too, so
     /// implicit selection skips it like any other candidate this CLI can't use; a local file keeps the schema error.
     /// </summary>
-    /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI or a capability this CLI lacks, or a
+    /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI, or a
     /// package-source candidate uses a manifest schema this CLI doesn't support.</exception>
     private async Task<InspectedWorkloadPackage> InspectCompatibleAsync(string path, ResolvedPackage? resolved, CancellationToken cancellationToken)
     {

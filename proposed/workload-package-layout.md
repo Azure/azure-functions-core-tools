@@ -506,8 +506,7 @@ That's the entire v1 schema. The manifest is intentionally minimal:
   the `.nuspec`; the Workload SDK writes 1.0. Every `kind: workload`
   manifest uses the v2 schema
   (`https://aka.ms/func-workloads/package/v2/schema.json`), so CLIs
-  that predate the contract refuse it, and v2 adds the optional
-  `requiredCapabilities`. See spec §5.3 and
+  that predate the contract refuse it. See spec §5.3 and
   [workload-coordination.md](workload-coordination.md#ga-scope).
 - **Transitive workload-on-workload dependencies are not supported
   in v1** for `workload` or `content` packages. They are

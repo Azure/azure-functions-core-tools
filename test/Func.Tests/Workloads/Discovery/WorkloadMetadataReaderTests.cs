@@ -634,29 +634,6 @@ public class WorkloadMetadataReaderTests : IDisposable
     }
 
     [Fact]
-    public void Read_V2ManifestWithCapabilities_ReturnsThem()
-    {
-        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "[\"functions-reporter.raw-writers.v1\"]");
-
-        WorkloadMetadata metadata = _reader.Read(_tempDir);
-
-        metadata.RequiredCapabilities.Should().Equal("functions-reporter.raw-writers.v1");
-    }
-
-    [Theory]
-    [InlineData(SchemaUrl, "[\"a.v1\"]", "require schema*/v2/*")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "[\"Bad Name\"]", "invalid required capability 'Bad Name'")]
-    [InlineData(WorkloadManifestSchema.PackageManifestV2Schema, "[\"a.v1\",\"a.v1\"]", "*'a.v1' more than once")]
-    public void Read_RejectsInvalidRequirements(string schema, string capabilities, string expected)
-    {
-        WriteRequirements(schema, capabilities);
-
-        var act = () => _reader.Read(_tempDir);
-
-        act.Should().ThrowExactly<InvalidWorkloadRequirementException>().WithMessage($"*{expected}*");
-    }
-
-    [Fact]
     public void Read_IgnoresAMinCliVersionProperty()
     {
         WriteMetadata($$"""
@@ -680,7 +657,7 @@ public class WorkloadMetadataReaderTests : IDisposable
     [InlineData("", "0.0")]
     public void Read_ContractVersion_ComesFromTheNuspecPackageType(string packageTypes, string expected)
     {
-        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "null");
+        WriteWorkload(WorkloadManifestSchema.PackageManifestV2Schema);
         WriteNuspec(packageTypes);
 
         _reader.Read(_tempDir).ContractVersion.Should().Be(Version.Parse(expected));
@@ -689,7 +666,7 @@ public class WorkloadMetadataReaderTests : IDisposable
     [Fact]
     public void Read_WithoutANuspec_HasNoContractVersion()
     {
-        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "null");
+        WriteWorkload(WorkloadManifestSchema.PackageManifestV2Schema);
 
         _reader.Read(_tempDir).ContractVersion.Should().BeNull();
     }
@@ -701,7 +678,7 @@ public class WorkloadMetadataReaderTests : IDisposable
     [InlineData("<package><metadata><packageTypes><packageType name=\"FuncCliWorkload\" version=\"one\" /></packageTypes></metadata></package>")]
     public void Read_MalformedNuspec_IsRejected(string nuspec)
     {
-        WriteRequirements(WorkloadManifestSchema.PackageManifestV2Schema, "null");
+        WriteWorkload(WorkloadManifestSchema.PackageManifestV2Schema);
         File.WriteAllText(Path.Combine(_tempDir, "Contoso.Workload.nuspec"), nuspec);
 
         var act = () => _reader.Read(_tempDir);
@@ -709,13 +686,12 @@ public class WorkloadMetadataReaderTests : IDisposable
         act.Should().ThrowExactly<InvalidWorkloadException>().WithMessage("*Contoso.Workload.nuspec*");
     }
 
-    private void WriteRequirements(string schema, string capabilities)
+    private void WriteWorkload(string schema)
         => WriteMetadata($$"""
             {
               "$schema": "{{schema}}",
               "kind": "workload",
-              "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload" },
-              "requiredCapabilities": {{capabilities}}
+              "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload" }
             }
             """);
 

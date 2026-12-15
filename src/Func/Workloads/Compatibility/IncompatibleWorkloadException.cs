@@ -6,8 +6,7 @@ using Azure.Functions.Cli.Workloads.Discovery;
 namespace Azure.Functions.Cli.Workloads.Compatibility;
 
 /// <summary>
-/// Thrown when this CLI can't use a workload package: it needs a newer CLI or a capability this CLI lacks, or it was built
-/// for a preview CLI.
+/// Thrown when this CLI can't use a workload package: it needs a newer CLI, or it was built for a preview CLI.
 /// </summary>
 /// <remarks>
 /// Derives from <see cref="InvalidWorkloadException"/> so commands that already present invalid packages as user errors

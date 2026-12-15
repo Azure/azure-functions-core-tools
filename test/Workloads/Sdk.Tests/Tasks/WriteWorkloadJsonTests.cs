@@ -366,20 +366,6 @@ public sealed class WriteWorkloadJsonTests : IDisposable
     }
 
     [Fact]
-    public void Execute_WithCapabilities_WritesThemUnderTheV2Schema()
-    {
-        string outputPath = Path.Combine(_tempDir, "workload.json");
-        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
-        task.RequiredCapabilities = [CreateTaskItem("functions-reporter.raw-writers.v1", string.Empty)];
-
-        task.Execute().Should().BeTrue();
-
-        using JsonDocument doc = ParseOutput(outputPath);
-        doc.RootElement.GetProperty("$schema").GetString().Should().Be("https://aka.ms/func-workloads/package/v2/schema.json");
-        doc.RootElement.GetProperty("requiredCapabilities").EnumerateArray().Select(e => e.GetString()).Should().Equal("functions-reporter.raw-writers.v1");
-    }
-
-    [Fact]
     public void Execute_Workload_AlwaysWritesTheV2SchemaWithoutAMinimumCliVersion()
     {
         string outputPath = Path.Combine(_tempDir, "workload.json");
@@ -393,17 +379,6 @@ public sealed class WriteWorkloadJsonTests : IDisposable
         doc.RootElement.TryGetProperty("requiredCapabilities", out _).Should().BeFalse();
     }
 
-    [Theory]
-    [InlineData("Bad Name")]
-    [InlineData("unversioned")]
-    public void Execute_InvalidCapability_Fails(string capability)
-    {
-        string outputPath = Path.Combine(_tempDir, "workload.json");
-        WriteWorkloadJson task = CreateTask(outputPath, kind: "workload", entryPointAssemblyPath: "A.dll", entryPointType: "A.Type");
-        task.RequiredCapabilities = [CreateTaskItem(capability, string.Empty)];
-
-        task.Execute().Should().BeFalse();
-    }
     private static WriteWorkloadJson CreateTask(
         string outputPath,
         string kind,

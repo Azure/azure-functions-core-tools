@@ -685,6 +685,6 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
     {
         var provider = Substitute.For<ICliVersionProvider>();
         provider.Version.Returns("5.0.0");
-        return new WorkloadCompatibilityChecker(provider, [], contracts.Length == 0 ? WorkloadContract.Supported : contracts);
+        return new WorkloadCompatibilityChecker(provider, contracts.Length == 0 ? WorkloadContract.Supported : contracts);
     }
 }

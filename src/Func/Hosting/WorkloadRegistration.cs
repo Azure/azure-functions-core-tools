@@ -31,8 +31,8 @@ namespace Azure.Functions.Cli.Hosting;
 /// throw becomes a stderr warning and the remaining workloads still load.
 /// Only the highest installed semver per <c>packageId</c> goes live; older
 /// versions stay in the on-disk registry for rollback but aren't loaded into
-/// the process. Versions this CLI can't use (an unsupported contract version, a
-/// preview package, or a missing capability) are skipped first, so an older compatible version
+/// the process. Versions this CLI can't use (an unsupported contract version or a
+/// preview package) are skipped first, so an older compatible version
 /// goes live instead. Content-only entries are added to the provider inventory;
 /// meta entries are skipped.
 /// <para>
@@ -185,8 +185,8 @@ internal static class WorkloadRegistration
     private static bool IsProjectStack(ServiceDescriptor registration) => !registration.IsKeyedService && registration.ServiceType == typeof(IProjectStack);
 
     /// <summary>
-    /// Drops entries this CLI can't use: a contract version it doesn't list, a preview package whose code it would load, or a
-    /// capability it lacks. Reads the installed <c>workload.json</c> and <c>.nuspec</c> only; no workload code runs and no network is used. Every skipped version is recorded for <c>func workload list</c>,
+    /// Drops entries this CLI can't use: a contract version it doesn't list, or a preview package whose code it would load.
+    /// Reads the installed <c>workload.json</c> and <c>.nuspec</c> only; no workload code runs and no network is used. Every skipped version is recorded for <c>func workload list</c>,
     /// but the warning is written only when no other installed version of that package remains usable, so a
     /// skipped newer version that an older one replaces does not warn on every command. A manifest that cannot be read
     /// (locked, no permission, removed mid-read) keeps the entry, as before this check existed; a damaged manifest or .nuspec is
@@ -214,7 +214,6 @@ internal static class WorkloadRegistration
 
             WorkloadIncompatibility? incompatibility = null;
             string? damage = null;
-            bool invalidRequirement = false;
             try
             {
                 incompatibility = compatibility.GetIncompatibility(reader.Read(entry.PackageRoot));
@@ -229,11 +228,6 @@ internal static class WorkloadRegistration
             {
                 // A manifest schema written by a newer CLI: updating the CLI is the remedy.
                 incompatibility = new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason);
-            }
-            catch (InvalidWorkloadRequirementException ex)
-            {
-                damage = ex.Message.TrimEnd('.');
-                invalidRequirement = true;
             }
             catch (InvalidWorkloadException ex)
             {
@@ -250,9 +244,7 @@ internal static class WorkloadRegistration
             skipped.Add(workload);
             skippedHere.Add((workload, incompatibility is not null
                 ? WorkloadCompatibilityMessages.SkippedInstalled(GetDisplayName(entry), entry.PackageVersion, incompatibility, GetUpdateId(entry))
-                : invalidRequirement
-                    ? WorkloadCompatibilityMessages.SkippedInvalidRequirement(entry.PackageId, entry.PackageVersion, damage!)
-                    : WorkloadCompatibilityMessages.SkippedDamaged(entry.PackageId, entry.PackageVersion, damage!)));
+                : WorkloadCompatibilityMessages.SkippedDamaged(entry.PackageId, entry.PackageVersion, damage!)));
         }
 
         foreach ((IncompatibleWorkload workload, string warning) in skippedHere)

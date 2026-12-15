@@ -38,16 +38,6 @@ internal static class WorkloadCompatibilityMessages
     public const string BinaryMismatchStepFailure = "an installed workload is not compatible with this CLI (details below)";
 
     /// <summary>
-    /// Formats the reason for required capabilities this CLI doesn't provide. It doesn't promise that a newer CLI provides them.
-    /// </summary>
-    public static string MissingCapabilityReason(IReadOnlyList<string> missing)
-    {
-        ArgumentNullException.ThrowIfNull(missing);
-        string noun = missing.Count == 1 ? "capability" : "capabilities";
-        return $"needs the CLI {noun} {string.Join(", ", missing.Select(c => $"'{c}'"))}, which this Azure Functions CLI doesn't provide";
-    }
-
-    /// <summary>
     /// Formats the error for an explicitly requested version (a pinned install, a local file, or a reused copy) this CLI can't use.
     /// </summary>
     /// <param name="name">Workload display name or package id.</param>
@@ -100,12 +90,9 @@ internal static class WorkloadCompatibilityMessages
     public static string SkippedInstalled(string name, string version, WorkloadIncompatibility incompatibility, string updateId)
     {
         ArgumentNullException.ThrowIfNull(incompatibility);
-        string remedy = incompatibility.Kind switch
-        {
-            WorkloadIncompatibilityKind.NeedsNewerWorkload => $"Run func workload update {updateId}.",
-            WorkloadIncompatibilityKind.NeedsNewerCli => "Update the CLI, or install a version this CLI supports.",
-            _ => "Install a version this CLI supports.",
-        };
+        string remedy = incompatibility.Kind == WorkloadIncompatibilityKind.NeedsNewerWorkload
+            ? $"Run func workload update {updateId}."
+            : "Update the CLI, or install a version this CLI supports.";
         return $"{name} {version} {incompatibility.Reason}. {remedy}";
     }
 
@@ -121,13 +108,6 @@ internal static class WorkloadCompatibilityMessages
     /// </summary>
     public static string SkippedDamaged(string packageId, string packageVersion, string detail)
         => $"Skipped workload '{packageId}@{packageVersion}': {detail}. Reinstall it with 'func workload install {packageId} --version {packageVersion} --exact --force'.";
-
-    /// <summary>
-    /// Formats the startup warning for an installed workload that declares its requirements incorrectly; the package itself is
-    /// wrong, so reinstalling the same version or updating the CLI wouldn't help.
-    /// </summary>
-    public static string SkippedInvalidRequirement(string packageId, string packageVersion, string detail)
-        => $"Skipped workload '{packageId}@{packageVersion}': {detail}. Install a different version of '{packageId}'; reinstalling this version won't fix it.";
 
     /// <summary>
     /// Formats the reason recorded for a missing-member or type-load failure raised from workload code.

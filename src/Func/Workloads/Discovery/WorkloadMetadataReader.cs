@@ -95,7 +95,6 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
             throw new InvalidWorkloadException($"'{metadataPath}' defines a stack for unsupported kind '{metadata.Kind.ToWireValue()}'.");
         }
 
-        ValidateRequirements(metadata, metadataPath);
         ValidateTemplateRoot(metadata, metadataPath, packageDirectory);
         metadata.ContractVersion = ReadContractVersion(packageDirectory);
 
@@ -209,36 +208,6 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
         catch (XmlException ex)
         {
             throw new InvalidWorkloadException($"Failed to read '{nuspecPath}': {ex.Message}", ex);
-        }
-    }
-
-    private static void ValidateRequirements(WorkloadMetadata metadata, string metadataPath)
-    {
-        if (metadata.RequiredCapabilities is null)
-        {
-            return;
-        }
-
-        // v1 CLIs ignore unknown properties, so requirements must not be smuggled into a v1 manifest.
-        if (!string.Equals(metadata.Schema, WorkloadManifestSchema.PackageManifestV2Schema, StringComparison.Ordinal))
-        {
-            throw new InvalidWorkloadRequirementException(
-                $"'{metadataPath}' declares requiredCapabilities, which require schema '{WorkloadManifestSchema.PackageManifestV2Schema}'.");
-        }
-
-        HashSet<string> seen = [with(StringComparer.Ordinal)];
-        foreach (string capability in metadata.RequiredCapabilities)
-        {
-            if (!WorkloadCapabilityName.IsValid(capability))
-            {
-                throw new InvalidWorkloadRequirementException(
-                    $"'{metadataPath}' has invalid required capability '{capability}'. Use lowercase letters, digits, '.', and '-', ending in a version segment such as '.v1'.");
-            }
-
-            if (!seen.Add(capability))
-            {
-                throw new InvalidWorkloadRequirementException($"'{metadataPath}' lists required capability '{capability}' more than once.");
-            }
         }
     }
 

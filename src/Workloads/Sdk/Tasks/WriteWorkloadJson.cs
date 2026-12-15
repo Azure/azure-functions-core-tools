@@ -39,11 +39,6 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
 
     public string TemplateRoot { get; set; } = string.Empty;
 
-    /// <summary>
-    /// CLI capabilities the workload needs, written to <c>requiredCapabilities</c>. Setting any writes the v2 schema.
-    /// </summary>
-    public ITaskItem[] RequiredCapabilities { get; set; } = [];
-
     [Required]
     public ITaskItem[] InnerPackages { get; set; } = [];
 
@@ -75,8 +70,8 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
         }
 
         // Released CLIs that predate the contract version can't read v2, so they refuse CLI-loaded workloads instead of loading
-        // code built for a different contract. Older CLIs also ignore unknown properties, so requirements must travel under v2.
-        bool useV2 = string.Equals(Kind, "workload", StringComparison.Ordinal) || RequiredCapabilities.Length > 0;
+        // code built for a different contract.
+        bool useV2 = string.Equals(Kind, "workload", StringComparison.Ordinal);
         WorkloadJsonModel model = new()
         {
             Schema = useV2 ? PackageManifestV2Schema : Schema,
@@ -94,7 +89,6 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             EntryPoint = entryPoint,
             TemplateRoot = string.IsNullOrEmpty(TemplateRoot) ? null : TemplateRoot,
             Packages = packages,
-            RequiredCapabilities = RequiredCapabilities.Length == 0 ? null : [.. RequiredCapabilities.Select(c => c.ItemSpec)],
         };
 
         byte[] content = JsonSerializer.SerializeToUtf8Bytes(
@@ -200,52 +194,7 @@ public sealed class WriteWorkloadJson : Microsoft.Build.Utilities.Task
             ValidateInnerPackages();
         }
 
-        ValidateRequirements();
         return !Log.HasLoggedErrors;
-    }
-
-    private void ValidateRequirements()
-    {
-        HashSet<string> seen = [with(StringComparer.Ordinal)];
-        foreach (ITaskItem capability in RequiredCapabilities)
-        {
-            if (!IsCapabilityName(capability.ItemSpec))
-            {
-                Log.LogError($"WorkloadRequiredCapability '{capability.ItemSpec}' is invalid. Use lowercase letters, digits, '.', and '-', ending in a version segment such as '.v1'.");
-            }
-            else if (!seen.Add(capability.ItemSpec))
-            {
-                Log.LogError($"WorkloadRequiredCapability '{capability.ItemSpec}' is listed more than once.");
-            }
-        }
-    }
-
-    // Keep in sync with src/Func/Workloads/Compatibility/WorkloadCapabilityName.cs; the CLI rejects at install what it rejects.
-    private static bool IsCapabilityName(string value)
-    {
-        if (value.Length == 0 || !IsLowerAlphanumeric(value[0]) || !IsLowerAlphanumeric(value[value.Length - 1]) || !HasVersionSegment(value))
-        {
-            return false;
-        }
-
-        for (int i = 1; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (!IsLowerAlphanumeric(c) && (c is not ('.' or '-') || !IsLowerAlphanumeric(value[i - 1])))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool IsLowerAlphanumeric(char c) => c is (>= 'a' and <= 'z') or (>= '0' and <= '9');
-
-    private static bool HasVersionSegment(string value)
-    {
-        int dot = value.LastIndexOf('.');
-        return dot > 0 && value.Length > dot + 2 && value[dot + 1] == 'v' && value.Substring(dot + 2).All(c => c >= '0' && c <= '9');
     }
 
     private void ValidateInnerPackages()
@@ -335,9 +284,6 @@ internal sealed class WorkloadJsonModel
 
     [JsonPropertyName("packages")]
     public IDictionary<string, string>? Packages { get; set; }
-
-    [JsonPropertyName("requiredCapabilities")]
-    public IList<string>? RequiredCapabilities { get; set; }
 }
 
 internal sealed class EntryPointModel

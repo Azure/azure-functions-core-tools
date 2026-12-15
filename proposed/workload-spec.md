@@ -573,7 +573,7 @@ The metadata the CLI needs is split between two sources:
      abstract `Workload` base class. Same required/forbidden rules
      as `assemblyPath`.
 
-   **Contract version and requirements.** The workload contract is the
+   **Contract version.** The workload contract is the
    version of the package's `FuncCliWorkload` package type (or
    `FuncCliWorkloadRidPackage` for a runtime-specific implementation)
    in its `.nuspec`. The Workload SDK writes version 1.0; authors don't
@@ -588,28 +588,9 @@ The metadata the CLI needs is split between two sources:
    Every `kind: workload` package uses the v2 manifest schema
    (`https://aka.ms/func-workloads/package/v2/schema.json`), so CLIs
    that predate the contract (RC1 and RC2) refuse it at install. v2
-   adds one optional property, `requiredCapabilities`. A v1 manifest
-   that sets it is rejected, because older CLIs would ignore it.
+   has the same properties as v1.
 
-   ```json
-   {
-     "$schema": "https://aka.ms/func-workloads/package/v2/schema.json",
-     "kind": "workload",
-     "entryPoint": { "assemblyPath": "Foo.dll", "type": "Foo.MyWorkload" },
-     "requiredCapabilities": [ "example-contract.v1" ]
-   }
-   ```
-
-   - `requiredCapabilities` → CLI capabilities the package needs; all
-     must be provided. Identifiers are lowercase letters and digits
-     separated by single `.` or `-`, ending in a version segment such
-     as `.v1`; malformed or duplicate entries are rejected. An
-     identifier this CLI does not provide is unmet. The GA CLI
-     provides none.
-   - Authors list them with the SDK's `WorkloadRequiredCapability`
-     items. The SDK always writes v2 for `kind: workload`, and for
-     other kinds when a capability is listed.
-   - The CLI checks the contract version and capabilities before
+   - The CLI checks the contract version before
      deploying a package at install and update, and before reusing an
      installed copy (unpinned requests fall back to the newest
      compatible version and say which newer version was skipped, and a
