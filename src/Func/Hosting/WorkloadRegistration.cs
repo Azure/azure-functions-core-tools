@@ -33,8 +33,9 @@ namespace Azure.Functions.Cli.Hosting;
 /// versions stay in the on-disk registry for rollback but aren't loaded into
 /// the process. Versions this CLI can't use (a contract version outside the range
 /// it accepts) are skipped first, so an older compatible version
-/// goes live instead. Content-only entries are added to the provider inventory;
-/// meta entries are skipped.
+/// goes live instead. The installed packages are rechecked only when
+/// <see cref="IWorkloadCheckMarker"/> shows that a different CLI, or no clean check, came last.
+/// Content-only entries are added to the provider inventory; meta entries are skipped.
 /// <para>
 /// Boot duration is captured by the <c>cli.workload.boot</c> activity opened
 /// here; the <see cref="WorkloadBootMetricListener"/> translates that
@@ -58,23 +59,26 @@ internal static class WorkloadRegistration
         WorkloadPathsOptions paths,
         IInteractionService interaction,
         CancellationToken cancellationToken = default)
-        => await RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), cancellationToken);
+        => await RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), cancellationToken);
 
     /// <summary>
     /// Same as <see cref="RegisterWorkloadsAsync(IServiceCollection, WorkloadPathsOptions, IInteractionService, CancellationToken)"/>,
-    /// with the checker that decides which installed workloads this CLI can activate.
+    /// with the checker that decides which installed workloads this CLI can activate and the marker that records which CLI
+    /// last checked them.
     /// </summary>
     public static async Task RegisterWorkloadsAsync(
         IServiceCollection services,
         WorkloadPathsOptions paths,
         IInteractionService interaction,
         WorkloadCompatibilityChecker compatibility,
+        IWorkloadCheckMarker checkMarker,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(interaction);
         ArgumentNullException.ThrowIfNull(compatibility);
+        ArgumentNullException.ThrowIfNull(checkMarker);
 
         // The activity name doubles as the metric scope: WorkloadBootMetricListener
         // translates the stop event into cli.workload.boot_duration with the
@@ -82,7 +86,7 @@ internal static class WorkloadRegistration
         using Activity? activity = CliTelemetry.Trace.StartWorkloadBootActivity();
         try
         {
-            int loadedCount = await RegisterCoreAsync(services, paths, interaction, compatibility, cancellationToken);
+            int loadedCount = await RegisterCoreAsync(services, paths, interaction, compatibility, checkMarker, cancellationToken);
             activity?.SetTag(TelemetryConventions.CliWorkloadCount, loadedCount);
         }
         catch (Exception ex)
@@ -97,6 +101,7 @@ internal static class WorkloadRegistration
         WorkloadPathsOptions paths,
         IInteractionService interaction,
         WorkloadCompatibilityChecker compatibility,
+        IWorkloadCheckMarker checkMarker,
         CancellationToken cancellationToken)
     {
         var store = new WorkloadStore(paths);
@@ -110,8 +115,25 @@ internal static class WorkloadRegistration
             runtimeIdentifierProvider.Current,
             interaction);
 
-        // Filter before picking the live version so an older compatible version takes over from a skipped newer one.
-        IReadOnlyList<WorkloadEntry> compatibleEntries = SelectCliCompatibleEntries(runtimeCompatibleEntries, compatibility, interaction, skipped);
+        // Install, update, setup and auto-install check every package before copying it, so the installed workloads need a
+        // recheck only after the CLI changes. Filter before picking the live version so an older compatible version takes over
+        // from a skipped newer one. Until a recheck is clean, every command rechecks and repeats its warnings.
+        IReadOnlyList<WorkloadEntry> compatibleEntries = runtimeCompatibleEntries;
+        string cliVersion = compatibility.CliInformationalVersion;
+        if (!checkMarker.Matches(cliVersion))
+        {
+            compatibleEntries = SelectCliCompatibleEntries(runtimeCompatibleEntries, compatibility, interaction, skipped, out bool clean);
+            if (clean)
+            {
+                checkMarker.Write(cliVersion);
+            }
+            else
+            {
+                // Clear a marker another CLI left: this CLI may install workloads that CLI can't use.
+                checkMarker.Clear();
+            }
+        }
+
         IReadOnlyList<WorkloadEntry> liveEntries = WorkloadActivation.SelectLiveRuntimeEntries(compatibleEntries);
         IReadOnlyList<ContentWorkloadInfo> contentWorkloads = CreateContentWorkloads(compatibleEntries);
 
@@ -192,15 +214,18 @@ internal static class WorkloadRegistration
     /// (locked, no permission, removed mid-read) keeps the entry, as before this check existed; a damaged manifest or .nuspec is
     /// skipped with reinstall guidance rather than advice to update the CLI.
     /// </summary>
+    /// <param name="clean"><see langword="true"/> when every entry was read and none was skipped.</param>
     private static IReadOnlyList<WorkloadEntry> SelectCliCompatibleEntries(
         IReadOnlyList<WorkloadEntry> entries,
         WorkloadCompatibilityChecker compatibility,
         IInteractionService interaction,
-        List<IncompatibleWorkload> skipped)
+        List<IncompatibleWorkload> skipped,
+        out bool clean)
     {
         var reader = new WorkloadMetadataReader();
         List<WorkloadEntry> compatible = [];
         List<(IncompatibleWorkload Workload, string Warning)> skippedHere = [];
+        bool unread = false;
         foreach (WorkloadEntry entry in entries)
         {
             // Registries written by tests or older CLIs may point at roots without a manifest; nothing is declared there.
@@ -220,8 +245,9 @@ internal static class WorkloadRegistration
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Transient or permission failures are not evidence of incompatibility; load as vnext did.
+                // Transient or permission failures are not evidence of incompatibility; load as vnext did, and check again next time.
                 compatible.Add(entry);
+                unread = true;
                 continue;
             }
             catch (UnsupportedWorkloadSchemaException)
@@ -255,6 +281,7 @@ internal static class WorkloadRegistration
             }
         }
 
+        clean = !unread && skippedHere.Count == 0;
         return compatible;
     }
 

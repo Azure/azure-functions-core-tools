@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
@@ -282,6 +283,63 @@ public sealed class CliHostFactoryTests : IDisposable
         skipped.PackageId.Should().Be("withcommand.fixture");
         skipped.PackageVersion.Should().Be("1.0.0");
         skipped.Reason.Should().Be("needs a newer Azure Functions CLI");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_CleanCheck_RecordsTheFullCliVersion()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
+
+        using IHost host = await StartHostAsync(new TestInteractionService());
+
+        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(AssemblyCliVersionProvider.Instance.InformationalVersion);
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_MarkerMatchesThisCli_DoesNotRecheckInstalledWorkloads()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1");
+        File.WriteAllText(Path.Combine(_home, WorkloadCheckMarker.FileName), AssemblyCliVersionProvider.Instance.InformationalVersion);
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        Parser.CreateCommand(host.Services).Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal), "this CLI checked the store last");
+        interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_AfterACliChange_RechecksAndRepeatsTheWarningUntilTheStoreFits()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1");
+        string marker = Path.Combine(_home, WorkloadCheckMarker.FileName);
+        File.WriteAllText(marker, "5.0.0-rc.2+0123456789abcdef");
+
+        for (int run = 0; run < 2; run++)
+        {
+            var interaction = new TestInteractionService();
+            using IHost host = await StartHostAsync(interaction);
+
+            Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+            interaction.Lines.Should().ContainSingle(l => l.StartsWith("WARNING: withcommand.fixture 1.0.0 needs a newer Azure Functions CLI.", StringComparison.Ordinal));
+            File.Exists(marker).Should().BeFalse("a check that skipped a workload records nothing");
+        }
+
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.0");
+        var fixedInteraction = new TestInteractionService();
+        using (IHost host = await StartHostAsync(fixedInteraction))
+        {
+            Parser.CreateCommand(host.Services).Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        }
+
+        fixedInteraction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+        File.ReadAllText(marker).Should().Be(AssemblyCliVersionProvider.Instance.InformationalVersion);
     }
 
     [Fact]

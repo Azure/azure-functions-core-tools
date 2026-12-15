@@ -37,6 +37,11 @@ internal sealed class WorkloadCompatibilityChecker
     public string CliVersion => _cliVersion.Version;
 
     /// <summary>
+    /// Full version of the running CLI, build metadata included, as recorded by <see cref="IWorkloadCheckMarker"/>.
+    /// </summary>
+    public string CliInformationalVersion => _cliVersion.InformationalVersion;
+
+    /// <summary>
     /// Returns why this CLI cannot use the package, or <see langword="null"/> when it can. The contract version must be in the
     /// accepted range for every kind; a package without one, or a directory without a <c>.nuspec</c>, reads as 0.0.
     /// </summary>
