@@ -146,7 +146,9 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             document.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
             document.RootElement.GetArrayLength().Should().Be(0);
 
-            Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories).Should().BeEmpty();
+            // This CLI records its clean check of the existing empty store; Preview 3 predates the marker.
+            string[] expectedHome = preview3Executable is not null ? [] : [Path.Combine(workloads.Home, WorkloadCheckMarker.FileName)];
+            Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(expectedHome);
             Directory.EnumerateFileSystemEntries(paths.Home, "*", SearchOption.AllDirectories)
                 .Should().ContainSingle().Which.Should().Be(paths.VersionCachePath);
             (await File.ReadAllTextAsync(paths.VersionCachePath, cancellation.Token)).Should().Be(cachedVersion);

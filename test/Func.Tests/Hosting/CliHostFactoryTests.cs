@@ -298,7 +298,7 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
-    public async Task CreateHostAsync_NoWorkloadsInstalled_RecordsNothingAndClearsAnotherCliMarker()
+    public async Task CreateHostAsync_ExistingEmptyStore_RecordsTheCheck()
     {
         Directory.CreateDirectory(_home);
         string marker = Path.Combine(_home, WorkloadCheckMarker.FileName);
@@ -306,7 +306,15 @@ public sealed class CliHostFactoryTests : IDisposable
 
         using IHost host = await StartHostAsync(new TestInteractionService());
 
-        File.Exists(marker).Should().BeFalse("workloads this CLI installs next may not fit the CLI that wrote the marker");
+        File.ReadAllText(marker).Should().Be(AssemblyCliVersionProvider.Instance.InformationalVersion);
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_MissingStore_IsNotCreated()
+    {
+        using IHost host = await StartHostAsync(new TestInteractionService());
+
+        Directory.Exists(_home).Should().BeFalse("checking the installed workloads must not create the workload home");
     }
 
     [Fact]

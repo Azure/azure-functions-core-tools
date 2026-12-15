@@ -606,12 +606,13 @@ The metadata the CLI needs is split between two sources:
    can decide whether to activate without re-reading `workload.json`
    for every package on every CLI invocation. The one exception is the
    compatibility recheck: on the first start of a different CLI
-   (another version or build), the CLI re-reads the manifest and
-   `.nuspec` of each runtime workload it is about to activate (no
+   (another version or build), the CLI re-reads the `.nuspec` and then
+   the manifest of each runtime workload it is about to activate (no
    workload code runs) and skips any it can't use. It then writes its
    full version to `workloads.check` in the workload home, only if the
-   recheck found installed workloads and skipped none; while the file
-   matches the running CLI,
+   recheck skipped nothing, including when no workloads are installed;
+   it never creates a missing workload home. While the file matches the
+   running CLI,
    startup doesn't recheck. Install, update, `func setup` and
    auto-install check every package before copying it, so the store
    only drifts when the CLI changes.

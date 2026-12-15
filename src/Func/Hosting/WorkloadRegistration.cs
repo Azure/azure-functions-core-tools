@@ -123,14 +123,14 @@ internal static class WorkloadRegistration
         if (!checkMarker.Matches(cliVersion))
         {
             compatibleEntries = SelectCliCompatibleEntries(runtimeCompatibleEntries, compatibility, interaction, skipped, out bool clean);
-            if (clean && runtimeCompatibleEntries.Count > 0)
+            if (clean)
             {
+                // Records the check even for an empty store; the marker never creates a missing workload home.
                 checkMarker.Write(cliVersion);
             }
             else
             {
-                // Record nothing after a check that skipped a workload or had nothing to check, and clear a marker another CLI
-                // left: this CLI may install workloads that CLI can't use.
+                // Record nothing after a check that skipped a workload, so the warning repeats until the store fits.
                 checkMarker.Clear();
             }
         }
