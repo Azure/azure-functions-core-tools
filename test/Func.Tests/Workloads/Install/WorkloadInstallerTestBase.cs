@@ -190,7 +190,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
     }
 
     private protected string BuildRidImplementationNupkg(string id, string version, string runtimeIdentifier,
-        string packageType = WorkloadPackageTypes.RuntimeIdentifierPackage)
+        string packageType = WorkloadPackageTypes.RuntimeIdentifierPackage, string contractVersion = "1.0")
     {
         string manifest = $$"""
             {
@@ -204,7 +204,8 @@ public abstract class WorkloadInstallerTestBase : IDisposable
             version: version,
             tags: $"kind:content rid:{runtimeIdentifier}",
             packageType: packageType,
-            extraFiles: [(WriteTempFile("workload.json", manifest), "workload.json")]);
+            extraFiles: [(WriteTempFile("workload.json", manifest), "workload.json")],
+            contractVersion: contractVersion);
     }
 
     private protected void InstallImplementationOnDisk(string packageId, string version, string runtimeIdentifier)

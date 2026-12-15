@@ -180,6 +180,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
     }
 
     // Reads the newest version's .nuspec and manifest, then older candidates newest first, without trust checks or deployment.
+    // A pointer is checked together with the RID package it selects, as the install checks it.
     private async Task<WorkloadFallback?> FindFallbackAsync(ResolvedPackage newest, Func<NuGetVersion, bool> isCandidate, string? source,
         bool? includePrerelease, CancellationToken cancellationToken)
     {
@@ -188,9 +189,9 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         {
             newestFailure = await TryInspectCompatibleAsync(newest, cancellationToken);
         }
-        catch (InvalidWorkloadException)
+        catch (Exception ex) when (ex is InvalidWorkloadException or WorkloadPackageNotFoundException)
         {
-            // A damaged newest version isn't a compatibility question; the install reports it.
+            // A damaged or partly published newest version isn't a compatibility question; the install reports it.
             return null;
         }
 
@@ -210,9 +211,10 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
                     return new WorkloadFallback(newestFailure.DisplayName, newest.PackageId, newestFailure.PackageVersion, candidate.ToNormalizedString());
                 }
             }
-            catch (InvalidWorkloadException)
+            catch (Exception ex) when (ex is InvalidWorkloadException or WorkloadPackageNotFoundException)
             {
-                // A damaged candidate is skipped, as the install would skip it.
+                // The install stops at this candidate and reports it, so there is nothing to offer.
+                return null;
             }
         }
 
@@ -221,10 +223,30 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
 
     private async Task<IncompatibleWorkloadException?> TryInspectCompatibleAsync(ResolvedPackage resolved, CancellationToken cancellationToken)
     {
-        using TemporaryWorkloadPackageFile download = await _packageSource.DownloadAsync(resolved, progress: null, cancellationToken);
+        InspectedWorkloadPackage package;
+        using (TemporaryWorkloadPackageFile download = await _packageSource.DownloadAsync(resolved, progress: null, cancellationToken))
+        {
+            try
+            {
+                package = await InspectCompatibleAsync(download.Path, resolved, cancellationToken);
+            }
+            catch (IncompatibleWorkloadException ex)
+            {
+                return ex;
+            }
+        }
+
+        if (package.Role != WorkloadPackageRole.Pointer)
+        {
+            return null;
+        }
+
+        WorkloadPointerSelection selection = _ridPackageSelector.SelectImplementation(package);
+        ResolvedPackage implementationResolved = await _packageSource.ResolveImplementationAsync(package, selection, resolved.Source.Source, cancellationToken);
+        using TemporaryWorkloadPackageFile implementationDownload = await _packageSource.DownloadAsync(implementationResolved, progress: null, cancellationToken);
         try
         {
-            await InspectCompatibleAsync(download.Path, resolved, cancellationToken);
+            await InspectImplementationCompatibleAsync(package, implementationDownload.Path, implementationResolved, cancellationToken);
             return null;
         }
         catch (IncompatibleWorkloadException ex)
@@ -272,7 +294,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         ResolvedPackage implementationResolved = await _packageSource.ResolveImplementationAsync(package, selection, resolved.Source.Source, cancellationToken);
         using TemporaryWorkloadPackageFile implementationDownload = await _packageSource.DownloadAsync(implementationResolved, progress, cancellationToken);
         using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(implementationDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, implementationResolved, cancellationToken);
+        InspectedWorkloadPackage implementation = await InspectImplementationCompatibleAsync(package, implementationSnapshot.Path, implementationResolved, cancellationToken);
 
         ValidateResolvedIdentity(implementationResolved, implementation.Identity);
 
@@ -437,7 +459,7 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         ResolvedPackage implementationResolved = await _packageSource.ResolveImplementationAsync(pointer, selection, pointerResolved.Source.Source, cancellationToken);
         using TemporaryWorkloadPackageFile implementationDownload = await _packageSource.DownloadAsync(implementationResolved, progress, cancellationToken);
         using WorkloadPackageSnapshot implementationSnapshot = await _packageTrust.AcquireAsync(implementationDownload.Path, allowUntrusted, cancellationToken);
-        InspectedWorkloadPackage implementation = await InspectCompatibleAsync(implementationSnapshot.Path, implementationResolved, cancellationToken);
+        InspectedWorkloadPackage implementation = await InspectImplementationCompatibleAsync(pointer, implementationSnapshot.Path, implementationResolved, cancellationToken);
         ValidateResolvedIdentity(implementationResolved, implementation.Identity);
         _ridPackageSelector.ValidateImplementation(pointer, selection, implementation);
         WorkloadEntry newEntry = await _deploymentService.UpdateAsync(currentEntry, implementation, implementationResolved.Source.Source, WorkloadOwnershipKind.Logical, newLogical, progress, cancellationToken);
@@ -483,6 +505,25 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         _compatibility.EnsureCompatible(package.Identity.PackageId, package.Identity.Version,
             GetDisplayName(package.Metadata, package.Identity.Title, package.Identity.PackageId), package.Metadata);
         return package;
+    }
+
+    /// <summary>
+    /// Inspects the RID package a pointer selected. A refusal is reported for the pointer, the workload the person asked for,
+    /// so messages and the older-version question name the workload and its version rather than the RID package.
+    /// </summary>
+    /// <exception cref="IncompatibleWorkloadException">The RID package can't be used by this CLI.</exception>
+    private async Task<InspectedWorkloadPackage> InspectImplementationCompatibleAsync(InspectedWorkloadPackage pointer, string path, ResolvedPackage resolved,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await InspectCompatibleAsync(path, resolved, cancellationToken);
+        }
+        catch (IncompatibleWorkloadException ex)
+        {
+            throw new IncompatibleWorkloadException(pointer.Identity.PackageId, pointer.Identity.Version,
+                GetDisplayName(pointer.Metadata, pointer.Identity.Title, pointer.Identity.PackageId), ex.Incompatibility, ex);
+        }
     }
 
     // The note after an unpinned request skipped the newest version: either it installed an older one, or the newest

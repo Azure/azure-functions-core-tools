@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.CommandLine;
+using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -18,6 +20,8 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     private const string Supported = "1.0";
     private const string NewerContract = "1.1";
     private const string NoContract = "0.0";
+    private const string PointerId = "example.workload";
+    private const string ImplementationId = "example.workload.win-x64";
 
     [Theory]
     [InlineData("2.0")]
@@ -164,6 +168,67 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
 
         fallback.Should().BeNull();
         await Catalog.DidNotReceive().ListVersionsAsync(Arg.Any<string>(), Arg.Any<string?>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task FindOlderCompatible_PointerWhoseRidPackageNeedsANewerCli_OffersTheOlderWorkloadVersion()
+    {
+        ResolvedPackage older = PublishPointer("4.47.0", Supported);
+        ResolvedPackage newest = PublishPointer("4.47.1", NewerContract);
+        Catalog.ResolveLatestVersionAsync(PointerId, false, null, true, null, Arg.Any<CancellationToken>()).Returns(newest);
+        Catalog.ListVersionsAsync(PointerId, null, Arg.Any<CancellationToken>()).Returns([older.Version, newest.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        WorkloadFallback? fallback = await installer.FindOlderCompatibleAsync(
+            PointerId, newestVersion: null, static _ => true, source: null, includePrerelease: false, exact: true, TestContext.Current.CancellationToken);
+
+        fallback.Should().Be(new WorkloadFallback("Example workload", PointerId, "4.47.1", "4.47.0"));
+        Directory.Exists(Paths.GetInstallDirectory(ImplementationId, "4.47.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallFromCatalog_PointerWhoseRidPackageNeedsANewerCli_InstallsTheOlderVersionAndNamesTheWorkload()
+    {
+        ResolvedPackage older = PublishPointer("4.47.0", Supported);
+        ResolvedPackage newest = PublishPointer("4.47.1", NewerContract);
+        Catalog.ResolveLatestVersionAsync(PointerId, false, null, true, null, Arg.Any<CancellationToken>()).Returns(newest);
+        Catalog.ListVersionsAsync(PointerId, null, Arg.Any<CancellationToken>()).Returns([older.Version, newest.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        WorkloadInstallResult result = await installer.InstallFromCatalogAsync(
+            PointerId, version: null, source: null, includePrerelease: false, exact: true, force: false, cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.LogicalPackage!.PackageVersion.Should().Be("4.47.0");
+        result.SkippedIncompatibleVersion.Should().Be("Installed Example workload 4.47.0. The latest version of the Example workload workload (4.47.1) requires a newer version of the Azure Functions CLI.");
+        Directory.Exists(Paths.GetInstallDirectory(ImplementationId, "4.47.1")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallCommand_PointerWhoseRidPackageNeedsANewerCli_AnswerNo_InstallsNeitherPackage()
+    {
+        ResolvedPackage older = PublishPointer("4.47.0", Supported);
+        ResolvedPackage newest = PublishPointer("4.47.1", NewerContract);
+        Catalog.ResolveLatestVersionAsync(PointerId, false, null, true, null, Arg.Any<CancellationToken>()).Returns(newest);
+        Catalog.ListVersionsAsync(PointerId, null, Arg.Any<CancellationToken>()).Returns([older.Version, newest.Version]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+        var interaction = new AnsweringNo();
+        var catalogOptions = Microsoft.Extensions.Options.Options.Create(new WorkloadCatalogOptions());
+        var install = new WorkloadInstallCommand(interaction, installer, Store, new WorkloadUpdateCommand(interaction, installer, Store, catalogOptions), catalogOptions,
+            new WorkloadRuntimeIdentifierProvider());
+        var root = new RootCommand();
+        root.Subcommands.Add(install);
+
+        Func<Task> act = () => root.Parse(["install", PointerId, "--exact"]).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false });
+
+        (await act.Should().ThrowAsync<GracefulException>()).Which.Message.Should().Be(WorkloadCompatibilityMessages.Declined);
+        interaction.Prompts.Should().Equal("The latest version of the Example workload workload (4.47.1) requires a newer version of the Azure Functions CLI. Would you like to install Example workload 4.47.0 instead?");
+        foreach ((string id, string version) in new[] { (PointerId, "4.47.0"), (PointerId, "4.47.1"), (ImplementationId, "4.47.0"), (ImplementationId, "4.47.1") })
+        {
+            Directory.Exists(Paths.GetInstallDirectory(id, version)).Should().BeFalse($"{id} {version} must not be installed");
+        }
+
+        await Store.DidNotReceive().AddOwnershipAsync(Arg.Any<WorkloadEntry>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
+        await Store.DidNotReceive().SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -449,6 +514,20 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     private ResolvedPackage Publish(string version, string contract)
         => PublishNupkg(version, BuildManifestNupkg(version, contract));
 
+    // Publishes a pointer whose RID package for win-x64 has the given contract version; the pointer itself has contract 1.0.
+    private ResolvedPackage PublishPointer(string version, string implementationContract)
+    {
+        string pointer = BuildPointerNupkg(PointerId, version, $$"""{"win-x64":"{{ImplementationId}}"}""");
+        string implementation = BuildRidImplementationNupkg(ImplementationId, version, "win-x64", contractVersion: implementationContract);
+        ResolvedPackage pointerResolved = NewResolved(PointerId, version);
+        ResolvedPackage implementationResolved = NewResolved(ImplementationId, version);
+        Catalog.ResolveVersionAsync(PointerId, pointerResolved.Version, null, Arg.Any<CancellationToken>()).Returns(pointerResolved);
+        Catalog.ResolveVersionAsync(ImplementationId, implementationResolved.Version, pointerResolved.Source.Source, Arg.Any<CancellationToken>()).Returns(implementationResolved);
+        Catalog.DownloadAsync(pointerResolved, Arg.Any<CancellationToken>()).Returns(_ => File.OpenRead(pointer));
+        Catalog.DownloadAsync(implementationResolved, Arg.Any<CancellationToken>()).Returns(_ => File.OpenRead(implementation));
+        return pointerResolved;
+    }
+
     private ResolvedPackage PublishNupkg(string version, string nupkg)
     {
         ResolvedPackage resolved = NewResolved("test.workload", version);
@@ -496,4 +575,18 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
               </metadata>
             </package>
             """);
+
+    // A person at the console who answers n.
+    private sealed class AnsweringNo : TestInteractionService
+    {
+        public override bool IsInteractive => true;
+
+        public List<string> Prompts { get; } = [];
+
+        public override Task<bool> ConfirmAsync(string prompt, bool defaultValue, bool whenInputUnavailable, CancellationToken cancellationToken = default)
+        {
+            Prompts.Add(prompt);
+            return Task.FromResult(false);
+        }
+    }
 }
