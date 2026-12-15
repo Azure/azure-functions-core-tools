@@ -14,18 +14,18 @@ internal static class TemplateOutputGuard
 {
     /// <summary>
     /// Describes the first planned file in a template dry-run result that would land outside
-    /// <paramref name="projectPath"/> or under its <c>.func/</c> folder.
+    /// <paramref name="projectPath"/> or under its <c>.func/</c> folder. The output directory defaults to the project folder.
     /// </summary>
     /// <remarks>
     /// Reads only the result's planned file changes and touches no files. The engine passes "." and ".." segments
-    /// through unresolved, so each planned path is resolved against the project folder first.
+    /// through unresolved, so each planned path is resolved against the output directory first.
     /// </remarks>
     /// <returns>The offending path and why it's refused, or <see langword="null"/> when every planned file is allowed.</returns>
-    public static string? DescribeDisallowedOutput(ITemplateCreationResult result, string projectPath)
+    public static string? DescribeDisallowedOutput(ITemplateCreationResult result, string projectPath, string? outputPath = null)
     {
         foreach (string path in result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? [])
         {
-            string relativePath = Path.GetRelativePath(projectPath, Path.GetFullPath(path.Replace('\\', '/'), projectPath));
+            string relativePath = Path.GetRelativePath(projectPath, Path.GetFullPath(path.Replace('\\', '/'), outputPath ?? projectPath));
             if (Path.IsPathRooted(relativePath)
                 || relativePath == ".."
                 || relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))

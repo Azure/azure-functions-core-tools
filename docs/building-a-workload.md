@@ -1,6 +1,6 @@
 # Building a New Workload
 
-This guide walks through building a workload for the Azure Functions Core Tools v5 CLI. A workload is a NuGet package that the CLI loads at runtime to extend its behavior, most commonly to provide `func init` / `func new` support for a specific language stack (e.g. Node.js, Python, Java), but a workload can also contribute brand-new subcommands.
+This guide walks through building a workload for the Azure Functions Core Tools v5 CLI. A workload is a NuGet package that the CLI loads at runtime to extend its behavior, most commonly to provide `func new app` / `func new` support for a specific language stack (e.g. Node.js, Python, Java), but a workload can also contribute brand-new subcommands.
 
 > For the underlying on-disk and on-feed layout and the `kind` discriminator, see the [package layout proposal](../proposed/workload-package-layout.md). This guide describes the current workload SDK and stack contracts.
 
@@ -101,7 +101,7 @@ Create the `Workloads.Node.csproj`. The csproj is the single source of truth for
 </Project>
 ```
 
-`<StackIdentifier>` supplies `StackDescriptor.Identifier`, the stable spelling accepted by `func init --stack` and stored in `.func/config.json`. `WorkerRuntime` defaults to this ID. Override it when the host uses a different name: the Go workload declares `<StackIdentifier>go</StackIdentifier>` and `<WorkerRuntime>native</WorkerRuntime>`. `Title` is a human label, never an input alias.
+`<StackIdentifier>` supplies `StackDescriptor.Identifier`, the stable spelling accepted by `func new app --stack` and stored in `.func/config.json`. `WorkerRuntime` defaults to this ID. Override it when the host uses a different name: the Go workload declares `<StackIdentifier>go</StackIdentifier>` and `<WorkerRuntime>native</WorkerRuntime>`. `Title` is a human label, never an input alias.
 
 The SDK projects this declaration into NuGet (`stack:<id>`, `alias:<id>`, `worker-runtime:<runtime>`, title and description) and into the package's `workload.json`. The CLI associates it with the **evaluated NuGet package ID**, not a naming convention. For example, a project may declare `<StackIdentifier>comet</StackIdentifier>` and `<PackageId>Contoso.DevKit</PackageId>`. It appears in `func workload search --stack` and installs with `func workload install Contoso.DevKit --exact`. Declaring a stack does not create a `func setup` dependency recipe.
 
@@ -586,7 +586,7 @@ to try another processor after possible side effects. Manual instructions and
 `continueOnError` apply as for other post-action failures. Predicate exceptions
 propagate just like unexpected execution exceptions.
 
-`func init` and `func new` dispatch post actions after successful template
+`func new app` and `func new` dispatch post actions after successful template
 creation; registering a processor makes it available to both commands. Dry runs
 never evaluate predicates or execute processors.
 

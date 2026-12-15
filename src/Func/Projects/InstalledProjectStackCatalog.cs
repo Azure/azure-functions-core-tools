@@ -69,7 +69,7 @@ internal sealed class InstalledProjectStackCatalog
         {
             [var match] => match,
             [] => throw new ProjectStackResolutionException($"{ProjectStackSettings.WorkerRuntimeSource} '{runtime}' does not match an installed stack's worker runtime. Run 'func workload search --stack' to find stack workloads."),
-            var matches => throw new ProjectStackResolutionException($"{ProjectStackSettings.WorkerRuntimeSource} '{runtime}' matches multiple stacks: {string.Join(", ", matches.Select(s => s.Descriptor.Identifier))}. Specify the matching CLI stack ID with 'func init --stack <id>'."),
+            var matches => throw new ProjectStackResolutionException($"{ProjectStackSettings.WorkerRuntimeSource} '{runtime}' matches multiple stacks: {string.Join(", ", matches.Select(s => s.Descriptor.Identifier))}. Specify the matching CLI stack ID with 'func new app --stack <id>'."),
         };
     }
 

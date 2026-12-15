@@ -1,7 +1,7 @@
 # Azure Functions CLI – Python workload
 
 This workload extends the Azure Functions CLI (`func`) with Python project
-support: `func init --stack python` template selection, template-owned options,
+support: `func new app --stack python` template selection, template-owned options,
 and (via the workload model) any future Python-only commands.
 
 ## Install
@@ -30,7 +30,7 @@ discovery, not to function names or HTTP routes.
 
 ## Package managers
 
-When creating a project, `func init --stack python` gives an explicit
+When creating a project, `func new app --stack python` gives an explicit
 `--package-manager pip` or `--package-manager uv` choice precedence over
 project detection. It then preserves the package manager detected from an
 existing uv- or pip-managed project. When there is no existing project choice
@@ -119,7 +119,7 @@ method. `PythonProjectAttributes.ToEnumerable()` supplies
 the template-facing attribute pairs through `IProjectStack`.
 
 `func run --offline` stops before uv sync or pip dependency installation.
-`func init --offline` controls workload resolution, not uv networking.
+`func new app --offline` controls workload resolution, not uv networking.
 Full pip template restore is tracked in [#6074](https://github.com/Azure/azure-functions-core-tools/issues/6074).
 
 ## Links

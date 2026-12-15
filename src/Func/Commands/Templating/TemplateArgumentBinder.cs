@@ -40,6 +40,54 @@ internal static class TemplateArgumentBinder
         ArgumentNullException.ThrowIfNull(reservedOptions);
 
         Command command = new("template");
+        IReadOnlyDictionary<Option, ITemplateParameter> parametersByOption = CreateOptions(template, reservedOptions);
+        foreach (Option option in parametersByOption.Keys)
+        {
+            command.Options.Add(option);
+        }
+
+        ParseResult parseResult = command.Parse(["template", .. tokens], TemplateCommand.TokenParserConfiguration);
+        if (TemplateCommand.GetInvalidBooleanValueError(parseResult) is { } invalidBooleanValue)
+        {
+            throw new InvalidOperationException(invalidBooleanValue);
+        }
+
+        unrecognizedTokens = [.. parseResult.UnmatchedTokens];
+        if (unrecognizedTokens.Count > 0)
+        {
+            return new Dictionary<string, string>(StringComparer.Ordinal);
+        }
+
+        foreach (Option option in parametersByOption.Keys)
+        {
+            if (parseResult.GetResult(option) is { Implicit: false, IdentifierTokenCount: > 1 } repeated)
+            {
+                throw new InvalidOperationException(
+                    $"Option '{repeated.IdentifierToken?.Value ?? option.Name}' was specified more than once.");
+            }
+        }
+
+        if (parseResult.Errors.Count > 0)
+        {
+            throw new InvalidOperationException(parseResult.Errors[0].Message);
+        }
+
+        Dictionary<string, string> values = [with(StringComparer.Ordinal)];
+        foreach ((Option option, ITemplateParameter parameter) in parametersByOption)
+        {
+            AddValue(values, parameter, parseResult.GetResult(option));
+        }
+
+        return values;
+    }
+
+    /// <summary>
+    /// Creates the template options for binding and help using the same alias validation.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The template declares invalid or conflicting options.</exception>
+    internal static IReadOnlyDictionary<Option, ITemplateParameter> CreateOptions(
+        FuncTemplateInfo template, IReadOnlyList<Option> reservedOptions)
+    {
         Dictionary<string, ITemplateParameter> parametersByAlias = [with(StringComparer.OrdinalIgnoreCase)];
         Dictionary<Option, ITemplateParameter> parametersByOption = [];
 
@@ -82,43 +130,28 @@ internal static class TemplateArgumentBinder
                         ? ArgumentArity.ExactlyOne
                         : ArgumentArity.ZeroOrOne
                 };
-            command.Options.Add(option);
+            option.Hidden = symbol.IsHidden;
+            List<string> descriptions = [];
+            if (!string.IsNullOrWhiteSpace(parameter.Description))
+            {
+                descriptions.Add(parameter.Description);
+            }
+
+            if (IsChoice(parameter) && parameter.Choices is { Count: > 0 } choices)
+            {
+                descriptions.Add($"Choices: {string.Join(", ", choices.Keys)}.");
+            }
+
+            if (!string.IsNullOrEmpty(parameter.DefaultValue))
+            {
+                descriptions.Add($"Default: {parameter.DefaultValue}.");
+            }
+
+            option.Description = string.Join(' ', descriptions);
             parametersByOption.Add(option, parameter);
         }
 
-        ParseResult parseResult = command.Parse(["template", .. tokens], TemplateCommand.TokenParserConfiguration);
-        if (TemplateCommand.GetInvalidBooleanValueError(parseResult) is { } invalidBooleanValue)
-        {
-            throw new InvalidOperationException(invalidBooleanValue);
-        }
-
-        unrecognizedTokens = [.. parseResult.UnmatchedTokens];
-        if (unrecognizedTokens.Count > 0)
-        {
-            return new Dictionary<string, string>(StringComparer.Ordinal);
-        }
-
-        foreach (Option option in parametersByOption.Keys)
-        {
-            if (parseResult.GetResult(option) is { Implicit: false, IdentifierTokenCount: > 1 } repeated)
-            {
-                throw new InvalidOperationException(
-                    $"Option '{repeated.IdentifierToken?.Value ?? option.Name}' was specified more than once.");
-            }
-        }
-
-        if (parseResult.Errors.Count > 0)
-        {
-            throw new InvalidOperationException(parseResult.Errors[0].Message);
-        }
-
-        Dictionary<string, string> values = [with(StringComparer.Ordinal)];
-        foreach ((Option option, ITemplateParameter parameter) in parametersByOption)
-        {
-            AddValue(values, parameter, parseResult.GetResult(option));
-        }
-
-        return values;
+        return parametersByOption;
     }
 
     /// <summary>

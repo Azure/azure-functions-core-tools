@@ -296,7 +296,7 @@ public sealed class ProfileCommandTests : IDisposable
         GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(command, "flex", _tempDir)).Should().ThrowAsync<GracefulException>()).Which;
 
         ex.Message.Should().Contain("Project not initialized.");
-        ex.Message.Should().Contain("Run 'func init'");
+        ex.Message.Should().Contain("Run 'func new app'");
         _fileSystem.Exists(ProjectConfigPath()).Should().BeFalse();
     }
 

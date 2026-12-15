@@ -1,7 +1,7 @@
 # Azure Functions CLI – Node workload
 
 This workload extends the Azure Functions CLI (`func`) with Node.js project
-support (JavaScript and TypeScript): `func init --stack node` scaffolding,
+support (JavaScript and TypeScript): `func new app --stack node` scaffolding,
 language-specific options, and (via the workload model) any future Node-only
 commands.
 
@@ -17,7 +17,7 @@ func workload install node
 
 The workload package includes JavaScript and TypeScript project, HTTP trigger,
 and timer trigger templates under `content/templates`. The template engine can
-discover them through the workload's `templateRoot`. Migrating `func init` and
+discover them through the workload's `templateRoot`. Migrating `func new app` and
 `func new` to these templates is separate work. HTTP triggers support function,
 anonymous, and admin authorization levels, defaulting to function; their
 templates declare `--auth-level` and `-a` aliases for future CLI integration.

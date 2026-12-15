@@ -108,47 +108,15 @@ internal sealed class TemplatesListCommand : FuncCliCommand
         else if (templates.Count == 0)
         {
             _interaction.WriteHint(string.IsNullOrEmpty(filter)
-                ? "No templates found. Run 'func workload install <id>' or 'func templates install <package-id>'."
-                : $"No templates match '{filter}'. Run 'func templates list' to see all installed templates.");
+                ? "No templates found. Run 'func workload install <id>' or 'func new install <package-id>'."
+                : $"No templates match '{filter}'. Run 'func new list' to see all installed templates.");
         }
         else
         {
-            WriteTables(templates);
+            _interaction.WriteTable(["Template", "Short names", "Language", "Type"], GroupRows(templates));
         }
 
         return 0;
-    }
-
-    private void WriteTables(IReadOnlyList<FuncTemplateInfo> templates)
-    {
-        IEnumerable<IGrouping<string?, FuncTemplateInfo>> groups = templates
-            .GroupBy(template => template.TagsCollection.GetValueOrDefault("type")?.ToLowerInvariant())
-            .OrderBy(group => group.Key switch { "project" => 0, "item" => 1, null or "" => 3, _ => 2 })
-            .ThenBy(group => group.Key, StringComparer.Ordinal);
-
-        bool first = true;
-        foreach (IGrouping<string?, FuncTemplateInfo> group in groups)
-        {
-            if (!first)
-            {
-                _interaction.WriteBlankLine();
-            }
-
-            first = false;
-            (string heading, string? hint) = group.Key switch
-            {
-                "project" => ("Project templates", "Create a Functions project with 'func init <short-name>'."),
-                "item" => ("Item templates", "Add a function with 'func new <short-name>' in an initialized Functions project."),
-                null or "" => ("Templates without a type", null),
-                _ => ($"Templates of type '{group.Key}'", null),
-            };
-            _interaction.WriteSectionHeader(heading);
-            _interaction.WriteTable(["Template", "Short names", "Language"], GroupRows(group));
-            if (hint is not null)
-            {
-                _interaction.WriteHint(hint);
-            }
-        }
     }
 
     /// <summary>
@@ -161,21 +129,25 @@ internal sealed class TemplatesListCommand : FuncCliCommand
     private static IEnumerable<string[]> GroupRows(IEnumerable<FuncTemplateInfo> templates)
     {
         List<List<FuncTemplateInfo>> groups = [];
-        Dictionary<string, List<FuncTemplateInfo>> byGroupIdentity = [with(StringComparer.OrdinalIgnoreCase)];
+        Dictionary<(string Group, string Type), List<FuncTemplateInfo>> byGroupAndType = [];
         foreach (FuncTemplateInfo template in templates)
         {
             if (string.IsNullOrWhiteSpace(template.GroupIdentity))
             {
                 groups.Add([template]);
+                continue;
             }
-            else if (byGroupIdentity.TryGetValue(template.GroupIdentity, out List<FuncTemplateInfo>? group))
+
+            (string, string) key = (template.GroupIdentity.ToUpperInvariant(),
+                template.TagsCollection.GetValueOrDefault("type", string.Empty).ToUpperInvariant());
+            if (byGroupAndType.TryGetValue(key, out List<FuncTemplateInfo>? group))
             {
                 group.Add(template);
             }
             else
             {
                 group = [template];
-                byGroupIdentity.Add(template.GroupIdentity, group);
+                byGroupAndType.Add(key, group);
                 groups.Add(group);
             }
         }
@@ -186,6 +158,7 @@ internal sealed class TemplatesListCommand : FuncCliCommand
                 group.MaxBy(template => template.Precedence)!.Name,
                 JoinDistinct(group.SelectMany(template => template.ShortNameList)),
                 JoinDistinct(group.Select(template => template.TagsCollection.GetValueOrDefault("language"))),
+                JoinDistinct(group.Select(template => template.TagsCollection.GetValueOrDefault("type"))),
             })
             .OrderBy(row => row[0], StringComparer.OrdinalIgnoreCase)
             .ThenBy(row => row[0], StringComparer.Ordinal);

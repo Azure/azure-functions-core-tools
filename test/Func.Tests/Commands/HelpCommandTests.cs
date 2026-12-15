@@ -231,9 +231,9 @@ public class HelpCommandTests
     }
 
     [Theory]
-    [InlineData("init --help")]
-    [InlineData("init -h")]
-    [InlineData("help init")]
+    [InlineData("new app --help")]
+    [InlineData("new app -h")]
+    [InlineData("help new app")]
     public async Task InitHelp_ListsInstalledStacksWithoutLegacyOptions(string commandLine)
     {
         var provider = TestParser.BuildServiceProviderWith(_interaction, services =>
@@ -250,9 +250,9 @@ public class HelpCommandTests
         GetHelpSection("Options").Should().Contain("--stack").And.Contain("first, second")
             .And.Contain("--output").And.Contain("-o")
             .And.NotContain("--no-bundles").And.NotContain("--bundles-channel");
-        _interaction.AllOutput.Should().Contain("func init [template-name]")
-            .And.Contain("<template-name>").And.NotContain("func init [path]");
-        _interaction.AllOutput.Should().Contain("func templates list").And.Contain("Short names")
+        _interaction.AllOutput.Should().Contain("func new app")
+            .And.Contain("func new <template>").And.NotContain("[template-name]");
+        _interaction.AllOutput.Should().Contain("func new list").And.Contain("Short names")
             .And.Contain("func workload search --stack");
         _interaction.AllOutput.Should().NotContain("RULE: First stack").And.NotContain("RULE: Second stack");
     }
@@ -268,7 +268,7 @@ public class HelpCommandTests
             services.AddSingleton<IProjectStack>(new TestProjectStack(stackId, displayName, languages: [new(stackId, displayName)])));
         var root = Parser.CreateCommand(provider);
 
-        var exitCode = await root.Parse("init --help").InvokeAsync(
+        var exitCode = await root.Parse("new app --help").InvokeAsync(
             cancellationToken: TestContext.Current.CancellationToken);
 
         exitCode.Should().Be(0);
@@ -316,7 +316,6 @@ public class HelpCommandTests
     }
 
     [Theory]
-    [InlineData("init")]
     [InlineData("run")]
     [InlineData("new")]
     public void RenderCommandHelp_WithoutStackOptions_OnlyShowsGeneralOptions(string commandName)

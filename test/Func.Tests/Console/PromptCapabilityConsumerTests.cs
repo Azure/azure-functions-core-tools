@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Commands.Init;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
@@ -47,10 +48,10 @@ public class PromptCapabilityConsumerTests
         localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
         var installed = Substitute.For<IInstalledBundleWorkloads>();
         installed.ListInstalledAsync(Arg.Any<CancellationToken>()).Returns([]);
-        var command = new InitCommand(service, Substitute.For<IWorkloadHintRenderer>(), new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings),
-            Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(),
-            new InstalledBundleScanner(installed), new InstalledProjectStackCatalog([stack]),
-            TemplateFixtures.CreateTemplaterFactory(home), [stack], new SystemFileSystem());
+        var workflow = new InitWorkflow(service, Substitute.For<IWorkloadHintRenderer>(),
+            new ProjectStackConfiguration(new PhysicalFileSystem(), localSettings), new InstalledProjectStackCatalog([stack]),
+            Substitute.For<IFunctionsProjectResolver>(), Substitute.For<IHostJsonBundleSectionReader>(), new InstalledBundleScanner(installed));
+        var command = new InitCommand(new TemplatedInitHandler(workflow, TemplateFixtures.CreateTemplaterFactory(home), new SystemFileSystem()), [stack]);
         string directory = Path.Combine(Path.GetTempPath(), $"func-5511-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
 

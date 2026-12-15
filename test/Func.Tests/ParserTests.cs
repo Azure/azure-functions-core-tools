@@ -80,7 +80,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        Action parse = () => Parser.Parse(root, ["init", argument, "--output", "target"]);
+        Action parse = () => Parser.Parse(root, ["new", "app", argument, "--output", "target"]);
 
         parse.Should().ThrowExactly<CommandParsingException>()
             .WithMessage("Invalid value '*' for option '--verbose'. Expected 'true' or 'false'.");
@@ -93,12 +93,12 @@ public class ParserTests
     public void Parse_InitAllowsVerboseBeforeTemplateName(string argument, bool verbose)
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
-        InitCommand init = root.Subcommands.OfType<InitCommand>().Single();
+        NewCommand command = root.Subcommands.OfType<NewCommand>().Single();
 
-        ParseResult result = Parser.Parse(root, ["init", argument, "custom"]);
+        ParseResult result = Parser.Parse(root, ["new", argument, "custom"]);
 
         result.Errors.Should().BeEmpty();
-        result.GetValue(init.TemplateArgument).Should().Be("custom");
+        result.GetValue(command.TemplateArgument).Should().Be("custom");
         result.GetValue(root.VerboseOption).Should().Be(verbose);
     }
 
@@ -107,7 +107,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        ParseResult result = Parser.Parse(root, ["init", "--verbose=invalid", "--help"]);
+        ParseResult result = Parser.Parse(root, ["new", "app", "--verbose=invalid", "--help"]);
 
         result.Errors.Should().BeEmpty();
     }
@@ -117,7 +117,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        ParseResult result = Parser.Parse(root, ["init", "--verbose", "custom", "--", "--verbose=invalid"]);
+        ParseResult result = Parser.Parse(root, ["new", "--verbose", "custom", "--", "--verbose=invalid"]);
 
         result.Errors.Should().BeEmpty();
     }

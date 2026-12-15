@@ -114,7 +114,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
             }));
         _interaction.WriteBlankLine();
         _interaction.WriteHint($"Showing {results.Count} {(results.Count == 1 ? "template" : "templates")}.");
-        _interaction.WriteHint("Run 'func templates install <package-id>' to install a package; add --version to pin the listed version.");
+        _interaction.WriteHint("Run 'func new install <package-id>' to install a package; add --version to pin the listed version.");
         return 0;
     }
 

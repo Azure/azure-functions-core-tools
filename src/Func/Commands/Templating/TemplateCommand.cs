@@ -155,6 +155,29 @@ internal abstract class TemplateCommand : FuncCliCommand
         return null;
     }
 
+    protected static bool HasReservedForceOption(ParseResult parseResult)
+        => parseResult.Tokens.Any(token => token.Type == TokenType.Option && token.Value == "--force");
+
+    protected string? GetMisplacedParentInputError(ParseResult parseResult)
+    {
+        if (Parents.OfType<TemplateCommand>().FirstOrDefault() is not { } parent)
+        {
+            return null;
+        }
+
+        foreach (Option option in parent.Options.Where(option => !option.Recursive))
+        {
+            if (parseResult.GetResult(option) is { Implicit: false })
+            {
+                return $"Specify '{option.Name}' after 'func new {Name}'.";
+            }
+        }
+
+        return parent.Arguments.Any(argument => parseResult.GetResult(argument) is { Tokens.Count: > 0 })
+            ? $"Specify the subcommand 'func new {Name}' before any template arguments."
+            : null;
+    }
+
     internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
     {
         IReadOnlyList<Option> options = GetReservedOptions([]);

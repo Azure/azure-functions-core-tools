@@ -76,13 +76,12 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Fact]
-    public void Registration_ExposesOnlyTemplatesParentAsTopLevelCommand()
+    public void Registration_DoesNotExposeManagementCommandsAtTopLevel()
     {
         var services = new ServiceCollection().AddBuiltInCommands();
 
         services.Where(d => d.ServiceType == typeof(FuncCliCommand)).Should()
-            .Contain(d => d.ImplementationType == typeof(TemplatesCommand))
-            .And.NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand)
+            .NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand)
                 || d.ImplementationType == typeof(TemplatesUninstallCommand)
                 || d.ImplementationType == typeof(TemplatesSearchCommand)
                 || d.ImplementationType == typeof(TemplatesListCommand)
@@ -227,24 +226,12 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         else
         {
             _interaction.Lines.Should().Equal(
-                "RULE: Project templates",
-                "TABLE: [Template, Short names, Language]",
-                "  ROW: [Func Tests Project, func-tests-project, python]",
-                "HINT: Create a Functions project with 'func init <short-name>'.",
-                "",
-                "RULE: Item templates",
-                "TABLE: [Template, Short names, Language]",
-                "  ROW: [Test, test, ]",
-                "  ROW: [Timer trigger, timer, clock, Python]",
-                "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.",
-                "",
-                "RULE: Templates of type 'solution'",
-                "TABLE: [Template, Short names, Language]",
-                "  ROW: [Func Tests Other Type, func-tests-other-type, ]",
-                "",
-                "RULE: Templates without a type",
-                "TABLE: [Template, Short names, Language]",
-                "  ROW: [Func Tests Untyped, func-tests-untyped, ]");
+                "TABLE: [Template, Short names, Language, Type]",
+                "  ROW: [Func Tests Other Type, func-tests-other-type, , solution]",
+                "  ROW: [Func Tests Project, func-tests-project, python, project]",
+                "  ROW: [Func Tests Untyped, func-tests-untyped, , ]",
+                "  ROW: [Test, test, , item]",
+                "  ROW: [Timer trigger, timer, clock, Python, item]");
         }
     }
 
@@ -312,10 +299,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
-            "RULE: Item templates",
-            "TABLE: [Template, Short names, Language]",
-            "  ROW: [Available, available, Python]",
-            "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.");
+            "TABLE: [Template, Short names, Language, Type]",
+            "  ROW: [Available, available, Python, item]");
     }
 
     [Fact]
@@ -354,16 +339,10 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
-            "RULE: Project templates",
-            "TABLE: [Template, Short names, Language]",
-            "  ROW: [Functions project, func-proj, go, java, Go, Java]",
-            "HINT: Create a Functions project with 'func init <short-name>'.",
-            "",
-            "RULE: Item templates",
-            "TABLE: [Template, Short names, Language]",
-            "  ROW: [HTTP trigger, httptrigger, http-cs, http-py, C#, Python]",
-            "  ROW: [HTTP trigger, httptrigger, Go]",
-            "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.");
+            "TABLE: [Template, Short names, Language, Type]",
+            "  ROW: [Functions project, func-proj, go, java, Go, Java, project]",
+            "  ROW: [HTTP trigger, httptrigger, http-cs, http-py, C#, Python, item]",
+            "  ROW: [HTTP trigger, httptrigger, Go, item]");
     }
 
     [Fact]
@@ -385,12 +364,10 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
-            "RULE: Item templates",
-            "TABLE: [Template, Short names, Language]",
-            "  ROW: [Beta tie, tie-beta, tie-gamma, ]",
-            "  ROW: [Middle, middle, ]",
-            "  ROW: [Zulu HTTP, http-low, http-high, ]",
-            "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.");
+            "TABLE: [Template, Short names, Language, Type]",
+            "  ROW: [Beta tie, tie-beta, tie-gamma, , item]",
+            "  ROW: [Middle, middle, , item]",
+            "  ROW: [Zulu HTTP, http-low, http-high, , item]");
     }
 
     [Fact]
@@ -562,8 +539,8 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Contain(l => l.Contains("Could not repair the missing package archive")
-            && l.Contains("Feed unavailable") && l.Contains("func templates install a.templates --version 1.0.0") && l.Contains(Feed));
-        _interaction.Lines.Should().NotContain(l => l.Contains("run 'func templates update' to repair it"));
+            && l.Contains("Feed unavailable") && l.Contains("func new install a.templates --version 1.0.0") && l.Contains(Feed));
+        _interaction.Lines.Should().NotContain(l => l.Contains("run 'func new update' to repair it"));
         _interaction.Lines.Should().Contain(l => l.Contains("'b.templates' 1.0.0 is up to date"));
         using Templater reopened = _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
         (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
@@ -612,7 +589,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         {
             packages.Should().NotContain(p => p.Identifier == "a.templates");
             _interaction.Lines.Should().Contain(l => l.Contains("previous version may have been removed")
-                && l.Contains("func templates install a.templates") && l.Contains("--source"));
+                && l.Contains("func new install a.templates") && l.Contains("--source"));
         }
     }
 
@@ -672,7 +649,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("Update available") && l.Contains("'test.templates'") && l.Contains("1.0.0 to 2.0.0"));
         _interaction.Lines.Should().Contain(l => l.Contains("local package archive is missing")
-            && l.Contains("run 'func templates update' to repair it"));
+            && l.Contains("run 'func new update' to repair it"));
         File.Exists(archive).Should().BeFalse();
         await _catalog.Received(1).ResolveVersionAsync("test.templates", null, otherFeed, false, Arg.Any<CancellationToken>());
         await _catalog.DidNotReceive().ResolveVersionAsync("other.templates", Arg.Any<string?>(), Arg.Any<string?>(),
@@ -758,7 +735,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         else
         {
             _interaction.Lines.Single().Should().Contain("No templates found")
-                .And.Contain("func workload install <id>").And.Contain("func templates install <package-id>");
+                .And.Contain("func workload install <id>").And.Contain("func new install <package-id>");
         }
     }
 
@@ -783,7 +760,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         else
         {
             _interaction.Lines.Single().Should().Contain("No templates match 'missing'")
-                .And.Contain("func templates list");
+                .And.Contain("func new list");
         }
     }
 
@@ -904,7 +881,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         _interaction.Lines.Should().Contain(l => l.Contains("previous version may have been removed")
-            && l.Contains("func templates install a.templates --version 1.0.0") && l.Contains(Feed));
+            && l.Contains("func new install a.templates --version 1.0.0") && l.Contains(Feed));
     }
 
     [Fact]
@@ -942,23 +919,23 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(true, "templates", "list", "--format", "json")]
-    [InlineData(true, "templates", "list", "--format=JSON")]
-    [InlineData(true, "templates", "list", "--format=json", "--bad-option")]
-    [InlineData(true, "templates", "list", "timer", "--format", "json")]
-    [InlineData(false, "templates", "list")]
-    [InlineData(false, "templates", "list", "--format", "default")]
-    [InlineData(false, "templates", "list", "--format", "DEFAULT")]
-    [InlineData(false, "templates", "list", "--format", "table")]
-    [InlineData(false, "templates", "list", "--format", "TABLE")]
-    [InlineData(false, "templates", "list", "--format", "plain")]
-    [InlineData(false, "templates", "list", "--format", "jsonl")]
-    [InlineData(false, "templates", "list", "--format", "1")]
-    [InlineData(false, "templates", "install", "json")]
-    [InlineData(false, "templates", "list", "--format")]
-    [InlineData(false, "--version", "templates", "list", "--format")]
-    [InlineData(false, "--version", "templates", "list", "--format=1")]
-    [InlineData(false, "--version", "templates", "list", "--format=json", "--format=default")]
+    [InlineData(true, "new", "list", "--format", "json")]
+    [InlineData(true, "new", "list", "--format=JSON")]
+    [InlineData(true, "new", "list", "--format=json", "--bad-option")]
+    [InlineData(true, "new", "list", "timer", "--format", "json")]
+    [InlineData(false, "new", "list")]
+    [InlineData(false, "new", "list", "--format", "default")]
+    [InlineData(false, "new", "list", "--format", "DEFAULT")]
+    [InlineData(false, "new", "list", "--format", "table")]
+    [InlineData(false, "new", "list", "--format", "TABLE")]
+    [InlineData(false, "new", "list", "--format", "plain")]
+    [InlineData(false, "new", "list", "--format", "jsonl")]
+    [InlineData(false, "new", "list", "--format", "1")]
+    [InlineData(false, "new", "install", "json")]
+    [InlineData(false, "new", "list", "--format")]
+    [InlineData(false, "--version", "new", "list", "--format")]
+    [InlineData(false, "--version", "new", "list", "--format=1")]
+    [InlineData(false, "--version", "new", "list", "--format=json", "--format=default")]
     public void List_AdvisoryPolicyUsesParsedFormatWithoutChangingParserState(bool expected, params string[] args)
     {
         var root = TestParser.CreateRoot(_interaction);
@@ -980,7 +957,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public async Task List_AdvisoryPolicyPreservesVersionActionForMalformedOptions(params string[] args)
     {
         var root = TestParser.CreateRoot(_interaction);
-        var parsed = root.Parse(["--version", "templates", "list", .. args], new ParserConfiguration { EnablePosixBundling = false });
+        var parsed = root.Parse(["--version", "new", "list", .. args], new ParserConfiguration { EnablePosixBundling = false });
         var action = parsed.Action;
         using StringWriter stdout = new();
         using StringWriter stderr = new();
@@ -1006,18 +983,18 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(true, "templates", "search", "timer", "--format", "json")]
-    [InlineData(true, "templates", "search", "timer", "--format=JSON")]
-    [InlineData(true, "templates", "search", "timer", "--format=json", "--bad-option")]
-    [InlineData(false, "templates", "search", "timer")]
-    [InlineData(false, "templates", "search", "timer", "--format", "table")]
-    [InlineData(false, "templates", "search", "timer", "--format", "jsonl")]
-    [InlineData(false, "templates", "search", "timer", "--format", "1")]
-    [InlineData(false, "templates", "list", "--format", "json")]
-    [InlineData(false, "templates", "search", "timer", "--format")]
-    [InlineData(false, "--version", "templates", "search", "timer", "--format")]
-    [InlineData(false, "--version", "templates", "search", "timer", "--format=1")]
-    [InlineData(false, "--version", "templates", "search", "timer", "--format=json", "--format=table")]
+    [InlineData(true, "new", "search", "timer", "--format", "json")]
+    [InlineData(true, "new", "search", "timer", "--format=JSON")]
+    [InlineData(true, "new", "search", "timer", "--format=json", "--bad-option")]
+    [InlineData(false, "new", "search", "timer")]
+    [InlineData(false, "new", "search", "timer", "--format", "table")]
+    [InlineData(false, "new", "search", "timer", "--format", "jsonl")]
+    [InlineData(false, "new", "search", "timer", "--format", "1")]
+    [InlineData(false, "new", "list", "--format", "json")]
+    [InlineData(false, "new", "search", "timer", "--format")]
+    [InlineData(false, "--version", "new", "search", "timer", "--format")]
+    [InlineData(false, "--version", "new", "search", "timer", "--format=1")]
+    [InlineData(false, "--version", "new", "search", "timer", "--format=json", "--format=table")]
     public void Search_AdvisoryPolicyUsesParsedFormatWithoutChangingParserState(bool expected, params string[] args)
     {
         var root = TestParser.CreateRoot(_interaction);
@@ -1039,7 +1016,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public async Task Search_AdvisoryPolicyPreservesVersionActionForMalformedOptions(params string[] args)
     {
         var root = TestParser.CreateRoot(_interaction);
-        var parsed = root.Parse(["--version", "templates", "search", "timer", .. args], new ParserConfiguration { EnablePosixBundling = false });
+        var parsed = root.Parse(["--version", "new", "search", "timer", .. args], new ParserConfiguration { EnablePosixBundling = false });
         var action = parsed.Action;
         using StringWriter stdout = new();
         using StringWriter stderr = new();
@@ -1139,7 +1116,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]")
             .And.Contain("  ROW: [Timer trigger, timer, C#, dotnet, python, Contoso.Functions.Templates, 1.2.0]")
             .And.Contain(l => l.Contains("Showing 1 template."))
-            .And.Contain(l => l.Contains("func templates install <package-id>"));
+            .And.Contain(l => l.Contains("func new install <package-id>"));
     }
 
     [Fact]
@@ -1214,7 +1191,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     {
         var root = TestParser.CreateRoot(_interaction);
 
-        ParseResult result = root.Parse(["templates", .. args]);
+        ParseResult result = root.Parse(["new", .. args]);
 
         result.Errors.Should().ContainSingle().Which.Message.Should().Contain("Use one of:").And.Contain("json");
     }
@@ -1413,7 +1390,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         _interaction.Lines.Should().Contain("  Hidden    yes");
         var error = (await byShortName.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
-        error.Message.Should().Contain("No template matches").And.Contain("func templates list");
+        error.Message.Should().Contain("No template matches").And.Contain("func new list");
     }
 
     [Fact]
@@ -1440,15 +1417,15 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     }
 
     [Theory]
-    [InlineData(true, "templates", "details", "timer", "--format", "json")]
-    [InlineData(true, "templates", "details", "timer", "--format=JSON")]
-    [InlineData(true, "templates", "details", "timer", "--format", " JSON ")]
-    [InlineData(true, "templates", "details", "timer", "--format", "json", "--bad-option")]
-    [InlineData(false, "templates", "details", "timer")]
-    [InlineData(false, "templates", "details", "timer", "--format", "table")]
-    [InlineData(false, "templates", "details", "timer", "--format")]
-    [InlineData(false, "--version", "templates", "details", "timer", "--format")]
-    [InlineData(false, "--version", "templates", "details", "timer", "--format", "1")]
+    [InlineData(true, "new", "details", "timer", "--format", "json")]
+    [InlineData(true, "new", "details", "timer", "--format=JSON")]
+    [InlineData(true, "new", "details", "timer", "--format", " JSON ")]
+    [InlineData(true, "new", "details", "timer", "--format", "json", "--bad-option")]
+    [InlineData(false, "new", "details", "timer")]
+    [InlineData(false, "new", "details", "timer", "--format", "table")]
+    [InlineData(false, "new", "details", "timer", "--format")]
+    [InlineData(false, "--version", "new", "details", "timer", "--format")]
+    [InlineData(false, "--version", "new", "details", "timer", "--format", "1")]
     public void Details_AdvisoryPolicyUsesParsedFormat(bool expected, params string[] args)
     {
         var parsed = TestParser.CreateRoot(_interaction).Parse(args, new ParserConfiguration { EnablePosixBundling = false });
@@ -1497,17 +1474,14 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [Fact]
     public void Parent_ContainsOnlyApprovedSubcommandsWithoutProjectPath()
     {
-        var parent = new TemplatesCommand(
-            new TemplatesSearchCommand(_search, _interaction),
-            new TemplatesInstallCommand(_catalog, _factory, _interaction),
-            new TemplatesUninstallCommand(_factory, _interaction),
-            new TemplatesListCommand(_factory, _interaction),
-            new TemplatesDetailsCommand(_factory, _interaction),
-            new TemplatesUpdateCommand(_factory, _interaction));
+        FuncRootCommand root = TestParser.CreateRoot(_interaction);
+        Command parent = root.Subcommands.Single(c => c.Name == "new");
 
-        parent.Subcommands.Select(c => c.Name).Should().Equal("search", "install", "uninstall", "list", "details", "update");
-        parent.Arguments.Should().BeEmpty();
-        parent.Subcommands.SelectMany(c => c.Options).Should().NotContain(o => o.Name == "--stack" || o.Name == "--skip");
+        root.Subcommands.Should().NotContain(c => c.Name == "templates");
+        parent.Subcommands.Select(c => c.Name).Should().BeEquivalentTo(
+            ["app", "create", "search", "install", "uninstall", "list", "details", "update"]);
+        parent.Subcommands.Where(c => c.Name is not ("app" or "create")).SelectMany(c => c.Options)
+            .Should().NotContain(o => o.Name == "--stack" || o.Name == "--skip");
     }
 
     private async Task InstallForUpdateAsync(string id, string version)

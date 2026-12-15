@@ -2,13 +2,18 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Commands.Init;
 using Azure.Functions.Cli.Commands.Profile;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Commands.Templates;
 using Azure.Functions.Cli.Commands.Update;
 using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
+using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.DependencyInjection;
@@ -36,15 +41,35 @@ internal static class BuiltInCommands
         services.AddSingleton<VersionCommand>();
         services.AddSingleton<FuncCliCommand>(sp => sp.GetRequiredService<VersionCommand>());
 
-        services.AddSingleton<FuncCliCommand, InitCommand>();
-        services.AddSingleton<FuncCliCommand, NewCommand>();
+        services.AddSingleton<FuncCliCommand, LegacyInitCommand>();
+        services.AddSingleton<InitWorkflow>();
+        services.AddSingleton<TemplatedInitHandler>();
+        services.AddSingleton<InitCommand>();
         services.AddSingleton<TemplatesSearchCommand>();
         services.AddSingleton<TemplatesInstallCommand>();
         services.AddSingleton<TemplatesUninstallCommand>();
         services.AddSingleton<TemplatesListCommand>();
         services.AddSingleton<TemplatesDetailsCommand>();
         services.AddSingleton<TemplatesUpdateCommand>();
-        services.AddSingleton<FuncCliCommand, TemplatesCommand>();
+        services.AddSingleton<FuncCliCommand>(sp =>
+        {
+            IInteractionService interaction = sp.GetRequiredService<IInteractionService>();
+            IFunctionsProjectResolver resolver = sp.GetRequiredService<IFunctionsProjectResolver>();
+            ITemplaterFactory templater = sp.GetRequiredService<ITemplaterFactory>();
+            IProjectStackConfiguration configuration = sp.GetRequiredService<IProjectStackConfiguration>();
+            TemplatedInitHandler appCreation = sp.GetRequiredService<TemplatedInitHandler>();
+            IO.IFileSystem fileSystem = sp.GetRequiredService<IO.IFileSystem>();
+            NewCommand command = new(interaction, resolver, templater, configuration, appCreation, fileSystem);
+            command.Subcommands.Add(sp.GetRequiredService<InitCommand>());
+            command.Subcommands.Add(new NewCommand(interaction, resolver, templater, configuration, appCreation, fileSystem, requiresTemplate: true));
+            command.Subcommands.Add(sp.GetRequiredService<TemplatesListCommand>());
+            command.Subcommands.Add(sp.GetRequiredService<TemplatesSearchCommand>());
+            command.Subcommands.Add(sp.GetRequiredService<TemplatesDetailsCommand>());
+            command.Subcommands.Add(sp.GetRequiredService<TemplatesInstallCommand>());
+            command.Subcommands.Add(sp.GetRequiredService<TemplatesUninstallCommand>());
+            command.Subcommands.Add(sp.GetRequiredService<TemplatesUpdateCommand>());
+            return command;
+        });
         services.AddSingleton<FuncCliCommand, StartCommand>();
         services.AddSingleton<FuncCliCommand, PackCommand>();
         services.AddSingleton<FuncCliCommand, PublishCommand>();

@@ -2,17 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
-using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Init;
 using Azure.Functions.Cli.Commands.Templating;
-using Azure.Functions.Cli.Configuration;
-using Azure.Functions.Cli.Console;
-using Azure.Functions.Cli.Hosting;
-using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
-using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
-using Azure.Functions.Cli.Workloads;
 
 namespace Azure.Functions.Cli.Commands;
 
@@ -20,16 +13,9 @@ namespace Azure.Functions.Cli.Commands;
 /// Initializes or adopts an Azure Functions project using installed templates.
 /// </summary>
 /// <remarks>
-/// <para>
-/// The command parses built-in options and an optional template name, then binds remaining tokens against the
-/// selected template. The template name precedes template options.
-/// </para>
-/// <para>
-/// <c>init</c> adopts a project with <c>host.json</c> but no CLI config, or fills in a missing language for a
-/// multi-language stack.
-/// </para>
+/// Uses the stack's default template for creation. Existing projects can be adopted or completed without overwriting files.
 /// </remarks>
-internal class InitCommand : TemplateCommand, IBuiltInCommand
+internal sealed class InitCommand : TemplateCommand
 {
     public Option<string?> StackOption { get; } = new("--stack", "-s");
 
@@ -42,41 +28,24 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
 
     public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
 
-    private readonly InitWorkflow _workflow;
+    public Option<bool> NonInteractiveOption { get; } = new("--non-interactive")
+    {
+        Description = "Refuse to prompt.",
+    };
+
+    public Option<bool> ForceOption { get; } = new("--force")
+    {
+        Description = "Reserved for future use.",
+        Hidden = true,
+    };
+
     private readonly TemplatedInitHandler _templatedInit;
 
-    public InitCommand(
-        IInteractionService interaction,
-        IWorkloadHintRenderer hintRenderer,
-        IProjectStackConfiguration configuration,
-        IFunctionsProjectResolver projectResolver,
-        IHostJsonBundleSectionReader bundleSectionReader,
-        InstalledBundleScanner bundleScanner,
-        InstalledProjectStackCatalog catalog,
-        ITemplaterFactory templaterFactory,
-        IEnumerable<IProjectStack> stacks,
-        IFileSystem fileSystem)
-        : base("init", "Initialize a new Azure Functions project.")
+    public InitCommand(TemplatedInitHandler templatedInit, IEnumerable<IProjectStack> stacks)
+        : base("app", "Create, adopt, or repair an Azure Functions project.", addTemplateNameArgument: false)
     {
-        ArgumentNullException.ThrowIfNull(interaction);
-        ArgumentNullException.ThrowIfNull(hintRenderer);
-        ArgumentNullException.ThrowIfNull(configuration);
-        ArgumentNullException.ThrowIfNull(projectResolver);
-        ArgumentNullException.ThrowIfNull(bundleSectionReader);
-        ArgumentNullException.ThrowIfNull(bundleScanner);
-        ArgumentNullException.ThrowIfNull(catalog);
-        ArgumentNullException.ThrowIfNull(templaterFactory);
+        _templatedInit = templatedInit ?? throw new ArgumentNullException(nameof(templatedInit));
         ArgumentNullException.ThrowIfNull(stacks);
-        _workflow = new InitWorkflow(
-            interaction,
-            hintRenderer,
-            configuration,
-            catalog,
-            projectResolver,
-            bundleSectionReader,
-            bundleScanner,
-            templaterFactory);
-        _templatedInit = new TemplatedInitHandler(_workflow, templaterFactory, fileSystem);
 
         IReadOnlyList<IProjectStack> installed = stacks.ToList();
         StackOption.Description = BuildOptionDescription(
@@ -89,44 +58,64 @@ internal class InitCommand : TemplateCommand, IBuiltInCommand
         Options.Add(NameOption);
         Options.Add(LanguageOption);
         Options.Add(AllowScriptsOption);
+        Options.Add(NonInteractiveOption);
+        Options.Add(ForceOption);
     }
 
     protected override string HelpFooterHint =>
-        "Specify the template name before template options: `func init [template-name] [template options]`. " +
-        "Run `func templates list` to find installed templates of type `project` and use a value from the Short names column. " +
+        "To use a named project template, run `func new <template>`. " +
+        "Run `func new list` to find installed templates of type 'project' and use a value from the Short names column. " +
         "Looking for more stacks? Run `func workload search --stack` to list installable stack workloads.";
 
-    protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
+    internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
     {
-        InitRequest request = CreateRequest(parseResult);
-        try
+        if (!HasReservedForceOption(parseResult))
         {
-            // Every route receives a validated stack and language, so a bad value never leaves files behind.
-            InitResolution? resolution = await _workflow.ResolveAsync(request, cancellationToken);
-            if (resolution is null)
-            {
-                return 1;
-            }
-
-            return await _templatedInit.ExecuteAsync(request, resolution, cancellationToken);
-        }
-        catch (Exception ex) when (ex is ProjectStackResolutionException or ProjectStackConfigurationException)
-        {
-            _workflow.Interaction.WriteError(ex.Message);
-            return 1;
+            base.ValidateParseResult(parseResult, originalTokens);
         }
     }
 
-    private InitRequest CreateRequest(ParseResult parseResult)
-        => new(
+    internal bool SkipsFirstRun(ParseResult parseResult)
+        => parseResult.GetValue(NonInteractiveOption)
+            || HasReservedForceOption(parseResult)
+            || GetMisplacedParentInputError(parseResult) is not null
+            || GetTemplateTokens(parseResult, []) is [var first, ..] && !first.StartsWith('-');
+
+    protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
+    {
+        if (HasReservedForceOption(parseResult))
+        {
+            throw new Common.GracefulException("The '--force' option of 'func new app' is reserved for future use.", isUserError: true);
+        }
+
+        if (GetMisplacedParentInputError(parseResult) is { } misplacedInput)
+        {
+            throw new Common.GracefulException(misplacedInput, isUserError: true);
+        }
+
+        if (GetInvalidBooleanValueError(parseResult) is { } booleanError)
+        {
+            throw new Common.GracefulException(booleanError, isUserError: true);
+        }
+
+        IReadOnlyList<string> tokens = GetTemplateTokens(parseResult, []);
+        if (tokens is [var first, ..] && !first.StartsWith('-'))
+        {
+            throw new Common.GracefulException(
+                $"'func new app' does not take a template name. Run 'func new create {first}' to use a named template.", isUserError: true);
+        }
+
+        return _templatedInit.RunAsync(new InitRequest(
             parseResult.GetValue(OutputOption)!,
-            parseResult.GetValue(TemplateArgument),
+            null,
             parseResult.GetValue(NameOption),
             parseResult.GetValue(StackOption),
             parseResult.GetValue(LanguageOption),
             parseResult.GetValue(AllowScriptsOption),
             GetReservedOptions([]),
-            GetTemplateTokens(parseResult, []));
+            tokens,
+            parseResult.GetValue(NonInteractiveOption)), cancellationToken);
+    }
 
     private static string BuildOptionDescription(string description, IEnumerable<string> values)
     {

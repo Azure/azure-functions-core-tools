@@ -28,10 +28,29 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         ?? throw new ArgumentNullException(nameof(templaterFactory));
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
+    internal FuncTemplateInfo? GetNamedTemplateForHelp(InitRequest request, string name)
+        => _workflow.GetNamedTemplateForHelp(request, name);
+
     /// <summary>
     /// Selects and preflights a template before persisting CLI configuration and running template creation.
     /// </summary>
-    public async Task<int> ExecuteAsync(InitRequest request,
+    public async Task<int> RunAsync(InitRequest request, CancellationToken cancellationToken)
+    {
+        InitResolution? resolution;
+        try
+        {
+            resolution = await _workflow.ResolveAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is ProjectStackResolutionException or ProjectStackConfigurationException)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return 1;
+        }
+
+        return resolution is null ? 1 : await ExecuteAsync(request, resolution, cancellationToken);
+    }
+
+    private async Task<int> ExecuteAsync(InitRequest request,
         InitResolution resolution, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -39,6 +58,13 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
         bool creating = resolution.Mode == InitMode.Create;
         IDirectory projectDirectory = _fileSystem.GetDirectory(request.WorkingDirectory.Info.FullName);
+        if (request.TemplateName is not null && projectDirectory.Exists && !projectDirectory.IsEmpty())
+        {
+            _workflow.Interaction.WriteError(
+                $"The destination '{projectDirectory.FullName}' is not empty. Use --output <empty-directory> to create a project from a named template.");
+            return 1;
+        }
+
         string? identity = resolution.TemplateIdentity ?? await resolution.Stack.GetInitTemplateAsync(
             new ProjectInitContext(creating ? ProjectInitOperation.Create : ProjectInitOperation.Adopt,
                 resolution.Language, projectDirectory, request.ProjectName), cancellationToken);
@@ -103,7 +129,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             _workflow.Interaction.WriteError(
                 $"Expected one installed project template with identity '{identity}' for stack '{stackId}' " +
                 $"and language '{language}', but found {matches.Length}. " +
-                $"Install a compatible template package with 'func templates install <package-id>'. Available templates: {identities}.");
+                $"Install a compatible template package with 'func new install <package-id>'. Available templates: {identities}.");
             return 1;
         }
 
@@ -114,7 +140,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                     && !string.Equals(templateStack?.Trim(), stackId, StringComparison.OrdinalIgnoreCase))))
         {
             _workflow.Interaction.WriteError(
-                $"Project template '{templateName}' changed or is no longer compatible with stack '{stackId}'. Re-run 'func init'.");
+                $"Project template '{templateName}' changed or is no longer compatible with stack '{stackId}'. Re-run the same command.");
             return 1;
         }
 
@@ -205,8 +231,11 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return _workflow.ReportCreationFailed(request, resolution, DescribeCreationFailure(resolution, template, result, parameters));
         }
 
+        AllowRunScripts? allowScripts = request.NonInteractive && request.AllowScripts != AllowRunScripts.Yes
+            ? AllowRunScripts.No
+            : request.AllowScripts;
         PostActionExecutionStatus postActionStatus = await templater.ProcessPostActionsAsync(
-            template, result, isDryRun: false, request.AllowScripts, cancellationToken);
+            template, result, isDryRun: false, allowScripts, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if ((postActionStatus & PostActionExecutionStatus.Failure) != 0)
         {

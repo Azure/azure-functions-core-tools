@@ -4,51 +4,50 @@
 using System.CommandLine;
 using System.CommandLine.Parsing;
 using System.Text.Json;
-using System.Text.Json.Serialization;
+using Azure.Functions.Cli.Commands.Init;
 using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
+using IFileSystem = Azure.Functions.Cli.IO.IFileSystem;
 
 namespace Azure.Functions.Cli.Commands;
 
 /// <summary>
-/// Creates a function in an existing project from an installed item template for the project's language.
+/// Creates a project or a function from an installed template.
 /// </summary>
 /// <remarks>
 /// Options this command does not own belong to the selected template and are bound once it is selected.
 /// </remarks>
 internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 {
-    private const string ListUnavailableMessage =
-        "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new "
-            + "templating engine.";
-
-    // As with func init's template name, a '-'-prefixed token, which may be a template option, is never the template.
+    // A '-'-prefixed token, which may be a template option, is never the template.
     // The argument accepts the whole run of argument tokens and passes the rest on in their original order.
     public new Argument<string?> TemplateArgument { get; } = new("template")
     {
-        Description = "Template identity or short name, such as httptrigger.",
+        Description = "Name of the template to run. Optional unless using 'func new create'.",
         Arity = ArgumentArity.ZeroOrMore,
         CustomParser = result => IsMissingTemplateToken(result) ? null : result.Tokens[0].Value,
-        Validators = { result => result.OnlyTake(IsMissingTemplateToken(result) ? 0 : 1) },
+        Validators = { ValidateTemplate },
     };
 
     public Option<string?> NameOption { get; } = new("--name", "-n")
     {
-        Description = "Function name.",
+        Description = "Project or function name.",
     };
 
     public Option<bool> ForceOption { get; } = new("--force")
     {
-        Description = "Overwrite files the template creates.",
+        Description = "Reserved for future use.",
+        Hidden = true,
     };
 
     public Option<bool> NonInteractiveOption { get; } = new("--non-interactive")
@@ -58,14 +57,14 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
     public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
 
-    public Option<bool> ListOption { get; } = new("--list", "-l")
+    public Option<string?> LanguageOption { get; } = new("--language", "-l")
     {
-        Description = "List available templates (temporarily unavailable).",
+        Description = "Programming language for a project or the language of the existing project.",
     };
 
-    public Option<string?> FormatOption { get; } = new("--format")
+    public Option<string?> StackOption { get; } = new("--stack", "-s")
     {
-        Description = "Output mode (plain | json). Defaults to plain.",
+        Description = "Stack to use when creating a project.",
     };
 
     private readonly IInteractionService _interaction;
@@ -73,59 +72,115 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IProjectStackConfiguration _configuration;
 
-    internal bool JsonResultWritten { get; private set; }
-
-    internal string? FailureMessage { get; private set; }
-
-    internal override bool WritesJsonOutput(ParseResult parseResult) => UsesJsonFormat(parseResult, FormatOption);
+    private readonly TemplatedInitHandler _templatedInit;
+    private readonly IFileSystem _fileSystem;
+    private readonly bool _requiresTemplate;
 
     public NewCommand(
         IInteractionService interaction,
         IFunctionsProjectResolver projectResolver,
         ITemplaterFactory templaterFactory,
-        IProjectStackConfiguration configuration)
-        : base("new", "Create a new function from a template.", addTemplateNameArgument: false)
+        IProjectStackConfiguration configuration,
+        TemplatedInitHandler templatedInit,
+        IFileSystem fileSystem,
+        bool requiresTemplate = false)
+        : base(requiresTemplate ? "create" : "new",
+            requiresTemplate ? "Create from an explicitly named template." : "Create projects and functions or manage templates.",
+            addTemplateNameArgument: false)
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _projectResolver = projectResolver ?? throw new ArgumentNullException(nameof(projectResolver));
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _templatedInit = templatedInit ?? throw new ArgumentNullException(nameof(templatedInit));
+        _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+        _requiresTemplate = requiresTemplate;
 
         Arguments.Add(TemplateArgument);
         Options.Add(NameOption);
         Options.Add(ForceOption);
         Options.Add(NonInteractiveOption);
         Options.Add(AllowScriptsOption);
-        Options.Add(ListOption);
-        Options.Add(FormatOption);
+        Options.Add(LanguageOption);
+        Options.Add(StackOption);
     }
 
-    // Built-in Boolean values are validated when the command runs, after --format, so JSON output reports them.
     internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
     {
+        if (!HasReservedForceOption(parseResult))
+        {
+            base.ValidateParseResult(parseResult, originalTokens);
+        }
+    }
+
+    protected override string HelpFooterHint =>
+        "Run `func new list` to browse installed templates or `func new <template> --help` to see template options.";
+
+    internal override async Task<int> ShowHelpAsync(ParseResult parseResult, HelpCommand help, CancellationToken cancellationToken)
+    {
+        string? reference = parseResult.GetValue(TemplateArgument)?.Trim();
+        if (string.IsNullOrEmpty(reference))
+        {
+            return await base.ShowHelpAsync(parseResult, help, cancellationToken);
+        }
+
+        if (GetMisplacedParentInputError(parseResult) is { } misplacedInput)
+        {
+            WriteError(misplacedInput);
+            return 1;
+        }
+
+        WorkingDirectory output = parseResult.GetValue(OutputOption)!;
+        WorkingDirectory? projectDirectory = FindProjectDirectory(output);
+        if (projectDirectory is null)
+        {
+            IReadOnlyList<FuncTemplateInfo>? templates = await FindProjectTemplatesAsync(output, reference, cancellationToken);
+            if (templates is null)
+            {
+                return 1;
+            }
+
+            if (templates.Count == 0)
+            {
+                WriteError($"No installed project template has the short name '{reference}'. Run 'func new list' to find installed templates. " +
+                    "For function template help, select an initialized project with --output or run 'func new app' first.");
+                return 1;
+            }
+
+            InitRequest request = CreateProjectRequest(parseResult, output, reference, templates, []);
+            FuncTemplateInfo? projectTemplate = _templatedInit.GetNamedTemplateForHelp(request, reference);
+            return projectTemplate is null ? 1 : RenderTemplateHelp(help, projectTemplate, reference);
+        }
+
+        ItemProject? project = await ResolveItemProjectAsync(parseResult, projectDirectory, cancellationToken);
+        if (project is null)
+        {
+            return 1;
+        }
+
+        using Templater templater = CreateItemTemplater(output, projectDirectory, project);
+        FuncTemplateInfo? template = await SelectTemplateAsync(
+            templater, reference, project.Language, project.Label, canPrompt: false, cancellationToken);
+        return template is null ? 1 : RenderTemplateHelp(help, template, reference);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        JsonResultWritten = false;
-        FailureMessage = null;
-        string? format = parseResult.GetValue(FormatOption);
-        string outputMode = string.IsNullOrWhiteSpace(format) ? "plain" : format.Trim().ToLowerInvariant();
-        if (outputMode is not ("plain" or "json"))
+        if (HasReservedForceOption(parseResult))
         {
-            WriteError($"--format must be one of: plain, json. Got '{format}'.");
+            string command = _requiresTemplate ? "func new create" : "func new";
+            WriteError($"The '--force' option of '{command}' is reserved for future use.");
             return 1;
         }
 
-        bool json = outputMode == "json";
-        string? reference = parseResult.GetValue(TemplateArgument)?.Trim();
-        WorkingDirectory workingDirectory = parseResult.GetValue(OutputOption)!;
-        if (!workingDirectory.Exists)
+        if (GetMisplacedParentInputError(parseResult) is { } misplacedInput)
         {
-            string path = workingDirectory.OriginalPath ?? workingDirectory.Info.FullName;
-            WriteError($"The specified path does not exist: '{path}'");
+            WriteError(misplacedInput);
             return 1;
         }
+
+        string? reference = parseResult.GetValue(TemplateArgument)?.Trim();
+        WorkingDirectory output = parseResult.GetValue(OutputOption)!;
 
         if (GetInvalidBooleanValueError(parseResult) is { } booleanError)
         {
@@ -134,81 +189,59 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         }
 
         IReadOnlyList<string> templateTokens = GetTemplateTokens(parseResult, []);
-        if (parseResult.GetValue(ListOption))
+        if (_requiresTemplate && string.IsNullOrEmpty(reference))
         {
-            if (templateTokens.Count > 0)
+            WriteError("Specify a template name after 'func new create'.");
+            return 1;
+        }
+
+        WorkingDirectory? projectDirectory = FindProjectDirectory(output);
+        if (projectDirectory is null)
+        {
+            if (!string.IsNullOrEmpty(reference))
             {
-                return RejectUnrecognizedTokens(templateTokens);
+                IReadOnlyList<FuncTemplateInfo>? projectTemplates = await FindProjectTemplatesAsync(output, reference, cancellationToken);
+                if (projectTemplates is null)
+                {
+                    return 1;
+                }
+
+                if (projectTemplates.Count > 0)
+                {
+                    return await _templatedInit.RunAsync(
+                        CreateProjectRequest(parseResult, output, reference, projectTemplates, templateTokens), cancellationToken);
+                }
             }
 
-            WriteError(ListUnavailableMessage);
-            return 1;
-        }
+            if (reference is null && templateTokens.Count > 0)
+            {
+                WriteError($"Unrecognized option '{templateTokens[0]}'. Specify the template before template options, " +
+                    "or run 'func new app' to create a default project.");
+                return 1;
+            }
 
-        if (!File.Exists(CliConfigurationPathsOptions.GetProjectConfigPath(workingDirectory.Info)))
-        {
             WriteError(
                 $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
-                    + "Run 'func init' in the project directory first.");
+                    + "Run 'func new app' in the project directory first.");
+            if (!string.IsNullOrEmpty(reference))
+            {
+                _interaction.WriteHint("Run 'func new list' to find installed templates of type 'project'.");
+            }
+
             return 1;
         }
 
-        ProjectResolutionResult resolution = await _projectResolver.ResolveProjectAsync(
-            new ProjectResolutionContext(workingDirectory), cancellationToken);
-        if (resolution is ProjectResolutionResult.NotResolved notResolved)
+        ItemProject? project = await ResolveItemProjectAsync(parseResult, projectDirectory, cancellationToken);
+        if (project is null)
         {
-            WriteError(notResolved.Message);
             return 1;
         }
 
-        FunctionsProject project = ((ProjectResolutionResult.Resolved)resolution).Project;
-        IProjectStack stack = project.Stack;
-
-        // The detected language wins; otherwise use the language persisted for a multi-language stack, or the only
-        // language a single-language stack declares.
-        LanguageDescriptor? languageDescriptor = project.Language;
-        try
-        {
-            languageDescriptor ??= _configuration.Read(workingDirectory.Info).Language is { } configured
-                ? InstalledProjectStackCatalog.ResolveLanguage(stack, configured, ProjectStackSettings.LanguageSource)
-                : null;
-        }
-        catch (Exception ex) when (ex is ProjectStackConfigurationException or ProjectStackResolutionException)
-        {
-            WriteError(ex.Message);
-            return 1;
-        }
-
-        languageDescriptor ??= stack.SupportedLanguages is [LanguageDescriptor only] ? only : null;
-        if (languageDescriptor is null)
-        {
-            WriteError(
-                $"Cannot determine the language of this {stack.Descriptor.DisplayName} project, "
-                    + "so no function item template can be selected.");
-            return 1;
-        }
-
-        string projectLabel = stack.SupportedLanguages.Count > 1
-            ? $"{stack.Descriptor.DisplayName} ({languageDescriptor.DisplayName})"
-            : stack.Descriptor.DisplayName;
-        string language = TemplateLanguage.ToTemplateTag(languageDescriptor);
-        IReadOnlyDictionary<string, string> attributes;
-        try
-        {
-            attributes = await ReadValidatedProjectAttributesAsync(stack, project.WorkingDirectory, cancellationToken);
-        }
-        catch (ProjectAttributeResolutionException ex)
-        {
-            WriteError(ex.Message);
-            return 1;
-        }
-
-        string outputPath = project.WorkingDirectory.FullName;
-        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
-            workingDirectory,
-            new TemplateEngineProjectContext(workingDirectory, stack.Descriptor.Identifier, language, attributes)));
-        bool canPrompt = !json && !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
-        FuncTemplateInfo? template = await SelectTemplateAsync(templater, reference, language, projectLabel, canPrompt, cancellationToken);
+        string outputPath = output.Info.FullName;
+        using Templater templater = CreateItemTemplater(output, projectDirectory, project);
+        bool canPrompt = !parseResult.GetValue(NonInteractiveOption) && _interaction.IsInteractive;
+        FuncTemplateInfo? template = await SelectTemplateAsync(
+            templater, reference, project.Language, project.Label, canPrompt, cancellationToken);
         if (template is null)
         {
             return 1;
@@ -220,7 +253,6 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             .Select(result => DescribeConstraintFailure(template, result))];
         if (failures.Length > 0)
         {
-            FailureMessage = string.Join(Environment.NewLine, failures);
             foreach (string failure in failures)
             {
                 _interaction.WriteError(failure);
@@ -254,29 +286,23 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
-        // Item templates add files to an existing project, so --force only lets the template overwrite the files it
-        // creates; the rest of the project is never cleared.
-        bool force = parseResult.GetValue(ForceOption);
         ITemplateCreationResult preflight = await template.InstantiateAsync(
-            name, outputPath, parameters, force, dryRun: true, cancellationToken);
+            name, outputPath, parameters, force: false, dryRun: true, cancellationToken);
 
-        // Output must stay in the project folder and out of .func/ for any template and name, even with --force.
-        if (TemplateOutputGuard.DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
+        if (TemplateOutputGuard.DescribeDisallowedOutput(preflight, projectDirectory.Info.FullName, outputPath) is { } disallowedOutput)
         {
             WriteError($"Cannot create function '{name}': template '{template.Identity}' would write {disallowedOutput}.");
             return 1;
         }
 
-        if ((preflight.Status != CreationResultStatus.Success
-                && !(force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
-            || (!force && HasExistingFileChanges(preflight)))
+        if (preflight.Status != CreationResultStatus.Success || HasExistingFileChanges(preflight))
         {
             WriteError(DescribeCreationFailure(template, name, parameters, preflight));
             return 1;
         }
 
         ITemplateCreationResult result = await template.InstantiateAsync(
-            name, outputPath, parameters, force, dryRun: false, cancellationToken);
+            name, outputPath, parameters, force: false, dryRun: false, cancellationToken);
         if (result.Status != CreationResultStatus.Success)
         {
             WriteError(DescribeCreationFailure(template, name, parameters, result));
@@ -285,86 +311,166 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
 
         string[] files = [.. result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? []];
         PostActionExecutionStatus status = PostActionExecutionStatus.Success;
-        try
+        if (result.CreationResult?.PostActions.Count > 0)
         {
-            if (result.CreationResult?.PostActions.Count > 0)
+            AllowRunScripts allowRunScripts = parseResult.GetValue(AllowScriptsOption) ?? AllowRunScripts.Prompt;
+            if (allowRunScripts == AllowRunScripts.Prompt && !canPrompt)
             {
-                // TODO: include per-action results once PostActionDispatcher returns them.
-                AllowRunScripts allowRunScripts = parseResult.GetValue(AllowScriptsOption) ?? AllowRunScripts.Prompt;
-                if (allowRunScripts == AllowRunScripts.Prompt && !canPrompt)
-                {
-                    allowRunScripts = AllowRunScripts.No;
-                }
-
-                status = await templater.ProcessPostActionsAsync(template, result, isDryRun: false, allowRunScripts, cancellationToken);
+                allowRunScripts = AllowRunScripts.No;
             }
 
-            cancellationToken.ThrowIfCancellationRequested();
-        }
-        catch (OperationCanceledException) when (json && cancellationToken.IsCancellationRequested)
-        {
-            // The files already exist, so report them before cancellation ends the command.
-            status |= PostActionExecutionStatus.Cancelled;
-            FailureMessage = $"Function '{name}' was created, but the operation was cancelled.";
-            WriteJsonResult(130, template, name, languageDescriptor.LanguageIdentifier, outputPath, files, status);
-            throw;
+            status = await templater.ProcessPostActionsAsync(template, result, isDryRun: false, allowRunScripts, cancellationToken);
         }
 
-        // As in func init, a declined script leaves its manual instructions without failing the command.
-        bool postActionsFailed = (status & PostActionExecutionStatus.Failure) != 0;
-        if (postActionsFailed)
+        cancellationToken.ThrowIfCancellationRequested();
+        if ((status & PostActionExecutionStatus.Failure) != 0)
         {
             WriteError($"Function '{name}' was created, but its post-creation actions did not complete.");
+            return 1;
         }
 
-        int exitCode = postActionsFailed ? 1 : 0;
-        if (json)
+        _interaction.WriteSuccess($"Created function '{name}' from template '{template.Identity}'.");
+        foreach (string file in files)
         {
-            WriteJsonResult(exitCode, template, name, languageDescriptor.LanguageIdentifier, outputPath, files, status);
-        }
-        else if (exitCode == 0)
-        {
-            _interaction.WriteSuccess($"Created function '{name}' from template '{template.Identity}'.");
-            foreach (string file in files)
-            {
-                _interaction.WriteLine($"  {file}");
-            }
+            _interaction.WriteLine($"  {file}");
         }
 
-        return exitCode;
+        return 0;
     }
 
-    // One outcome per run: any failure, including one alongside declined actions, reports "failure".
-    internal static string ToPostActionStatusText(PostActionExecutionStatus status) => status switch
+    private WorkingDirectory? FindProjectDirectory(WorkingDirectory output)
     {
-        PostActionExecutionStatus.Success => "success",
-        PostActionExecutionStatus.Cancelled => "cancelled",
-        _ => "failure",
-    };
+        IFile? config = _fileSystem.GetDirectory(output.Info.FullName).FindFileUpward(CliConfigurationPathsOptions.ProjectConfigDisplayPath);
+        if (config?.Directory?.Parent is not { } root)
+        {
+            return null;
+        }
+
+        return Path.GetRelativePath(root.FullName, output.Info.FullName) == "."
+            ? output
+            : new WorkingDirectory(new DirectoryInfo(root.FullName), WasExplicit: false);
+    }
+
+    private async Task<ItemProject?> ResolveItemProjectAsync(
+        ParseResult parseResult, WorkingDirectory projectDirectory, CancellationToken cancellationToken)
+    {
+        if (parseResult.GetResult(StackOption) is { Implicit: false })
+        {
+            WriteError("--stack can only be used when creating a project. Use --output <empty-directory> to create a new project.");
+            return null;
+        }
+
+        ProjectResolutionResult resolution = await _projectResolver.ResolveProjectAsync(
+            new ProjectResolutionContext(projectDirectory), cancellationToken);
+        if (resolution is ProjectResolutionResult.NotResolved notResolved)
+        {
+            WriteError(notResolved.Message);
+            return null;
+        }
+
+        FunctionsProject project = ((ProjectResolutionResult.Resolved)resolution).Project;
+        IProjectStack stack = project.Stack;
+        LanguageDescriptor? language = project.Language;
+        try
+        {
+            language ??= _configuration.Read(projectDirectory.Info).Language is { } configured
+                ? InstalledProjectStackCatalog.ResolveLanguage(stack, configured, ProjectStackSettings.LanguageSource)
+                : null;
+        }
+        catch (Exception ex) when (ex is ProjectStackConfigurationException or ProjectStackResolutionException)
+        {
+            WriteError(ex.Message);
+            return null;
+        }
+
+        language ??= stack.SupportedLanguages is [LanguageDescriptor only] ? only : null;
+        if (language is null)
+        {
+            WriteError($"Cannot determine the language of this {stack.Descriptor.DisplayName} project, so no function item template can be selected.");
+            return null;
+        }
+
+        if (parseResult.GetValue(LanguageOption) is { } requestedLanguage && !language.IsMatch(requestedLanguage))
+        {
+            WriteError($"--language '{requestedLanguage}' does not match the project's language '{language.LanguageIdentifier}'.");
+            return null;
+        }
+
+        IReadOnlyDictionary<string, string> attributes;
+        try
+        {
+            attributes = await ReadValidatedProjectAttributesAsync(stack, project.WorkingDirectory, cancellationToken);
+        }
+        catch (ProjectAttributeResolutionException ex)
+        {
+            WriteError(ex.Message);
+            return null;
+        }
+
+        string label = stack.SupportedLanguages.Count > 1
+            ? $"{stack.Descriptor.DisplayName} ({language.DisplayName})"
+            : stack.Descriptor.DisplayName;
+        return new ItemProject(stack.Descriptor.Identifier, TemplateLanguage.ToTemplateTag(language), attributes, label);
+    }
+
+    private Templater CreateItemTemplater(WorkingDirectory output, WorkingDirectory projectDirectory, ItemProject project)
+        => _templaterFactory.Create(new TemplateEngineContext(
+            output, new TemplateEngineProjectContext(projectDirectory, project.Stack, project.Language, project.Attributes)));
+
+    private async Task<IReadOnlyList<FuncTemplateInfo>?> FindProjectTemplatesAsync(
+        WorkingDirectory output, string reference, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using Templater discovery = _templaterFactory.Create(new TemplateEngineContext(output));
+            return (await discovery.ListProjectTemplatesByNameAsync(reference, cancellationToken)).Templates;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
+        {
+            WriteError(ex.Message);
+            return null;
+        }
+    }
+
+    private InitRequest CreateProjectRequest(ParseResult parseResult, WorkingDirectory output, string reference,
+        IReadOnlyList<FuncTemplateInfo> templates, IReadOnlyList<string> templateTokens)
+        => new(output, reference, parseResult.GetValue(NameOption), parseResult.GetValue(StackOption),
+            parseResult.GetValue(LanguageOption), parseResult.GetValue(AllowScriptsOption), GetReservedOptions([]),
+            templateTokens, parseResult.GetValue(NonInteractiveOption), templates);
+
+    private int RenderTemplateHelp(HelpCommand help, FuncTemplateInfo template, string reference)
+    {
+        IReadOnlyList<Option> generalOptions = GetReservedOptions([]);
+        IEnumerable<Option> templateOptions;
+        try
+        {
+            templateOptions = TemplateArgumentBinder.CreateOptions(template, generalOptions).Keys;
+        }
+        catch (InvalidOperationException ex)
+        {
+            WriteError(ex.Message);
+            return 1;
+        }
+
+        help.RenderTemplateHelp(this, template, reference, generalOptions, templateOptions);
+        return 0;
+    }
+
+    private sealed record ItemProject(string Stack, string Language, IReadOnlyDictionary<string, string> Attributes, string Label);
 
     private static bool IsMissingTemplateToken(ArgumentResult result)
         => result.Tokens.Count == 0 || result.Tokens[0].Value.StartsWith('-');
 
-    private void WriteError(string message)
+    private static void ValidateTemplate(ArgumentResult result)
     {
-        FailureMessage = message;
-        _interaction.WriteError(message);
+        result.OnlyTake(IsMissingTemplateToken(result) ? 0 : 1);
+        if (result.Tokens.Count > 0 && string.IsNullOrWhiteSpace(result.Tokens[0].Value))
+        {
+            result.AddError("The template name cannot be empty.");
+        }
     }
 
-    private void WriteJsonResult(int exitCode, FuncTemplateInfo template, string name, string language, string outputPath, string[] files, PostActionExecutionStatus status)
-    {
-        _interaction.WriteJson(new NewResult(
-            Success: exitCode == 0,
-            ExitCode: exitCode,
-            Error: exitCode == 0 ? null : FailureMessage,
-            Template: template.Identity,
-            Name: name,
-            Language: language,
-            OutputPath: outputPath,
-            Files: files,
-            PostActionStatus: ToPostActionStatusText(status)));
-        JsonResultWritten = true;
-    }
+    private void WriteError(string message) => _interaction.WriteError(message);
 
     private async Task<FuncTemplateInfo?> SelectTemplateAsync(
         Templater templater,
@@ -394,9 +500,8 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                 {
                     string? shortName = projectTemplate.ShortNameList.Contains(reference, StringComparer.OrdinalIgnoreCase)
                         ? reference : projectTemplate.ShortNameList.FirstOrDefault();
-                    WriteError(shortName is null
-                        ? $"'{reference}' is a project template. Run 'func init' to create a Functions project."
-                        : $"'{reference}' is a project template. Run 'func init {shortName}' to create a Functions project.");
+                    string invocation = shortName is null ? "func new app" : $"func new create {shortName}";
+                    WriteError($"'{reference}' is a project template. Run '{invocation} --output <empty-directory>' to create a Functions project.");
                     return null;
                 }
             }
@@ -420,7 +525,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return null;
         }
 
-        // Like `func templates list`, suggestions and the picker omit hidden templates; naming one still selects it.
+        // Like `func new list`, suggestions and the picker omit hidden templates; naming one still selects it.
         candidates = [.. candidates.Where(template => !template.HostData.IsHidden)];
         if (candidates.Count == 0)
         {
@@ -541,7 +646,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
                 .Where(change => change.ChangeKind != ChangeKind.Create)
                 .Select(change => change.TargetRelativePath) ?? [];
             return $"Cannot create function '{name}' because these files already exist: {string.Join(", ", existingFiles)}. "
-                + "Use --force to overwrite them.";
+                + "Choose a different function name or move the existing files.";
         }
 
         if (result.Status == CreationResultStatus.InvalidParamValues
@@ -557,15 +662,4 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
     private static bool HasExistingFileChanges(ITemplateCreationResult result)
         => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
 
-    private sealed record NewResult(
-        [property: JsonPropertyName("success")] bool Success,
-        [property: JsonPropertyName("exit_code")] int ExitCode,
-        [property: JsonPropertyName("error"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        string? Error,
-        [property: JsonPropertyName("template")] string Template,
-        [property: JsonPropertyName("name")] string Name,
-        [property: JsonPropertyName("language")] string Language,
-        [property: JsonPropertyName("output_path")] string OutputPath,
-        [property: JsonPropertyName("files")] IReadOnlyList<string> Files,
-        [property: JsonPropertyName("post_action_status")] string PostActionStatus);
 }

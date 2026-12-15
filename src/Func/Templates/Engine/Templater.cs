@@ -403,7 +403,7 @@ internal sealed class Templater : IDisposable
             catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
             {
                 return new(package.Identifier, package.Version, null,
-                    $"Could not repair the missing package archive. {ex.Message} Run 'func templates install {package.Identifier} " +
+                    $"Could not repair the missing package archive. {ex.Message} Run 'func new install {package.Identifier} " +
                     $"--version {package.Version} --source \"{package.Source}\"' to recover.", MissingArchive: missingArchive);
             }
 
@@ -464,7 +464,7 @@ internal sealed class Templater : IDisposable
         }
 
         return new(package.Identifier, package.Version, null,
-            $"{failure} The previous version may have been removed; run 'func templates install {package.Identifier} " +
+            $"{failure} The previous version may have been removed; run 'func new install {package.Identifier} " +
             $"--version {package.Version} --source \"{package.Source}\"' to recover.", repaired, missingArchive);
     }
 
