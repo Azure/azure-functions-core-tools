@@ -211,11 +211,12 @@ internal static class WorkloadRegistration
 
     /// <summary>
     /// Drops entries this CLI can't use: a contract version outside the range it accepts.
-    /// Reads the installed <c>workload.json</c> and <c>.nuspec</c> only; no workload code runs and no network is used. Every skipped version is recorded for <c>func workload list</c>,
+    /// Reads the installed <c>.nuspec</c> first, then <c>workload.json</c> only when the contract version fits; no workload code
+    /// runs and no network is used. Every skipped version is recorded for <c>func workload list</c>,
     /// but the warning is written only when no other installed version of that package remains usable, so a
     /// skipped newer version that an older one replaces does not warn on every command. A manifest that cannot be read
-    /// (locked, no permission, removed mid-read) keeps the entry, as before this check existed; a damaged manifest or .nuspec is
-    /// skipped with reinstall guidance rather than advice to update the CLI.
+    /// (locked, no permission, removed mid-read) keeps the entry, as before this check existed; a damaged or missing manifest
+    /// or .nuspec is skipped with reinstall guidance rather than advice to update the CLI.
     /// </summary>
     /// <param name="clean"><see langword="true"/> when every entry was read and none was skipped.</param>
     private static IReadOnlyList<WorkloadEntry> SelectCliCompatibleEntries(
@@ -244,7 +245,12 @@ internal static class WorkloadRegistration
             string? damage = null;
             try
             {
-                incompatibility = compatibility.GetIncompatibility(reader.Read(entry.PackageRoot));
+                // The contract version comes first: a package built for a newer CLI may have a workload.json this CLI can't read.
+                incompatibility = compatibility.GetIncompatibility(reader.ReadContractVersion(entry.PackageRoot));
+                if (incompatibility is null)
+                {
+                    _ = reader.Read(entry.PackageRoot);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -1,17 +1,20 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;
 
 namespace Azure.Functions.Cli.Workloads.Install;
 
-internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataReader, WorkloadRidPackageSelector ridPackageSelector)
+internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataReader, WorkloadRidPackageSelector ridPackageSelector,
+    WorkloadCompatibilityChecker compatibility)
     : IWorkloadPackageInspector
 {
     private readonly IWorkloadMetadataReader _metadataReader = metadataReader ?? throw new ArgumentNullException(nameof(metadataReader));
     private readonly WorkloadRidPackageSelector _ridPackageSelector = ridPackageSelector ?? throw new ArgumentNullException(nameof(ridPackageSelector));
+    private readonly WorkloadCompatibilityChecker _compatibility = compatibility ?? throw new ArgumentNullException(nameof(compatibility));
 
     public async Task<InspectedWorkloadPackage> InspectAsync(string path, CancellationToken cancellationToken = default)
     {
@@ -33,6 +36,9 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
         {
             Directory.CreateDirectory(inspectionDirectory);
             await ExtractMetadataAsync(reader, inspectionDirectory, cancellationToken);
+
+            // The contract version comes first: a package built for a newer CLI may have a workload.json this CLI can't read.
+            _compatibility.EnsureCompatible(identity.PackageId, identity.Version, identity.Title, _metadataReader.ReadContractVersion(inspectionDirectory));
             WorkloadMetadata metadata = _metadataReader.Read(inspectionDirectory);
             IReadOnlyList<string> files = [.. await reader.GetFilesAsync(cancellationToken)];
             WorkloadPackageRole role = ValidatePackage(identity, metadata, files);

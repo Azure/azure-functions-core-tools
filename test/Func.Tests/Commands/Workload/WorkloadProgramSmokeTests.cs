@@ -403,11 +403,24 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             };
             await File.WriteAllTextAsync(
                 manifest, JsonSerializer.Serialize(metadata, WorkloadJsonContext.Default.WorkloadMetadata), cancellation.Token);
+            string nuspec = Path.Combine(installDirectory, $"{workload.PackageId}.nuspec");
+            await File.WriteAllTextAsync(nuspec, $"""
+                <?xml version="1.0" encoding="utf-8"?>
+                <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+                  <metadata>
+                    <id>{workload.PackageId}</id>
+                    <version>{workload.PackageVersion}</version>
+                    <authors>test</authors>
+                    <description>{workload.Description}</description>
+                    <packageTypes><packageType name="FuncCliWorkload" version="1.0" /></packageTypes>
+                  </metadata>
+                </package>
+                """, cancellation.Token);
             await File.WriteAllTextAsync(payload, PayloadContent, cancellation.Token);
             WorkloadStore store = new(workloads);
             await store.SaveWorkloadAsync(workload, cancellation.Token);
 
-            string[] preservedFiles = [workloads.WorkloadRegistryPath, manifest, payload, paths.VersionCachePath, source];
+            string[] preservedFiles = [workloads.WorkloadRegistryPath, manifest, nuspec, payload, paths.VersionCachePath, source];
             List<(string Path, byte[] Bytes, DateTime Timestamp)> snapshots = [];
             foreach (string file in preservedFiles)
             {

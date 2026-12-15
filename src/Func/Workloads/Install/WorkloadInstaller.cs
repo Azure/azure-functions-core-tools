@@ -10,8 +10,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Workloads.Install;
 
 internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IWorkloadPackageInspector packageInspector,
-    WorkloadRidPackageSelector ridPackageSelector, IWorkloadDeploymentService deploymentService, IWorkloadPackageTrust packageTrust,
-    WorkloadCompatibilityChecker compatibility) : IWorkloadInstaller
+    WorkloadRidPackageSelector ridPackageSelector, IWorkloadDeploymentService deploymentService, IWorkloadPackageTrust packageTrust) : IWorkloadInstaller
 {
     private readonly IWorkloadPackageSource _packageSource =
         packageSource ?? throw new ArgumentNullException(nameof(packageSource));
@@ -23,8 +22,6 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         deploymentService ?? throw new ArgumentNullException(nameof(deploymentService));
     private readonly IWorkloadPackageTrust _packageTrust =
         packageTrust ?? throw new ArgumentNullException(nameof(packageTrust));
-    private readonly WorkloadCompatibilityChecker _compatibility =
-        compatibility ?? throw new ArgumentNullException(nameof(compatibility));
 
     public async Task<WorkloadInstallResult> InstallFromPackageAsync(string nupkgPath, bool force = false,
         IProgress<WorkloadInstallProgress>? progress = null, bool allowUntrusted = false, CancellationToken cancellationToken = default)
@@ -482,18 +479,18 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         => _packageInspector.ValidateIdentity(identity, resolved.PackageId, resolved.Version.ToNormalizedString());
 
     /// <summary>
-    /// Inspects a package and rejects it before deployment when this CLI can't use it. For a package that came from a
-    /// package source (<paramref name="resolved"/> is set), an unknown manifest schema is reported as incompatible too, so
-    /// implicit selection skips it like any other candidate this CLI can't use; a local file keeps the schema error.
+    /// Inspects a package; the inspector refuses one this CLI can't use, from its contract version, before reading its
+    /// manifest. For a package that came from a package source (<paramref name="resolved"/> is set), an unknown manifest schema
+    /// is reported as incompatible too, so implicit selection skips it like any other candidate this CLI can't use; a local
+    /// file keeps the schema error.
     /// </summary>
     /// <exception cref="IncompatibleWorkloadException">The package requires a newer CLI, or a
     /// package-source candidate uses a manifest schema this CLI doesn't support.</exception>
     private async Task<InspectedWorkloadPackage> InspectCompatibleAsync(string path, ResolvedPackage? resolved, CancellationToken cancellationToken)
     {
-        InspectedWorkloadPackage package;
         try
         {
-            package = await _packageInspector.InspectAsync(path, cancellationToken);
+            return await _packageInspector.InspectAsync(path, cancellationToken);
         }
         catch (UnsupportedWorkloadSchemaException ex) when (resolved is not null)
         {
@@ -501,10 +498,6 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
             throw new IncompatibleWorkloadException(resolved.PackageId, resolved.Version.ToNormalizedString(), displayName: null,
                 new WorkloadIncompatibility(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason), ex);
         }
-
-        _compatibility.EnsureCompatible(package.Identity.PackageId, package.Identity.Version,
-            GetDisplayName(package.Metadata, package.Identity.Title, package.Identity.PackageId), package.Metadata);
-        return package;
     }
 
     /// <summary>

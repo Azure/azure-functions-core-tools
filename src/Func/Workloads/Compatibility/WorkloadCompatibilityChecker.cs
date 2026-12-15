@@ -43,13 +43,22 @@ internal sealed class WorkloadCompatibilityChecker
 
     /// <summary>
     /// Returns why this CLI cannot use the package, or <see langword="null"/> when it can. The contract version must be in the
-    /// accepted range for every kind; a package without one, or a directory without a <c>.nuspec</c>, reads as 0.0.
+    /// accepted range for every kind; a package without one reads as 0.0.
     /// </summary>
     public WorkloadIncompatibility? GetIncompatibility(WorkloadMetadata metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
+        return GetIncompatibility(metadata.ContractVersion);
+    }
 
-        Version contract = WorkloadContract.Normalize(metadata.ContractVersion ?? WorkloadContract.Undeclared);
+    /// <summary>
+    /// Returns why this CLI cannot use a package with <paramref name="contractVersion"/>, or <see langword="null"/> when it can.
+    /// Needs only the <c>.nuspec</c>, so callers can decide before reading <c>workload.json</c>.
+    /// </summary>
+    /// <param name="contractVersion">Contract version from the package's <c>.nuspec</c>; <see langword="null"/> reads as 0.0.</param>
+    public WorkloadIncompatibility? GetIncompatibility(Version? contractVersion)
+    {
+        Version contract = WorkloadContract.Normalize(contractVersion ?? WorkloadContract.Undeclared);
         if (contract > _maximumContract)
         {
             return new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason);
@@ -75,7 +84,17 @@ internal sealed class WorkloadCompatibilityChecker
     /// <exception cref="IncompatibleWorkloadException">The package's contract version is outside the range this CLI accepts.</exception>
     public void EnsureCompatible(string packageId, string packageVersion, string? displayName, WorkloadMetadata metadata)
     {
-        if (GetIncompatibility(metadata) is { } incompatibility)
+        ArgumentNullException.ThrowIfNull(metadata);
+        EnsureCompatible(packageId, packageVersion, displayName, metadata.ContractVersion);
+    }
+
+    /// <summary>
+    /// Throws when this CLI cannot use a package with <paramref name="contractVersion"/>.
+    /// </summary>
+    /// <exception cref="IncompatibleWorkloadException">The contract version is outside the range this CLI accepts.</exception>
+    public void EnsureCompatible(string packageId, string packageVersion, string? displayName, Version? contractVersion)
+    {
+        if (GetIncompatibility(contractVersion) is { } incompatibility)
         {
             throw new IncompatibleWorkloadException(packageId, packageVersion, displayName, incompatibility);
         }

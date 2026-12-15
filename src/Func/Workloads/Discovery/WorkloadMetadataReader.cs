@@ -40,6 +40,9 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
                 $"Workload package directory '{packageDirectory}' does not exist.");
         }
 
+        // The contract version comes first, so a damaged .nuspec is reported before anything in workload.json.
+        Version contractVersion = ReadContractVersion(packageDirectory);
+
         string metadataPath = Path.Combine(packageDirectory, MetadataFileName);
         if (!File.Exists(metadataPath))
         {
@@ -96,7 +99,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
         }
 
         ValidateTemplateRoot(metadata, metadataPath, packageDirectory);
-        metadata.ContractVersion = ReadContractVersion(packageDirectory);
+        metadata.ContractVersion = contractVersion;
 
         switch (metadata.Kind)
         {
@@ -140,19 +143,20 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
         }
     }
 
-    /// <summary>
-    /// Reads the contract version from the package's <c>.nuspec</c> in <paramref name="packageDirectory"/>. Installed and
-    /// staged packages keep their <c>.nuspec</c>, including packages installed by earlier CLIs. Follows NuGet's package type
-    /// rules (a type without a version is 0.0; a type without a name or with an invalid version is an error) with a
-    /// forward-only scan, because this runs for every installed package on every command.
-    /// </summary>
-    /// <exception cref="InvalidWorkloadException">The <c>.nuspec</c> is malformed.</exception>
-    private static Version? ReadContractVersion(string packageDirectory)
+    /// <inheritdoc />
+    /// <remarks>
+    /// Follows NuGet's package type rules (a type without a version is 0.0; a type without a name or with an invalid version is
+    /// an error) with a forward-only scan. Runs during package inspection and when startup needs a recheck, not on every
+    /// command.
+    /// </remarks>
+    public Version ReadContractVersion(string packageDirectory)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
+
         string? nuspecPath = Directory.EnumerateFiles(packageDirectory, "*.nuspec", SearchOption.TopDirectoryOnly).FirstOrDefault();
         if (nuspecPath is null)
         {
-            return null;
+            throw new InvalidWorkloadException($"No .nuspec found in '{packageDirectory}'.");
         }
 
         try

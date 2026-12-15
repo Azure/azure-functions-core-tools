@@ -96,10 +96,10 @@ public abstract class WorkloadInstallerTestBase : IDisposable
     {
         IWorkloadMetadataReader reader = metadataReader ?? _metadataReader;
         WorkloadRidPackageSelector selector = new(_runtimeIdentifierProvider);
-        WorkloadPackageInspector inspector = new(reader, selector);
+        WorkloadCompatibilityChecker checker = compatibility ?? new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance);
+        WorkloadPackageInspector inspector = new(reader, selector, checker);
         WorkloadPackageSource packageSource =
             new(_catalog, inspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }));
-        WorkloadCompatibilityChecker checker = compatibility ?? new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance);
         WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader, checker);
         IWorkloadPackageTrust trust = packageTrust ?? Substitute.For<IWorkloadPackageTrust>();
         if (packageTrust is null)
@@ -108,7 +108,7 @@ public abstract class WorkloadInstallerTestBase : IDisposable
                 .Returns(call => new WorkloadPackageTrust().AcquireAsync(call.Arg<string>(), true, call.Arg<CancellationToken>()));
         }
 
-        return new WorkloadInstaller(packageSource, inspector, selector, deploymentService, trust, checker);
+        return new WorkloadInstaller(packageSource, inspector, selector, deploymentService, trust);
     }
 
     private protected string BuildNupkg(string? tags = null, bool includeFuncCliWorkloadType = true, string version = "1.0.0",
@@ -221,7 +221,24 @@ public abstract class WorkloadInstallerTestBase : IDisposable
               "runtimeIdentifier": "{{runtimeIdentifier}}"
             }
             """);
+        WriteInstalledNuspec(installDirectory, packageId, version);
     }
+
+    // Installs keep the package's .nuspec beside workload.json.
+    private protected static void WriteInstalledNuspec(string directory, string packageId, string version, string packageType = WorkloadPackageTypes.RuntimeIdentifierPackage,
+        string contractVersion = "1.0")
+        => File.WriteAllText(Path.Combine(directory, $"{packageId}.nuspec"), $"""
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://schemas.microsoft.com/packaging/2013/05/nuspec.xsd">
+              <metadata>
+                <id>{packageId}</id>
+                <version>{version}</version>
+                <authors>test</authors>
+                <description>For tests.</description>
+                <packageTypes><packageType name="{packageType}" version="{contractVersion}" /></packageTypes>
+              </metadata>
+            </package>
+            """);
 
     private protected string WriteTempFile(string name, string contents)
     {

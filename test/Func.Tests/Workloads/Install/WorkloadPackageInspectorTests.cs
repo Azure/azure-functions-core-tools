@@ -1,7 +1,9 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using NSubstitute;
@@ -18,7 +20,7 @@ public sealed class WorkloadPackageInspectorTests : IDisposable
         IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider = Substitute.For<IWorkloadRuntimeIdentifierProvider>();
         runtimeIdentifierProvider.Current.Returns("win-x64");
         WorkloadRidPackageSelector selector = new(runtimeIdentifierProvider);
-        _inspector = new WorkloadPackageInspector(Substitute.For<IWorkloadMetadataReader>(), selector);
+        _inspector = new WorkloadPackageInspector(Substitute.For<IWorkloadMetadataReader>(), selector, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance));
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);

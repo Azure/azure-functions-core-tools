@@ -40,6 +40,18 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     }
 
     [Fact]
+    public async Task InstallFromPackage_NewerContractWithAnUnreadableManifest_IsRefusedAsNeedingANewerCli()
+    {
+        string nupkg = BuildNupkg(extraFiles: [(WriteTempFile("workload.json", "{ written for a newer CLI"), "workload.json")], contractVersion: NewerContract);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, force: true, cancellationToken: TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Message.Should().Be("Version 1.0.0 of the Test.Workload workload requires a newer version of the Azure Functions CLI. Update the CLI and try again.");
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task InstallFromPackage_WorkloadWithoutAContractVersion_Installs()
     {
         string nupkg = BuildManifestNupkg("1.0.0", NoContract);

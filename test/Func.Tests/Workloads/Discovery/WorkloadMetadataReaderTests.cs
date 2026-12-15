@@ -19,6 +19,9 @@ public class WorkloadMetadataReaderTests : IDisposable
     {
         _tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_tempDir);
+
+        // Installed packages keep their .nuspec beside workload.json.
+        WriteNuspec("<packageType name=\"FuncCliWorkload\" version=\"1.0\" />");
     }
 
     public void Dispose()
@@ -626,7 +629,9 @@ public class WorkloadMetadataReaderTests : IDisposable
         // reader handles a real (not synthesized) fixture manifest, so a
         // breaking change to the on-disk shape (or to the fixture's manifest)
         // surfaces here.
-        WorkloadMetadata metadata = _reader.Read(AppContext.BaseDirectory);
+        File.Copy(Path.Combine(AppContext.BaseDirectory, WorkloadMetadataReader.MetadataFileName), Path.Combine(_tempDir, WorkloadMetadataReader.MetadataFileName));
+
+        WorkloadMetadata metadata = _reader.Read(_tempDir);
 
         metadata.Kind.Should().Be(WorkloadKind.Workload);
         metadata.EntryPoint!.AssemblyPath.Should().Be("Azure.Functions.Cli.Workloads.Tests.Fixtures.Default.dll");
@@ -673,11 +678,23 @@ public class WorkloadMetadataReaderTests : IDisposable
     }
 
     [Fact]
-    public void Read_WithoutANuspec_HasNoContractVersion()
+    public void Read_WithoutANuspec_IsDamaged()
     {
         WriteWorkload(WorkloadManifestSchema.PackageManifestV1Schema);
+        File.Delete(Path.Combine(_tempDir, "Contoso.Workload.nuspec"));
 
-        _reader.Read(_tempDir).ContractVersion.Should().BeNull();
+        var act = () => _reader.Read(_tempDir);
+
+        act.Should().ThrowExactly<InvalidWorkloadException>().WithMessage($"No .nuspec found in '{_tempDir}'.");
+    }
+
+    [Fact]
+    public void ReadContractVersion_DoesNotReadWorkloadJson()
+    {
+        WriteMetadata("{ written for a newer CLI");
+        WriteNuspec("<packageType name=\"FuncCliWorkload\" version=\"1.1\" />");
+
+        _reader.ReadContractVersion(_tempDir).Should().Be(new Version(1, 1));
     }
 
     [Theory]

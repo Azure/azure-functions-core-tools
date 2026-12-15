@@ -21,8 +21,17 @@ internal interface IWorkloadMetadataReader
     /// install pipeline lays the package contents into).
     /// </param>
     /// <exception cref="InvalidWorkloadException">
-    /// <c>workload.json</c> is missing, unreadable, malformed, or omits a
+    /// <c>workload.json</c> or the <c>.nuspec</c> is missing, unreadable, malformed, or omits a
     /// required property.
     /// </exception>
     public WorkloadMetadata Read(string packageDirectory);
+
+    /// <summary>
+    /// Reads the contract version (the version of the <c>FuncCliWorkload</c> or <c>FuncCliWorkloadRidPackage</c> package type)
+    /// from the <c>.nuspec</c> in <paramref name="packageDirectory"/>, without reading <c>workload.json</c>. A package type
+    /// without a version, or a <c>.nuspec</c> without either type, reads as 0.0.
+    /// </summary>
+    /// <exception cref="InvalidWorkloadException">The <c>.nuspec</c> is missing or malformed. Every package installed by a
+    /// 5.0 CLI since preview.7 keeps its <c>.nuspec</c>, so a missing file means the installed copy is damaged.</exception>
+    public Version ReadContractVersion(string packageDirectory);
 }
