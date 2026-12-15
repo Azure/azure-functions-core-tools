@@ -610,7 +610,8 @@ The metadata the CLI needs is split between two sources:
    `.nuspec` of each runtime workload it is about to activate (no
    workload code runs) and skips any it can't use. It then writes its
    full version to `workloads.check` in the workload home, only if the
-   recheck skipped nothing; while the file matches the running CLI,
+   recheck found installed workloads and skipped none; while the file
+   matches the running CLI,
    startup doesn't recheck. Install, update, `func setup` and
    auto-install check every package before copying it, so the store
    only drifts when the CLI changes.

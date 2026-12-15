@@ -10,6 +10,7 @@ using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
 
@@ -443,7 +444,10 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
                 File.GetLastWriteTimeUtc(file).Should().Be(timestamp, "listing must not touch {0}", file);
             }
 
-            Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(inventory);
+            // The first command of this CLI records its clean compatibility check beside the inventory.
+            string checkMarker = Path.Combine(workloads.Home, WorkloadCheckMarker.FileName);
+            Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories).Should().BeEquivalentTo([.. inventory, checkMarker]);
+            (await File.ReadAllTextAsync(checkMarker, cancellation.Token)).Should().Be(AssemblyCliVersionProvider.Instance.InformationalVersion);
             Directory.EnumerateFileSystemEntries(paths.Home, "*", SearchOption.AllDirectories)
                 .Should().ContainSingle().Which.Should().Be(paths.VersionCachePath);
             Directory.EnumerateFileSystemEntries(project, "*", SearchOption.AllDirectories)

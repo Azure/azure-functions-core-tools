@@ -298,6 +298,18 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
+    public async Task CreateHostAsync_NoWorkloadsInstalled_RecordsNothingAndClearsAnotherCliMarker()
+    {
+        Directory.CreateDirectory(_home);
+        string marker = Path.Combine(_home, WorkloadCheckMarker.FileName);
+        File.WriteAllText(marker, "5.0.0-rc.2+0123456789abcdef");
+
+        using IHost host = await StartHostAsync(new TestInteractionService());
+
+        File.Exists(marker).Should().BeFalse("workloads this CLI installs next may not fit the CLI that wrote the marker");
+    }
+
+    [Fact]
     public async Task CreateHostAsync_MarkerMatchesThisCli_DoesNotRecheckInstalledWorkloads()
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
