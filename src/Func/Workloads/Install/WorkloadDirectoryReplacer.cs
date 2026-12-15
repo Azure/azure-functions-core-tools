@@ -219,12 +219,12 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
     }
 
     /// <summary>
-    /// Restores replacements a crash interrupted in any package, without waiting if another process holds the registry
-    /// lock.
+    /// Restores replacements a crash interrupted in any package. If another process holds the registry lock, waits as long
+    /// as the lock allows and otherwise leaves recovery to that process or a later run.
     /// </summary>
     /// <remarks>
-    /// Runs at CLI startup so a workload whose directory was moved aside loads again. When another process holds the lock,
-    /// its marker may belong to a replacement in progress, so recovery is left to a later run.
+    /// Runs at CLI startup so a workload whose directory was moved aside loads again. Takes the lock only when a marker
+    /// exists, so a normal start neither waits nor writes. Waiting also lets a replacement in progress finish first.
     /// </remarks>
     public async Task RecoverInterruptedAsync(CancellationToken cancellationToken = default)
     {
@@ -253,9 +253,14 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
         }
         catch (WorkloadBusyException)
         {
-            // Another process is changing workloads; it or a later run finishes the recovery.
+            // Another process held the lock past the wait; it or a later run finishes the recovery.
         }
     }
+
+    /// <summary>
+    /// Returns whether a replacement of <paramref name="installPath"/> is in progress or was interrupted.
+    /// </summary>
+    public bool HasPendingReplacement(string installPath) => File.Exists(GetMarkerPath(installPath));
 
     internal static bool IsAsideName(string name) => IsGeneratedName(name, AsideSeparator);
 

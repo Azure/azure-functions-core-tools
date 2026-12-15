@@ -236,47 +236,84 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
         ArgumentException.ThrowIfNullOrWhiteSpace(version);
 
+        return MutateAsync(leftovers => UninstallCoreAsync(packageId, version, ownership, leftovers, cancellationToken), cancellationToken);
+    }
+
+    public Task<bool> UninstallIfSupersededAsync(string packageId, string version, WorkloadOwnershipKind ownership,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(version);
+
         return MutateAsync(async leftovers =>
         {
-            string physicalPackageId = packageId;
-            string physicalVersion = version;
-            if (ownership == WorkloadOwnershipKind.Logical)
-            {
-                IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
-                WorkloadEntry[] logicalMatches = [.. installed.Where(entry =>
-                    entry.LogicalPackage is not null
-                    && string.Equals(entry.LogicalPackage.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(entry.LogicalPackage.PackageVersion, version, StringComparison.Ordinal))];
-                if (logicalMatches.Length == 0)
-                {
-                    return false;
-                }
+            // The caller chose this version from an earlier read; another process may have removed the newer one since.
+            IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
+            return IsSuperseded(installed, packageId, version, ownership)
+                && await UninstallCoreAsync(packageId, version, ownership, leftovers, cancellationToken);
+        }, cancellationToken);
+    }
 
-                if (logicalMatches.Length > 1)
-                {
-                    throw new InvalidOperationException(
-                        $"Logical workload '{packageId}' version '{version}' is attached to multiple physical packages.");
-                }
+    private static bool IsSuperseded(IReadOnlyList<WorkloadEntry> installed, string packageId, string version, WorkloadOwnershipKind ownership)
+    {
+        if (!NuGetVersion.TryParse(version, out NuGetVersion? current))
+        {
+            return false;
+        }
 
-                physicalPackageId = logicalMatches[0].PackageId;
-                physicalVersion = logicalMatches[0].PackageVersion;
-            }
+        IEnumerable<string> versions = ownership == WorkloadOwnershipKind.Logical
+            ? installed
+                .Where(entry => entry.LogicalPackage is not null
+                    && string.Equals(entry.LogicalPackage.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
+                .Select(entry => entry.LogicalPackage!.PackageVersion)
+            : installed
+                .Where(entry => !entry.IsImplicitlyInstalled
+                    && string.Equals(entry.PackageId, packageId, StringComparison.OrdinalIgnoreCase))
+                .Select(entry => entry.PackageVersion);
+        return versions.Any(other => NuGetVersion.TryParse(other, out NuGetVersion? parsed) && parsed > current);
+    }
 
-            WorkloadOwnershipRemovalResult result = await _store.RemoveOwnershipAsync(physicalPackageId, physicalVersion, ownership, cancellationToken);
-            if (!result.OwnershipRemoved)
+    private async Task<bool> UninstallCoreAsync(string packageId, string version, WorkloadOwnershipKind ownership,
+        List<string> leftovers, CancellationToken cancellationToken)
+    {
+        string physicalPackageId = packageId;
+        string physicalVersion = version;
+        if (ownership == WorkloadOwnershipKind.Logical)
+        {
+            IReadOnlyList<WorkloadEntry> installed = await _store.GetWorkloadsAsync(cancellationToken);
+            WorkloadEntry[] logicalMatches = [.. installed.Where(entry =>
+                entry.LogicalPackage is not null
+                && string.Equals(entry.LogicalPackage.PackageId, packageId, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(entry.LogicalPackage.PackageVersion, version, StringComparison.Ordinal))];
+            if (logicalMatches.Length == 0)
             {
                 return false;
             }
 
-            if (result.EntryRemoved)
+            if (logicalMatches.Length > 1)
             {
-                WorkloadEntry removedEntry = result.Entry
-                    ?? throw new InvalidOperationException("The workload store did not return the removed entry.");
-                DiscardDirectory(GetPackageRoot(removedEntry), leftovers);
+                throw new InvalidOperationException(
+                    $"Logical workload '{packageId}' version '{version}' is attached to multiple physical packages.");
             }
 
-            return true;
-        }, cancellationToken);
+            physicalPackageId = logicalMatches[0].PackageId;
+            physicalVersion = logicalMatches[0].PackageVersion;
+        }
+
+        WorkloadOwnershipRemovalResult result = await _store.RemoveOwnershipAsync(physicalPackageId, physicalVersion, ownership, cancellationToken);
+        if (!result.OwnershipRemoved)
+        {
+            return false;
+        }
+
+        if (result.EntryRemoved)
+        {
+            WorkloadEntry removedEntry = result.Entry
+                ?? throw new InvalidOperationException("The workload store did not return the removed entry.");
+            DiscardDirectory(GetPackageRoot(removedEntry), leftovers);
+        }
+
+        return true;
     }
 
     private Task<WorkloadInstallResult?> TryReuseImplementationCoreAsync(string packageId, string version, string runtimeIdentifier,

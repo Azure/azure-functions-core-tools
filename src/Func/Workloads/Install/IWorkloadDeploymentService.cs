@@ -27,4 +27,12 @@ internal interface IWorkloadDeploymentService
         CancellationToken cancellationToken = default);
 
     public Task<bool> UninstallAsync(string packageId, string version, WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes the ownership of (<paramref name="packageId"/>, <paramref name="version"/>) only if a newer version with
+    /// the same ownership is still installed, checking and removing under the registry lock.
+    /// </summary>
+    /// <returns><c>true</c> when the ownership was removed; <c>false</c> when no newer version remains or none existed.</returns>
+    public Task<bool> UninstallIfSupersededAsync(string packageId, string version, WorkloadOwnershipKind ownership,
+        CancellationToken cancellationToken = default);
 }

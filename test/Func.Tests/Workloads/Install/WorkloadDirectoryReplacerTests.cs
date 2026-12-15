@@ -82,21 +82,37 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
     }
 
     [Fact]
-    public async Task RecoverInterruptedAsync_LockHeldByAnotherProcess_LeavesReplacementInProgress()
+    public async Task RecoverInterruptedAsync_LockHeldByAnotherProcess_WaitsForLock()
     {
         string asidePath = _replacer.MoveAside(_installPath)!;
-        WorkloadDirectoryReplacer startup = new(_paths, new FileWorkloadRegistryLock(_paths, TimeSpan.Zero, TimeSpan.Zero));
+        WorkloadDirectoryReplacer startup = new(_paths, new FileWorkloadRegistryLock(_paths, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(20)));
+        Task recovery;
+        using (new FileStream(_paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            recovery = startup.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+
+            recovery.IsCompleted.Should().BeFalse("the marker may belong to a replacement another process is running");
+            Directory.Exists(asidePath).Should().BeTrue();
+        }
+
+        await recovery;
+
+        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
+        Directory.EnumerateFiles(_packageDirectory).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RecoverInterruptedAsync_LockHeldPastWait_LeavesReplacementInProgress()
+    {
+        string asidePath = _replacer.MoveAside(_installPath)!;
+        WorkloadDirectoryReplacer startup = new(_paths, new FileWorkloadRegistryLock(_paths, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(20)));
         using (new FileStream(_paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
             await startup.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
 
-            Directory.Exists(asidePath).Should().BeTrue("the marker may belong to a replacement another process is running");
+            Directory.Exists(asidePath).Should().BeTrue();
+            File.Exists(MarkerPath).Should().BeTrue();
         }
-
-        await startup.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
-
-        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
-        Directory.EnumerateFiles(_packageDirectory).Should().BeEmpty();
     }
 
     [Fact]

@@ -524,6 +524,61 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             .WithMessage($"Workload '{entry.PackageId}' version '{entry.PackageVersion}' has no package root.");
     }
 
+    [Fact]
+    public async Task UninstallIfSupersededAsync_NewerVersionRemovedSinceScan_KeepsVersion()
+    {
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
+        foreach (string version in new[] { "1.0.0", "2.0.0" })
+        {
+            await deployment.InstallAsync(
+                Package(version, TemplateMetadata("templates"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+                logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
+        }
+
+        // Prune picked 1.0.0 because 2.0.0 was installed; another process then uninstalled 2.0.0.
+        (await deployment.UninstallAsync("example.workload", "2.0.0", WorkloadOwnershipKind.Explicit,
+            TestContext.Current.CancellationToken)).Should().BeTrue();
+
+        bool removed = await deployment.UninstallIfSupersededAsync(
+            "example.workload", "1.0.0", WorkloadOwnershipKind.Explicit, TestContext.Current.CancellationToken);
+
+        removed.Should().BeFalse();
+        (await store.GetWorkloadsAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+            .Which.PackageVersion.Should().Be("1.0.0");
+        File.ReadAllText(Path.Combine(_paths.GetInstallDirectory("example.workload", "1.0.0"), "templates", "template.txt"))
+            .Should().Be("1.0.0");
+    }
+
+    [Theory]
+    [InlineData(false, "2.0.0", true, true)]
+    [InlineData(false, "2.0.0", false, false)]
+    [InlineData(false, "0.9.0", true, false)]
+    [InlineData(true, "2.0.0", false, true)]
+    [InlineData(true, "1.0.0-preview", false, false)]
+    public async Task UninstallIfSupersededAsync_RemovesOnlyWhenNewerVersionHasSameOwnership(
+        bool logical, string otherVersion, bool otherExplicit, bool expectRemoved)
+    {
+        WorkloadOwnershipKind ownership = logical ? WorkloadOwnershipKind.Logical : WorkloadOwnershipKind.Explicit;
+        WorkloadEntry candidate = ownership == WorkloadOwnershipKind.Logical
+            ? Entry("example.workload.win-x64", "5.0.0", logicalPackage: Logical("example.pointer", "1.0.0"))
+            : Entry("example.workload", "1.0.0", explicitlyInstalled: true);
+        WorkloadEntry other = ownership == WorkloadOwnershipKind.Logical
+            ? Entry("example.workload.win-x64", "3.0.0", logicalPackage: Logical("example.pointer", otherVersion))
+            : Entry("example.workload", otherVersion, explicitlyInstalled: otherExplicit);
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([candidate, other]);
+        _store.RemoveOwnershipAsync(Arg.Any<string>(), Arg.Any<string>(), ownership, Arg.Any<CancellationToken>())
+            .Returns(new WorkloadOwnershipRemovalResult(OwnershipRemoved: true, EntryRemoved: false, Entry: null));
+        string packageId = ownership == WorkloadOwnershipKind.Logical ? "example.pointer" : "example.workload";
+
+        bool removed = await _deploymentService.UninstallIfSupersededAsync(
+            packageId, "1.0.0", ownership, TestContext.Current.CancellationToken);
+
+        removed.Should().Be(expectRemoved);
+        await _store.Received(expectRemoved ? 1 : 0).RemoveOwnershipAsync(
+            candidate.PackageId, candidate.PackageVersion, ownership, Arg.Any<CancellationToken>());
+    }
+
     private WorkloadEntry Entry(string packageId, string version, bool explicitlyInstalled = false,
         string? runtimeIdentifier = null, LogicalPackage? logicalPackage = null)
         => new()

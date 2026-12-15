@@ -6,6 +6,8 @@ using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Install;
+using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -123,6 +125,66 @@ public sealed class CliHostFactoryTests : IDisposable
         command.Workload.PackageId.Should().Be("Tool.WithoutStack");
         command.Workload.DisplayName.Should().Be("Package title");
         provider.GetServices<StackDescriptor>().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_ReplacementInProgress_WaitsAndLoadsReplacedWorkload()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var paths = new WorkloadPathsOptions(_home);
+        await StageWorkloadAsync("withcommand.fixture", CommandWorkloadType, null, token);
+        string installPath = paths.GetInstallDirectory("withcommand.fixture", "1.0.0");
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+        services.AddSingleton<InstalledProjectStackCatalog>();
+        Task registration;
+
+        // Another CLI process holds the registry lock and has moved the directory aside.
+        using (new FileStream(paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            var otherProcess = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths));
+            string asidePath = otherProcess.MoveAside(installPath)!;
+
+            registration = WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, token);
+
+            registration.IsCompleted.Should().BeFalse("startup waits for the replacement to finish");
+            Directory.Move(asidePath, installPath);
+            otherProcess.Complete(installPath);
+        }
+
+        await registration;
+
+        using var provider = services.BuildServiceProvider();
+        provider.GetServices<WorkloadInfo>().Should().ContainSingle(w => w.PackageId == "withcommand.fixture");
+        interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task LoadAsync_ReplacementStartsAfterRecoveryCheck_RetriesAfterItFinishes()
+    {
+        var token = TestContext.Current.CancellationToken;
+        var paths = new WorkloadPathsOptions(_home);
+        await StageWorkloadAsync("withcommand.fixture", CommandWorkloadType, null, token);
+        WorkloadEntry entry = (await new WorkloadStore(paths).GetWorkloadsAsync(token)).Should().ContainSingle().Subject;
+        var interaction = new TestInteractionService();
+        var startup = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(20)));
+        Task<RuntimeWorkloadInfo?> load;
+
+        using (new FileStream(paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            var otherProcess = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths));
+            string asidePath = otherProcess.MoveAside(entry.PackageRoot)!;
+
+            load = WorkloadRegistration.LoadAsync(
+                new WorkloadLoader(new WorkloadRuntimeIdentifierProvider()), startup, entry, interaction, token);
+
+            load.IsCompleted.Should().BeFalse("the failed load waits for the replacement before retrying");
+            Directory.Move(asidePath, entry.PackageRoot);
+            otherProcess.Complete(entry.PackageRoot);
+        }
+
+        (await load).Should().NotBeNull();
+        interaction.Lines.Should().BeEmpty();
     }
 
     [Theory]

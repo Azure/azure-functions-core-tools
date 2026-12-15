@@ -139,4 +139,13 @@ internal interface IWorkloadInstaller
 
     public Task<bool> UninstallAsync(string packageId, string version,
         WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Removes an older side-by-side version for <c>func workload prune</c>, only if a newer version with the same
+    /// ownership is still installed when the registry lock is held.
+    /// </summary>
+    /// <returns><c>true</c> when the version was removed; <c>false</c> when no newer version remains or none existed.</returns>
+    /// <exception cref="Storage.WorkloadBusyException">Another CLI process held the registry lock longer than the CLI waits.</exception>
+    public Task<bool> UninstallIfSupersededAsync(string packageId, string version, WorkloadOwnershipKind ownership,
+        CancellationToken cancellationToken = default);
 }
