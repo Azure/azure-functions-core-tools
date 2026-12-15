@@ -3580,6 +3580,43 @@ public class NewAppCommandTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData(new[] { "--language", "ts" }, 0, "--no-http")]
+    [InlineData(new[] { "--stack", "node" }, 0, "--no-http")]
+    [InlineData(new string[0], 0, "func new app --language <language> --help")]
+    [InlineData(new[] { "--language", "bogus" }, 1, "No installed stack supports language 'bogus'")]
+    public async Task AppHelp_DescribesDefaultTemplateWhenLanguageIsKnown(string[] options, int expectedExit, string expectedOutput)
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.Path, "packages");
+        string home = Path.Combine(directory.Path, "home");
+        string output = Path.Combine(directory.Path, "missing");
+        TemplateFixtures.WriteInitProjectPackage(packages, language: TemplateLanguage.ToTemplateTag(_typescript));
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
+        using var services = (ServiceProvider)TestParser.BuildServiceProviderWith(_interaction, collection =>
+        {
+            collection.AddSingleton<IProjectStack>(new FakeProjectStack("node", [_typescript]));
+            collection.AddSingleton<IProjectStack>(new FakeProjectStack("python", [_python]));
+            collection.AddSingleton(configuration);
+            collection.AddSingleton(TemplateFixtures.CreateTemplaterFactory(home));
+        });
+        FuncRootCommand root = Parser.CreateCommand(services);
+
+        int exitCode = await root.Parse(["new", "app", "--output", output, .. options, "--help"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(expectedExit, _interaction.AllOutput);
+        _interaction.AllOutput.Should().Contain(expectedOutput);
+        if (expectedOutput != "--no-http")
+        {
+            _interaction.AllOutput.Should().NotContain("--no-http");
+        }
+
+        Directory.Exists(output).Should().BeFalse();
+        configuration.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("--output", false, "func-python", false)]
     [InlineData("-o", true, "func-python", false)]
     [InlineData("--output", false, "app", true)]

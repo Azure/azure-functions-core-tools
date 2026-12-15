@@ -31,6 +31,70 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         => _workflow.GetNamedTemplateForHelp(request, name);
 
     /// <summary>
+    /// Finds the template that creating a project with <paramref name="stackId"/> and <paramref name="language"/> would use.
+    /// </summary>
+    /// <returns>
+    /// <c>Selected</c> is <see langword="false"/> when the options don't identify a single language;
+    /// otherwise <c>Template</c> is <see langword="null"/> after an error is written.
+    /// </returns>
+    internal async Task<(bool Selected, FuncTemplateInfo? Template)> GetDefaultTemplateForHelpAsync(
+        Common.WorkingDirectory output, string? stackId, string? language, string? projectName, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+
+        (IProjectStack Stack, LanguageDescriptor Language)? selection;
+        try
+        {
+            selection = _workflow.SelectForHelp(stackId, language);
+        }
+        catch (ProjectStackResolutionException ex)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return (true, null);
+        }
+
+        if (selection is not { } selected)
+        {
+            return (false, null);
+        }
+
+        string stack = selected.Stack.Descriptor.Identifier;
+        IDirectory directory = _fileSystem.GetDirectory(output.Info.FullName);
+        string? identity = await selected.Stack.GetInitTemplateAsync(
+            new ProjectInitContext(ProjectInitOperation.Create, selected.Language, directory, projectName), cancellationToken);
+        if (string.IsNullOrWhiteSpace(identity))
+        {
+            _workflow.Interaction.WriteError($"Stack '{stack}' does not provide a project creation template.");
+            return (true, null);
+        }
+
+        string tag = TemplateLanguage.ToTemplateTag(selected.Language);
+        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
+            output, new TemplateEngineProjectContext(output, stack, tag, new Dictionary<string, string>())));
+        IReadOnlyList<FuncTemplateInfo> candidates;
+        try
+        {
+            candidates = (await templater.ListProjectTemplatesAsync(tag, cancellationToken)).Templates;
+        }
+        catch (Exception ex)
+            when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return (true, null);
+        }
+
+        if (candidates.Where(template => string.Equals(template.Identity, identity, StringComparison.Ordinal)).ToList() is not [var match])
+        {
+            _workflow.Interaction.WriteError(
+                $"Expected one installed project template with identity '{identity}' for stack '{stack}' and language '{tag}'. "
+                + "Install a compatible template package with 'func new install <package-id>'.");
+            return (true, null);
+        }
+
+        return (true, match);
+    }
+
+    /// <summary>
     /// Selects and preflights a template before persisting CLI configuration and running template creation.
     /// </summary>
     public async Task<int> RunAsync(NewAppRequest request, CancellationToken cancellationToken)

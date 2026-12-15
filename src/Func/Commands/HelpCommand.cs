@@ -164,10 +164,10 @@ internal class HelpCommand : FuncCliCommand
         }
     }
 
-    internal void RenderTemplateHelp(Command command, FuncTemplateInfo template, string reference,
+    internal void RenderTemplateHelp(Command command, FuncTemplateInfo template, string? reference,
         IEnumerable<Option> generalOptions, IEnumerable<Option> templateOptions)
     {
-        string commandPath = $"{BuildCommandPath(command)} {reference}";
+        string commandPath = reference is null ? BuildCommandPath(command) : $"{BuildCommandPath(command)} {reference}";
         WriteHeader(command, commandPath, string.IsNullOrWhiteSpace(template.Description) ? template.Name : template.Description, includeTips: false);
         WriteUsageSection(command, commandPath, includeCommandShape: false);
         WriteOptionsSection("Options", generalOptions.Where(option => !option.Hidden && option is not HelpOption));

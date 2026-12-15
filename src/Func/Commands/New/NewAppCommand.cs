@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 
 namespace Azure.Functions.Cli.Commands.New;
@@ -61,6 +62,7 @@ internal sealed class NewAppCommand : TemplateCommand
     }
 
     protected override string HelpFooterHint =>
+        "Run `func new app --language <language> --help` to see the default project template's options. " +
         "To use a named project template, run `func new <template>`. " +
         "Run `func new list` to find installed templates of type 'project' and use a value from the Short names column. " +
         "Looking for more stacks? Run `func workload search --stack` to list installable stack workloads.";
@@ -71,6 +73,41 @@ internal sealed class NewAppCommand : TemplateCommand
         {
             base.ValidateParseResult(parseResult, originalTokens);
         }
+    }
+
+    internal override async Task<int> ShowHelpAsync(ParseResult parseResult, HelpCommand help, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(help);
+
+        (bool selected, FuncTemplateInfo? template) = await _appTemplateHandler.GetDefaultTemplateForHelpAsync(
+            parseResult.GetValue(OutputOption)!,
+            parseResult.GetValue(StackOption),
+            parseResult.GetValue(LanguageOption),
+            parseResult.GetValue(NameOption),
+            cancellationToken);
+        if (!selected)
+        {
+            return await base.ShowHelpAsync(parseResult, help, cancellationToken);
+        }
+
+        if (template is null)
+        {
+            return 1;
+        }
+
+        IReadOnlyList<Option> generalOptions = GetReservedOptions([]);
+        IEnumerable<Option> templateOptions;
+        try
+        {
+            templateOptions = TemplateArgumentBinder.CreateOptions(template, generalOptions).Keys;
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new Common.GracefulException(ex.Message, isUserError: true);
+        }
+
+        help.RenderTemplateHelp(this, template, null, generalOptions, templateOptions);
+        return 0;
     }
 
     internal bool SkipsFirstRun(ParseResult parseResult)

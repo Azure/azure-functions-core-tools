@@ -267,6 +267,43 @@ internal sealed class NewAppWorkflow(
     internal FuncTemplateInfo? GetNamedTemplateForHelp(NewAppRequest request, string name)
         => ValidateNamedTemplate(request, name)?.Template;
 
+    /// <summary>
+    /// Picks the installed stack and language whose project creation template help describes.
+    /// </summary>
+    /// <returns>
+    /// The selection, or <see langword="null"/> when the options don't identify a single language.
+    /// </returns>
+    /// <exception cref="ProjectStackResolutionException">The stack or language isn't installed or is ambiguous.</exception>
+    internal (IProjectStack Stack, LanguageDescriptor Language)? SelectForHelp(string? stackId, string? language)
+    {
+        IProjectStack? stack = null;
+        if (stackId is not null)
+        {
+            stack = _catalog.FindStack(stackId) ?? throw new ProjectStackResolutionException(
+                $"--stack '{stackId}' does not identify an installed stack. Run 'func workload search --stack' to find stack workloads.");
+        }
+
+        if (language is null)
+        {
+            return stack?.SupportedLanguages is [var sole] ? (stack, sole) : null;
+        }
+
+        IEnumerable<IProjectStack> candidates = stack is null ? _catalog.Stacks : [stack];
+        return candidates
+            .SelectMany(candidate => candidate.SupportedLanguages
+                .Where(supported => supported.IsMatch(language))
+                .Select(supported => (Stack: candidate, Language: supported)))
+            .ToList() switch
+        {
+            [var match] => match,
+            [] => throw new ProjectStackResolutionException(
+                $"No installed stack supports language '{language}'. Check --language and --stack, or run 'func workload search --stack'."),
+            var matches => throw new ProjectStackResolutionException(
+                $"Language '{language}' is supported by multiple stacks: "
+                + $"{string.Join(", ", matches.Select(match => match.Stack.Descriptor.Identifier))}. Specify --stack."),
+        };
+    }
+
     private static bool SupportsTemplateLanguage(IProjectStack stack, string languageTag, string? requestedLanguage)
         => stack.SupportedLanguages.Any(language =>
             string.Equals(TemplateLanguage.ToTemplateTag(language), languageTag, StringComparison.OrdinalIgnoreCase)
