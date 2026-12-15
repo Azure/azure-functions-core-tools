@@ -76,18 +76,6 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Install_SameVersionIgnoresFeedAndPackageIdCasing()
-    {
-        await InstallAsync();
-
-        var result = await InstallAsync("TEST.TEMPLATES", "1.0", "https://other.test/index.json");
-
-        result.Should().Be(TemplatePackageInstallResult.AlreadyInstalled);
-        _catalog.Downloads.Should().HaveCount(1);
-        (await ReadPackageAsync()).GetDetails()["NuGetSource"].Should().Be(Feed);
-    }
-
-    [Fact]
     public async Task Install_ReplacementPreservesOriginalPackageIdSpelling()
     {
         const string id = "Test.Templates";
@@ -835,14 +823,19 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
 
     private ServiceProvider CreateServices(
         string home, IFileSystem? fileSystem = null, IPhysicalFileSystem? templateFileSystem = null)
+        => CreateServices(home, fileSystem ?? _fileSystem, templateFileSystem ?? new Microsoft.TemplateEngine.Utils.PhysicalFileSystem(),
+            _workloads, _catalog);
+
+    private static ServiceProvider CreateServices(
+        string home, IFileSystem fileSystem, IPhysicalFileSystem templateFileSystem, IWorkloadTemplateSource workloads, ArchiveCatalog catalog)
         => new ServiceCollection()
-            .AddSingleton(fileSystem ?? _fileSystem)
-            .AddSingleton<IPhysicalFileSystem>(templateFileSystem ?? new Microsoft.TemplateEngine.Utils.PhysicalFileSystem())
-            .AddSingleton(_workloads)
+            .AddSingleton(fileSystem)
+            .AddSingleton(templateFileSystem)
+            .AddSingleton(workloads)
             .AddSingleton(new CliConfigurationPathsOptions(home))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddTemplateCatalog()
-            .AddSingleton<TemplateCatalog>(_catalog)
+            .AddSingleton<TemplateCatalog>(catalog)
             .AddTemplating()
             .BuildServiceProvider();
 
@@ -899,6 +892,38 @@ public sealed class TemplatePackageLifecycleTests : IAsyncDisposable
     {
         using var templater = CreateTemplater();
         return (await templater.GetManagedPackagesAsync(TestContext.Current.CancellationToken)).Single();
+    }
+
+    public sealed class VirtualFileSystemTests
+    {
+        [Fact]
+        public async Task Install_SameVersionIgnoresFeedAndPackageIdCasing()
+        {
+            var cancellationToken = TestContext.Current.CancellationToken;
+            var fileSystem = new VirtualTemplateFileSystem();
+            var catalog = new ArchiveCatalog { Archive = MakeArchive() };
+            var workloads = Substitute.For<IWorkloadTemplateSource>();
+            workloads.GetRootsAsync(Arg.Any<CancellationToken>()).Returns([]);
+            await using var services = CreateServices(fileSystem.Home, fileSystem, fileSystem, workloads, catalog);
+            var factory = services.GetRequiredService<ITemplaterFactory>();
+            var context = new TemplateEngineContext(WorkingDirectory.FromExplicit(fileSystem.Home));
+            using (var installer = factory.Create(context))
+            {
+                await installer.InstallPackageAsync(Reference(), cancellationToken);
+            }
+
+            var reference = await catalog.ResolvePackageAsync("TEST.TEMPLATES", "1.0", "https://other.test/index.json", false, cancellationToken);
+            TemplatePackageInstallResult result;
+            using (var reopened = factory.Create(context))
+            {
+                result = await reopened.InstallPackageAsync(reference, cancellationToken);
+            }
+
+            result.Should().Be(TemplatePackageInstallResult.AlreadyInstalled);
+            catalog.Downloads.Should().HaveCount(1);
+            using var reader = factory.Create(context);
+            (await reader.GetManagedPackagesAsync(cancellationToken)).Single().GetDetails()["NuGetSource"].Should().Be(Feed);
+        }
     }
 
     private sealed class ArchiveCatalog(TemplateCatalogOptions options) : TemplateCatalog(
