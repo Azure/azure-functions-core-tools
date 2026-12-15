@@ -444,7 +444,8 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
     // confirm-yes goes through exactly the same flow the user would hit if they
     // had run `func workload update <id>` themselves: same options, same
     // validators, same output. Avoids forking the rendering or the underlying
-    // installer call between install and update.
+    // installer call between install and update. Errors, such as declining the
+    // older-version question, propagate to the CLI's command error handler.
     private async Task<int> DispatchToUpdateAsync(
         string packageId,
         string? source,
@@ -468,7 +469,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             args.Add(pre ? "true" : "false");
         }
 
-        return await _updateCommand.Parse(args.ToArray()).InvokeAsync(configuration: null, cancellationToken);
+        return await _updateCommand.Parse(args.ToArray()).InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellationToken);
     }
 
     private static string BuildSuccessMessage(WorkloadInstallResult result)

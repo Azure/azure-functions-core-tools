@@ -174,6 +174,37 @@ public class WorkloadFallbackPromptTests
     }
 
     [Fact]
+    public async Task Install_UpdateInsteadThenNo_ReachesTheCommandErrorHandlerAndUpdatesNothing()
+    {
+        Queue<bool> answers = new([true, false]);
+        var interaction = new PromptInteraction(interactive: true, _ => Task.FromResult(answers.Dequeue()));
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([new WorkloadEntry { PackageId = "Contoso.Python", PackageVersion = "1.3.0" }]);
+        _installer.FindUpdateFallbackAsync("Contoso.Python", null, null, Arg.Any<bool?>(), false, WorkloadOwnershipKind.Explicit, Arg.Any<CancellationToken>()).Returns(_python);
+
+        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(NewInstall(interaction), "Contoso.Python")).Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be(WorkloadCompatibilityMessages.Declined);
+        ex.IsUserError.Should().BeTrue();
+        interaction.Prompts.Should().Equal("'Contoso.Python' is already installed at 1.3.0. Update instead?", PythonPrompt);
+        CallsTo(nameof(IWorkloadInstaller.UpdateAsync)).Should().Be(0);
+        CallsTo(nameof(IWorkloadInstaller.InstallFromCatalogAsync)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Update_AnswerNo_ReachesTheCommandErrorHandlerAndUpdatesNothing()
+    {
+        var interaction = new PromptInteraction(interactive: true, Answer("n"));
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([new WorkloadEntry { PackageId = "Contoso.Python", PackageVersion = "1.3.0" }]);
+        _installer.FindUpdateFallbackAsync("Contoso.Python", null, null, Arg.Any<bool?>(), false, WorkloadOwnershipKind.Explicit, Arg.Any<CancellationToken>()).Returns(_python);
+
+        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(new WorkloadUpdateCommand(interaction, _installer, _store, _catalogOptions), "Contoso.Python")).Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.Message.Should().Be(WorkloadCompatibilityMessages.Declined);
+        interaction.Prompts.Should().Equal(PythonPrompt);
+        CallsTo(nameof(IWorkloadInstaller.UpdateAsync)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task UpdateAll_SeveralWorkloadsNeedANewerCli_AsksOnceAndOnNoUpdatesNothing()
     {
         var interaction = new PromptInteraction(interactive: true, Answer("n"));
