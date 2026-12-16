@@ -72,8 +72,9 @@ internal sealed class DefaultFunctionsWorkerInstaller(
         }
         catch (IncompatibleWorkloadException ex) when (version is not null && versionRange is not null)
         {
-            // The newest version in the profile range needs a newer CLI; an older one in the same range is acceptable.
-            result = await _workloadInstaller.InstallOlderCompatibleAsync(packageId, version, versionRange.Satisfies, ex, source, includePrerelease: null, force: false, cancellationToken: cancellationToken);
+            // The newest version in the profile range needs a newer CLI; an older one in the same range is acceptable. The
+            // candidates already leave out prereleases unless they're enabled, so the range check matches the first resolution.
+            result = await _workloadInstaller.InstallOlderCompatibleAsync(packageId, version, v => WorkloadVersionRanges.SatisfiesRange(versionRange, v, includePrerelease: true), ex, source, includePrerelease: null, force: false, cancellationToken: cancellationToken);
         }
 
         IFunctionsWorker worker = ResolveInstalledWorker(workerId, packageId, versionRange, result, cancellationToken);

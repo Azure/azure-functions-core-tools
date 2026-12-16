@@ -7,8 +7,8 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 
 /// <summary>
 /// Default <see cref="IWorkloadCheckMarker"/>: a text file, <see cref="FileName"/>, in the workload home next to
-/// <c>workloads.json</c>. The first line is the CLI version and the second the registry fingerprint. CLIs that predate it
-/// ignore the file.
+/// <c>workloads.json</c>. The lines are the CLI version, the runtime identifier and the registry fingerprint. CLIs that predate
+/// it ignore the file.
 /// </summary>
 internal sealed class WorkloadCheckMarker(IWorkloadPaths paths) : IWorkloadCheckMarker
 {
@@ -20,16 +20,18 @@ internal sealed class WorkloadCheckMarker(IWorkloadPaths paths) : IWorkloadCheck
     private string MarkerPath => Path.Combine(paths.Home, FileName);
 
     /// <inheritdoc />
-    public bool Matches(string cliVersion, string storeFingerprint)
+    public bool Matches(string cliVersion, string runtimeIdentifier, string storeFingerprint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cliVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeIdentifier);
         ArgumentException.ThrowIfNullOrWhiteSpace(storeFingerprint);
         try
         {
             string[] lines = File.ReadAllLines(MarkerPath);
-            return lines.Length == 2
+            return lines.Length == 3
                 && string.Equals(lines[0], cliVersion, StringComparison.Ordinal)
-                && string.Equals(lines[1], storeFingerprint, StringComparison.Ordinal);
+                && string.Equals(lines[1], runtimeIdentifier, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(lines[2], storeFingerprint, StringComparison.Ordinal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -39,9 +41,10 @@ internal sealed class WorkloadCheckMarker(IWorkloadPaths paths) : IWorkloadCheck
     }
 
     /// <inheritdoc />
-    public void Write(string cliVersion, string storeFingerprint)
+    public void Write(string cliVersion, string runtimeIdentifier, string storeFingerprint)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cliVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(runtimeIdentifier);
         ArgumentException.ThrowIfNullOrWhiteSpace(storeFingerprint);
 
         // Don't create the workload home just to record that there is nothing in it.
@@ -53,7 +56,7 @@ internal sealed class WorkloadCheckMarker(IWorkloadPaths paths) : IWorkloadCheck
         string temporary = $"{MarkerPath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllText(temporary, $"{cliVersion}\n{storeFingerprint}\n");
+            File.WriteAllText(temporary, $"{cliVersion}\n{runtimeIdentifier}\n{storeFingerprint}\n");
             File.Move(temporary, MarkerPath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

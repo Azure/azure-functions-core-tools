@@ -108,8 +108,9 @@ internal sealed class InstallHostWorkloadInitializationStep(
     {
         try
         {
+            // The candidates already leave out prereleases unless they're enabled, so the range check matches the first resolution.
             return await _installer.InstallOlderCompatibleAsync(
-                _packageId, _hostVersion, v => allowedRange?.Satisfies(v) ?? true, newestFailure, source: null, includePrerelease: null, force: false, cancellationToken: cancellationToken);
+                _packageId, _hostVersion, v => allowedRange is null || WorkloadVersionRanges.SatisfiesRange(allowedRange, v, includePrerelease: true), newestFailure, source: null, includePrerelease: null, force: false, cancellationToken: cancellationToken);
         }
         catch (Exception ex) when (ex is InvalidWorkloadException or WorkloadPackageNotFoundException or AmbiguousPackageMatchException or FileNotFoundException)
         {

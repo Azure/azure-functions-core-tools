@@ -348,6 +348,26 @@ public class WorkloadListCommandTests
     }
 
     [Fact]
+    public async Task List_AllVersions_VersionSkippedAfterItWasRegistered_IsNotLoaded()
+    {
+        // A binary mismatch in Configure skips a version whose WorkloadInfo is already registered.
+        var store = Substitute.For<IWorkloadStore>();
+        store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([new WorkloadEntry { PackageId = "Pkg.Node", PackageVersion = "2.0.0", Aliases = ["node"], InstallRefCount = 1 }]);
+        var incompatible = new IncompatibleWorkloads([new IncompatibleWorkload("Pkg.Node", "2.0.0", "was built for a different Azure Functions CLI")]);
+        var cmd = new WorkloadListCommand(_interaction, Provider([NewInfo("Node", "Pkg.Node", "2.0.0", ["node"])]), store, incompatible);
+
+        await InvokeAsync(cmd, "--all-versions");
+
+        _interaction.Lines.Should().ContainSingle(l => l.Contains("2.0.0", StringComparison.Ordinal) && !l.StartsWith("HINT:", StringComparison.Ordinal))
+            .Which.Should().Contain("(incompatible)").And.NotContain("(loaded)");
+
+        await InvokeAsync(cmd, "--all-versions", "--format", "json");
+
+        string jsonLine = _interaction.Lines.Single(l => l.StartsWith("JSON:", StringComparison.Ordinal));
+        jsonLine.Should().Contain("\"loaded\":false").And.Contain("\"incompatibleReason\":\"was built for a different Azure Functions CLI\"").And.NotContain("\"loaded\":true");
+    }
+
+    [Fact]
     public async Task List_SkippedVersionReplacedByOlderOne_ExplainsWhyAndCountsOneWorkload()
     {
         var store = Substitute.For<IWorkloadStore>();

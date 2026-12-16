@@ -299,7 +299,7 @@ public sealed class CliHostFactoryTests : IDisposable
 
         using IHost host = await StartHostAsync(new TestInteractionService());
 
-        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(CurrentMarkerContent()).And.StartWith(AssemblyCliVersionProvider.Instance.InformationalVersion + "\nsha256:");
+        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(CurrentMarkerContent()).And.StartWith($"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{new WorkloadRuntimeIdentifierProvider().Current}\nsha256:");
     }
 
     [Fact]
@@ -311,7 +311,7 @@ public sealed class CliHostFactoryTests : IDisposable
 
         using IHost host = await StartHostAsync(new TestInteractionService());
 
-        File.ReadAllText(marker).Should().Be($"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{WorkloadStore.NoRegistryFingerprint}\n");
+        File.ReadAllText(marker).Should().Be($"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{new WorkloadRuntimeIdentifierProvider().Current}\n{WorkloadStore.NoRegistryFingerprint}\n");
     }
 
     [Fact]
@@ -397,6 +397,29 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
+    public async Task RegisterWorkloads_MarkerWrittenUnderAnotherRuntimeIdentifier_RechecksThisRuntimeIdentifiersPackages()
+    {
+        // Only the ARM64 implementation is installed, and it needs a newer CLI. An x64 CLI of the same build doesn't use it.
+        const string packageId = "withcommand.fixture.linux-arm64";
+        StageFixtureWorkload(packageId, "1.0.0", CommandWorkloadType);
+        WriteManifest(packageId, "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: "1.1", WorkloadPackageTypes.RuntimeIdentifierPackage);
+        WriteRegistryWithRuntimeIdentifier(packageId, "1.0.0", CommandWorkloadType, "linux-arm64");
+        var paths = new WorkloadPathsOptions(_home);
+        string marker = Path.Combine(_home, WorkloadCheckMarker.FileName);
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(new ServiceCollection(), paths, new TestInteractionService(), new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), new WorkloadMetadataReader(), new FixedRuntimeIdentifier("linux-x64"), TestContext.Current.CancellationToken);
+        File.Exists(marker).Should().BeTrue("the x64 CLI found nothing to skip among its own packages");
+
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), new WorkloadMetadataReader(), new FixedRuntimeIdentifier("linux-arm64"), TestContext.Current.CancellationToken);
+
+        services.Should().NotContain(d => d.ServiceType == typeof(WorkloadInfo), "the x64 marker doesn't cover the ARM64 package");
+        interaction.Lines.Should().ContainSingle(l => l.StartsWith($"WARNING: Version 1.0.0 of the {packageId} workload requires a newer version of the Azure Functions CLI, so it wasn't loaded.", StringComparison.Ordinal));
+        File.Exists(marker).Should().BeFalse("a check that skipped a workload records nothing");
+    }
+
+    [Fact]
     public async Task RegisterWorkloads_StoreChangesDuringTheCheck_RecordsNothingUntilACheckReadsTheNewStore()
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
@@ -410,7 +433,7 @@ public sealed class CliHostFactoryTests : IDisposable
             () => WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType), ("withcommand.fixture", "2.0.0", CommandWorkloadType)));
 
         await WorkloadRegistration.RegisterWorkloadsAsync(
-            new ServiceCollection(), paths, new TestInteractionService(), new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), TestContext.Current.CancellationToken);
+            new ServiceCollection(), paths, new TestInteractionService(), new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
 
         marker.Writes.Should().Be(0, "the check didn't read the store as it is now");
         string markerPath = Path.Combine(_home, WorkloadCheckMarker.FileName);
@@ -438,7 +461,7 @@ public sealed class CliHostFactoryTests : IDisposable
         var interaction = new TestInteractionService();
         var services = new ServiceCollection();
 
-        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), TestContext.Current.CancellationToken);
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
 
         interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal), "an update removed the 1.0.0 folder; nothing is damaged");
         services.Where(d => d.ServiceType == typeof(WorkloadInfo)).Select(d => ((WorkloadInfo)d.ImplementationInstance!).PackageVersion).Should().Equal("2.0.0");
@@ -455,7 +478,7 @@ public sealed class CliHostFactoryTests : IDisposable
         var interaction = new TestInteractionService();
         var services = new ServiceCollection();
 
-        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), TestContext.Current.CancellationToken);
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
 
         interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().ContainSingle()
             .Which.Should().StartWith("WARNING: Version 1.0.0 of the missing.fixture workload can't be read (No package folder found at ");
@@ -611,7 +634,7 @@ public sealed class CliHostFactoryTests : IDisposable
 
         try
         {
-            await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, TestContext.Current.CancellationToken);
+            await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
         }
         finally
         {
@@ -638,7 +661,7 @@ public sealed class CliHostFactoryTests : IDisposable
         var interaction = new TestInteractionService();
         var services = new ServiceCollection();
 
-        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, TestContext.Current.CancellationToken);
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
 
         reader.ContractReads.Should().Be(2);
         services.Any(d => d.ServiceType == typeof(WorkloadInfo)).Should().Be(loads);
@@ -1009,7 +1032,7 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     private string CurrentMarkerContent()
-        => $"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{new WorkloadStore(new WorkloadPathsOptions(_home)).ReadFingerprint()}\n";
+        => $"{AssemblyCliVersionProvider.Instance.InformationalVersion}\n{new WorkloadRuntimeIdentifierProvider().Current}\n{new WorkloadStore(new WorkloadPathsOptions(_home)).ReadFingerprint()}\n";
 
     /// <summary>
     /// Builds a host with a pre-registered <see cref="WorkloadPathsOptions"/>
@@ -1196,19 +1219,24 @@ public sealed class CliHostFactoryTests : IDisposable
     {
         public int Writes { get; private set; }
 
-        public bool Matches(string cliVersion, string storeFingerprint)
+        public bool Matches(string cliVersion, string runtimeIdentifier, string storeFingerprint)
         {
             changeStore();
-            return inner.Matches(cliVersion, storeFingerprint);
+            return inner.Matches(cliVersion, runtimeIdentifier, storeFingerprint);
         }
 
-        public void Write(string cliVersion, string storeFingerprint)
+        public void Write(string cliVersion, string runtimeIdentifier, string storeFingerprint)
         {
             Writes++;
-            inner.Write(cliVersion, storeFingerprint);
+            inner.Write(cliVersion, runtimeIdentifier, storeFingerprint);
         }
 
         public void Clear() => inner.Clear();
+    }
+
+    private sealed class FixedRuntimeIdentifier(string current) : IWorkloadRuntimeIdentifierProvider
+    {
+        public string Current => current;
     }
 
     /// <summary>

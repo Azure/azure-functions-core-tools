@@ -104,6 +104,31 @@ public class DefaultFunctionsWorkerInstallerTests
     }
 
     [Fact]
+    public async Task InstallAsync_NewestPrereleaseOfAPinnedVersionNeedsNewerCli_FallbackAcceptsAnOlderPrereleaseOfIt()
+    {
+        var workerId = new FunctionsWorkerId(WorkerRuntime);
+        var range = VersionRange.Parse("[3.16.0]");
+        Dictionary<string, VersionRange> workerRanges = new(StringComparer.OrdinalIgnoreCase) { [WorkerRuntime] = range };
+
+        // With prereleases on, the first resolution accepts 3.16.0-preview.2 for [3.16.0].
+        _workloadCatalog.ResolveLatestVersionInRangeAsync(WorkerPackageId, range, includePrerelease: null, source: null, Arg.Any<CancellationToken>())
+            .Returns(new ResolvedPackage(WorkerPackageId, NuGetVersion.Parse("3.16.0-preview.2"), new PackageSource("https://example.test/v3/index.json")));
+        var newestFailure = new IncompatibleWorkloadException(WorkerPackageId, "3.16.0-preview.2", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
+        _workloadInstaller.InstallFromCatalogAsync(Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .ThrowsAsync(newestFailure);
+        Func<NuGetVersion, bool>? isCandidate = null;
+        _workloadInstaller.InstallOlderCompatibleAsync(WorkerPackageId, Arg.Any<NuGetVersion>(), Arg.Do<Func<NuGetVersion, bool>>(f => isCandidate = f), newestFailure, Arg.Any<string?>(), null, false, cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(CreateWorkerEntry("3.16.0-preview.1"), AlreadyInstalled: false));
+
+        FunctionsWorkerInstallResult result = await CreateInstaller(includePrerelease: true).InstallAsync(workerId, workerRanges, CancellationToken.None);
+
+        result.Worker.Version.Should().Be("3.16.0-preview.1");
+        isCandidate.Should().NotBeNull();
+        isCandidate!(NuGetVersion.Parse("3.16.0-preview.1")).Should().BeTrue("the first resolution accepted a prerelease of the pinned version");
+        isCandidate(NuGetVersion.Parse("3.15.0")).Should().BeFalse("the fallback must stay inside the profile range");
+    }
+
+    [Fact]
     public async Task InstallAsync_NoProfileRangeInstallsLatestAndReturnsAlreadyInstalledWorker()
     {
         var workerId = new FunctionsWorkerId(WorkerRuntime);
@@ -248,9 +273,9 @@ public class DefaultFunctionsWorkerInstallerTests
         FluentActions.Invoking(() => new DefaultFunctionsWorkerInstaller(_workloadCatalog, _workloadInstaller, null!)).Should().ThrowExactly<ArgumentNullException>();
     }
 
-    private DefaultFunctionsWorkerInstaller CreateInstaller()
+    private DefaultFunctionsWorkerInstaller CreateInstaller(bool includePrerelease = false)
     {
-        var contentResolver = new DefaultFunctionsWorkerContentResolver(_fileSystem, Options.Create(new WorkloadCatalogOptions()), NullLogger<DefaultFunctionsWorkerContentResolver>.Instance);
+        var contentResolver = new DefaultFunctionsWorkerContentResolver(_fileSystem, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }), NullLogger<DefaultFunctionsWorkerContentResolver>.Instance);
         return new DefaultFunctionsWorkerInstaller(_workloadCatalog, _workloadInstaller, contentResolver);
     }
 

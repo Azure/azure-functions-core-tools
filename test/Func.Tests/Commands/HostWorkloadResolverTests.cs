@@ -287,6 +287,27 @@ public class HostWorkloadResolverTests
     }
 
     [Fact]
+    public async Task InstallStep_NewestPrereleaseOfAPinnedVersionNeedsNewerCli_FallbackAcceptsAnOlderPrereleaseOfIt()
+    {
+        IWorkloadInstaller installer = Substitute.For<IWorkloadInstaller>();
+        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1000.0-preview.2", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
+        installer.InstallFromCatalogAsync(Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        Func<NuGetVersion, bool>? isCandidate = null;
+        installer.InstallOlderCompatibleAsync(_hostPackageId, Arg.Any<NuGetVersion>(), Arg.Do<Func<NuGetVersion, bool>>(f => isCandidate = f), newestFailure, null, null, false, cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(CreateHostEntry("4.1000.0-preview.1"), AlreadyInstalled: false));
+
+        // With prereleases on, the profile range [4.1000.0] resolved to 4.1000.0-preview.2.
+        var step = new InstallHostWorkloadInitializationStep(installer, _hostPackageId, "4.1000.0-preview.2", allowOlderCompatible: true, VersionRange.Parse("[4.1000.0]"));
+
+        await step.ExecuteAsync(NewStepContext(step, offline: false), CancellationToken.None);
+
+        isCandidate.Should().NotBeNull();
+        isCandidate!(NuGetVersion.Parse("4.1000.0-preview.1")).Should().BeTrue("the first resolution accepted a prerelease of the pinned version");
+        isCandidate(NuGetVersion.Parse("4.900.0")).Should().BeFalse("the fallback must stay inside the profile range");
+    }
+
+    [Fact]
     public async Task InstallStep_CatalogFailure_ThrowsGracefulException()
     {
         IWorkloadInstaller installer = Substitute.For<IWorkloadInstaller>();

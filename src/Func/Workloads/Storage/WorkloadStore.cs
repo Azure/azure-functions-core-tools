@@ -28,9 +28,9 @@ internal class WorkloadStore(IWorkloadPaths paths) : IWorkloadStore
 
     /// <summary>
     /// Reads the installed workloads and the fingerprint of the registry bytes they came from, in one read of
-    /// <see cref="IWorkloadPaths.WorkloadRegistryPath"/>. The next command rechecks if the full CLI version or the bytes of
-    /// workloads.json changed. A write that leaves those bytes unchanged, such as a same-version reinstall, and a package folder
-    /// changed outside the CLI aren't detected.
+    /// <see cref="IWorkloadPaths.WorkloadRegistryPath"/>. The next command rechecks if the full CLI version, the runtime
+    /// identifier or the bytes of workloads.json changed. A write that leaves those bytes unchanged, such as a same-version
+    /// reinstall, and a package folder changed outside the CLI aren't detected.
     /// </summary>
     internal async Task<WorkloadRegistrySnapshot> ReadSnapshotAsync(CancellationToken cancellationToken = default)
     {

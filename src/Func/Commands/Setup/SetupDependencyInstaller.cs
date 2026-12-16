@@ -38,20 +38,24 @@ internal interface ISetupDependencyInstaller
 
 /// <summary>
 /// Resolves a single setup dependency against the workload catalog and installs
-/// it when needed, honouring the check and install-policy switches.
+/// it when needed, honouring the check and install-policy switches. Installed
+/// versions that startup skipped (<see cref="IncompatibleWorkloads"/>) stay in the
+/// registry but don't satisfy a dependency.
 /// </summary>
 internal sealed class SetupDependencyInstaller(
     IInteractionService interaction,
     IWorkloadStore workloadStore,
     IWorkloadCatalog workloadCatalog,
     IWorkloadInstaller workloadInstaller,
-    IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider) : ISetupDependencyInstaller
+    IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider,
+    IncompatibleWorkloads? incompatibleWorkloads = null) : ISetupDependencyInstaller
 {
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
     private readonly IWorkloadStore _workloadStore = workloadStore ?? throw new ArgumentNullException(nameof(workloadStore));
     private readonly IWorkloadCatalog _workloadCatalog = workloadCatalog ?? throw new ArgumentNullException(nameof(workloadCatalog));
     private readonly IWorkloadInstaller _workloadInstaller = workloadInstaller ?? throw new ArgumentNullException(nameof(workloadInstaller));
     private readonly IWorkloadRuntimeIdentifierProvider _runtimeIdentifierProvider = runtimeIdentifierProvider ?? throw new ArgumentNullException(nameof(runtimeIdentifierProvider));
+    private readonly IncompatibleWorkloads _incompatibleWorkloads = incompatibleWorkloads ?? IncompatibleWorkloads.None;
 
     public async Task<SetupDependencyResult> EnsureDependencyAsync(
         SetupCommandOptions options,
@@ -157,7 +161,7 @@ internal sealed class SetupDependencyInstaller(
             options.IncludePrerelease,
             exact: true,
             cancellationToken);
-        return fallback is not null && !WorkloadFallbackPrompt.IsInstalled(await _workloadStore.GetWorkloadsAsync(cancellationToken), fallback) ? fallback : null;
+        return fallback is not null && !WorkloadFallbackPrompt.IsInstalled(WithoutSkipped(await _workloadStore.GetWorkloadsAsync(cancellationToken)), fallback) ? fallback : null;
     }
 
     // Everything EnsureDependencyAsync decides before installing: the result when nothing needs to be installed, or the
@@ -167,7 +171,10 @@ internal sealed class SetupDependencyInstaller(
         SetupDependency dependency,
         CancellationToken cancellationToken)
     {
-        IReadOnlyList<WorkloadEntry> installed = await _workloadStore.GetWorkloadsAsync(cancellationToken);
+        IReadOnlyList<WorkloadEntry> registered = await _workloadStore.GetWorkloadsAsync(cancellationToken);
+
+        // A version startup skipped stays registered, but it can't satisfy the dependency.
+        IReadOnlyList<WorkloadEntry> installed = WithoutSkipped(registered);
         if (dependency.Kind == SetupDependencyKind.Stack)
         {
             NuGetVersion target = dependency.VersionRange?.MinVersion ?? throw new InvalidOperationException("Stack setup requires a version selected from stack metadata.");
@@ -254,13 +261,22 @@ internal sealed class SetupDependencyInstaller(
 
         if (options.Check)
         {
+            string? skippedReason = registered
+                .Where(entry => IsVersion(entry, dependency, package.Version))
+                .Select(entry => _incompatibleWorkloads.FindReason(entry.PackageId, entry.PackageVersion))
+                .FirstOrDefault(reason => reason is not null);
             return (SetupDependencyResult.Failed(
                 dependency,
-                $"{dependency.DisplayName} {targetVersion} is not installed.") with { Warning = channelWarning }, null);
+                skippedReason is null
+                    ? $"{dependency.DisplayName} {targetVersion} is not installed."
+                    : $"{dependency.DisplayName} {targetVersion} is installed but not used: {skippedReason}.") with { Warning = channelWarning }, null);
         }
 
         return (null, new PreparedInstall(dependency, package, channelWarning));
     }
+
+    private IReadOnlyList<WorkloadEntry> WithoutSkipped(IReadOnlyList<WorkloadEntry> registered)
+        => [.. registered.Where(e => _incompatibleWorkloads.FindReason(e.PackageId, e.PackageVersion) is null)];
 
     private Task<WorkloadInstallResult> InstallWithProgressAsync(SetupDependency dependency, string targetVersion, SetupCommandOptions options,
         Func<IProgress<WorkloadInstallProgress>?, CancellationToken, Task<WorkloadInstallResult>> install, CancellationToken cancellationToken)
@@ -281,7 +297,7 @@ internal sealed class SetupDependencyInstaller(
         // A stack's range is the newest version setup discovered, not a constraint, so any older version of the stack can
         // stand in; the install still requires it to provide the same stack.
         VersionRange? range = dependency.Kind == SetupDependencyKind.Stack ? null : dependency.VersionRange;
-        return version => (range is null || range.Satisfies(version))
+        return version => (range is null || WorkloadVersionRanges.SatisfiesRange(range, version, includePrerelease))
             && (channel is null || BundleHelpers.MatchesChannel(version, channel.Value, includePrerelease));
     }
 
@@ -429,19 +445,12 @@ internal sealed class SetupDependencyInstaller(
     }
 
     private static bool IsExactVersionInstalled(IReadOnlyList<WorkloadEntry> installed, SetupDependency dependency, NuGetVersion version)
-    {
-        foreach (WorkloadEntry entry in installed)
-        {
-            if (MatchesDependency(entry, dependency)
-                && NuGetVersion.TryParse(entry.PackageVersion, out NuGetVersion? installedVersion)
-                && installedVersion.Equals(version))
-            {
-                return true;
-            }
-        }
+        => installed.Any(entry => IsVersion(entry, dependency, version));
 
-        return false;
-    }
+    private static bool IsVersion(WorkloadEntry entry, SetupDependency dependency, NuGetVersion version)
+        => MatchesDependency(entry, dependency)
+            && NuGetVersion.TryParse(entry.PackageVersion, out NuGetVersion? installedVersion)
+            && installedVersion.Equals(version);
 
     private static bool MatchesDependency(WorkloadEntry entry, SetupDependency dependency)
     {

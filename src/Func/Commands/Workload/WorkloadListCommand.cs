@@ -272,8 +272,10 @@ internal sealed class WorkloadListCommand : FuncCliCommand
         return [.. installed
             .Select(e =>
             {
-                bool loaded = loadedByKey.TryGetValue((e.PackageId, e.PackageVersion), out WorkloadInfo? info);
-                return CreateRow(e, loaded, info, FindIncompatibleReason(e));
+                // A version skipped after it was registered (a binary mismatch in Configure) still has its WorkloadInfo.
+                string? incompatibleReason = FindIncompatibleReason(e);
+                bool loaded = incompatibleReason is null && loadedByKey.TryGetValue((e.PackageId, e.PackageVersion), out _);
+                return CreateRow(e, loaded, loadedByKey.GetValueOrDefault((e.PackageId, e.PackageVersion)), incompatibleReason);
             })
             .OrderBy(e => e.PackageId, StringComparer.OrdinalIgnoreCase)
             .ThenByDescending(e => ParseVersion(e.PackageVersion))];

@@ -829,6 +829,77 @@ public sealed class SetupRunnerTests : IDisposable
         _interaction.Lines.Should().Contain(line => line.Contains(newestFailure.Message, StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_Check_HostVersionStartupSkipped_IsNotSatisfied(bool ifNeeded)
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([Entry(_hostPackageId, "4.1.0", aliases: ["host"], kind: WorkloadKind.Content)]);
+        var skipped = new IncompatibleWorkloads([new IncompatibleWorkload(_hostPackageId.ToLowerInvariant(), "4.1.0", WorkloadCompatibilityMessages.NeedsNewerCliReason)]);
+
+        SetupRunResult result = await CreateRunner(Catalog().WithLatest(_hostPackageId, "4.1.0"), incompatible: skipped)
+            .RunAsync(Options(features: ["host"], installPolicy: ifNeeded ? SetupInstallPolicy.IfNeeded : SetupInstallPolicy.LatestCompatible, check: true), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().NotBe(0, "startup skipped the only installed host");
+        _interaction.AllOutput.Should().Contain("4.1.0 is installed but not used: requires a newer version of the Azure Functions CLI.");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RunAsync_HostVersionStartupSkipped_InstallsACompatibleVersion(bool ifNeeded)
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([Entry(_hostPackageId, "4.1.0", aliases: ["host"], kind: WorkloadKind.Content)]);
+        var skipped = new IncompatibleWorkloads([new IncompatibleWorkload(_hostPackageId.ToLowerInvariant(), "4.1.0", WorkloadCompatibilityMessages.NeedsNewerCliReason)]);
+
+        // The installer checks the installed copy before reusing it, so the newest version fails the same way it did at startup.
+        var newestFailure = new IncompatibleWorkloadException(_hostPackageId, "4.1.0", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
+        _installer.InstallFromCatalogAsync(
+                Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        _installer.InstallOlderCompatibleAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure, Arg.Any<string?>(), Arg.Any<bool?>(), false,
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(Entry(_hostPackageId, "4.0.0"), AlreadyInstalled: false, SkippedIncompatibleVersion: $"Installed {_hostPackageId} 4.0.0."));
+
+        SetupRunResult result = await CreateRunner(Catalog().WithLatest(_hostPackageId, "4.1.0"), incompatible: skipped)
+            .RunAsync(Options(features: ["host"], installPolicy: ifNeeded ? SetupInstallPolicy.IfNeeded : SetupInstallPolicy.LatestCompatible), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        await _installer.Received(1).InstallOlderCompatibleAsync(
+            Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Is<NuGetVersion>(v => v.ToNormalizedString() == "4.1.0"), Arg.Any<Func<NuGetVersion, bool>>(), newestFailure,
+            Arg.Any<string?>(), Arg.Any<bool?>(), false, Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>());
+        _interaction.AllOutput.Should().Contain($"Installed {_hostPackageId} 4.0.0.");
+    }
+
+    [Fact]
+    public async Task EnsureDependency_NewestPrereleaseInAPinnedRangeNeedsNewerCli_FallbackAcceptsAnOlderPrereleaseOfThePinnedVersion()
+    {
+        const string workerPackageId = "Azure.Functions.Cli.Workloads.Workers.node";
+        var range = VersionRange.Parse("[3.16.0]");
+        IWorkloadCatalog catalog = Substitute.For<IWorkloadCatalog>();
+        catalog.ResolveLatestVersionInRangeAsync(workerPackageId, range, true, Arg.Any<string?>(), Arg.Any<CancellationToken>())
+            .Returns(new ResolvedPackage(workerPackageId, NuGetVersion.Parse("3.16.0-preview.2"), new PackageSource("https://example.test/v3/index.json")));
+        var newestFailure = new IncompatibleWorkloadException(workerPackageId, "3.16.0-preview.2", displayName: null, new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason));
+        _installer.InstallFromCatalogAsync(
+                Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(Task.FromException<WorkloadInstallResult>(newestFailure));
+        Func<NuGetVersion, bool>? isCandidate = null;
+        _installer.InstallOlderCompatibleAsync(Arg.Any<string>(), Arg.Any<NuGetVersion>(), Arg.Do<Func<NuGetVersion, bool>>(f => isCandidate = f), newestFailure, Arg.Any<string?>(), true, false,
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), Arg.Any<WorkloadStackRequirement?>(), Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(Entry(workerPackageId, "3.16.0-preview.1"), AlreadyInstalled: false));
+        var installer = new SetupDependencyInstaller(_interaction, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers());
+        var dependency = new SetupDependency(SetupDependencyKind.Worker, "node", "Node.js worker", workerPackageId, range, "[3.16.0]", ResolvedPackageId: null);
+
+        SetupDependencyResult result = await installer.EnsureDependencyAsync(Options(includePrerelease: true, outputMode: SetupOutputMode.Json), dependency, TestContext.Current.CancellationToken);
+
+        result.Version.Should().Be("3.16.0-preview.1");
+        isCandidate.Should().NotBeNull();
+        isCandidate!(NuGetVersion.Parse("3.16.0-preview.1")).Should().BeTrue("the first resolution accepted a prerelease of the pinned version");
+        isCandidate(NuGetVersion.Parse("3.15.0")).Should().BeFalse("the fallback stays inside the range");
+    }
+
     [Fact]
     public async Task RunAsync_NewestBundleNeedsNewerCli_FallbackOnlyConsidersVersionsInHostJsonRange()
     {
@@ -1526,7 +1597,8 @@ public sealed class SetupRunnerTests : IDisposable
         IWorkloadCatalog catalog,
         string? projectStack = null,
         string? workerRuntime = null,
-        IProfileCatalog? profileCatalog = null)
+        IProfileCatalog? profileCatalog = null,
+        IncompatibleWorkloads? incompatible = null)
         => new(
             _interaction,
             new SetupFeatureResolver(_interaction, SetupTestInventory.StackPackages(_store, catalog), SetupTestInventory.Configuration(projectStack, workerRuntime)),
@@ -1535,7 +1607,7 @@ public sealed class SetupRunnerTests : IDisposable
                 new TestOptionsMonitor<ProjectProfileOptions>(new ProjectProfileOptions()),
                 new TestOptionsMonitor<UserProfilePreferenceOptions>(new UserProfilePreferenceOptions())),
             new SetupDependencyPlanBuilder(_bundleReader),
-            new SetupDependencyInstaller(_interaction, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers()));
+            new SetupDependencyInstaller(_interaction, _store, catalog, _installer, SetupTestInventory.RuntimeIdentifiers(), incompatible));
 
     private SetupCommandOptions Options(
         IReadOnlyList<string>? features = null,

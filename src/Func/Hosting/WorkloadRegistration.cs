@@ -34,8 +34,8 @@ namespace Azure.Functions.Cli.Hosting;
 /// the process. Versions this CLI can't use (a contract version outside the range
 /// it accepts) are skipped first, so an older compatible version
 /// goes live instead. The installed packages are rechecked only when
-/// <see cref="IWorkloadCheckMarker"/> shows that a different CLI, no clean check, or a change to the installed workloads
-/// came last.
+/// <see cref="IWorkloadCheckMarker"/> shows that a different CLI, another runtime identifier, no clean check, or a change to the
+/// installed workloads came last.
 /// Content-only entries are added to the provider inventory; meta entries are skipped.
 /// <para>
 /// Boot duration is captured by the <c>cli.workload.boot</c> activity opened
@@ -60,12 +60,13 @@ internal static class WorkloadRegistration
         WorkloadPathsOptions paths,
         IInteractionService interaction,
         CancellationToken cancellationToken = default)
-        => await RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), new WorkloadMetadataReader(), cancellationToken);
+        => await RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), new WorkloadMetadataReader(), new WorkloadRuntimeIdentifierProvider(), cancellationToken);
 
     /// <summary>
     /// Same as <see cref="RegisterWorkloadsAsync(IServiceCollection, WorkloadPathsOptions, IInteractionService, CancellationToken)"/>,
     /// with the checker that decides which installed workloads this CLI can activate, the marker that records which CLI
-    /// last checked them, and the reader the recheck uses for each package's <c>.nuspec</c> and <c>workload.json</c>.
+    /// last checked them, the reader the recheck uses for each package's <c>.nuspec</c> and <c>workload.json</c>, and the runtime
+    /// identifier that selects which packages this CLI activates and checks.
     /// </summary>
     public static async Task RegisterWorkloadsAsync(
         IServiceCollection services,
@@ -74,6 +75,7 @@ internal static class WorkloadRegistration
         WorkloadCompatibilityChecker compatibility,
         IWorkloadCheckMarker checkMarker,
         WorkloadMetadataReader metadataReader,
+        IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -82,6 +84,7 @@ internal static class WorkloadRegistration
         ArgumentNullException.ThrowIfNull(compatibility);
         ArgumentNullException.ThrowIfNull(checkMarker);
         ArgumentNullException.ThrowIfNull(metadataReader);
+        ArgumentNullException.ThrowIfNull(runtimeIdentifierProvider);
 
         // The activity name doubles as the metric scope: WorkloadBootMetricListener
         // translates the stop event into cli.workload.boot_duration with the
@@ -89,7 +92,7 @@ internal static class WorkloadRegistration
         using Activity? activity = CliTelemetry.Trace.StartWorkloadBootActivity();
         try
         {
-            int loadedCount = await RegisterCoreAsync(services, paths, interaction, compatibility, checkMarker, metadataReader, cancellationToken);
+            int loadedCount = await RegisterCoreAsync(services, paths, interaction, compatibility, checkMarker, metadataReader, runtimeIdentifierProvider, cancellationToken);
             activity?.SetTag(TelemetryConventions.CliWorkloadCount, loadedCount);
         }
         catch (Exception ex)
@@ -119,10 +122,10 @@ internal static class WorkloadRegistration
         WorkloadCompatibilityChecker compatibility,
         IWorkloadCheckMarker checkMarker,
         WorkloadMetadataReader metadataReader,
+        IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider,
         CancellationToken cancellationToken)
     {
         var store = new WorkloadStore(paths);
-        var runtimeIdentifierProvider = new WorkloadRuntimeIdentifierProvider();
         var loader = new WorkloadLoader(runtimeIdentifierProvider);
         List<IncompatibleWorkload> skipped = [];
 
@@ -135,11 +138,12 @@ internal static class WorkloadRegistration
 
         // Install, update, setup and auto-install check every package before copying it, so the installed workloads need a
         // recheck only after the CLI changes or another CLI (including one that predates the marker) changes the registry.
+        // The check reads only this runtime identifier's packages, so a marker written under another one doesn't cover them.
         // Filter before picking the live version so an older compatible version takes over from a skipped newer one. Until a
         // recheck is clean, every command rechecks and repeats its warnings.
         IReadOnlyList<WorkloadEntry> compatibleEntries = runtimeCompatibleEntries;
         string cliVersion = compatibility.CliInformationalVersion;
-        if (!checkMarker.Matches(cliVersion, snapshot.Fingerprint))
+        if (!checkMarker.Matches(cliVersion, runtimeIdentifierProvider.Current, snapshot.Fingerprint))
         {
             InstalledPackageCheck check = CheckInstalledPackages(runtimeCompatibleEntries, compatibility, metadataReader);
             if (check.Damaged && await TryReadChangedSnapshotAsync(store, snapshot, cancellationToken) is { } changed)
@@ -170,7 +174,7 @@ internal static class WorkloadRegistration
             else if (IsRegistryUnchanged(store, snapshot, cancellationToken))
             {
                 // Records the registry this check read, even for an empty store; the marker never creates a missing workload home.
-                checkMarker.Write(cliVersion, snapshot.Fingerprint);
+                checkMarker.Write(cliVersion, runtimeIdentifierProvider.Current, snapshot.Fingerprint);
             }
 
             // Otherwise another CLI changed the store during the check: record nothing, so the next command checks it again.

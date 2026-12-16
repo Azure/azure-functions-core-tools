@@ -606,7 +606,8 @@ The metadata the CLI needs is split between two sources:
    can decide whether to activate without re-reading `workload.json`
    for every package on every CLI invocation. The one exception is the
    compatibility recheck: on the first start of a different CLI
-   (another version or build), or after `workloads.json` changes, the
+   (another version or build) or of a CLI on another runtime
+   identifier, or after `workloads.json` changes, the
    CLI re-reads the `.nuspec` and then the manifest of each registered
    package that can run on this machine, including a meta package and
    the RID package a pointer selected, then reads the `.nuspec` once
@@ -618,15 +619,16 @@ The metadata the CLI needs is split between two sources:
    be parsed is skipped as damaged with the command that reinstalls what
    the user installed (the pointer, for a RID package) from the same
    source, printed alone on the next line.
-   It then writes its full version and a fingerprint
-   of the registry it checked (the SHA-256 of `workloads.json`) to
+   It then writes its full version, its runtime identifier and a
+   fingerprint of the registry it checked (the SHA-256 of `workloads.json`) to
    `workloads.check` in the workload home, only if the recheck skipped
    nothing and the registry still matches what it read, including when
    no workloads are installed; it never creates a missing workload
-   home. While both match the running CLI and the registry, startup
+   home. While they match the running CLI and the registry, startup
    doesn't recheck. Install, update, `func setup` and auto-install
    check every package before copying it. The next command rechecks
-   if the full CLI version or the bytes of `workloads.json` changed. A
+   if the full CLI version, the runtime identifier or the bytes of
+   `workloads.json` changed. A
    write that leaves those bytes unchanged, such as a same-version
    reinstall, and a package folder changed outside the CLI aren't
    detected.
