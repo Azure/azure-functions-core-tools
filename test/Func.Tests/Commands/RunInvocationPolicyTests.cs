@@ -9,9 +9,9 @@ using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Terminal;
 using Azure.Functions.Cli.Console.Theme;
-using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Hosting.Dashboard;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using NSubstitute;
 
@@ -44,6 +44,21 @@ public class RunInvocationPolicyTests
         ParseResult result = root.Parse(arguments);
 
         command.OwnsProcessTermination(result).Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("run --help")]
+    [InlineData("run -h")]
+    public void HelpAction_DoesNotOwnProcessTermination(string arguments)
+    {
+        IInteractionService interaction = Substitute.For<IInteractionService>();
+        using var services = (ServiceProvider)TestParser.BuildServiceProviderWith(interaction);
+        FuncRootCommand root = Parser.CreateCommand(services);
+        StartCommand command = root.Subcommands.OfType<StartCommand>().Single();
+
+        ParseResult result = root.Parse(arguments);
+
+        command.OwnsProcessTermination(result).Should().BeFalse();
     }
 
     [Fact]

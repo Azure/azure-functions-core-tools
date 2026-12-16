@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
-using System.CommandLine.Invocation;
 using System.Globalization;
 using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
@@ -512,7 +511,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
     // Every run format stops the host, workers and managed Azurite before returning, so it needs the whole shutdown,
     // not the parser's two-second limit. The bounded host and Azurite stop timeouts keep the wait finite.
     internal override bool OwnsProcessTermination(ParseResult parseResult)
-        => parseResult.Action is AsynchronousCommandLineAction && parseResult.Errors.Count == 0;
+        => ReferenceEquals(parseResult.Action, Action) && parseResult.Errors.Count == 0;
 
     private OutputMode ResolveOutputMode(ParseResult parseResult)
     {
