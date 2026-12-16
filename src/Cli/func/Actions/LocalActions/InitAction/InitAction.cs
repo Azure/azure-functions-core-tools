@@ -288,7 +288,12 @@ namespace Azure.Functions.Cli.Actions.LocalActions
             }
             else
             {
-                ColoredConsole.Write(AdditionalInfoColor("You skipped \"npm install\". You must run \"npm install\" manually"));
+                ColoredConsole.WriteLine(AdditionalInfoColor("You skipped \"npm install\". You must run \"npm install\" manually"));
+            }
+
+            if (ResolvedWorkerRuntime == Helpers.WorkerRuntime.Node && ResolvedProgrammingModel == Common.ProgrammingModel.V4)
+            {
+                NodeJSHelpers.PrintV4NextStepMessage();
             }
         }
 

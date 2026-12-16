@@ -21,6 +21,11 @@ namespace Azure.Functions.Cli.Helpers
             PrintNodeV4WikiLink();
         }
 
+        public static void PrintV4NextStepMessage()
+        {
+            ColoredConsole.WriteLine(AdditionalInfoColor("Create your first function by running: func new"));
+        }
+
         public static void PrintNodeV4WikiLink()
         {
             ColoredConsole.WriteLine(LinksColor("https://aka.ms/AzFuncNodeV4"));
