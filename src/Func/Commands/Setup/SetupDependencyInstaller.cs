@@ -39,8 +39,8 @@ internal interface ISetupDependencyInstaller
 /// <summary>
 /// Resolves a single setup dependency against the workload catalog and installs
 /// it when needed, honouring the check and install-policy switches. Installed
-/// versions that startup skipped (<see cref="IncompatibleWorkloads"/>) stay in the
-/// registry but don't satisfy a dependency.
+/// versions that startup skipped (<see cref="IncompatibleWorkloads"/>) and packages
+/// for another runtime identifier stay in the registry but don't satisfy a dependency.
 /// </summary>
 internal sealed class SetupDependencyInstaller(
     IInteractionService interaction,
@@ -173,7 +173,7 @@ internal sealed class SetupDependencyInstaller(
     {
         IReadOnlyList<WorkloadEntry> registered = await _workloadStore.GetWorkloadsAsync(cancellationToken);
 
-        // A version startup skipped stays registered, but it can't satisfy the dependency.
+        // A version startup skipped, or a package for another runtime identifier, stays registered but can't satisfy the dependency.
         IReadOnlyList<WorkloadEntry> installed = WithoutSkipped(registered);
         if (dependency.Kind == SetupDependencyKind.Stack)
         {
@@ -194,7 +194,7 @@ internal sealed class SetupDependencyInstaller(
         }
 
         IReadOnlyList<InstalledCandidate> compatibleInstalled = GetInstalledCandidates(installed, dependency, options.IncludePrerelease)
-            .Where(candidate => dependency.VersionRange is null || dependency.VersionRange.Satisfies(candidate.Version))
+            .Where(candidate => dependency.VersionRange is null || WorkloadVersionRanges.SatisfiesRange(dependency.VersionRange, candidate.Version, options.IncludePrerelease))
             .OrderByDescending(static candidate => candidate.Version)
             .ToArray();
 
@@ -276,7 +276,11 @@ internal sealed class SetupDependencyInstaller(
     }
 
     private IReadOnlyList<WorkloadEntry> WithoutSkipped(IReadOnlyList<WorkloadEntry> registered)
-        => [.. registered.Where(e => _incompatibleWorkloads.FindReason(e.PackageId, e.PackageVersion) is null)];
+    {
+        // Startup never activates a package built for another runtime identifier, so it can't satisfy a dependency either.
+        string rid = _runtimeIdentifierProvider.Current;
+        return [.. registered.Where(e => WorkloadActivation.IsCompatible(e.RuntimeIdentifier, rid) && _incompatibleWorkloads.FindReason(e.PackageId, e.PackageVersion) is null)];
+    }
 
     private Task<WorkloadInstallResult> InstallWithProgressAsync(SetupDependency dependency, string targetVersion, SetupCommandOptions options,
         Func<IProgress<WorkloadInstallProgress>?, CancellationToken, Task<WorkloadInstallResult>> install, CancellationToken cancellationToken)

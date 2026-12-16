@@ -872,6 +872,63 @@ public sealed class SetupRunnerTests : IDisposable
         _interaction.AllOutput.Should().Contain($"Installed {_hostPackageId} 4.0.0.");
     }
 
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task RunAsync_Check_HostInstalledOnlyForAnotherRuntimeIdentifier_IsNotSatisfied(bool ifNeeded, bool catalogHasHost)
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([LogicalEntry(_hostPackageId, "4.1.0", "win-arm64")]);
+        FakeCatalog catalog = catalogHasHost ? Catalog().WithLatest(_hostPackageId, "4.1.0") : Catalog();
+
+        SetupRunResult result = await CreateRunner(catalog)
+            .RunAsync(Options(features: ["host"], installPolicy: ifNeeded ? SetupInstallPolicy.IfNeeded : SetupInstallPolicy.LatestCompatible, check: true), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().NotBe(0, "startup never loads a host built for win-arm64 on win-x64");
+        _interaction.AllOutput.Should().NotContain("already installed").And.NotContain("satisfied by installed version");
+    }
+
+    [Fact]
+    public async Task RunAsync_IfNeeded_HostInstalledOnlyForAnotherRuntimeIdentifier_InstallsTheCurrentRuntimeIdentifierHost()
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([LogicalEntry(_hostPackageId, "4.1.0", "win-arm64")]);
+        _installer.InstallFromCatalogAsync(
+                Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
+                Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>())
+            .Returns(new WorkloadInstallResult(LogicalEntry(_hostPackageId, "4.1.0", "win-x64"), AlreadyInstalled: false));
+
+        SetupRunResult result = await CreateRunner(Catalog().WithLatest(_hostPackageId, "4.1.0"))
+            .RunAsync(Options(features: ["host"], installPolicy: SetupInstallPolicy.IfNeeded), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        await _installer.Received(1).InstallFromCatalogAsync(
+            Arg.Is<string>(id => string.Equals(id, _hostPackageId, StringComparison.OrdinalIgnoreCase)), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<bool>(),
+            Arg.Any<IProgress<WorkloadInstallProgress>?>(), requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EnsureDependency_Check_InstalledPrereleaseOfAPinnedHostVersion_SatisfiesIfNeededOnlyWithPrerelease(bool includePrerelease)
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([LogicalEntry(_hostPackageId, "4.1055.100-preview.2", "win-x64")]);
+        var installer = new SetupDependencyInstaller(_interaction, _store, Catalog(), _installer, SetupTestInventory.RuntimeIdentifiers());
+        var dependency = new SetupDependency(SetupDependencyKind.Host, "host", "Functions host", _hostPackageId, VersionRange.Parse("[4.1055.100]"), "[4.1055.100]", ResolvedPackageId: null);
+
+        SetupDependencyResult result = await installer.EnsureDependencyAsync(
+            Options(installPolicy: SetupInstallPolicy.IfNeeded, includePrerelease: includePrerelease, check: true, outputMode: SetupOutputMode.Json), dependency, TestContext.Current.CancellationToken);
+
+        if (includePrerelease)
+        {
+            result.Status.Should().Be(SetupDependencyStatus.Satisfied, "the first resolution accepts a prerelease of the pinned version, so the installed one counts too");
+            result.Version.Should().Be("4.1055.100-preview.2");
+        }
+        else
+        {
+            result.Status.Should().Be(SetupDependencyStatus.Failed, "prerelease builds don't count unless --prerelease is set");
+        }
+    }
+
     [Fact]
     public async Task EnsureDependency_NewestPrereleaseInAPinnedRangeNeedsNewerCli_FallbackAcceptsAnOlderPrereleaseOfThePinnedVersion()
     {
