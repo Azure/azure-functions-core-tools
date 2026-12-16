@@ -59,6 +59,22 @@ public class WorkloadUninstallCommandTests
     }
 
     [Fact]
+    public async Task Uninstall_RegistryBusy_ThrowsUserError()
+    {
+        StubInstalled(("Test.Workload", "1.0.0"));
+        WorkloadBusyException busy = new("Another Azure Functions CLI process is changing workloads.", new IOException());
+        _installer.UninstallAsync("Test.Workload", "1.0.0", Arg.Any<CancellationToken>())
+            .Returns<Task<bool>>(_ => throw busy);
+
+        var cmd = NewCommand();
+        GracefulException ex = (await FluentActions.Awaiting(() => InvokeAsync(cmd, "Test.Workload")).Should().ThrowAsync<GracefulException>()).Which;
+
+        ex.IsUserError.Should().BeTrue();
+        ex.Message.Should().Be(busy.Message);
+        ex.InnerException.Should().BeSameAs(busy);
+    }
+
+    [Fact]
     public async Task Uninstall_VersionFlag_RemovesOnlyThatVersion()
     {
         StubInstalled(("Test.Workload", "1.0.0"), ("Test.Workload", "2.0.0"));

@@ -3,6 +3,7 @@
 
 using System.Runtime.InteropServices;
 using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
+using Azure.Functions.Cli.Commands.Start.Host;
 
 namespace Azure.Functions.Cli.Tests.Commands.Start.Azurite.Launching;
 
@@ -127,6 +128,72 @@ public class AzuriteLauncherTests
         // Give the OS a moment to reap.
         await Task.Delay(200, TestContext.Current.CancellationToken);
         IsProcessAlive(pid).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AzuriteProcess_Native_UsesKillOnCloseJob()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The kill-on-close job is Windows only.");
+
+        await using var handle = new AzuriteProcess(StartSentinel(), AzuriteLaunchMode.Native);
+
+        handle.StopsWhenFuncExits.Should().BeTrue();
+    }
+
+    [Fact]
+    public void WindowsProcessJob_Close_StopsAssignedProcess()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "The kill-on-close job is Windows only.");
+
+        using System.Diagnostics.Process process = StartSentinel();
+        try
+        {
+            // Closing the job handle is what Windows does when func exits without disposing Azurite.
+            using (var job = WindowsProcessJob.TryAssign(process))
+            {
+                job.Should().NotBeNull();
+            }
+
+            process.WaitForExit(10_000).Should().BeTrue("closing the job handle stops its processes");
+        }
+        finally
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task AzuriteProcess_Docker_DoesNotUseKillOnCloseJob()
+    {
+        System.Diagnostics.Process process = StartSentinel();
+        await using var handle = new AzuriteProcess(process, AzuriteLaunchMode.Docker);
+
+        handle.StopsWhenFuncExits.Should().BeFalse();
+    }
+
+    private static System.Diagnostics.Process StartSentinel()
+    {
+        (string fileName, string commandText) = GetEchoSleepSentinel();
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = fileName,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+
+        foreach (string arg in GetSentinelArgs(commandText))
+        {
+            psi.ArgumentList.Add(arg);
+        }
+
+        var process = new System.Diagnostics.Process { StartInfo = psi };
+        process.Start().Should().BeTrue();
+        return process;
     }
 
     private static (string FileName, string CommandText) GetEchoSleepSentinel()

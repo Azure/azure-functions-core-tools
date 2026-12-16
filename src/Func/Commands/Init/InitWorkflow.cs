@@ -101,14 +101,14 @@ internal sealed class InitWorkflow(
     {
         ArgumentNullException.ThrowIfNull(request);
         WorkingDirectory directory = request.WorkingDirectory;
-        ProjectStackSettings settings = request.Force ? new() : Configuration.Read(directory.Info);
+        ProjectStackSettings settings = Configuration.Read(directory.Info);
 
         if (request.TemplateName is { } templateName)
         {
             if (settings.IsAdoptable || settings.HasProjectConfig)
             {
                 _interaction.WriteError(
-                    "A named template cannot be applied to an existing project. Pass --force to re-initialize, " +
+                    "A named template cannot be applied to an existing project. Use --output <empty-directory> to create a fresh project, " +
                     "or omit the template name to adopt or repair an eligible project.");
                 return null;
             }
@@ -161,7 +161,7 @@ internal sealed class InitWorkflow(
             _interaction.WriteError(
                 "This directory already contains a Functions project " +
                 $"('{CliConfigurationPathsOptions.ProjectConfigDisplayPath}' is present). " +
-                "Pass --force to re-initialize.");
+                "Use --output <empty-directory> to create a fresh project.");
             return null;
         }
 
@@ -243,6 +243,12 @@ internal sealed class InitWorkflow(
         try
         {
             templates = (await templater.ListProjectTemplatesByNameAsync(name, cancellationToken)).Templates;
+            if (templates.Count == 0 && await templater.FindInstalledTemplateAsync("item", name, cancellationToken) is not null)
+            {
+                _interaction.WriteError(
+                    $"'{name}' is an item template. Run 'func new {name}' in an initialized Functions project.");
+                return null;
+            }
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
         {
@@ -253,8 +259,8 @@ internal sealed class InitWorkflow(
         if (templates.Count == 0)
         {
             _interaction.WriteError(
-                $"No installed project template has the short name '{name}'. Check the name or install a template package " +
-                "with 'func templates install <package-id>'.");
+                $"No installed project template has the short name '{name}'. Run 'func templates list' to find installed templates of type 'project', " +
+                "or install a template package with 'func templates install <package-id>'.");
             return null;
         }
 
@@ -327,12 +333,12 @@ internal sealed class InitWorkflow(
         string Identity, string Name, IProjectStack? TaggedStack, string? StackTag, string LanguageTag);
 
     /// <summary>
-    /// Creates the project folder and, with <c>--force</c>, clears it after confirmation.
+    /// Creates the project folder if it doesn't already exist.
     /// </summary>
     /// <returns>
-    /// <see langword="true"/> when the folder is ready; otherwise <see langword="false"/> after an error or hint.
+    /// <see langword="true"/> when the folder is ready; otherwise <see langword="false"/> after reporting the error.
     /// </returns>
-    public async Task<bool> PrepareDestinationAsync(InitRequest request, CancellationToken cancellationToken)
+    public bool PrepareDestination(InitRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         DirectoryInfo directory = request.WorkingDirectory.Info;
@@ -344,31 +350,6 @@ internal sealed class InitWorkflow(
         {
             _interaction.WriteError($"Couldn't create the project folder '{directory.FullName}': {ex.Message}");
             _interaction.WriteHint("Nothing was changed. Fix the problem, then run the same command again.");
-            return false;
-        }
-
-        if (!request.Force)
-        {
-            return true;
-        }
-
-        if (!await ConfirmClearDirectoryAsync(directory, cancellationToken))
-        {
-            _interaction.WriteHint("Init cancelled. The directory was not modified.");
-            return false;
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        try
-        {
-            ClearDirectory(directory);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            _interaction.WriteError($"Couldn't clear the project folder '{directory.FullName}': {ex.Message}");
-            _interaction.WriteHint(
-                "Some files may already be deleted. Fix the problem (for example, close programs that use files in "
-                + "the folder), then run the same command again.");
             return false;
         }
 
@@ -410,9 +391,6 @@ internal sealed class InitWorkflow(
                 $"Couldn't save '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}': {reason.TrimEnd('.')}.");
             _interaction.WriteHint(resolution.Mode != InitMode.Create
                 ? "No template files were created. Fix the problem, then run the same command again."
-                : request.Force
-                ? "The folder was cleared, but no project files were created. Fix the problem, then run the same "
-                    + "command again."
                 : "No project files were created. Fix the problem, then run the same command again.");
             return false;
         }
@@ -448,10 +426,7 @@ internal sealed class InitWorkflow(
         // input in both cmd and PowerShell.
         _interaction.WriteRawLine(
             $"The project folder may now hold a partly created project: {request.WorkingDirectory.Info.FullName}");
-        string rerun = request.Force
-            ? "run your original func init command again"
-            : "run your original func init command again with --force added";
-        _interaction.WriteHint($"To start over, {rerun}. --force deletes everything in the folder except .git.");
+        _interaction.WriteHint("To start over, run 'func init' again with --output <empty-directory>.");
         return 1;
     }
 
@@ -498,7 +473,7 @@ internal sealed class InitWorkflow(
 
         _interaction.WriteError(
             $"Option '{first.Split('=')[0]}' is not supported for an existing project because no project template was selected. " +
-            "Remove it, or pass --force to re-initialize.");
+            "Remove it, or use --output <empty-directory> to create a fresh project.");
         return 1;
     }
 
@@ -647,32 +622,5 @@ internal sealed class InitWorkflow(
             $"This project targets the '{channel.ToDisplayString()}' extension bundle channel, "
             + "but no matching bundle workload is installed. "
             + "Find one with: func workload search bundles --prerelease");
-    }
-
-    // --force authorizes deletion when input is unavailable, but a prompt
-    // still defaults to No whenever confirmation can read an answer.
-    private async Task<bool> ConfirmClearDirectoryAsync(DirectoryInfo workingDirectory,
-        CancellationToken cancellationToken)
-    {
-        if (!DirectoryGuard.HasNonGitContent(workingDirectory))
-        {
-            return true;
-        }
-
-        _interaction.WriteWarning(
-            $"--force will delete all files in '{workingDirectory.FullName}' (except a .git file or directory) "
-            + "before initializing.");
-
-        return await _interaction.ConfirmAsync(
-            "Continue?", defaultValue: false, whenInputUnavailable: true, cancellationToken);
-    }
-
-    // Wipes everything in the working directory before a --force re-init so
-    // leftover files from the prior stack (node_modules, requirements.txt,
-    // etc.) don't pollute the new project. Preserve the .git entry by name so
-    // Git metadata and worktree or submodule pointers survive.
-    private static void ClearDirectory(DirectoryInfo workingDirectory)
-    {
-        DirectoryGuard.ClearExceptGit(workingDirectory);
     }
 }

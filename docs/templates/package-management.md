@@ -179,16 +179,19 @@ current manifest sample and may evolve with the index producer:
   rejected.
 - A package needs `Name` (its NuGet package ID) and a `Templates` array;
   `Version` and `Description` are optional. A template needs `Identity`,
-  `Name`, and at least one `ShortNameList` entry. A bare-string
-  `ShortNameList` is also accepted. Search skips malformed package or template
-  entries and logs the skipped count at debug level.
+  `Name`, and at least one nonblank `ShortNameList` entry. `ShortNameList`
+  must be an array, as in the repository's published index; the CLI does not
+  accept the string shorthand from `template.json`. Required names and identities
+  must be nonblank. A malformed package, template, or parameter rejects the
+  entire index rather than silently dropping entries.
 - Optional template properties are `GroupIdentity`, `Precedence` (an integer,
   default `0`), `Author`, `Description`, `Classifications` (string array),
   `TagsCollection` (object of string values), `Parameters`, and `Stacks`
   (string array of Functions stack IDs). A parameter needs `Name`, and may have
   `DataType`, `Description`, and `Choices` (an object keyed by choice value,
   each with optional `DisplayName` and `Description`). Optional values with the
-  wrong JSON type are ignored rather than rejecting the template.
+  wrong JSON type reject the index. Omitted collections default to empty; explicit
+  null collections or null entries are invalid. Optional strings may be null.
 
 ### Matching and output
 
@@ -196,9 +199,10 @@ The required name is trimmed and matched as a case-insensitive substring of
 the template name or any short name. Missing, empty, or whitespace-only names
 are rejected before downloading the index. Matching does not consider package
 IDs, classifications, languages, stacks, authors, or other metadata; additional
-filters are deferred. The parser still validates the full index, including
-duplicate properties in ignored entries, but materializes full result objects
-only for matching templates.
+filters are deferred. Deserialization builds and validates the complete typed
+index, including duplicate properties in unknown metadata, before any query is
+run. The acquisition catalog owns HTTP requests, caching, and revalidation;
+searching the returned index performs no I/O and does not change it.
 Results are one row per template, sorted by template name and then package ID,
 and show the template, short names, language, stacks, package ID, and version
 with an install hint. No matches produce a warning and exit code 0.
@@ -318,9 +322,11 @@ updates. The normal CLI version advisory is separate: for table output it may
 contact GitHub when the cached check is absent or expired. `--format json`
 suppresses that advisory to keep standard output valid JSON.
 
-The default format shows a table of template name, short names, language, and
-type, using the same table presentation as `func workload list`. Templates that
-share an explicit `groupIdentity` collapse into one row named after the
+The default format shows separate tables by template type, with columns for
+template name, short names, and language. The project table shows how to use
+`func init <short-name>`, and the item table shows how to use
+`func new <short-name>` in an initialized Functions project. Within each table,
+templates that share an explicit `groupIdentity` collapse into one row named after the
 group's highest-`precedence` template (ties use the listing order), sorted by
 that name, and listing the deduplicated union of their short names and
 languages; templates without a
