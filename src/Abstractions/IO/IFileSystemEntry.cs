@@ -31,9 +31,13 @@ public interface IFileSystemEntry
     public bool Exists { get; }
 
     /// <summary>
-    /// Gets the time, in UTC, the entry was last written to.
+    /// Gets or sets the time, in UTC, the entry was last written to.
     /// </summary>
-    public DateTime LastWriteTimeUtc { get; }
+    /// <exception cref="FileNotFoundException">The value is set and the file does not exist.</exception>
+    /// <exception cref="DirectoryNotFoundException">
+    /// The value is set and the directory, or a file's parent directory, does not exist.
+    /// </exception>
+    public DateTime LastWriteTimeUtc { get; set; }
 
     /// <summary>
     /// Gets or sets the entry's attributes.

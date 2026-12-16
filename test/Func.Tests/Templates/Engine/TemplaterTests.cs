@@ -628,7 +628,7 @@ public sealed class TemplaterTests : IDisposable
     }
 
     private static Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem EngineFileSystem()
-        => new Microsoft.TemplateEngine.Utils.PhysicalFileSystem();
+        => new TemplateEngineFileSystem(new Cli.IO.SystemFileSystem());
 
     private static RuntimeWorkloadInfo CreateWorkload(string templateRoot, string packageId = "Test.Workload.A", string version = "1.0.0")
         => TestWorkloads.CreateInfo(packageId, version) with

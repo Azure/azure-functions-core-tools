@@ -1460,7 +1460,7 @@ public sealed class NewCommandTests : IDisposable
 
         return new(
             new CliConfigurationPathsOptions(_home), new FuncTemplateComponentsProvider(components, [], interaction),
-            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
+            new Cli.IO.SystemFileSystem());
     }
 
     private static ICoreTemplateComponent CreateComponent(Type interfaceType, IIdentifiedComponent instance)

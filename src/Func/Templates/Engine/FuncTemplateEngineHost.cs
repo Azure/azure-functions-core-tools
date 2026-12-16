@@ -32,6 +32,7 @@ internal class FuncTemplateEngineHost(
     private readonly TemplateEngineContext _context = context ?? throw new ArgumentNullException(nameof(context));
     private readonly IPhysicalFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
+    // TODO: VirtualizeDirectory replaces the base host's FileSystem, but this implementation keeps returning _fileSystem.
     IPhysicalFileSystem ITemplateEngineHost.FileSystem => _fileSystem;
 
     /// <summary>

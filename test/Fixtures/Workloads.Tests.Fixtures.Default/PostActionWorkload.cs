@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Primitives;
@@ -33,12 +34,12 @@ public class PostActionWorkload : Workload
                 && string.Equals(context.Language, "Fixture", StringComparison.OrdinalIgnoreCase);
         }
 
-        protected override Task<bool> RestoreAsync(PostActionContext context, string targetPath, CancellationToken cancellationToken)
+        protected override Task<bool> RestoreAsync(PostActionContext context, IFile target, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (!context.Action.Args.TryGetValue("fixture", out string? value)
                 || value != "run"
-                || !context.Action.Args.TryGetValue("expectedTarget", out string? target))
+                || !context.Action.Args.TryGetValue("expectedTarget", out string? expectedTarget))
             {
                 return Task.FromResult(false);
             }
@@ -47,13 +48,13 @@ public class PostActionWorkload : Workload
             IChangeToken reloadToken = section.GetReloadToken();
             if (section.Value != "1" || reloadToken.HasChanged
                 || !context.TryGetHostParamDefault("WorkingDirectory", out string? workingDirectory)
-                || workingDirectory != context.Outputs.BasePath)
+                || workingDirectory != context.Outputs.OutputDirectory.FullName)
             {
                 return Task.FromResult(false);
             }
 
-            string expectedPath = Path.GetFullPath(target, Path.GetFullPath(context.Outputs.BasePath));
-            return Task.FromResult(string.Equals(targetPath, expectedPath, StringComparison.Ordinal));
+            string expectedPath = context.Outputs.OutputDirectory.GetFile(expectedTarget).FullName;
+            return Task.FromResult(string.Equals(target.FullName, expectedPath, StringComparison.Ordinal));
         }
     }
 }

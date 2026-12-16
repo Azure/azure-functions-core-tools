@@ -256,7 +256,12 @@ public static partial class FileSystemExtensions
             ArgumentNullException.ThrowIfNull(file);
             ArgumentNullException.ThrowIfNull(content);
             cancellationToken.ThrowIfCancellationRequested();
-            await using Stream stream = file.Create(overwrite);
+            await using Stream stream = file.Open(new FileStreamOptions
+            {
+                Mode = overwrite ? FileMode.Create : FileMode.CreateNew,
+                Access = FileAccess.Write,
+                Share = FileShare.None,
+            });
             await content.CopyToAsync(stream, cancellationToken);
         }
 

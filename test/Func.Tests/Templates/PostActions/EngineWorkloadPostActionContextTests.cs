@@ -3,10 +3,13 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates;
+using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
 using Microsoft.TemplateEngine.Edge.Template;
+using Azure.Functions.Cli.Tests.IO;
 using NSubstitute;
 using IPostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 
@@ -14,6 +17,10 @@ namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 
 public sealed class EngineWorkloadPostActionContextTests
 {
+    private static readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "template-context");
+
+    private readonly InMemoryFileSystem _fileSystem = new();
+
     [Fact]
     public void Configuration_SnapshotsEngineEnvironmentWithNormalizedKeys()
     {
@@ -87,6 +94,26 @@ public sealed class EngineWorkloadPostActionContextTests
     }
 
     [Fact]
+    public void Outputs_ResolveThroughEngineHostFileSystem()
+    {
+        PostActionContext context = new EngineWorkloadPostActionContext(EngineContext(), NullFunctionsReporter.Instance);
+
+        context.Outputs.OutputDirectory.FileSystem.Should().BeSameAs(_fileSystem);
+        context.Outputs.OutputDirectory.FullName.Should().Be(_fileSystem.GetDirectory(_outputDirectory).FullName);
+    }
+
+    [Fact]
+    public void Constructor_HostFileSystemNotBackedByCliFileSystem_Throws()
+    {
+        var host = Substitute.For<ITemplateEngineHost>();
+        host.FileSystem.Returns(Substitute.For<IPhysicalFileSystem>());
+
+        Action act = () => _ = new EngineWorkloadPostActionContext(EngineContext(host: host, attachFileSystem: false), NullFunctionsReporter.Instance);
+
+        act.Should().Throw<InvalidOperationException>();
+    }
+
+    [Fact]
     public void Constructor_NullReporter_Throws()
     {
         Action act = () => _ = new EngineWorkloadPostActionContext(EngineContext(), null!);
@@ -94,16 +121,22 @@ public sealed class EngineWorkloadPostActionContextTests
         act.Should().Throw<ArgumentNullException>().WithParameterName("reporter");
     }
 
-    private static EnginePostActionContext EngineContext(
-        IReadOnlyDictionary<string, string>? variables = null, ITemplateEngineHost? host = null)
+    private EnginePostActionContext EngineContext(
+        IReadOnlyDictionary<string, string>? variables = null, ITemplateEngineHost? host = null, bool attachFileSystem = true)
     {
+        host ??= Substitute.For<ITemplateEngineHost>();
+        if (attachFileSystem)
+        {
+            host.FileSystem.Returns(new TemplateEngineFileSystem(_fileSystem));
+        }
+
         var settings = Substitute.For<IEngineEnvironmentSettings>();
         settings.Environment.GetEnvironmentVariables().Returns(variables ?? new Dictionary<string, string>());
-        settings.Host.Returns(host ?? Substitute.For<ITemplateEngineHost>());
+        settings.Host.Returns(host);
         var result = Substitute.For<ITemplateCreationResult>();
         result.CreationEffects.Returns(Substitute.For<ICreationEffects, ICreationEffects2>());
         result.CreationResult.Returns(Substitute.For<ICreationResult>());
-        result.OutputBaseDirectory.Returns(Path.Combine(Path.GetTempPath(), "template-context"));
+        result.OutputBaseDirectory.Returns(_outputDirectory);
         return new(
             settings,
             Substitute.For<IPostAction>(),
