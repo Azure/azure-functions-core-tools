@@ -168,16 +168,16 @@ internal static class WorkloadRegistration
     {
         for (int attempt = 0; ; attempt++)
         {
-            bool existedBefore = Directory.Exists(entry.PackageRoot);
+            (DateTime, DateTime)? before = GetDirectoryStamp(entry.PackageRoot);
             try
             {
                 return loader.Load([entry])[0];
             }
             catch (Exception ex)
             {
-                // A replacement that started after the startup recovery check moves the directory aside while it runs.
-                bool replaced = replacer.HasPendingReplacement(entry.PackageRoot)
-                    || (!existedBefore && Directory.Exists(entry.PackageRoot));
+                // A replacement that started after the startup recovery check moves the directory aside while it runs. If it
+                // already finished, its marker is gone but the directory at the install path is a different one.
+                bool replaced = replacer.HasPendingReplacement(entry.PackageRoot) || GetDirectoryStamp(entry.PackageRoot) != before;
                 if (attempt == 0 && replaced)
                 {
                     await replacer.RecoverInterruptedAsync(cancellationToken);
@@ -188,6 +188,19 @@ internal static class WorkloadRegistration
                     $"Workload '{entry.PackageId}@{entry.PackageVersion}' could not be loaded: {ex.Message}");
                 return null;
             }
+        }
+    }
+
+    // Creation time alone isn't enough: NTFS can carry it over to a directory renamed into a recently vacated name.
+    private static (DateTime, DateTime)? GetDirectoryStamp(string path)
+    {
+        try
+        {
+            return Directory.Exists(path) ? (Directory.GetCreationTimeUtc(path), Directory.GetLastWriteTimeUtc(path)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 

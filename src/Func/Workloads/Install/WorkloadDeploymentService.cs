@@ -310,7 +310,17 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
         {
             WorkloadEntry removedEntry = result.Entry
                 ?? throw new InvalidOperationException("The workload store did not return the removed entry.");
-            DiscardDirectory(GetPackageRoot(removedEntry), leftovers);
+            string packageRoot = GetPackageRoot(removedEntry);
+            DiscardDirectory(packageRoot, leftovers);
+            if (Directory.Exists(packageRoot))
+            {
+                // Sweeps only delete generated names, so a directory left at its install path would never be cleaned up.
+                // Restoring the entry keeps the uninstall all-or-nothing; the rollback isn't canceled halfway.
+                await _store.SaveWorkloadAsync(removedEntry, CancellationToken.None);
+                throw new WorkloadBusyException(
+                    $"Workload '{packageId}' version '{version}' can't be uninstalled because another program has one of its files " +
+                    $"open in '{packageRoot}'. Close programs that use files in that folder, then try again.");
+            }
         }
 
         return true;

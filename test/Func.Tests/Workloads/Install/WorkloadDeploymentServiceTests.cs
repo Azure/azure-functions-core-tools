@@ -753,6 +753,34 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(installed.Entry.PackageRoot)!).Should().Equal(installed.Entry.PackageRoot);
     }
 
+    [Fact]
+    public async Task UninstallAsync_FileOpenWithoutDeleteSharing_KeepsWorkloadInstalled()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Only Windows blocks renaming a directory that contains an open file.");
+        WorkloadStore store = new(_paths);
+        WorkloadDeploymentService deployment = NewDeployment(store, new WorkloadMetadataReader());
+        WorkloadInstallResult installed = await deployment.InstallAsync(
+            Package("1.0.0", TemplateMetadata("templates"), includeTemplates: true), _root, WorkloadOwnershipKind.Explicit,
+            logicalPackage: null, force: false, cancellationToken: TestContext.Current.CancellationToken);
+        string templatePath = Path.Combine(installed.Entry.PackageRoot, "templates", "template.txt");
+
+        using (new FileStream(templatePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Func<Task> act = () => deployment.UninstallAsync(
+                "example.workload", "1.0.0", WorkloadOwnershipKind.Explicit, TestContext.Current.CancellationToken);
+
+            (await act.Should().ThrowExactlyAsync<WorkloadBusyException>()).WithMessage("*another program has one of its files open*");
+            (await store.GetWorkloadsAsync(TestContext.Current.CancellationToken)).Should().ContainSingle()
+                .Which.Should().BeEquivalentTo(installed.Entry);
+            File.ReadAllText(templatePath).Should().Be("1.0.0");
+        }
+
+        (await deployment.UninstallAsync("example.workload", "1.0.0", WorkloadOwnershipKind.Explicit,
+            TestContext.Current.CancellationToken)).Should().BeTrue("running the command again after closing the file succeeds");
+        (await store.GetWorkloadsAsync(TestContext.Current.CancellationToken)).Should().BeEmpty();
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(installed.Entry.PackageRoot)!).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("install")]
     [InlineData("update")]
