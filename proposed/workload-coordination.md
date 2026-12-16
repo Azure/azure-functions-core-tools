@@ -21,11 +21,11 @@ The last column is the scope of the implementation,
 | D1 | How does a workload say which CLI contract it was built for, and what does the CLI accept? | A version on its NuGet package type: `FuncCliWorkload` and, for RID implementations, `FuncCliWorkloadRidPackage`. The SDK stamps `1.0`; authors never set it. A missing version reads as `0.0`. The GA CLI accepts the range `0.0` to `1.0`, inclusive. | The package type already identifies a workload, and its version is standard NuGet metadata that authors can't set wrong. A range lets the CLI accept the packages it can run, including the RC1 and RC2 packages (`0.0`), and refuse packages built for a newer contract. It doesn't depend on how CLI versions sort, so dev, CI and release builds behave the same. | An exact list of supported versions (an earlier draft): it refuses the RC1 and RC2 packages. A minimum CLI version in `workload.json`: it depends on how prerelease, dev and CI versions sort. The Abstractions assembly version: previews can share one assembly version. No declaration: keeps the RC1 crash. | Stamps `1.0` at pack. Reads the version from the `.nuspec` at install, update, `func setup`, host and worker auto-install and RID selection, before anything is copied, and refuses a version outside `0.0`-`1.0`. |
 | D2 | Which paths pick the newest compatible version, and when does the CLI ask first? | Unpinned install and update, `func setup`, host and worker auto-install, and RID selection pick the newest compatible version. Pinned versions stay exact. Updates never downgrade. When the newest version needs a newer CLI and a person is at the console, `func workload install`, `func workload update` and `func setup` ask once, listing every affected workload; Enter means yes. Otherwise the CLI installs the compatible version and says why. See [Messages](#messages). | Users get a working version instead of an error, and a person at the console can choose to update the CLI first. Scripts, CI and auto-install get the same result without a prompt. Pinned requests still fail, so nobody gets a version they didn't ask for. | Never ask. Ask with No as the default (scripts would differ from people). Fail instead of falling back. | Falls back on all these paths, checks the RID package a pointer selects before deciding whether to ask, and checks an installed copy before reusing it. Asks this question once per command, only in an interactive console, and in `func setup` not with `--non-interactive`, `--yes`, `--format json` or `--check`. `func workload install` of an installed workload still asks whether to update instead before this question; merging the two is a follow-up. Host and worker auto-install during `func run` never asks. `func init` and `func new` don't install a missing stack: run `func setup` or `func workload install` first. |
 | D3 | Which errors after load become compatibility errors? | Missing-member and type-load errors raised from workload code (`MissingMethodException`, `MissingFieldException`, `TypeLoadException`). Other errors keep today's behavior. | The RC1 Node failure happens after load, and a package with no contract version (D6) can still call an API the CLI changed. Unrelated failures must keep their meaning. | Reclassify every error after load. Change nothing, which keeps the RC1 crash. | Matches the wider family (`MissingMemberException`, `TypeLoadException`, `ReflectionTypeLoadException`), and reports a compatibility error when registration knows which workload failed (while loading or in `Configure`) or a workload assembly is on the stack. Otherwise it keeps the unexpected-error message and adds a hint. |
-| D4 | What does startup check? | Only what the recheck marker (D8) asks for. When the marker matches the running CLI and the installed workloads, startup reads no package metadata. When it doesn't, startup checks every registered package that can run on this machine, including a meta package and the RID package a pointer selected, before it picks the live version. It reads the installed `.nuspec` first, even when `workload.json` is missing, and reads `workload.json` only when the contract version fits, then reads the contract once more; if that read fails or finds another contract, the CLI decides on it and the check isn't clean. A contract outside the range is skipped with the newer-CLI message. A `.nuspec` that can't be read right now (locked, or no read access) is skipped for that command, with a message to release the file or restore access. With a contract in range, a missing package folder, or a missing or damaged `.nuspec` or `workload.json`, is damage: that version is skipped with the command that reinstalls what the user installed (the pointer, for a RID package) from the same source. A package found missing or damaged while another CLI replaces it (`func workload install --force`) is read once more after that replacement finishes. Before it warns about damage, the CLI reads `workloads.json` again and, if another CLI changed it during the check, checks once more. None of these writes the marker, but that one extra check can: when it finds the new registry clean and the registry doesn't change again, the CLI writes the marker. No package scan, no network. Only the workload that fails is skipped. Warnings go to stderr. See [Startup states](#startup-states). | Install, update and setup already check every package. A store can still outlive the CLI that checked it, and CLIs that predate the marker can change it, so the CLI rechecks once after either change. A package the CLI can't read can't be part of a clean check, and one whose contract can't be read can't be shown to fit, so it doesn't run. | Recheck on every startup (costs every command). Trust the install-time check only (a downgraded CLI would load workloads it can't run). Treat a package without `workload.json` as declaring nothing (an earlier build): it loaded a `1.1` package whose manifest was removed and recorded a deleted package as checked. Load a package whose `.nuspec` can't be read, or skip meta packages (an earlier build): a locked `1.1` package ran while the lock lasted, and a `1.1` meta package was recorded as checked. Read the `.nuspec` twice and keep only the first result (an earlier build): a lock or a `1.1` contract written between the two reads loaded the package, and the `1.1` package was recorded as checked. | Same. Only payload-free records (`metas` entries, which have no package folder) aren't read. Startup cost is measured against vnext with 20-run medians of `func --version`, `func --help`, `func workload list` and the first run after a change. |
+| D4 | What does startup check? | Only what the recheck marker (D8) asks for. When the marker matches the running CLI and the installed workloads, startup reads no package metadata. When it doesn't, startup checks every registered package that can run on this machine, including a meta package and the RID package a pointer selected, before it picks the live version. It reads the installed `.nuspec` first, even when `workload.json` is missing, and reads `workload.json` only when the contract version fits, then reads the contract once more; if that read fails or finds another contract, the CLI decides on it and the check isn't clean. A contract outside the range is skipped with the newer-CLI message. A `.nuspec` that can't be read right now (locked, or no read access) is skipped for that command, with a message to release the file or restore access. With a contract in range, a missing package folder, or a missing or damaged `.nuspec` or `workload.json`, is damage: that version is skipped with the command that reinstalls what the user installed (the pointer, for a RID package) from the same source. A package found missing or damaged while another CLI replaces it (`func workload install --force`) is read once more after that replacement finishes; one still being replaced when the wait ends is skipped for that command as being updated by another command, without the reinstall command. Before it warns about damage, the CLI reads `workloads.json` again and, if another CLI changed it during the check, checks once more. None of these writes the marker, but that one extra check can: when it finds the new registry clean and the registry doesn't change again, the CLI writes the marker. No marker is written while a replacement is pending or after one ran in a checked package's folder during the check, and putting a package back after a failed or interrupted replacement deletes it. No package scan, no network. Only the workload that fails is skipped. Warnings go to stderr. See [Startup states](#startup-states). | Install, update and setup already check every package. A store can still outlive the CLI that checked it, and CLIs that predate the marker can change it, so the CLI rechecks once after either change. A package the CLI can't read can't be part of a clean check, and one whose contract can't be read can't be shown to fit, so it doesn't run. | Recheck on every startup (costs every command). Trust the install-time check only (a downgraded CLI would load workloads it can't run). Treat a package without `workload.json` as declaring nothing (an earlier build): it loaded a `1.1` package whose manifest was removed and recorded a deleted package as checked. Load a package whose `.nuspec` can't be read, or skip meta packages (an earlier build): a locked `1.1` package ran while the lock lasted, and a `1.1` meta package was recorded as checked. Read the `.nuspec` twice and keep only the first result (an earlier build): a lock or a `1.1` contract written between the two reads loaded the package, and the `1.1` package was recorded as checked. Write the marker while another CLI's replacement is pending (an earlier build): its rollback put back a copy without `workload.json`, `workloads.json` didn't change, and the marker hid the damage. | Same. Only payload-free records (`metas` entries, which have no package folder) aren't read. Startup cost is measured against vnext with 20-run medians of `func --version`, `func --help`, `func workload list` and the first run after a change. |
 | D5 | When do required capabilities ship? | After GA. They're added with a new contract version (`1.1`), so a GA CLI refuses those workloads from the `.nuspec`, before it reads `workload.json`, at install and in the startup recheck, even when `workload.json` is missing. One whose `.nuspec` can't be read doesn't run either. | No GA workload needs one, and the open questions in [Required capabilities (after GA)](#required-capabilities-after-ga) don't need answers for GA. Because the GA CLI accepts only up to `1.0`, adding them later stays safe. | Ship `requiredCapabilities` at GA in a new manifest schema (an earlier draft). | Not included. Removed in a dedicated commit so it can be restored after GA. Every install path and the startup recheck (D4) read the `.nuspec` first. |
 | D6 | What happens to packages with no contract version? | They read as `0.0`, which is in range: they install and run. If one calls an API the CLI changed, it fails as it does today, with the D3 message. A registered package whose `.nuspec` is missing is damaged, not a package with no version: it's skipped with the reinstall command. | The RC1 and RC2 stacks, host and worker packages have no contract version and work with the GA CLI unless they call a changed API. Refusing them would strand every current user. | Treat them as preview packages: refuse them and skip them at startup until updated (an earlier draft). | Accepts them on every path. |
 | D7 | What are the rules for changing the contract? | Contract `1.0` freezes at GA. After GA, an additive change raises the maximum the CLI accepts (`1.1`), and workloads that need the addition are stamped `1.1`. A breaking change raises the minimum or adds `2.0`. Raising the minimum is itself breaking for users: it needs a new CLI major version or a published deprecation window. The CLI ships before the workloads that need it. | Each version the CLI accepts is a promise that workloads built for it keep working. Older CLIs refuse a workload that needs a newer contract before they load it. | Exact matching with an explicit list (an earlier draft). Capabilities for additive changes, which moves to after GA (D5). | Accepts `0.0`-`1.0`. The rules are a release and review process, not code. |
-| D8 | When does the CLI recheck installed workloads? | When the CLI version or the installed workloads change. A marker file in the workload store, `workloads.check`, holds the full version (including build metadata) of the last CLI whose recheck was clean, the runtime identifier whose packages it checked, and a fingerprint of the registry it checked (the SHA-256 of `workloads.json`). The next command rechecks if the full CLI version, the runtime identifier or the bytes of `workloads.json` changed. The recheck skips any workload outside its range, or damaged, with a message, and the CLI writes the marker only when nothing was skipped and the registry still matches what it read, so the message repeats until it's fixed. | Users update and downgrade CLIs, and several CLIs share one store. Every CLI that adds, removes or updates a workload rewrites `workloads.json`, including RC1 and RC2, which don't know about the marker, so the fingerprint catches their changes unless a write leaves the bytes unchanged. The recheck reads only the packages for the CLI's runtime identifier, so a CLI of the same build on another one (an x64 and an Arm64 CLI sharing a store) checks its own. A command with a current marker compares it with the registry it already reads, so startup cost stays near zero. | Recheck on every startup. Never recheck. The CLI version only (an earlier draft): misses a package that RC1 or RC2 adds after the marker is written. A registry revision number: RC1 and RC2 don't write one. A marker without the runtime identifier (an earlier build): an x64 CLI's clean check vouched for an Arm64-only package it never read. Check every runtime identifier before writing the marker: reads packages this CLI never loads. | Writes and reads the marker as recommended. A write that leaves `workloads.json` byte-identical, or a package folder changed outside the CLI, isn't rechecked (see [Known limitations](#known-limitations)). |
+| D8 | When does the CLI recheck installed workloads? | When the CLI version or the installed workloads change. A marker file in the workload store, `workloads.check`, holds the full version (including build metadata) of the last CLI whose recheck was clean, the runtime identifier whose packages it checked, and a fingerprint of the registry it checked (the SHA-256 of `workloads.json`). The next command rechecks if the full CLI version, the runtime identifier or the bytes of `workloads.json` changed. The recheck skips any workload outside its range, or damaged, with a message, and the CLI writes the marker only when nothing was skipped, the registry still matches what it read, and no replacement is pending or ran in a checked package's folder during the recheck, so the message repeats until it's fixed. Putting a package back after a failed or interrupted replacement deletes the marker, because `workloads.json` doesn't change. | Users update and downgrade CLIs, and several CLIs share one store. Every CLI that adds, removes or updates a workload rewrites `workloads.json`, including RC1 and RC2, which don't know about the marker, so the fingerprint catches their changes unless a write leaves the bytes unchanged. The recheck reads only the packages for the CLI's runtime identifier, so a CLI of the same build on another one (an x64 and an Arm64 CLI sharing a store) checks its own. A command with a current marker compares it with the registry it already reads, so startup cost stays near zero. | Recheck on every startup. Never recheck. The CLI version only (an earlier draft): misses a package that RC1 or RC2 adds after the marker is written. A registry revision number: RC1 and RC2 don't write one. A marker without the runtime identifier (an earlier build): an x64 CLI's clean check vouched for an Arm64-only package it never read. Check every runtime identifier before writing the marker: reads packages this CLI never loads. | Writes and reads the marker as recommended. A write that leaves `workloads.json` byte-identical, or a package folder changed outside the CLI, isn't rechecked (see [Known limitations](#known-limitations)). |
 | D9 | Which manifest format do workloads use? | `workload.json` stays v1, and the SDK writes v1 for every kind. v1 can still change before GA. The CLI ignores fields it doesn't know, so a later field that a CLI must understand comes with a contract version (D7). | Released RC1 and RC2 read v1. Nothing at GA needs a new manifest field; the package type version does the refusing. | A new manifest schema for every CLI-loaded workload (an earlier draft): released RC1 and RC2 would refuse the newest stacks with an unsupported-schema error. | The SDK writes v1 for every kind. The CLI reads only v1 and ignores unknown fields; a test keeps it that way. |
 
 **Implementation:** #6245 implements these decisions. This design and #6245 are both ready for review.
@@ -34,7 +34,8 @@ The last column is the scope of the implementation,
 
 What the startup recheck (D4) does with each registered package. The marker
 (D8) is written only when no package was skipped, left unread or seen with two
-different contracts, and `workloads.json` didn't change during the check. It
+different contracts, `workloads.json` didn't change during the check, and no
+replacement is pending or ran in a checked package's folder during it. It
 names the runtime identifier whose packages the check read.
 
 | State of a registered package | Load or skip | What the CLI prints (stderr) | Marker written |
@@ -47,6 +48,8 @@ names the runtime identifier whose packages the check read.
 | `workload.json` missing or malformed, contract in range | Skip | The reinstall message in the row above. A well-formed `workload.json` whose `$schema` this CLI doesn't support gets the newer-CLI message instead. | No |
 | `workload.json` can't be read right now, contract in range | Load | Nothing | No |
 | Package folder missing | Skip | The reinstall message | No |
+| Package folder still moved aside by another CLI's replacement when the wait ends | Skip for this command | Version 1.4.0 of the Python workload is being updated by another command, so it wasn't loaded. Wait for that command to finish, then run this command again. | No |
+| Healthy, while another CLI's replacement is pending or ran in its folder during the check | Load | Nothing | No; the next command rechecks |
 | Physical meta package (`kind: meta`, with both files) | Checked like any other package; never activated | As in the rows above | As in the rows above |
 | Payload-free record (a `metas` entry with no package folder) | Not read; never activated | Nothing | Doesn't prevent it |
 | RID package behind a pointer | Checked like any other package | As in the rows above; the reinstall command names the pointer the user installed, not the RID package | As in the rows above |
@@ -69,7 +72,14 @@ names the runtime identifier whose packages the check read.
   `func workload install --force` isn't reported yet: the CLI waits for that
   replacement to finish, or restores one a crash interrupted, and reads the
   package once more. A contract that can't be read isn't read again; it's
-  still skipped.
+  still skipped. If the replacement is still running when the wait ends, a
+  package still moved aside is skipped for that command as being updated by
+  another command, not with the reinstall command.
+- The CLI writes no marker while any replacement is pending, or after one ran
+  in a checked package's folder during the check. Putting a package back after
+  a failed or interrupted replacement deletes the marker, because
+  `workloads.json` doesn't change, and a startup whose own recovery did that
+  rechecks.
 
 ## Summary
 
@@ -301,6 +311,13 @@ including RC1 and RC2, which don't know about the marker.
 
 At startup:
 
+- **A replacement marker exists** (another CLI's `--force` reinstall is
+  running, or a crash interrupted one): take the registry lock, waiting up to
+  3 seconds, and restore what a crash left. Then recheck, even if the marker
+  matches, when that recovery moved a payload or the wait ended first. A
+  package still moved aside after one more wait is skipped for this command
+  as being updated by another command, without the reinstall command, and no
+  marker is written. With no replacement marker, startup takes no lock.
 - **Marker matches the running CLI, its runtime identifier and the registry:**
   no recheck. The command compares the marker with the registry it already
   reads, so it reads no package metadata and no other file. Install, update and
@@ -323,13 +340,17 @@ At startup:
 - **Write the marker** only when nothing was skipped, so the message repeats
   on every command until it's fixed. Before writing, the CLI reads the
   registry again; if another CLI changed it during the recheck, the CLI
-  writes nothing and the next command rechecks. The marker records the
+  writes nothing and the next command rechecks. It also writes nothing while
+  a replacement marker exists, or when a checked package's folder changed
+  after the CLI began reading that package (a replacement and its rollback
+  both rename a version folder there). The marker records the
   fingerprint the recheck read, so a change after it's written is caught too.
   The marker is written when the store exists, even if it's empty; a missing
   store isn't created, and a failure to write the marker is ignored.
 
 The next command rechecks if the full CLI version, the runtime identifier or
-the bytes of `workloads.json` changed. A write that leaves those bytes
+the bytes of `workloads.json` changed, or after a failed or interrupted
+replacement put a package back, which deletes the marker. A write that leaves those bytes
 unchanged, and a package folder changed outside the CLI, aren't rechecked (see
 [Known limitations](#known-limitations)). Two CLIs on different runtime
 identifiers that share a store each check only their own packages, so each
@@ -349,7 +370,8 @@ with the reinstall command, and the check isn't clean. Before it warns about
 any of these, the CLI reads `workloads.json` again; if another CLI changed
 it during the check, the CLI checks once more and warns only about what's
 still wrong. A package that another CLI is replacing at that moment is read
-once more after the replacement finishes. Physical meta packages are checked
+once more after the replacement finishes; one still being replaced when the
+wait ends is skipped as being updated. Physical meta packages are checked
 like any other package; only payload-free records, which have no package
 folder, aren't read.
 
@@ -417,12 +439,11 @@ that breaks them must be avoided, or those packages must be republished.
 
 ### Merge order
 
-Merge #6256 (post-action outputs as `IDirectory`/`IFile`) before #6245, or
-accept that dev and CI builds between the two merges are not protected.
-#6256 changes the post-action API that the stacks call. A build with #6245 but
-without #6256 accepts `1.0` but lacks that API, so it would accept stacks
-built after #6256 and fail at the post action. Merging #6256 first means every
-build that accepts `1.0` has the API that `1.0` ships with.
+#6256 (post-action outputs as `IDirectory`/`IFile`) merged before #6245, as
+planned. #6256 changes the post-action API that the stacks call. A build with
+#6245 but without #6256 would accept `1.0` but lack that API, so it would
+accept stacks built after #6256 and fail at the post action. With #6256 merged
+first, every build that accepts `1.0` has the API that `1.0` ships with.
 
 ### Release order
 
@@ -478,17 +499,31 @@ after the first stable release.
   change the store under a lock on `workloads.json`. A `--force` reinstall of
   an installed version renames its folder aside, moves the new copy in and
   updates `workloads.json` under that lock, and marks the replacement while it
-  runs; a crash in between is restored by the next command. The recheck
-  doesn't take the lock. Before it warns about a missing or damaged package,
-  it waits for a pending replacement of that package to finish, or restores
-  one a crash interrupted, and reads the package once more; it also reads
+  runs; a crash in between is restored by the next command. A normal startup
+  takes no lock: with no replacement marker, the recheck only reads. When a
+  marker exists, startup recovery takes the lock, waiting up to 3 seconds.
+  Before the recheck warns about a missing or damaged package, it waits up to
+  3 seconds more for that package's replacement to finish, or restores one a
+  crash interrupted, and reads the package once more; it also reads
   `workloads.json` again and checks once more if it changed. So an install,
   update, uninstall or `--force` reinstall in another CLI doesn't cause a
-  false warning. Two windows remain: a replacement that holds the lock longer
-  than the recheck waits (3 seconds), and a `--force` reinstall by RC1 or RC2,
-  which delete the folder before they move the new copy in and don't mark the
-  replacement. A recheck in either moment warns once that the package is
-  damaged; the next command finds it healthy.
+  false damage warning. If another CLI still holds the lock when a wait ends,
+  a package still moved aside is skipped for that command as being updated by
+  another command, without the reinstall command, and the CLI writes no
+  marker while any replacement is pending. A rollback or recovery that puts a
+  package back deletes the marker, so the next command checks the copy that's
+  there. One window remains: a `--force` reinstall by RC1 or RC2, which delete
+  the folder before they move the new copy in and don't mark the replacement.
+  A recheck at that moment warns once that the package is damaged; the next
+  command finds it healthy.
+- **An x64 and an Arm64 CLI sharing one store.** The store keeps one
+  implementation of each pointer version, whatever its runtime identifier.
+  When an x64 and an Arm64 CLI share a store, installing a host or worker
+  pointer in one (with `func setup`, auto-install or `func workload install`)
+  replaces the other's implementation of that version, so the other CLI
+  reinstalls its own the next time it needs it. This comes from vnext, not
+  from these checks. Give each architecture its own workload store when both
+  are used side by side. Per-runtime-identifier ownership comes after GA.
 - **Local repair paths with shell characters.** For a package installed from
   a local file, the reinstall command puts the file's path in double quotes.
   PowerShell expands `$` and a backtick inside double quotes, and cmd expands
@@ -565,6 +600,7 @@ merging.
 | One question when `func workload install` of an installed workload updates it instead | Both questions are clear, and the second appears only when the newest version needs a newer CLI |
 | A damaged-package note in `func workload list` that gives the reinstall command, with the path and parser error only in verbose output | The startup warning already gives the reinstall command; the list note gives the uninstall command for a version an older one replaced |
 | A reinstall command for a local path with `$`, a backtick, `%` or `!` that pastes as printed in PowerShell and cmd, for example by printing the exact path and asking users to rerun their local install with `--force` | Such paths are rare; users can rerun their original install command (see [Known limitations](#known-limitations)) |
+| Per-runtime-identifier ownership, so an x64 and an Arm64 CLI sharing a store each keep their own implementation of a pointer version | Separate stores work side by side; a shared store costs a reinstall when the other architecture runs (see [Known limitations](#known-limitations)) |
 
 ### Required capabilities (after GA)
 
@@ -622,6 +658,8 @@ Open questions:
 | The RID package behind a pointer is damaged | The reinstall command names the pointer and its source; following it keeps the pointer as the only owner, so uninstalling the pointer removes the worker | GA | `WorkloadCompatibilityCheckerTests`, `WorkloadInstallerCatalogTests`, `CliHostFactoryTests`; real run |
 | Another CLI installs, updates or removes a workload while the recheck runs | Read `workloads.json` again before warning about damage; warn only about what's still damaged | GA | `CliHostFactoryTests` |
 | Another CLI reinstalls a workload with `--force` while the recheck reads it | Wait for the replacement, or restore one a crash interrupted, and read the package once more; warn only if it's still damaged; a contract that can't be read is still skipped | GA | `CliHostFactoryTests`; real run |
+| Another CLI's replacement is still running when startup's wait ends | Skip a package still moved aside as being updated by another command, without the reinstall command; load a new copy already in place; don't write the marker | GA | `CliHostFactoryTests`; real run |
+| A replacement rolls back, or recovery puts a package back, and `workloads.json` doesn't change | Delete the marker; the next command checks the restored copy and skips it with the reinstall command if it's damaged | GA | `WorkloadDirectoryReplacerTests`, `WorkloadDeploymentServiceTests`, `CliHostFactoryTests`; real run |
 | The only installed version is incompatible and `workload list --format json` runs | The warning goes to stderr; stdout parses as JSON with `incompatibleReason` | GA | `WorkloadListCommandTests`; real run |
 | An installed newer version is incompatible beside an older compatible one | Load the compatible version; `workload list` explains the skipped one | GA | `CliHostFactoryTests`, `WorkloadListCommandTests` |
 | Workload code throws a missing-member or type-load error while loading, during `Configure`, or later (the RC1 + #6224 case) | Report the workload, its version, the running CLI version and how to recover | GA | `UnexpectedErrorReporterTests`, `CliHostFactoryTests` |
