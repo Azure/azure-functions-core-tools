@@ -184,6 +184,31 @@ public sealed class NewCommandTests : IDisposable
         File.Exists(Path.Combine(_project, $"{functionName}.cs")).Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("list")]
+    [InlineData("update")]
+    public async Task SubcommandName_AsTemplateOptionValue_DoesNotDispatchSubcommand(string value)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        using var services = (ServiceProvider)TestParser.BuildServiceProviderWith(_interaction, collection =>
+        {
+            collection.AddSingleton(_projectResolver);
+            collection.AddSingleton(_configuration);
+            collection.AddSingleton(TemplateFixtures.CreateTemplaterFactory(_home));
+        });
+        var root = Parser.CreateCommand(services);
+        ParseResult parseResult = Parser.Parse(root,
+            ["new", "http", "--auth-level", value, "--output", _project, "--name", "Orders"]);
+
+        int exitCode = await parseResult.InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be($"class Orders {{ {value} }}");
+        Parser.Parse(root, ["new", "list", "--format", "json"]).CommandResult.Command.Should().BeOfType<NewListCommand>();
+    }
+
     [Fact]
     public async Task Create_UsesAppAsLiteralItemTemplateName()
     {
