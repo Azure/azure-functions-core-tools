@@ -71,7 +71,7 @@ The main tool users install and run. Assembly name is `func`.
 | `Workloads/`       | `ExternalCommand` — internal `FuncCliCommand` adapter that wraps a workload-supplied `FuncCommand` and carries the owning `WorkloadInfo`. `WorkloadDetectorContribution` mirrors the same pattern for `IProjectDetector` registrations. |
 | `Workloads/Resolution/` | `IWorkloadResolver` + supporting types (`ILocalSettingsReader`, `IDirectoryMarkerMatcher`) implementing the spec §5.2 resolution algorithm |
 | `Workloads/Invocation/` | `IWorkloadInvoker` + `WorkloadProtocolException` implementing the spec §6.3 invocation error contract (id-prefixed messages, "please file an issue" hint for protocol failures) |
-| `Telemetry/`       | `CliTelemetry` (ActivitySource + Meter), Azure Monitor exporter wiring, activity / metric extensions |
+| `Telemetry/`       | `CliTelemetry` (ActivitySource + Meter), activity / metric extensions (export currently disabled) |
 | `Program.cs`       | Entry point — host, telemetry, command tree, error handling |
 | `Parser.cs`        | Command tree composition — resolves every `FuncCliCommand` from DI, partitions into built-ins (`IBuiltInCommand`) and workload-contributed (`ExternalCommand`), wires Spectre help |
 

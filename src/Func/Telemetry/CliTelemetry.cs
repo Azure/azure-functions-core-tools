@@ -17,10 +17,7 @@ namespace Azure.Functions.Cli.Telemetry;
 /// spans and metrics share.
 /// </summary>
 /// <remarks>
-/// No OpenTelemetry SDK is wired up here. <c>Program.cs</c> conditionally
-/// attaches the Azure Monitor exporter at startup; when it doesn't, no
-/// listener is subscribed and the .NET diagnostic APIs are effectively
-/// no-ops — so call sites stay free of opt-out branches.
+/// The CLI does not register an OpenTelemetry exporter for these signals.
 /// </remarks>
 internal static class CliTelemetry
 {
