@@ -57,9 +57,10 @@ names the runtime identifier whose packages the check read.
 - The reinstall command uses the source the package came from: `--source`
   for a package source other than the default, or the same file for a local
   package. It's printed alone on the next line, with nothing after it, so it
-  can be pasted as printed. A source URL with credentials or a query isn't
-  printed; a separate sentence asks for the same `--source` instead. It never
-  suggests bypassing the signature check.
+  can be pasted as printed (except a local path with shell characters; see
+  [Known limitations](#known-limitations)). A source URL with credentials or
+  a query isn't printed; a separate sentence asks for the same `--source`
+  instead. It never suggests bypassing the signature check.
 - Before it warns about a missing, damaged or unreadable package, the CLI
   reads `workloads.json` again. If another CLI changed it during the check,
   the CLI checks once more and warns only about what's still wrong (see
@@ -488,6 +489,13 @@ after the first stable release.
   which delete the folder before they move the new copy in and don't mark the
   replacement. A recheck in either moment warns once that the package is
   damaged; the next command finds it healthy.
+- **Local repair paths with shell characters.** For a package installed from
+  a local file, the reinstall command puts the file's path in double quotes.
+  PowerShell expands `$` and a backtick inside double quotes, and cmd expands
+  `%` (and `!` with delayed expansion), so a path that contains one of these
+  characters can't be pasted as printed. Users rerun their original local
+  install with `--force`, quoting the path the way their shell needs. The
+  signature check is unchanged.
 
 This design doesn't retrofit the check into a shipped CLI.
 
@@ -556,6 +564,7 @@ merging.
 | Lazy per-command loading and transactional `Configure` rollback (#4948) | The checks keep known-incompatible code from running |
 | One question when `func workload install` of an installed workload updates it instead | Both questions are clear, and the second appears only when the newest version needs a newer CLI |
 | A damaged-package note in `func workload list` that gives the reinstall command, with the path and parser error only in verbose output | The startup warning already gives the reinstall command; the list note gives the uninstall command for a version an older one replaced |
+| A reinstall command for a local path with `$`, a backtick, `%` or `!` that pastes as printed in PowerShell and cmd, for example by printing the exact path and asking users to rerun their local install with `--force` | Such paths are rare; users can rerun their original install command (see [Known limitations](#known-limitations)) |
 
 ### Required capabilities (after GA)
 
