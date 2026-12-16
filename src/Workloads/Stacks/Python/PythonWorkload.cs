@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Python.Templates.AddReference;
 using Microsoft.Extensions.DependencyInjection;
 
 [assembly: CliWorkload<Azure.Functions.Cli.Workloads.Python.PythonWorkload>()]
@@ -15,18 +16,25 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// </summary>
 public sealed class PythonWorkload(StackDescriptor descriptor) : Workload
 {
-    private readonly PythonProjectStack _stack = new(descriptor, new());
+    private readonly PythonPackageManagerDetector _detector = new();
 
     public override void Configure(FunctionsCliBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.Services.AddSingleton(_stack);
-        builder.Services.AddSingleton<IProjectStack>(_stack);
+        PythonProjectStack stack = new(descriptor, _detector);
+        builder.Services.AddSingleton(stack);
+        builder.Services.AddSingleton<IProjectStack>(stack);
+        builder.Services.AddSingleton(_detector);
+        builder.Services.AddSingleton<PythonDependencyManifestTargets>();
+        builder.Services.AddSingleton<IPythonUnixManifestPermissions, PythonUnixManifestPermissions>();
+        builder.Services.AddSingleton<PythonDependencyManifestReplacement>();
+        builder.Services.AddSingleton<IPythonDependencyManifestEditor, PythonDependencyManifestEditor>();
         builder.Services.AddSingleton<UvLocator>();
         builder.Services.AddSingleton<PythonProcessRunner>();
         builder.Services.AddSingleton<PythonSupportedVersions>();
         builder.Services.AddSingleton<IUvSyncRunner, UvSyncRunner>();
         builder.AddProjectFactory<PythonProjectFactory>();
         builder.AddTemplateComponent<PythonRestorePostActionProcessor>();
+        builder.AddTemplateComponent<PythonAddReferencePostActionProcessor>();
     }
 }

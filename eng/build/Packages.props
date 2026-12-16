@@ -47,6 +47,11 @@
     <PackageVersion Include="Microsoft.Build.Framework" Version="17.11.48" />
   </ItemGroup>
 
+  <!-- python workload -->
+  <ItemGroup>
+    <PackageVersion Include="Tomlyn" Version="2.11.1" />
+  </ItemGroup>
+
   <!-- language workers
        Authoritative source for each worker pkg version is the corresponding
        workload's Directory.Version.props ($(WorkerVersion)), which both pins

@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workloads.Python.Templates.AddReference;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 
@@ -44,6 +45,7 @@ public class PythonWorkloadTests
 
         builder.Received(1).AddProjectFactory<PythonProjectFactory>();
         builder.Received(1).AddTemplateComponent<PythonRestorePostActionProcessor>();
+        builder.Received(1).AddTemplateComponent<PythonAddReferencePostActionProcessor>();
         using ServiceProvider provider = services.BuildServiceProvider();
         provider.GetRequiredService<IUvSyncRunner>().Should().BeOfType<UvSyncRunner>();
     }

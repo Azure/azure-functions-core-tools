@@ -38,11 +38,11 @@ internal sealed class PythonPackageManagerDetector(Func<IFile, TextReader> openM
     /// </summary>
     /// <exception cref="PythonManifestReadException">A project or required ancestor manifest could not be read.</exception>
     /// <exception cref="ProjectAttributeResolutionException">Conflicting lockfiles do not identify a package manager.</exception>
-    internal (PythonPackageManager? Manager, bool WorkspaceMember) Inspect(IDirectory projectDirectory)
+    internal (PythonPackageManager? Manager, bool WorkspaceMember) Inspect(IDirectory projectDirectory, Action<IFile>? beforeOpen = null)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
-        ManifestSettings? project = ReadManifest(projectDirectory.GetFile(PyProjectFileName));
-        return (Classify(projectDirectory, project), IsWorkspaceMember(projectDirectory, project));
+        ManifestSettings? project = ReadManifest(projectDirectory.GetFile(PyProjectFileName), beforeOpen);
+        return (Classify(projectDirectory, project), IsWorkspaceMember(projectDirectory, project, beforeOpen));
     }
 
     private static PythonPackageManager? Classify(IDirectory projectDirectory, ManifestSettings? project)
@@ -86,7 +86,7 @@ internal sealed class PythonPackageManagerDetector(Func<IFile, TextReader> openM
         return project is not null || projectDirectory.GetFile(RequirementsFileName).Exists ? PythonPackageManager.Pip : null;
     }
 
-    private bool IsWorkspaceMember(IDirectory projectDirectory, ManifestSettings? project)
+    private bool IsWorkspaceMember(IDirectory projectDirectory, ManifestSettings? project, Action<IFile>? beforeOpen)
     {
         if (project is not { HasProject: true, IsWorkspaceUnmanaged: false, HasWorkspace: false })
         {
@@ -95,7 +95,7 @@ internal sealed class PythonPackageManagerDetector(Func<IFile, TextReader> openM
 
         for (IDirectory? ancestor = projectDirectory.Parent; ancestor is not null; ancestor = ancestor.Parent)
         {
-            ManifestSettings? manifest = ReadManifest(ancestor.GetFile(PyProjectFileName));
+            ManifestSettings? manifest = ReadManifest(ancestor.GetFile(PyProjectFileName), beforeOpen);
             if (manifest is null)
             {
                 continue;
@@ -110,13 +110,18 @@ internal sealed class PythonPackageManagerDetector(Func<IFile, TextReader> openM
         return false;
     }
 
-    private ManifestSettings? ReadManifest(IFile manifest)
+    private ManifestSettings? ReadManifest(IFile manifest, Action<IFile>? beforeOpen)
     {
         try
         {
             TextReader reader;
             try
             {
+                if (beforeOpen is not null && manifest.Exists)
+                {
+                    beforeOpen(manifest);
+                }
+
                 reader = _openManifest(manifest);
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
