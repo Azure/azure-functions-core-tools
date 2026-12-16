@@ -59,14 +59,27 @@ Program.cs
 func
 ├── init [template-name]  Initialize a new Functions project
 ├── new [template]        Create a new function from a template
-├── start [path]          Start the Functions host (placeholder)
+├── run [path]            Start the Functions host (alias: start)
+├── setup                 Prepare host, worker, stack, and extension bundle workloads
+├── templates
+│   ├── list              List installed templates
+│   ├── search            Search templates in the template index
+│   ├── details           Show template details, including the providing package
+│   ├── install           Install a template package
+│   ├── uninstall         Uninstall a managed template package
+│   └── update            Update managed template packages
 ├── update                Update in-place installations; show owner guidance for externally managed installations
 ├── profile
 │   ├── list [path]       List available profiles
 │   ├── show <name> [path]  Show profile details
 │   └── set <name> [path]   Set the project default profile
 ├── workload
-│   └── list              List installed workloads
+│   ├── install           Install a workload
+│   ├── uninstall         Uninstall a workload
+│   ├── update            Update an installed workload in place
+│   ├── list              List installed workloads
+│   ├── search            Search the workload catalog
+│   └── prune             Remove inactive side-by-side workload installs
 ├── version (hidden)      Print version info
 ├── pack (hidden)         Stub — directs users to v4 Core Tools
 ├── publish (hidden)      Stub — directs users to Azure CLI / v4 Core Tools
