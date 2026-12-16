@@ -1,7 +1,9 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Install;
+using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Workloads.Compatibility;
 
@@ -121,11 +123,53 @@ internal static class WorkloadCompatibilityMessages
     }
 
     /// <summary>
-    /// Formats the startup warning for an installed workload whose <c>workload.json</c> or <c>.nuspec</c> is damaged; updating
-    /// the CLI wouldn't help.
+    /// Formats the startup warning for an installed workload whose package folder, <c>workload.json</c> or <c>.nuspec</c> is
+    /// missing or damaged; updating the CLI wouldn't help. From the registry record only, the command reinstalls what the user
+    /// installed (the pointer for a RID package) from the source it came from: a local package from the same file, and a package
+    /// source other than the default with <c>--source</c>. A source URL with credentials or a query, or a source that wasn't
+    /// recorded, isn't printed; the message asks for the same <c>--source</c> instead.
     /// </summary>
-    public static string SkippedDamaged(string name, string packageId, string packageVersion, string detail)
-        => $"Version {packageVersion} of the {name} workload can't be read ({detail}), so it wasn't loaded. Reinstall it with func workload install {packageId} --version {packageVersion} --exact --force.";
+    public static string SkippedDamaged(WorkloadEntry entry, string detail)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        var reference = WorkloadReference.From(entry);
+        return $"Version {reference.Version} of the {reference.Name} workload can't be read ({detail}), so it wasn't loaded. {ReinstallGuidance(entry)}";
+    }
+
+    /// <summary>
+    /// Formats the startup warning for an installed workload whose <c>.nuspec</c> can't be read right now (locked, or no read
+    /// access). Its contract version decides whether this CLI may run it, so it isn't loaded; reinstalling wouldn't help.
+    /// </summary>
+    public static string SkippedUnreadable(string name, string version, string detail)
+        => $"Version {version} of the {name} workload's package details couldn't be read ({detail}), so it wasn't loaded. Close any program that's using the file or restore read access, then run the command again.";
+
+    private static string ReinstallGuidance(WorkloadEntry entry)
+    {
+        string packageId = entry.LogicalPackage?.PackageId ?? entry.PackageId;
+        string version = entry.LogicalPackage?.PackageVersion ?? entry.PackageVersion;
+        string? source = entry.LogicalPackage is null ? entry.Source : entry.LogicalPackage.Source;
+        string? localPath = string.IsNullOrWhiteSpace(source) ? null : Path.IsPathFullyQualified(source) ? source : Uri.TryCreate(source, UriKind.Absolute, out Uri? file) && file.IsFile ? file.LocalPath : null;
+        if (localPath is not null)
+        {
+            // A local pointer package finds its RID package in the same folder, as it did when it was installed.
+            return $"Reinstall it with func workload install \"{localPath}\" --force.";
+        }
+
+        string command = $"func workload install {packageId} --version {version} --exact --force";
+        if (string.IsNullOrWhiteSpace(source))
+        {
+            return $"Reinstall it with {command}, adding --source if you installed it from another source.";
+        }
+
+        if (string.Equals(source, Constants.DefaultNuGetSource.Url, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Reinstall it with {command}.";
+        }
+
+        return Uri.TryCreate(source, UriKind.Absolute, out Uri? url) && url.UserInfo.Length == 0 && url.Query.Length == 0
+            ? $"Reinstall it with {command} --source {source}."
+            : $"Reinstall it with {command} and the same --source you installed it from.";
+    }
 
     /// <summary>
     /// Formats the reason recorded for a missing-member or type-load failure raised from workload code.

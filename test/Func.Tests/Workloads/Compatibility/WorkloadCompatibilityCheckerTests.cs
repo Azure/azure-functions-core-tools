@@ -82,6 +82,47 @@ public sealed class WorkloadCompatibilityCheckerTests
         WorkloadCompatibilityMessages.BinaryMismatch(new WorkloadReference("Python", "1.4.0", "python"), "5.0.0", "Method not found: 'X.Y()'.").Should().Be("Python 1.4.0 was built for a different version of the Azure Functions CLI than 5.0.0 and can't run (Method not found: 'X.Y()'). Update the CLI, or run func workload update python.");
     }
 
+    [Theory]
+    [InlineData("default", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force.")]
+    [InlineData("https://contoso.example/v3/index.json", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force --source https://contoso.example/v3/index.json.")]
+    [InlineData("https://contoso.example/v3/index.json?sig=secret", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force and the same --source you installed it from.")]
+    [InlineData("https://user:secret@contoso.example/v3/index.json", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force and the same --source you installed it from.")]
+    [InlineData("", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force, adding --source if you installed it from another source.")]
+    public void SkippedDamaged_ReinstallsThePointerFromTheSourceItCameFrom(string source, string expected)
+    {
+        string recorded = source == "default" ? Constants.DefaultNuGetSource.Url : source;
+        WorkloadEntry ridPackage = new()
+        {
+            PackageId = "Contoso.Node.win-x64",
+            PackageVersion = "4.2.0",
+            DisplayName = "Node.js",
+            RuntimeIdentifier = "win-x64",
+            IsImplicitlyInstalled = true,
+            Source = recorded,
+            LogicalPackage = new LogicalPackage { PackageId = "Contoso.Node", PackageVersion = "4.2.0", Source = recorded },
+        };
+
+        WorkloadCompatibilityMessages.SkippedDamaged(ridPackage, "No workload.json found").Should().Be($"Version 4.2.0 of the Node.js workload can't be read (No workload.json found), so it wasn't loaded. {expected}");
+    }
+
+    [Fact]
+    public void SkippedDamaged_LocalPackage_ReinstallsFromTheSameFile()
+    {
+        string pointer = Path.Combine(Path.GetTempPath(), "packages", "Contoso.Node.4.2.0.nupkg");
+        WorkloadEntry ridPackage = new()
+        {
+            PackageId = "Contoso.Node.win-x64",
+            PackageVersion = "4.2.0",
+            Source = Path.Combine(Path.GetTempPath(), "packages", "Contoso.Node.win-x64.4.2.0.nupkg"),
+            LogicalPackage = new LogicalPackage { PackageId = "Contoso.Node", PackageVersion = "4.2.0", Source = pointer },
+        };
+        WorkloadEntry package = new() { PackageId = "Contoso.Python", PackageVersion = "1.4.0", Source = new Uri(pointer).AbsoluteUri };
+
+        WorkloadCompatibilityMessages.SkippedDamaged(ridPackage, "x").Should().EndWith($"Reinstall it with func workload install \"{pointer}\" --force.");
+        WorkloadCompatibilityMessages.SkippedDamaged(package, "x").Should().EndWith($"Reinstall it with func workload install \"{pointer}\" --force.");
+        WorkloadCompatibilityMessages.SkippedUnreadable("Python", "1.4.0", "The file is locked").Should().Be("Version 1.4.0 of the Python workload's package details couldn't be read (The file is locked), so it wasn't loaded. Close any program that's using the file or restore read access, then run the command again.");
+    }
+
     private static WorkloadMetadata Metadata(WorkloadKind kind, Version? contract) => new()
     {
         Schema = WorkloadManifestSchema.PackageManifestV1Schema,

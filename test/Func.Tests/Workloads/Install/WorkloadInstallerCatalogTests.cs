@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -206,6 +207,44 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
         await reuse.Should().ThrowExactlyAsync<InvalidWorkloadException>().WithMessage("*does not provide stack 'NODE'*");
         (await File.ReadAllBytesAsync(_paths.WorkloadRegistryPath, token)).Should().Equal(registry);
         await _catalog.Received(1).DownloadAsync(target, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task DamagedRidPackage_PrintedRepairCommand_ReinstallsThroughThePointerAndUninstallStillRemovesIt()
+    {
+        const string pointerId = "example.workload";
+        const string implementationId = "example.workload.win-x64";
+        var token = TestContext.Current.CancellationToken;
+        var store = new WorkloadStore(_paths);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), store: store);
+        string pointerArchive = BuildPointerNupkg(pointerId, "2.0.0", """{ "win-x64": "example.workload.win-x64" }""");
+        string implementationArchive = BuildRidImplementationNupkg(implementationId, "2.0.0", "win-x64");
+        ResolvedPackage pointer = NewResolved(pointerId, "2.0.0");
+        ResolvedPackage implementation = NewResolved(implementationId, "2.0.0");
+        _catalog.ResolveVersionAsync(pointerId, pointer.Version, Arg.Any<string?>(), Arg.Any<CancellationToken>()).Returns(pointer);
+        _catalog.ResolveVersionAsync(implementationId, implementation.Version, pointer.Source.Source, Arg.Any<CancellationToken>()).Returns(implementation);
+        _catalog.DownloadAsync(pointer, Arg.Any<CancellationToken>()).Returns(_ => File.OpenRead(pointerArchive));
+        _catalog.DownloadAsync(implementation, Arg.Any<CancellationToken>()).Returns(_ => File.OpenRead(implementationArchive));
+        await installer.InstallFromCatalogAsync(pointerId, pointer.Version, null, false, true, false, cancellationToken: token);
+        string manifest = Path.Combine(_paths.GetInstallDirectory(implementationId, "2.0.0"), "workload.json");
+        File.Delete(manifest);
+
+        WorkloadEntry damaged = (await store.GetWorkloadsAsync(token)).Should().ContainSingle().Subject;
+        WorkloadCompatibilityMessages.SkippedDamaged(damaged, "No workload.json found").Should().EndWith($"Reinstall it with func workload install {pointerId} --version 2.0.0 --exact --force --source {pointer.Source.Source}.");
+
+        // What that command runs: the pointer id, its version, --exact, --force and --source.
+        await installer.InstallFromCatalogAsync(pointerId, pointer.Version, pointer.Source.Source, null, true, true, cancellationToken: token);
+
+        File.Exists(manifest).Should().BeTrue();
+        WorkloadEntry repaired = (await store.GetWorkloadsAsync(token)).Should().ContainSingle().Subject;
+        repaired.PackageId.Should().Be(implementationId);
+        repaired.LogicalPackage!.PackageId.Should().Be(pointerId);
+        repaired.IsImplicitlyInstalled.Should().BeTrue("the repair adds no explicit owner");
+        repaired.InstallRefCount.Should().Be(damaged.InstallRefCount);
+
+        (await installer.UninstallAsync(pointerId, "2.0.0", WorkloadOwnershipKind.Logical, token)).Should().BeTrue();
+        (await store.GetWorkloadsAsync(token)).Should().BeEmpty();
+        Directory.Exists(_paths.GetInstallDirectory(implementationId, "2.0.0")).Should().BeFalse();
     }
 
     private ResolvedPackage ServePackage(string id, string archive, string? source = null)
