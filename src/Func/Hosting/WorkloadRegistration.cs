@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Invocation;
 using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -39,6 +40,11 @@ namespace Azure.Functions.Cli.Hosting;
 /// </remarks>
 internal static class WorkloadRegistration
 {
+    /// <summary>
+    /// How long startup waits for another CLI process that is replacing a workload directory.
+    /// </summary>
+    internal static readonly TimeSpan StartupRecoveryWait = TimeSpan.FromSeconds(3);
+
     /// <summary>
     /// Loads every live workload, publishes them via
     /// <see cref="IWorkloadProvider"/>, and invokes
@@ -83,6 +89,9 @@ internal static class WorkloadRegistration
         var store = new WorkloadStore(paths);
         var runtimeIdentifierProvider = new WorkloadRuntimeIdentifierProvider();
         var loader = new WorkloadLoader(runtimeIdentifierProvider);
+        var replacer = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths, StartupRecoveryWait, TimeSpan.FromMilliseconds(100)));
+
+        await replacer.RecoverInterruptedAsync(cancellationToken);
 
         IReadOnlyList<WorkloadEntry> allEntries = await store.GetWorkloadsAsync(cancellationToken);
         IReadOnlyList<WorkloadEntry> compatibleEntries = SelectRuntimeCompatibleEntries(
@@ -95,17 +104,10 @@ internal static class WorkloadRegistration
         var runtimeWorkloads = new List<RuntimeWorkloadInfo>(liveEntries.Count);
         foreach (WorkloadEntry entry in liveEntries)
         {
-            try
+            // Load per-entry so one failure becomes a warning instead of aborting discovery for the rest.
+            if (await LoadAsync(loader, replacer, entry, interaction, cancellationToken) is { } loaded)
             {
-                // Load per-entry so one failure becomes a warning instead of
-                // aborting discovery for the rest.
-                IReadOnlyList<RuntimeWorkloadInfo> loaded = loader.Load([entry]);
-                runtimeWorkloads.Add(loaded[0]);
-            }
-            catch (Exception ex)
-            {
-                interaction.WriteWarning(
-                    $"Workload '{entry.PackageId}@{entry.PackageVersion}' could not be loaded: {ex.Message}");
+                runtimeWorkloads.Add(loaded);
             }
         }
 
@@ -155,6 +157,51 @@ internal static class WorkloadRegistration
         services.AddSingleton(_ => new ProjectStackRegistrationOwners(
             [.. services.Where(IsProjectStack).Select(stackOwners.GetValueOrDefault)]));
         return runtimeWorkloads.Count;
+    }
+
+    /// <summary>
+    /// Loads one workload, retrying once after another process finishes replacing its directory.
+    /// </summary>
+    /// <returns>The loaded workload, or <c>null</c> after writing a warning when it can't be loaded.</returns>
+    internal static async Task<RuntimeWorkloadInfo?> LoadAsync(IWorkloadLoader loader, WorkloadDirectoryReplacer replacer,
+        WorkloadEntry entry, IInteractionService interaction, CancellationToken cancellationToken)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            (DateTime, DateTime)? before = GetDirectoryStamp(entry.PackageRoot);
+            try
+            {
+                return loader.Load([entry])[0];
+            }
+            catch (Exception ex)
+            {
+                // A replacement that started after the startup recovery check moves the directory aside while it runs. If it
+                // already finished, its marker is gone but the directory at the install path is a different one.
+                bool replaced = replacer.HasPendingReplacement(entry.PackageRoot) || GetDirectoryStamp(entry.PackageRoot) != before;
+                if (attempt == 0 && replaced)
+                {
+                    await replacer.RecoverInterruptedAsync(cancellationToken);
+                    continue;
+                }
+
+                interaction.WriteWarning(
+                    $"Workload '{entry.PackageId}@{entry.PackageVersion}' could not be loaded: {ex.Message}");
+                return null;
+            }
+        }
+    }
+
+    // Creation time alone isn't enough: NTFS can carry it over to a directory renamed into a recently vacated name.
+    private static (DateTime, DateTime)? GetDirectoryStamp(string path)
+    {
+        try
+        {
+            return Directory.Exists(path) ? (Directory.GetCreationTimeUtc(path), Directory.GetLastWriteTimeUtc(path)) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private static bool IsProjectStack(ServiceDescriptor registration) => !registration.IsKeyedService && registration.ServiceType == typeof(IProjectStack);
