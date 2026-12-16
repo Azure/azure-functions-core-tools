@@ -372,8 +372,8 @@ internal sealed class NewAppWorkflow(
             _interaction.WriteError(
                 $"Couldn't save '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}': {reason.TrimEnd('.')}.");
             _interaction.WriteHint(resolution.Mode != NewAppMode.Create
-                ? "No template files were created. Fix the problem, then run the same command again."
-                : "No project files were created. Fix the problem, then run the same command again.");
+                ? "No template files were created. Review the .func/config.json error above, address its cause (for example, check the directory permissions or free disk space), then retry."
+                : "No project files were created. Review the .func/config.json error above, address its cause (for example, check the directory permissions or free disk space), then retry.");
             return false;
         }
 

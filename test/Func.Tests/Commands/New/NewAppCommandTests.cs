@@ -2702,7 +2702,8 @@ public class NewAppCommandTests : IAsyncLifetime
         lines[index].Should().EndWith(".").And.NotEndWith("..").And.NotContain("Could not create");
         lines[index].Length.Should().BeGreaterThan(prefix.Length + 1);
         lines.Should().HaveCountGreaterThan(index + 1);
-        lines[index + 1].Should().Be("HINT: No project files were created. Fix the problem, then run the same command again.");
+        lines[index + 1].Should().Be(
+            "HINT: No project files were created. Review the .func/config.json error above, address its cause (for example, check the directory permissions or free disk space), then retry.");
         lines.Should().NotContain(line => line.Contains("unexpected error", StringComparison.OrdinalIgnoreCase));
         lines.Should().NotContain(line => line.Contains("partly created"));
         lines.Should().NotContain(line => line.Contains("Wrote"));
