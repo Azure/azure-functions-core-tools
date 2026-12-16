@@ -6,15 +6,18 @@ using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Storage;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Edge.Template;
 using NSubstitute;
+using IPostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 
 namespace Azure.Functions.Cli.Tests.Templates.PostActions;
 
@@ -79,7 +82,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
             context.Stack == stack.Trim() && context.Language == language.Trim()));
         bool isPython = stack == "python";
         await (isPython ? python : node).Received(1).ProcessAsync(
-            Arg.Is<PostActionContext>(context => context.ActionId == _actionId), TestContext.Current.CancellationToken);
+            Arg.Is<PostActionContext>(context => context.Action.ActionId == _actionId), TestContext.Current.CancellationToken);
         (isPython ? node : python).ReceivedCalls().Should().NotContain(call => call.GetMethodInfo().Name == "ProcessAsync");
     }
 
@@ -332,61 +335,54 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     }
 
     [Fact]
-    public async Task ProcessPostActionsAsync_ProjectsIndependentReadOnlyContext()
+    public async Task ProcessPostActionsAsync_ProjectsActionAndOutputs()
     {
         ServiceCollection services = Services();
         var processor = Processor();
         Register(services, processor);
         await using var provider = services.BuildServiceProvider();
-        using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
+        TemplateEngineContext engineContext = new(
+            WorkingDirectory.FromExplicit(_root),
+            new TemplateEngineProjectContext(WorkingDirectory.FromExplicit(_root), "node", "TypeScript"));
+        using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(engineContext);
         var result = Result(continueOnError: true);
         var arguments = new Dictionary<string, string> { ["command"] = "restore" };
         result.CreationResult!.PostActions[0].Args.Returns(arguments);
         ICreationPath output = Substitute.For<ICreationPath>();
         output.Path.Returns("Function.cs");
         result.CreationResult.PrimaryOutputs.Returns([output]);
-        var changes = Enum.GetValues<ChangeKind>().Select(kind =>
-        {
-            var change = Substitute.For<IFileChange>();
-            change.TargetRelativePath.Returns(kind == ChangeKind.Create
-                ? "./Function.cs"
-                : Path.Combine("src", $"{kind}.txt"));
-            change.ChangeKind.Returns(kind);
-            return change;
-        }).ToArray();
-        result.CreationEffects!.FileChanges.Returns(changes);
+        IFileChange2[] changes = [.. Enum.GetValues<ChangeKind>().Select(kind => FileChange(
+            $"./template/{kind}.txt",
+            kind == ChangeKind.Create ? "./Function.cs" : Path.Combine("src", $"{kind}.txt"),
+            kind))];
+        ((ICreationEffects2)result.CreationEffects!).FileChanges.Returns(changes);
         PostActionContext? captured = null;
         processor.ProcessAsync(Arg.Do<PostActionContext>(context => captured = context), Arg.Any<CancellationToken>()).Returns(true);
 
         await templater.ProcessPostActionsAsync(
             Template("node", "TypeScript"), result, false, allowRunScripts: null, TestContext.Current.CancellationToken);
-        arguments["command"] = "changed";
-        output.Path.Returns("changed");
-        changes[0].TargetRelativePath.Returns("changed");
-
         captured.Should().NotBeNull();
-        captured.ActionId.Should().Be(_actionId);
-        captured.Arguments.Should().Contain("command", "restore");
-        captured.OutputBasePath.Should().Be(_root);
-        captured.Description.Should().Be("Restore dependencies");
-        captured.ManualInstructions.Should().Be("Complete this manually.");
-        captured.ContinueOnError.Should().BeTrue();
-        captured.PrimaryOutputs.Should().Equal("Function.cs");
-        captured.FileMatcher.Should().BeNull();
-        PostActionFileChange[] expectedChanges =
+        captured.Action.ActionId.Should().Be(_actionId);
+        captured.Configuration[TemplateEngineEnvironment.DisableFileWatcherVariable].Should().Be("1");
+        captured.TryGetHostParamDefault("WorkingDirectory", out string? workingDirectory).Should().BeTrue();
+        workingDirectory.Should().Be(_root);
+        captured.TryGetHostParamDefault(FuncTemplateEngineHostParameters.Stack, out string? stack).Should().BeTrue();
+        stack.Should().Be("node");
+        captured.TryGetHostParamDefault("missing-parameter", out _).Should().BeFalse();
+        captured.Action.Args.Should().Contain("command", "restore");
+        captured.Outputs.BasePath.Should().Be(_root);
+        captured.Action.Description.Should().Be("Restore dependencies");
+        captured.Action.ManualInstructions.Should().Be("Complete this manually.");
+        captured.Action.ContinueOnError.Should().BeTrue();
+        captured.Outputs.PrimaryOutputs.Should().Equal("Function.cs");
+        TemplateFileChange[] expectedChanges =
         [
-            new("Function.cs", PostActionFileChangeKind.Create),
-            new("src/Delete.txt", PostActionFileChangeKind.Delete),
-            new("src/Overwrite.txt", PostActionFileChangeKind.Overwrite),
-            new("src/Change.txt", PostActionFileChangeKind.Change),
+            new("./template/Create.txt", "Function.cs", TemplateFileChangeKind.Create),
+            new("./template/Delete.txt", "src/Delete.txt", TemplateFileChangeKind.Delete),
+            new("./template/Overwrite.txt", "src/Overwrite.txt", TemplateFileChangeKind.Overwrite),
+            new("./template/Change.txt", "src/Change.txt", TemplateFileChangeKind.Change),
         ];
-        captured.FileChanges.Should().BeEquivalentTo(expectedChanges);
-        FluentActions.Invoking(() => ((IDictionary<string, string>)captured.Arguments).Add("mutate", "value"))
-            .Should().Throw<NotSupportedException>();
-        FluentActions.Invoking(() => ((IList<string>)captured.PrimaryOutputs).Add("mutate"))
-            .Should().Throw<NotSupportedException>();
-        FluentActions.Invoking(() => ((IList<PostActionFileChange>)captured.FileChanges).Clear())
-            .Should().Throw<NotSupportedException>();
+        captured.Outputs.FileChanges.Should().BeEquivalentTo(expectedChanges);
     }
 
     [Fact]
@@ -405,7 +401,6 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
             FileChange("./src/nested/Template.csproj", "out/Second.csproj", ChangeKind.Delete),
             FileChange("./other/Template.fsproj", "out/Third.fsproj", ChangeKind.Create),
         ];
-        effects.FileChanges.Returns(changes);
         ((ICreationEffects2)effects).FileChanges.Returns(changes);
         result.CreationEffects.Returns(effects);
         PostActionContext? captured = null;
@@ -418,13 +413,17 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
 
         status.Should().Be(PostActionExecutionStatus.Success);
         captured.Should().NotBeNull();
-        captured.FileMatcher.Should().NotBeNull();
-        captured.FileMatcher.MatchTargetPaths("Template.csproj").Should().Equal("out/First.csproj", "out/Second.csproj");
-        captured.FileMatcher.MatchTargetPaths("./src/*.csproj").Should().Equal("out/First.csproj");
-        captured.FileMatcher.MatchTargetPaths("./src/**/*.csproj").Should().Equal("out/First.csproj", "out/Second.csproj");
-        captured.FileMatcher.MatchTargetPaths("src/*.csproj").Should().BeEmpty();
-        captured.FileMatcher.MatchTargetPaths("!*.csproj").Should().Equal("out/Third.fsproj");
-        FluentActions.Invoking(() => captured.FileMatcher.MatchTargetPaths(null!)).Should().Throw<ArgumentNullException>();
+        captured.Outputs.FileChanges.Should().BeOfType<TemplateFileChangeList>();
+        captured.Outputs.FileChanges.MatchSourcePattern("Template.csproj")
+            .Should().Equal(captured.Outputs.FileChanges[0], captured.Outputs.FileChanges[1]);
+        captured.Outputs.FileChanges.MatchSourcePattern("./src/*.csproj")
+            .Select(change => change.TargetRelativePath).Should().Equal("out/First.csproj");
+        captured.Outputs.FileChanges.MatchSourcePattern("./src/**/*.csproj")
+            .Select(change => change.TargetRelativePath).Should().Equal("out/First.csproj", "out/Second.csproj");
+        captured.Outputs.FileChanges.MatchSourcePattern("src/*.csproj").Should().BeEmpty();
+        captured.Outputs.FileChanges.MatchSourcePattern("!*.csproj")
+            .Single().Kind.Should().Be(TemplateFileChangeKind.Create);
+        FluentActions.Invoking(() => captured.Outputs.FileChanges.MatchSourcePattern(null!)).Should().Throw<ArgumentNullException>();
     }
 
     [Fact]
@@ -437,7 +436,6 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         using var templater = provider.GetRequiredService<ITemplaterFactory>().Create(Context());
         var result = Result();
         ICreationEffects effects = Substitute.For<ICreationEffects, ICreationEffects2>();
-        effects.FileChanges.Returns((IReadOnlyList<IFileChange>)null!);
         ((ICreationEffects2)effects).FileChanges.Returns((IReadOnlyList<IFileChange2>)null!);
         result.CreationEffects.Returns(effects);
         PostActionContext? captured = null;
@@ -448,9 +446,9 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
 
         status.Should().Be(PostActionExecutionStatus.Success);
         captured.Should().NotBeNull();
-        captured.FileChanges.Should().BeEmpty();
-        captured.FileMatcher.Should().NotBeNull();
-        captured.FileMatcher.MatchTargetPaths("*.csproj").Should().BeEmpty();
+        captured.Outputs.FileChanges.Should().BeEmpty();
+        captured.Outputs.FileChanges.Should().BeOfType<TemplateFileChangeList>();
+        captured.Outputs.FileChanges.MatchSourcePattern("*.csproj").Should().BeEmpty();
     }
 
     [Fact]
@@ -551,28 +549,40 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     [Fact]
     public void Context_InvalidArguments_Throws()
     {
-        FluentActions.Invoking(() => new PostActionContext(_actionId, null!, null, null, false, _root, [], []))
+        var configuration = Substitute.For<IConfiguration>();
+        PostAction action = new(_actionId, new Dictionary<string, string>());
+        var fileChanges = Substitute.For<ITemplateFileChangeList>();
+        PostActionOutputs outputs = new(_root, [], fileChanges);
+        FluentActions.Invoking(() => new PostAction(_actionId, null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("args");
+        FluentActions.Invoking(() => new PostActionOutputs("", [], fileChanges))
+            .Should().Throw<ArgumentException>().WithParameterName("basePath");
+        FluentActions.Invoking(() => new PostActionOutputs(_root, null!, fileChanges))
             .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, "", [], []))
+        FluentActions.Invoking(() => new PostActionOutputs(_root, [], null!))
+            .Should().Throw<ArgumentNullException>();
+        FluentActions.Invoking(() => new PostActionOutputs(_root, [""], fileChanges))
             .Should().Throw<ArgumentException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, _root, null!, []))
-            .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, _root, [], null!))
-            .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, _root, [""], []))
+        FluentActions.Invoking(() => new PostActionContext(null!, outputs, configuration))
+            .Should().Throw<ArgumentNullException>().WithParameterName("action");
+        FluentActions.Invoking(() => new PostActionContext(action, null!, configuration))
+            .Should().Throw<ArgumentNullException>().WithParameterName("outputs");
+        FluentActions.Invoking(() => new PostActionContext(action, outputs, null!))
+            .Should().Throw<ArgumentNullException>().WithParameterName("configuration");
+        FluentActions.Invoking(() => new TemplateFileChange("", "file", TemplateFileChangeKind.Create))
             .Should().Throw<ArgumentException>();
-        FluentActions.Invoking(() => new PostActionContext(_actionId, new Dictionary<string, string>(), null, null, false, _root, [], [null!]))
-            .Should().Throw<ArgumentNullException>();
-        FluentActions.Invoking(() => new PostActionFileChange("", PostActionFileChangeKind.Create))
+        FluentActions.Invoking(() => new TemplateFileChange("file", "", TemplateFileChangeKind.Create))
             .Should().Throw<ArgumentException>();
-        FluentActions.Invoking(() => new PostActionFileChange("file", (PostActionFileChangeKind)100))
+        FluentActions.Invoking(() => new TemplateFileChange("file", "file", (TemplateFileChangeKind)100))
             .Should().Throw<ArgumentOutOfRangeException>();
     }
 
     [Fact]
     public void Context_WithoutReporter_AcceptsReports()
     {
-        PostActionContext context = new(_actionId, new Dictionary<string, string>(), null, null, false, _root, [], []);
+        TemplateContext context = new PostActionContext(
+            new PostAction(_actionId, new Dictionary<string, string>()),
+            new PostActionOutputs(_root, [], Substitute.For<ITemplateFileChangeList>()), Substitute.For<IConfiguration>());
 
         Action act = () =>
         {
@@ -585,21 +595,16 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
     }
 
     [Fact]
-    public void Context_OriginalConstructorSignature_RemainsAvailable()
+    public void Context_WithoutHost_HasNoHostDefaults()
     {
-        Type[] parameters =
-        [
-            typeof(Guid),
-            typeof(IReadOnlyDictionary<string, string>),
-            typeof(string),
-            typeof(string),
-            typeof(bool),
-            typeof(string),
-            typeof(IReadOnlyList<string>),
-            typeof(IReadOnlyList<PostActionFileChange>),
-        ];
+        TemplateContext context = new PostActionContext(
+            new PostAction(_actionId, new Dictionary<string, string>()),
+            new PostActionOutputs(_root, [], Substitute.For<ITemplateFileChangeList>()), Substitute.For<IConfiguration>());
 
-        typeof(PostActionContext).GetConstructor(parameters).Should().NotBeNull();
+        context.TryGetHostParamDefault("WorkingDirectory", out string? value).Should().BeFalse();
+        value.Should().BeNull();
+        FluentActions.Invoking(() => context.TryGetHostParamDefault(null!, out _))
+            .Should().Throw<ArgumentNullException>().WithParameterName("name");
     }
 
     [Theory]
@@ -731,7 +736,7 @@ public sealed class WorkloadPostActionProcessorTests : IDisposable
         action.Args.Returns(new Dictionary<string, string>());
         var creation = Substitute.For<ICreationResult>();
         creation.PostActions.Returns([action]);
-        var effects = Substitute.For<ICreationEffects>();
+        var effects = Substitute.For<ICreationEffects, ICreationEffects2>();
         effects.CreationResult.Returns(creation);
         var result = Substitute.For<ITemplateCreationResult>();
         result.CreationEffects.Returns(effects);

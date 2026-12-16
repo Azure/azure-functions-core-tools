@@ -21,6 +21,8 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [InlineData("powershell", "project", "Azure.Functions.Cli.PowerShell.Project")]
     [InlineData("httptrigger", "item", "Azure.Functions.Cli.PowerShell.HttpTrigger")]
     [InlineData("timertrigger", "item", "Azure.Functions.Cli.PowerShell.TimerTrigger")]
+    [InlineData("queuetrigger", "item", "Azure.Functions.Cli.PowerShell.QueueTrigger")]
+    [InlineData("blobtrigger", "item", "Azure.Functions.Cli.PowerShell.BlobTrigger")]
     public async Task Templates_AreDiscoveredFromWorkload(string shortName, string type, string identity)
     {
         ITemplateInfo template = await GetTemplateAsync(shortName);
@@ -196,6 +198,10 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
     [InlineData("project", "NoBundle", "no-bundles", null)]
     [InlineData("project", "BundlesChannel", "bundles-channel", "c")]
     [InlineData("httptrigger", "AuthLevel", "auth-level", "a")]
+    [InlineData("queuetrigger", "Connection", "connection", null)]
+    [InlineData("queuetrigger", "QueueName", "queue-name", null)]
+    [InlineData("blobtrigger", "Connection", "connection", null)]
+    [InlineData("blobtrigger", "Path", "path", null)]
     public void TemplateHostMetadata_ExposesOptionAliases(string template, string symbol, string alias, string? shortAlias)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "content", "templates", template, ".template.config", "func.host.json");
@@ -252,6 +258,73 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         File.ReadAllText(Path.Combine(output, "Daily-Cleanup", "run.ps1")).Should().ContainAll(
             "param($Timer)", "$Timer.IsPastDue", "(Get-Date).ToUniversalTime()");
         AssertItemOutput(result, "Daily-Cleanup");
+    }
+
+    [Theory]
+    [InlineData(null, null, "Process-Orders", "AzureWebJobsStorage", "myqueue-items")]
+    [InlineData("OrdersStorage", "orders", "Process-Orders", "OrdersStorage", "orders")]
+    public async Task QueueTrigger_GeneratesNamedFunctionWithOptions(
+        string? connection, string? queueName, string name, string expectedConnection, string expectedQueue)
+    {
+        ITemplateInfo template = await GetTemplateAsync("queuetrigger");
+        Dictionary<string, string?> parameters = [];
+        if (connection is not null)
+        {
+            parameters["Connection"] = connection;
+        }
+
+        if (queueName is not null)
+        {
+            parameters["QueueName"] = queueName;
+        }
+
+        ITemplateCreationResult result = await GenerateAsync(template, name, parameters);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string output = result.OutputBaseDirectory!;
+        using var function = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, name, "function.json")));
+        JsonElement binding = function.RootElement.GetProperty("bindings").EnumerateArray().Should().ContainSingle().Subject;
+        binding.GetProperty("name").GetString().Should().Be("QueueItem");
+        binding.GetProperty("type").GetString().Should().Be("queueTrigger");
+        binding.GetProperty("direction").GetString().Should().Be("in");
+        binding.GetProperty("queueName").GetString().Should().Be(expectedQueue);
+        binding.GetProperty("connection").GetString().Should().Be(expectedConnection);
+        File.ReadAllText(Path.Combine(output, name, "run.ps1")).Should().ContainAll("param($QueueItem, $TriggerMetadata)", "$TriggerMetadata.Id");
+        AssertItemOutput(result, name);
+    }
+
+    [Theory]
+    [InlineData(null, null, "Process-Blobs", "AzureWebJobsStorage", "samples-workitems")]
+    [InlineData("OrdersStorage", "uploads", "Process-Blobs", "OrdersStorage", "uploads")]
+    public async Task BlobTrigger_GeneratesNamedFunctionWithOptions(
+        string? connection, string? path, string name, string expectedConnection, string expectedContainer)
+    {
+        ITemplateInfo template = await GetTemplateAsync("blobtrigger");
+        Dictionary<string, string?> parameters = [];
+        if (connection is not null)
+        {
+            parameters["Connection"] = connection;
+        }
+
+        if (path is not null)
+        {
+            parameters["Path"] = path;
+        }
+
+        ITemplateCreationResult result = await GenerateAsync(template, name, parameters);
+
+        result.Status.Should().Be(CreationResultStatus.Success, result.ErrorMessage);
+        string output = result.OutputBaseDirectory!;
+        using var function = JsonDocument.Parse(File.ReadAllText(Path.Combine(output, name, "function.json")));
+        JsonElement binding = function.RootElement.GetProperty("bindings").EnumerateArray().Should().ContainSingle().Subject;
+        binding.GetProperty("name").GetString().Should().Be("InputBlob");
+        binding.GetProperty("type").GetString().Should().Be("blobTrigger");
+        binding.GetProperty("direction").GetString().Should().Be("in");
+        binding.GetProperty("path").GetString().Should().Be($"{expectedContainer}/{{name}}");
+        binding.GetProperty("connection").GetString().Should().Be(expectedConnection);
+        File.ReadAllText(Path.Combine(output, name, "run.ps1")).Should().ContainAll(
+            "param([byte[]] $InputBlob, $TriggerMetadata)", "$TriggerMetadata.Name", "$InputBlob.Length");
+        AssertItemOutput(result, name);
     }
 
     [Fact]
@@ -330,7 +403,8 @@ public sealed class PowerShellTemplateTests : IAsyncLifetime
         foreach (string file in Directory.EnumerateFiles(output, "*", SearchOption.AllDirectories))
         {
             File.ReadAllText(file).Should().NotContainAny(
-                "HttpFunction", "TimerFunction", "FunctionsProject", "{RuntimeVersion}", "MAJOR_VERSION", "#if", "#endif");
+                "HttpFunction", "TimerFunction", "QueueFunction", "BlobFunction", "ConnectionValue", "QueueNameValue",
+                "PathValue", "FunctionsProject", "{RuntimeVersion}", "MAJOR_VERSION", "#if", "#endif");
         }
     }
 }

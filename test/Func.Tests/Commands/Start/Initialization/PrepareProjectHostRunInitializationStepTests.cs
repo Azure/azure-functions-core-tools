@@ -12,6 +12,8 @@ using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Commands.Start.Initialization;
 
@@ -386,15 +388,15 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     {
         string path = Path.Combine(_projectDir, CliConfigurationNames.LocalSettingsFileName);
         File.WriteAllText(path, JsonSerializer.Serialize(new { IsEncrypted = true, Values = values }));
-        LocalSettingsSnapshot snapshot = new LocalSettingsProvider().Get(new DirectoryInfo(_projectDir));
-        _localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(snapshot);
+        LocalSettingsSnapshot snapshot = new LocalSettingsProvider(new SystemFileSystem()).Get(new DirectoryInfo(_projectDir));
+        _localSettings.Get(Arg.Any<IDirectory>()).Returns(snapshot);
         return path;
     }
 
     private void SetLocalSettings(Dictionary<string, string> values)
     {
         var snapshot = new LocalSettingsSnapshot { Values = values };
-        _localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(snapshot);
+        _localSettings.Get(Arg.Any<IDirectory>()).Returns(snapshot);
     }
 
     private PrepareProjectHostRunInitializationStep NewStep()
@@ -444,7 +446,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
 
         public FunctionsProjectHostRunContext? ObservedContext { get; private set; }
 
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(directory);
 
         internal static IProjectStack NodeStack { get; } = new TestProjectStack("node", "Node.js");
 

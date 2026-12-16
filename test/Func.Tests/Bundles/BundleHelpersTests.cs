@@ -162,43 +162,23 @@ public class BundleHelpersTests
             .Should().ThrowExactly<ArgumentOutOfRangeException>();
     }
 
-    // --- ToPrereleaseLabel ---
-
-    [Fact]
-    public void ToPrereleaseLabel_Stable_ReturnsNull()
-    {
-        BundleChannel.Stable.ToPrereleaseLabel().Should().BeNull();
-    }
-
-    [Theory]
-    [InlineData(BundleChannel.Preview, "preview")]
-    [InlineData(BundleChannel.Experimental, "experimental")]
-    public void ToPrereleaseLabel_PrereleaseChannel_ReturnsLabel(BundleChannel channel, string expected)
-    {
-        channel.ToPrereleaseLabel().Should().Be(expected);
-    }
-
-    [Theory]
-    [InlineData(BundleChannel.Unknown)]
-    [InlineData((BundleChannel)99)]
-    public void ToPrereleaseLabel_InvalidChannel_Throws(BundleChannel channel)
-    {
-        FluentActions.Invoking(() => channel.ToPrereleaseLabel())
-            .Should().ThrowExactly<ArgumentOutOfRangeException>();
-    }
-
     // --- MatchesChannel ---
 
     [Theory]
-    [InlineData("1.5.0", BundleChannel.Stable, true)]
-    [InlineData("2.0.0-preview.1", BundleChannel.Stable, false)]
-    [InlineData("2.0.0-preview.1", BundleChannel.Preview, true)]
-    [InlineData("2.0.0-experimental.1", BundleChannel.Preview, false)]
-    [InlineData("2.0.0-experimental.2", BundleChannel.Experimental, true)]
-    [InlineData("1.5.0", BundleChannel.Preview, false)]
-    public void MatchesChannel_ReturnsExpected(string version, BundleChannel channel, bool expected)
+    [InlineData("1.5.0", BundleChannel.Stable, false, true)]
+    [InlineData("2.0.0-preview.1", BundleChannel.Stable, false, false)]
+    [InlineData("2.0.0-preview.1", BundleChannel.Stable, true, false)]
+    [InlineData("4.39.1-ci.26610.0", BundleChannel.Stable, false, false)]
+    [InlineData("4.39.1-ci.26610.0", BundleChannel.Stable, true, true)]
+    [InlineData("4.39.1-ci.26610.0", BundleChannel.Preview, true, false)]
+    [InlineData("2.0.0-preview.1", BundleChannel.Preview, false, true)]
+    [InlineData("4.50.0-preview.1.ci.26610.0", BundleChannel.Preview, false, true)]
+    [InlineData("2.0.0-experimental.1", BundleChannel.Preview, true, false)]
+    [InlineData("2.0.0-experimental.2", BundleChannel.Experimental, false, true)]
+    [InlineData("1.5.0", BundleChannel.Preview, true, false)]
+    public void MatchesChannel_ReturnsExpected(string version, BundleChannel channel, bool includePrerelease, bool expected)
     {
-        BundleHelpers.MatchesChannel(NuGetVersion.Parse(version), channel).Should().Be(expected);
+        BundleHelpers.MatchesChannel(NuGetVersion.Parse(version), channel, includePrerelease).Should().Be(expected);
     }
 
     [Fact]

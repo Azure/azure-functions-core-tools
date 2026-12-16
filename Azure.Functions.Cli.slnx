@@ -49,6 +49,7 @@
     <Project Path="test/Func.Tests/Func.Tests.csproj" />
   </Folder>
   <Folder Name="/test/Helpers/">
+    <Project Path="test/Helpers/Common/TestHelpers.Common.csproj" />
     <Project Path="test/Helpers/Templates/TestHelpers.Templates.csproj" />
   </Folder>
   <Folder Name="/test/Workloads/">

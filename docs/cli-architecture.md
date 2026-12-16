@@ -86,6 +86,7 @@ adds a top-level group separate from function generation:
 
 ```text
 func templates
+├── search <name> [--force-refresh]  Search templates and show the package that provides each one
 ├── details <template> [--format <table|default|json>]  Show a template's details and providing package
 ├── install <package-id>  Install a template NuGet package
 ├── list [filter] [--format <table|default|json>]  List installed templates
@@ -95,11 +96,14 @@ func templates
 
 Like workload commands, install uses one feed: `--source`, then
 `FUNC_CLI_TEMPLATES_SOURCE`, then nuget.org. It does not read `NuGet.Config`.
-Search instead reads a CDN-hosted JSON manifest produced by scanning NuGet
-packages and indexing individual templates, mapping matches to the package ID
-to install. It does not query NuGet search or use the install feed configuration.
-The CDN client is currently an explicit unavailable stub; its manifest and
-result contracts belong to the separate search/index workstream.
+Search instead downloads a JSON index produced by scanning NuGet packages and
+indexing individual templates, and maps results to the package ID to install. A required
+name matches template names or short names, ignoring case; additional filters
+are deferred. It does not query NuGet search or use the
+install feed configuration. Until a Functions index is published, search
+defaults to a temporary index checked into this repository
+(`eng/templates/search-index.json`); `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL`
+overrides it.
 Install delegates package storage and registration to the engine's managed
 provider through a source-aware installer that verifies archive integrity,
 package identity/version, and the `FuncTemplate` package type, without a
@@ -110,20 +114,18 @@ is a no-op regardless of feed. List discovers individual visible templates from
 managed packages and active workloads, optionally filtering by name or short
 name, without contacting template package feeds. `--format json` emits an array
 (empty when no templates match), while `table` and its `default` alias select table
-output. The normal CLI version advisory is separate and may contact GitHub for table output when its
-cache is absent or expired; JSON output suppresses it to keep standard output
-machine-readable. Details resolves a template by identity (including hidden
+output. The normal CLI version advisory may contact GitHub for table output when its
+cache is absent or expired. Search, list, and details suppress the advisory in JSON
+mode. Details resolves a template by identity (including hidden
 templates) or by visible name or short name and shows its metadata, options, and the
 template package or workload that provides it.
 Update checks each managed NuGet package against
 its recorded feed and uses the managed provider's update path, reporting
 per-package results and continuing after failures. Stable packages select
 stable updates; installed prerelease packages include prereleases. Workload
-template roots are not updated. Install, uninstall, list, details, and update do not require an initialized Functions
+template roots are not updated. Search, install, uninstall, list, details, and update do not require an initialized Functions
 project and skip first-run workload setup. The NuGet acquisition, package
-lifecycle, and CLI integration layers are shipped. The future
-`func templates search [query]` command remains disabled until the CDN search
-implementation is available.
+lifecycle, search, and CLI integration layers are implemented.
 
 ## In-place CLI updates
 
@@ -250,7 +252,7 @@ interaction.WriteLine(l => l
 
 `RunWithProgressAsync` exposes an `IProgressContext` to the action, which long-running operations can use to update the description, set/report numeric progress, or increment. The Spectre implementation renders a live progress bar; in non-interactive mode each description change is written as a separate line so logs remain readable.
 
-Confirmation prompts use stdout input and do not require ANSI or stderr capabilities. Init uses an interactive default of No and an unavailable-input fallback of Yes only for explicit `--force` operations. Cancellation and input errors propagate rather than approving the operation.
+Confirmation prompts use stdout input and do not require ANSI or stderr capabilities. Cancellation and input errors propagate rather than approving the operation.
 
 ### `IsInteractive` Property
 
@@ -405,7 +407,7 @@ If a newer version is found, a notice is printed after the command completes.
    ├── .func/config.json present → complete a missing language on a multi-language stack; otherwise refuse
    ├── host.json only            → adopt; optional adoption template
    └── new project              → require a creation template
-4. Without a template name, ask GetInitTemplateAsync before writes; completion maps to Adopt, forced reinitialization to Create.
+4. Without a template name, ask GetInitTemplateAsync before writes; completion maps to Adopt.
 5. Resolve the exact template identity and preflight its arguments/effects, then persist CLI config and generate.
    A null adoption selection skips the engine and only creates/completes CLI config.
 ```
@@ -416,11 +418,11 @@ If a newer version is found, a notice is printed after the command completes.
 `FUNCTIONS_WORKER_RUNTIME` in `local.settings.json`, on the other hand, matches only the descriptor's `WorkerRuntime`.
 For example `native` matches Go; the config stores `"runtime": "go"`. If several stacks share a worker runtime, specify the matching `--stack` ID. An unknown or conflicting value is an error, not a fallback. With no signal, select a stack interactively or supply `--stack`.
 
-The CLI compares the selected stack and language with the detected project's descriptors before writing. Language inputs match a language ID or explicit alias in that stack; the file records the canonical `LanguageIdentifier` only for a multi-language stack. Once `.func/config.json` exists it is authoritative: project resolution does not reinterpret local settings as a CLI ID, implicitly adopt the directory, or rewrite its configuration. `--force` explicitly requests a new scaffold rather than adoption.
+The CLI compares the selected stack and language with the detected project's descriptors before writing. Language inputs match a language ID or explicit alias in that stack; the file records the canonical `LanguageIdentifier` only for a multi-language stack. Once `.func/config.json` exists it is authoritative: project resolution does not reinterpret local settings as a CLI ID, implicitly adopt the directory, or rewrite its configuration.
 
 If a multi-language project has no language fingerprint, adoption prompts for the language before creating `.func/config.json`. In a noninteractive session, pass `--language <id>`; without it, init reports the supported IDs and leaves the project untouched. A single-language stack needs no prompt.
 
-Template metadata owns init parameters and aliases; there is no stack option registry or handwritten fallback. Use `func init [template-name] [--output <path>] [options]`; the name must precede template-specific options, while built-in options can appear on either side. An omitted output defaults to the current directory. A positional value selects a template rather than a directory; use `func init --output my-app` instead of `func init my-app` to target that directory. Named templates bypass the stack's default selector and cannot be used for adoption or repair without `--force`. Unnamed adoption templates can add files but cannot replace existing content. See [Templates Architecture](templates/architecture.md#func-init).
+Template metadata owns init parameters and aliases; there is no stack option registry or handwritten fallback. Use `func init [template-name] [--output <path>] [options]`; the name must precede template-specific options, while built-in options can appear on either side. An omitted output defaults to the current directory. A positional value selects a template rather than a directory; use `func init --output my-app` to scaffold into a new or empty `my-app` directory. Named templates bypass the stack's default selector and cannot be used for adoption or repair. Unnamed adoption templates can add files but cannot replace existing content. See [Templates Architecture](templates/architecture.md#func-init).
 
 Init help lists CLI-owned options, not legacy stack options. `func run` (alias `start`) still groups its contributed options by the owning descriptor's `DisplayName`; built-in/shared options remain general. Stack IDs are matched case-insensitively.
 
@@ -458,12 +460,14 @@ selection is `--features go`, and the profile worker key remains `go`.
 2. Filter installed item templates by language and item type, then select the positional template reference by
    identity, then short name, or by interactive prompt.
 3. Bind template-owned options and require a nonblank function name.
-4. Run native dry-run preflight and create only the selected item's files.
+4. Run native dry-run preflight, refuse planned output outside the project folder or under `.func/`, and create only
+   the selected item's files.
 5. Dispatch merged post actions and report plain or JSON output, retaining created files if an action fails.
 ```
 
 `--list` reports unavailable before checking initialization. JSON writes one document with `success`, `exit_code`,
 `error` on failure, template/name/language/output-path metadata, `files`, and one overall `post_action_status`
-(`success`, `failure`, or `cancelled`; snake_case keys and lowercase status values, matching `func setup`). A post
-action that throws keeps the created files and exits 1. In JSON mode, dispatcher diagnostics and workload reporter
-output go to stderr, leaving stdout for [the JSON result](templates/architecture.md#func-new-json).
+(`success`, `failure`, or `cancelled`; snake_case keys and lowercase status values, matching `func setup`). A failed or
+unsupported post action keeps the created files and exits 1; as in `func init`, a declined script does not fail the
+command, and a post action that throws surfaces as an unexpected error. In JSON mode, dispatcher diagnostics and
+workload reporter output go to stderr, leaving stdout for [the JSON result](templates/architecture.md#func-new-json).

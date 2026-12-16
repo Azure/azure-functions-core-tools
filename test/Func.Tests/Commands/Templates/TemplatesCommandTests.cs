@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 using Azure.Functions.Cli.Tests.Templates;
@@ -26,13 +27,25 @@ namespace Azure.Functions.Cli.Tests.Commands.Templates;
 public sealed class TemplatesCommandTests : IAsyncDisposable
 {
     private const string Feed = "https://feed.test/v3/index.json";
+    private static readonly TemplateSearchResult _timerTemplate = new(
+        "Contoso.Functions.Templates", "1.2.0", "Contoso.Timer", "Timer trigger", ["timer"], null, null, ["Trigger"])
+    {
+        Tags = new Dictionary<string, string> { ["language"] = "C#" },
+        Parameters = [new("schedule", "choice", null, [new("hourly", "Hourly", null)])],
+        Stacks = ["dotnet", "python"],
+    };
+
     private readonly string _root = Path.Combine(Path.GetTempPath(), "func-templates-command-" + Guid.NewGuid().ToString("N"));
     private readonly TestInteractionService _interaction = new();
+    private readonly TemplateSearch _search = Substitute.For<TemplateSearch>(
+        Substitute.For<ITemplateSearchCatalog>());
     private readonly TemplateCatalog _catalog = Substitute.For<TemplateCatalog>(
         Options.Create(new TemplateCatalogOptions()), (Func<PackageSource, NuGetProtocolSourceClient>)(_ => null!));
     private readonly ServiceProvider _services;
     private readonly ITemplaterFactory _factory;
     private readonly IWorkloadTemplateSource _workloads = Substitute.For<IWorkloadTemplateSource>();
+    private readonly InstalledProjectStackCatalog _stacks = new(
+        [new TestProjectStack("python", "Python", "python", new LanguageDescriptor("python", "Python"))]);
 
     public TemplatesCommandTests()
     {
@@ -50,6 +63,7 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddTemplateCatalog()
             .AddSingleton(_catalog)
+            .AddSingleton(_stacks)
             .AddTemplating()
             .BuildServiceProvider();
         _factory = _services.GetRequiredService<ITemplaterFactory>();
@@ -69,8 +83,13 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         services.Where(d => d.ServiceType == typeof(FuncCliCommand)).Should()
             .Contain(d => d.ImplementationType == typeof(TemplatesCommand))
             .And.NotContain(d => d.ImplementationType == typeof(TemplatesInstallCommand)
-                || d.ImplementationType == typeof(TemplatesUninstallCommand) || d.ImplementationType == typeof(TemplatesListCommand)
-                || d.ImplementationType == typeof(TemplatesUpdateCommand) || d.ImplementationType == typeof(TemplatesDetailsCommand));
+                || d.ImplementationType == typeof(TemplatesUninstallCommand)
+                || d.ImplementationType == typeof(TemplatesSearchCommand)
+                || d.ImplementationType == typeof(TemplatesListCommand)
+                || d.ImplementationType == typeof(TemplatesDetailsCommand)
+                || d.ImplementationType == typeof(TemplatesUpdateCommand));
+        services.Should().Contain(d => d.ServiceType == typeof(TemplatesSearchCommand)
+            && d.ImplementationType == typeof(TemplatesSearchCommand));
         services.Should().Contain(d => d.ServiceType == typeof(TemplatesDetailsCommand)
             && d.ImplementationType == typeof(TemplatesDetailsCommand));
         services.Should().Contain(d => d.ServiceType == typeof(TemplatesListCommand)
@@ -208,13 +227,109 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
         else
         {
             _interaction.Lines.Should().Equal(
-                "TABLE: [Template, Short names, Language, Type]",
-                "  ROW: [Func Tests Other Type, func-tests-other-type, , solution]",
-                "  ROW: [Func Tests Project, func-tests-project, python, project]",
-                "  ROW: [Func Tests Untyped, func-tests-untyped, , ]",
-                "  ROW: [Test, test, , item]",
-                "  ROW: [Timer trigger, timer, clock, Python, item]");
+                "RULE: Project templates",
+                "TABLE: [Template, Short names, Language]",
+                "  ROW: [Func Tests Project, func-tests-project, python]",
+                "HINT: Create a Functions project with 'func init <short-name>'.",
+                "",
+                "RULE: Item templates",
+                "TABLE: [Template, Short names, Language]",
+                "  ROW: [Test, test, ]",
+                "  ROW: [Timer trigger, timer, clock, Python]",
+                "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.",
+                "",
+                "RULE: Templates of type 'solution'",
+                "TABLE: [Template, Short names, Language]",
+                "  ROW: [Func Tests Other Type, func-tests-other-type, ]",
+                "",
+                "RULE: Templates without a type",
+                "TABLE: [Template, Short names, Language]",
+                "  ROW: [Func Tests Untyped, func-tests-untyped, ]");
         }
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task List_ConstrainedMatchesShowHintAndIgnoreRestoresResults(bool ignoreConstraints, bool json)
+    {
+        string package = Path.Combine(_root, "constraints");
+        TemplateFixtures.WriteFunctionTemplate(package, "Test.Missing", "Python", name: "Unavailable",
+            constraints: """{"stack":{"type":"func-stack","args":{"name":"missing"}}}""");
+        TemplateFixtures.WriteFunctionTemplate(package, "Test.Installed", "Python", name: "Installed",
+            constraints: """{"stack":{"type":"func-stack","args":{"name":"PYTHON","attributes":{"model":"v9"}}}}""");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
+        var command = new TemplatesListCommand(_factory, _interaction);
+
+        List<string> args = ["Unavailable"];
+        if (ignoreConstraints)
+        {
+            args.Add("--ignore-constraints");
+        }
+
+        if (json)
+        {
+            args.AddRange(["--format", "json"]);
+        }
+
+        (await InvokeAsync(command, [.. args])).Should().Be(0);
+
+        if (json)
+        {
+            using var document = JsonDocument.Parse(_interaction.Lines.Should().ContainSingle().Subject["JSON: ".Length..]);
+            document.RootElement.GetArrayLength().Should().Be(ignoreConstraints ? 1 : 0);
+            if (ignoreConstraints)
+            {
+                document.RootElement[0].GetProperty("identity").GetString().Should().Be("Test.Missing");
+            }
+        }
+        else if (ignoreConstraints)
+        {
+            _interaction.Lines.Should().Contain(line => line.Contains("Unavailable")).And.NotContain(line => line.Contains("hidden"));
+        }
+        else
+        {
+            _interaction.Lines.Should().ContainSingle().Which.Should().Contain("1 template(s)").And.Contain("--ignore-constraints");
+        }
+    }
+
+    [Fact]
+    public async Task List_FiltersVariantsBeforeGroupingAndIgnoresInstalledStackAttributeRequirements()
+    {
+        string package = Path.Combine(_root, "constraints");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Missing", "Unavailable", ["missing"],
+            groupIdentity: "Test.Group", language: "Go", precedence: 10, stack: "go");
+        TemplateFixtures.WriteListedTemplate(package, "Test.Installed", "Available", ["available"],
+            groupIdentity: "Test.Group", language: "Python", stack: "python",
+            constraints: """{"stack":{"type":"func-stack","args":{"name":"PYTHON","attributes":{"model":"v9"}}}}""");
+        _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
+            .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
+
+        int exitCode = await InvokeAsync(new TemplatesListCommand(_factory, _interaction));
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Equal(
+            "RULE: Item templates",
+            "TABLE: [Template, Short names, Language]",
+            "  ROW: [Available, available, Python]",
+            "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.");
+    }
+
+    [Fact]
+    public async Task List_PassesOnlyListingModeToTemplater()
+    {
+        var factory = Substitute.For<ITemplaterFactory>();
+        factory.Create(Arg.Any<TemplateEngineContext>())
+            .Returns(call => _factory.Create(call.Arg<TemplateEngineContext>()));
+        var command = new TemplatesListCommand(factory, _interaction);
+
+        (await InvokeAsync(command)).Should().Be(0);
+
+        factory.Received(1).Create(Arg.Is<TemplateEngineContext>(context =>
+            context.EvaluateInstalledStacks && context.Project == null && context.Bundle == null));
     }
 
     [Fact]
@@ -229,9 +344,9 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             groupIdentity: "test.http", language: "python");
         TemplateFixtures.WriteListedTemplate(package, "Test.Http.Loose", "HTTP trigger", ["httptrigger"], language: "Go");
         TemplateFixtures.WriteListedTemplate(package, "Test.Proj.Java", "Functions project", ["func-proj", "java"],
-            groupIdentity: "Test.Proj", language: "Java", type: "project");
+            groupIdentity: "Test.Http", language: "Java", type: "project");
         TemplateFixtures.WriteListedTemplate(package, "Test.Proj.Go", "Functions project", ["func-proj", "go"],
-            groupIdentity: "Test.Proj", language: "Go", type: "project");
+            groupIdentity: "Test.Http", language: "Go", type: "project");
         _workloads.GetRootsAsync(Arg.Any<CancellationToken>())
             .Returns([new WorkloadTemplateRoot(package, "Test.Workload", "1.0.0", DateTime.UtcNow)]);
 
@@ -239,10 +354,16 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
-            "TABLE: [Template, Short names, Language, Type]",
-            "  ROW: [Functions project, func-proj, go, java, Go, Java, project]",
-            "  ROW: [HTTP trigger, httptrigger, http-cs, http-py, C#, Python, item]",
-            "  ROW: [HTTP trigger, httptrigger, Go, item]");
+            "RULE: Project templates",
+            "TABLE: [Template, Short names, Language]",
+            "  ROW: [Functions project, func-proj, go, java, Go, Java]",
+            "HINT: Create a Functions project with 'func init <short-name>'.",
+            "",
+            "RULE: Item templates",
+            "TABLE: [Template, Short names, Language]",
+            "  ROW: [HTTP trigger, httptrigger, http-cs, http-py, C#, Python]",
+            "  ROW: [HTTP trigger, httptrigger, Go]",
+            "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.");
     }
 
     [Fact]
@@ -264,10 +385,12 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Equal(
-            "TABLE: [Template, Short names, Language, Type]",
-            "  ROW: [Beta tie, tie-beta, tie-gamma, , item]",
-            "  ROW: [Middle, middle, , item]",
-            "  ROW: [Zulu HTTP, http-low, http-high, , item]");
+            "RULE: Item templates",
+            "TABLE: [Template, Short names, Language]",
+            "  ROW: [Beta tie, tie-beta, tie-gamma, ]",
+            "  ROW: [Middle, middle, ]",
+            "  ROW: [Zulu HTTP, http-low, http-high, ]",
+            "HINT: Add a function with 'func new <short-name>' in an initialized Functions project.");
     }
 
     [Fact]
@@ -882,6 +1005,65 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
             .Should().ThrowExactly<ArgumentNullException>().WithParameterName("parseResult");
     }
 
+    [Theory]
+    [InlineData(true, "templates", "search", "timer", "--format", "json")]
+    [InlineData(true, "templates", "search", "timer", "--format=JSON")]
+    [InlineData(true, "templates", "search", "timer", "--format=json", "--bad-option")]
+    [InlineData(false, "templates", "search", "timer")]
+    [InlineData(false, "templates", "search", "timer", "--format", "table")]
+    [InlineData(false, "templates", "search", "timer", "--format", "jsonl")]
+    [InlineData(false, "templates", "search", "timer", "--format", "1")]
+    [InlineData(false, "templates", "list", "--format", "json")]
+    [InlineData(false, "templates", "search", "timer", "--format")]
+    [InlineData(false, "--version", "templates", "search", "timer", "--format")]
+    [InlineData(false, "--version", "templates", "search", "timer", "--format=1")]
+    [InlineData(false, "--version", "templates", "search", "timer", "--format=json", "--format=table")]
+    public void Search_AdvisoryPolicyUsesParsedFormatWithoutChangingParserState(bool expected, params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+        var parsed = root.Parse(args, new ParserConfiguration { EnablePosixBundling = false });
+        var action = parsed.Action;
+        var errors = parsed.Errors.ToArray();
+
+        bool suppress = TemplatesSearchCommand.ShouldSuppressAdvisories(parsed);
+
+        suppress.Should().Be(expected);
+        parsed.Action.Should().BeSameAs(action);
+        parsed.Errors.Should().Equal(errors);
+    }
+
+    [Theory]
+    [InlineData("--format")]
+    [InlineData("--format=1")]
+    [InlineData("--format=json", "--format=table")]
+    public async Task Search_AdvisoryPolicyPreservesVersionActionForMalformedOptions(params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+        var parsed = root.Parse(["--version", "templates", "search", "timer", .. args], new ParserConfiguration { EnablePosixBundling = false });
+        var action = parsed.Action;
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+
+        TemplatesSearchCommand.ShouldSuppressAdvisories(parsed).Should().BeFalse();
+        int exitCode = await parsed.InvokeAsync(new InvocationConfiguration
+        {
+            EnableDefaultExceptionHandler = false,
+            Output = stdout,
+            Error = stderr,
+        }, TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        parsed.Action.Should().BeSameAs(action);
+        stderr.ToString().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Search_AdvisoryPolicyRejectsNullParseResult()
+    {
+        FluentActions.Invoking(() => TemplatesSearchCommand.ShouldSuppressAdvisories(null!))
+            .Should().ThrowExactly<ArgumentNullException>().WithParameterName("parseResult");
+    }
+
     [Fact]
     public void List_NullDependenciesAreRejected()
     {
@@ -944,6 +1126,122 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
 
         noFactory.Should().Throw<ArgumentNullException>().WithParameterName("templaterFactory");
         noInteraction.Should().Throw<ArgumentNullException>().WithParameterName("interaction");
+    }
+
+    [Fact]
+    public async Task Search_RendersTemplatesWithOwningPackageAndInstallHint()
+    {
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]")
+            .And.Contain("  ROW: [Timer trigger, timer, C#, dotnet, python, Contoso.Functions.Templates, 1.2.0]")
+            .And.Contain(l => l.Contains("Showing 1 template."))
+            .And.Contain(l => l.Contains("func templates install <package-id>"));
+    }
+
+    [Fact]
+    public async Task Search_DefaultFormatAliasRendersTable()
+    {
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--format", "default");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]");
+    }
+
+    [Fact]
+    public async Task Search_ForceRefreshBypassesCache()
+    {
+        _search.SearchAsync("timer", true, Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--force-refresh");
+
+        exitCode.Should().Be(0);
+        await _search.Received(1).SearchAsync("timer", true, Arg.Any<CancellationToken>());
+        await _search.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task Search_MissingOrBlankNameIsRejectedBeforeSearching(string? name)
+    {
+        string[] arguments = name is null ? [] : [name];
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), arguments);
+
+        exitCode.Should().NotBe(0);
+        await _search.DidNotReceive().SearchAsync(Arg.Any<string>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("json")]
+    [InlineData("JSON")]
+    public async Task Search_JsonFormatEmitsTemplateAndPackageFields(string format)
+    {
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).Returns([_timerTemplate]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer", "--format", format);
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().ContainSingle().Which.Should().Be(
+            "JSON: [{\"name\":\"Timer trigger\",\"identity\":\"Contoso.Timer\",\"precedence\":0,\"shortNames\":[\"timer\"],\"classifications\":[\"Trigger\"]," +
+            "\"tags\":{\"language\":\"C#\"},\"stacks\":[\"dotnet\",\"python\"]," +
+            "\"parameters\":[{\"name\":\"schedule\",\"dataType\":\"choice\",\"choices\":[{\"value\":\"hourly\",\"displayName\":\"Hourly\"}]}]," +
+            "\"packageId\":\"Contoso.Functions.Templates\",\"packageVersion\":\"1.2.0\"}]");
+    }
+
+    [Fact]
+    public void Search_InvalidFormatIsRejectedByParser()
+    {
+        var root = new RootCommand();
+        root.Subcommands.Add(new TemplatesSearchCommand(_search, _interaction));
+
+        ParseResult result = root.Parse(["search", "timer", "--format", "yaml"]);
+
+        result.Errors.Should().ContainSingle().Which.Message.Should().Contain("yaml");
+    }
+
+    [Theory]
+    [InlineData("search", "timer", "--format", "1")]
+    [InlineData("search", "timer", "--format=0")]
+    public void Search_FormatNumericValuesAreRejectedByParser(params string[] args)
+    {
+        var root = TestParser.CreateRoot(_interaction);
+
+        ParseResult result = root.Parse(["templates", .. args]);
+
+        result.Errors.Should().ContainSingle().Which.Message.Should().Contain("Use one of:").And.Contain("json");
+    }
+
+    [Fact]
+    public async Task Search_NoMatchesWarnsAndSucceeds()
+    {
+        _search.SearchAsync("missing", Arg.Any<CancellationToken>()).Returns([]);
+
+        int exitCode = await InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "missing");
+
+        exitCode.Should().Be(0);
+        _interaction.Lines.Should().Equal("WARNING: No templates match 'missing'.");
+    }
+
+    [Fact]
+    public async Task Search_IndexFailureIsUserError()
+    {
+        var failure = new TemplateSearchException("Template search is not configured.");
+        _search.SearchAsync("timer", Arg.Any<CancellationToken>()).ThrowsAsync(failure);
+
+        Func<Task> act = () => InvokeAsync(new TemplatesSearchCommand(_search, _interaction), "timer");
+
+        var error = (await act.Should().ThrowAsync<GracefulException>()).Which;
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Be(failure.Message);
+        error.InnerException.Should().BeSameAs(failure);
     }
 
     [Fact]
@@ -1151,14 +1449,15 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     [InlineData(false, "templates", "details", "timer", "--format")]
     [InlineData(false, "--version", "templates", "details", "timer", "--format")]
     [InlineData(false, "--version", "templates", "details", "timer", "--format", "1")]
-    [InlineData(false, "templates", "list", "--format", "json")]
     public void Details_AdvisoryPolicyUsesParsedFormat(bool expected, params string[] args)
     {
         var parsed = TestParser.CreateRoot(_interaction).Parse(args, new ParserConfiguration { EnablePosixBundling = false });
         var action = parsed.Action;
         var errors = parsed.Errors.ToArray();
 
-        TemplatesDetailsCommand.ShouldSuppressAdvisories(parsed).Should().Be(expected);
+        var command = parsed.CommandResult.Command.Should().BeOfType<TemplatesDetailsCommand>().Subject;
+        command.SuppressAdvisories(parsed).Should().Be(expected);
+        command.ReservesStandardOutput(parsed).Should().BeFalse();
         parsed.Action.Should().BeSameAs(action);
         parsed.Errors.Should().Equal(errors);
     }
@@ -1199,11 +1498,14 @@ public sealed class TemplatesCommandTests : IAsyncDisposable
     public void Parent_ContainsOnlyApprovedSubcommandsWithoutProjectPath()
     {
         var parent = new TemplatesCommand(
-            new TemplatesInstallCommand(_catalog, _factory, _interaction), new TemplatesUninstallCommand(_factory, _interaction),
-            new TemplatesListCommand(_factory, _interaction), new TemplatesDetailsCommand(_factory, _interaction),
+            new TemplatesSearchCommand(_search, _interaction),
+            new TemplatesInstallCommand(_catalog, _factory, _interaction),
+            new TemplatesUninstallCommand(_factory, _interaction),
+            new TemplatesListCommand(_factory, _interaction),
+            new TemplatesDetailsCommand(_factory, _interaction),
             new TemplatesUpdateCommand(_factory, _interaction));
 
-        parent.Subcommands.Select(c => c.Name).Should().Equal("install", "uninstall", "list", "details", "update");
+        parent.Subcommands.Select(c => c.Name).Should().Equal("search", "install", "uninstall", "list", "details", "update");
         parent.Arguments.Should().BeEmpty();
         parent.Subcommands.SelectMany(c => c.Options).Should().NotContain(o => o.Name == "--stack" || o.Name == "--skip");
     }

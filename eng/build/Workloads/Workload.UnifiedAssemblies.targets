@@ -7,7 +7,9 @@
     <!-- In the final SDK, the 'Project' one will be removed. It is only here because we use p2p references. -->
     <_WorkloadUnifiedItems Include="$(SrcRoot)Abstractions/Abstractions.csproj" Kind="Project" />
     <_WorkloadUnifiedItems Include="Azure.Functions.Cli.Abstractions" Kind="Package" />
+    <_WorkloadUnifiedItems Include="Microsoft.Extensions.Configuration.Abstractions" Kind="Package" />
     <_WorkloadUnifiedItems Include="Microsoft.Extensions.DependencyInjection.Abstractions" Kind="Package" />
+    <_WorkloadUnifiedItems Include="Microsoft.Extensions.Primitives" Kind="Package" />
     <_WorkloadUnifiedItems Include="System.CommandLine" Kind="Package" />
   </ItemGroup>
 

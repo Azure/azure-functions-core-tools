@@ -4,6 +4,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
 
@@ -15,7 +16,7 @@ namespace Azure.Functions.Cli.Workloads.Node;
 /// script (when defined) so the host can launch compiled output.
 /// </summary>
 internal sealed class NodeFunctionsProject(
-    WorkingDirectory workingDirectory,
+    IDirectory workingDirectory,
     NodeProjectStack stack,
     LanguageDescriptor language,
     INpmCliRunner npmCli)
@@ -26,7 +27,7 @@ internal sealed class NodeFunctionsProject(
 
     private readonly INpmCliRunner _npmCli = npmCli ?? throw new ArgumentNullException(nameof(npmCli));
 
-    public override WorkingDirectory WorkingDirectory { get; }
+    public override IDirectory WorkingDirectory { get; }
         = workingDirectory ?? throw new ArgumentNullException(nameof(workingDirectory));
 
     public override IProjectStack Stack { get; } = stack ?? throw new ArgumentNullException(nameof(stack));
@@ -45,15 +46,15 @@ internal sealed class NodeFunctionsProject(
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        string root = WorkingDirectory.Info.FullName;
-        string packageJsonPath = Path.Combine(root, PackageJsonFileName);
-        if (!File.Exists(packageJsonPath))
+        string root = WorkingDirectory.FullName;
+        IFile packageJson = WorkingDirectory.GetFile(PackageJsonFileName);
+        if (!packageJson.Exists)
         {
             // Lone .js/.ts entry point with no package.json: nothing to install or build.
             return;
         }
 
-        if (!Directory.Exists(Path.Combine(root, NodeModulesFolderName)))
+        if (!WorkingDirectory.GetDirectory(NodeModulesFolderName).Exists)
         {
             if (context.Offline)
             {
@@ -66,17 +67,22 @@ internal sealed class NodeFunctionsProject(
         }
 
         // --no-build skips compilation only; npm install above is restore, not build.
-        if (!context.SkipBuild && HasBuildScript(packageJsonPath))
+        if (!context.SkipBuild && HasBuildScript(packageJson))
         {
             await RunAsync(root, ["run", "build"], "npm run build", context.Reporter, cancellationToken);
         }
     }
 
-    internal static bool HasBuildScript(string packageJsonPath)
+    internal static bool HasBuildScript(IFile packageJson)
     {
         try
         {
-            using FileStream stream = File.OpenRead(packageJsonPath);
+            using Stream stream = packageJson.Open(new FileStreamOptions
+            {
+                Mode = FileMode.Open,
+                Access = FileAccess.Read,
+                Share = FileShare.Read,
+            });
             using var doc = JsonDocument.Parse(stream);
             if (doc.RootElement.ValueKind != JsonValueKind.Object
                 || !doc.RootElement.TryGetProperty("scripts", out JsonElement scripts)

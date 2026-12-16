@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workers;
 
 namespace Azure.Functions.Cli.Projects;
@@ -11,7 +11,7 @@ namespace Azure.Functions.Cli.Projects;
 /// </summary>
 public abstract class FunctionsProject
 {
-    public abstract WorkingDirectory WorkingDirectory { get; }
+    public abstract IDirectory WorkingDirectory { get; }
 
     public abstract IProjectStack Stack { get; }
 

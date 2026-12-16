@@ -5,6 +5,7 @@ using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -47,7 +48,7 @@ internal static class TemplateFixtures
         {
             ICoreTemplateComponent constraint = Substitute.For<ICoreTemplateComponent>();
             constraint.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
-            constraint.Instance.Returns(new FuncStackConstraintFactory());
+            constraint.Instance.Returns(new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))));
             registered.Add(constraint);
         }
 
@@ -155,11 +156,13 @@ internal static class TemplateFixtures
     /// </summary>
     public static void WriteListedTemplate(
         string packageDirectory, string identity, string name, string[] shortNames, string? groupIdentity = null,
-        string? language = null, string type = "item", int precedence = 0)
+        string? language = null, string type = "item", int precedence = 0, string? stack = null, string? constraints = null)
     {
         string group = groupIdentity is null ? string.Empty : $"\"groupIdentity\": {JsonSerializer.Serialize(groupIdentity)},";
         group += $"\"precedence\": {precedence},";
         string languageTag = language is null ? string.Empty : $", \"language\": {JsonSerializer.Serialize(language)}";
+        string stackTag = stack is null ? string.Empty : $", \"stack\": {JsonSerializer.Serialize(stack)}";
+        string constraintsJson = constraints is null ? string.Empty : $"\"constraints\": {constraints},";
         WriteTemplate(
             Path.Combine(packageDirectory, identity),
             $$"""
@@ -167,8 +170,9 @@ internal static class TemplateFixtures
               "identity": "{{identity}}",
               {{group}}
               "name": "{{name}}",
+              {{constraintsJson}}
               "shortName": {{JsonSerializer.Serialize(shortNames)}},
-              "tags": { "type": "{{type}}"{{languageTag}} }
+              "tags": { "type": "{{type}}"{{languageTag}}{{stackTag}} }
             }
             """,
             ("Content.txt", "content"));

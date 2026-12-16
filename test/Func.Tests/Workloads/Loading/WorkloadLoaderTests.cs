@@ -1,11 +1,15 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Reflection;
 using System.Runtime.Loader;
+using System.Text.Json;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Primitives;
 using NSubstitute;
 
 namespace Azure.Functions.Cli.Tests.Workloads.Loading;
@@ -189,6 +193,71 @@ public class WorkloadLoaderTests
         workloadBase.Should().NotBeNull();
         workloadBase.Should().BeSameAs(hostWorkload);
         workloadBase!.Assembly.Should().BeSameAs(hostWorkload.Assembly);
+    }
+
+    [Theory]
+    [InlineData(typeof(IConfiguration))]
+    [InlineData(typeof(IChangeToken))]
+    public void Load_ConfigurationContractsWithPrivateCopies_UseHostAssembly(Type contractType)
+    {
+        string directory = Path.Combine(Path.GetTempPath(), $"wl-configuration-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        WorkloadLoadContext? loadContext = null;
+        try
+        {
+            CopyFixtureToDirectory(FixtureAssemblyFile, directory);
+            Assembly hostAssembly = contractType.Assembly;
+            string contractFile = Path.GetFileName(hostAssembly.Location);
+            string privateCopy = Path.Combine(directory, contractFile);
+            File.Copy(hostAssembly.Location, privateCopy);
+            string fixtureLibrary = FixturePackageId + "/1.0.0";
+            string contractLibrary = hostAssembly.GetName().Name + "/" + hostAssembly.GetName().Version;
+            const string runtimeTarget = ".NETCoreApp,Version=v11.0";
+            Dictionary<string, object> libraries = new()
+            {
+                [fixtureLibrary] = new { type = "project", serviceable = false, sha512 = "" },
+                [contractLibrary] = new { type = "project", serviceable = false, sha512 = "" },
+            };
+            Dictionary<string, object> assets = new()
+            {
+                [fixtureLibrary] = new
+                {
+                    dependencies = new Dictionary<string, string>
+                    {
+                        [hostAssembly.GetName().Name!] = hostAssembly.GetName().Version!.ToString(),
+                    },
+                    runtime = new Dictionary<string, object> { [FixtureAssemblyFile] = new { } },
+                },
+                [contractLibrary] = new { runtime = new Dictionary<string, object> { [contractFile] = new { } } },
+            };
+            string depsFile = Path.ChangeExtension(Path.Combine(directory, FixtureAssemblyFile), ".deps.json");
+            File.WriteAllText(depsFile, JsonSerializer.Serialize(new
+            {
+                runtimeTarget = new { name = runtimeTarget },
+                targets = new Dictionary<string, object> { [runtimeTarget] = assets },
+                libraries,
+            }));
+            var resolver = new AssemblyDependencyResolver(Path.Combine(directory, FixtureAssemblyFile));
+            resolver.ResolveAssemblyToPath(hostAssembly.GetName()).Should().Be(privateCopy);
+            var entry = FixtureEntry(FixturePackageId);
+            entry.PackageRoot = directory;
+            var workload = new WorkloadLoader().Load([entry]).Should().ContainSingle().Subject;
+            loadContext = workload.LoadContext;
+
+            Assembly resolved = loadContext.LoadFromAssemblyName(hostAssembly.GetName());
+
+            resolved.Should().BeSameAs(hostAssembly);
+            AssemblyLoadContext.GetLoadContext(resolved).Should().BeSameAs(AssemblyLoadContext.Default);
+        }
+        finally
+        {
+            if (loadContext is not null)
+            {
+                UnloadAndRelease(loadContext);
+            }
+
+            TryDeleteDirectory(directory);
+        }
     }
 
     [Fact]

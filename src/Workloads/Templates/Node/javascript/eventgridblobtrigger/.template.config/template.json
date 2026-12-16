@@ -13,6 +13,15 @@
     "type": "item"
   },
   "sourceName": "EventGridBlobFunction",
+  "constraints": {
+    "stack": {
+      "type": "func-stack",
+      "args": {
+        "name": "node",
+        "attributes": { "programmingModel": "v4" }
+      }
+    }
+  },
   "symbols": {
     "Connection": {
       "type": "parameter",

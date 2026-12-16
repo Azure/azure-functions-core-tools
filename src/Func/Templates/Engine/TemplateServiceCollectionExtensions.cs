@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,6 +58,10 @@ internal static class TemplateServiceCollectionExtensions
             services.TryAddSingleton<IPhysicalFileSystem, Microsoft.TemplateEngine.Utils.PhysicalFileSystem>();
             services.TryAddSingleton<IFuncTemplateComponentProvider, FuncTemplateComponentsProvider>();
             services.TryAddSingleton<IWorkloadTemplateSource, WorkloadTemplateSource>();
+            services.TryAddSingleton<InstalledProjectStackCatalog>();
+            // Package and post-action operations must not instantiate project stacks.
+            services.TryAddSingleton<Lazy<InstalledProjectStackCatalog>>(provider =>
+                new(provider.GetRequiredService<InstalledProjectStackCatalog>));
             services.AddTemplateComponent<ITemplateConstraintFactory, FuncStackConstraintFactory>();
             services.TryAddSingleton<PostActionDispatcher>();
             services.TryAddSingleton<IPlatform, Platform>();

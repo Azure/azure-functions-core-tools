@@ -86,28 +86,25 @@ public sealed class PythonTemplateInitTests
     }
 
     [Theory]
-    [InlineData(null, "uv", 0, true, false, null, false, "3.15")]
-    [InlineData(null, "uv", 0, true, true, null, false, null)]
-    [InlineData(null, "uv", -1, false, false, null, false, "3.15")]
-    [InlineData("pip", "pip", 0, false, false, null, false, "3.15")]
-    [InlineData("uv", "uv", 0, true, false, null, false, "3.15")]
-    [InlineData("uv", "uv", 0, true, false, null, false, null)]
-    [InlineData("UV", "uv", 0, true, true, null, false, "3.15")]
-    [InlineData("uv", "uv", -1, false, false, null, false, "3.15")]
-    [InlineData("uv", "uv", 2, true, false, null, false, "3.15")]
-    [InlineData("invalid", "invalid", 0, true, false, null, false, "3.15")]
-    [InlineData("uv", "conflict", 0, true, false, null, false, "3.15")]
-    [InlineData(null, "uv", 0, true, true, "uv.lock", false, "3.15")]
-    [InlineData(null, "uv", 0, true, false, "pyproject.toml", true, "3.15")]
-    [InlineData(null, "conflict", 0, true, false, "pyproject.toml", false, "3.15")]
-    [InlineData("pip", "pip", 0, true, false, "uv.lock", false, "3.15")]
-    [InlineData("pip", "pip", 0, true, false, "pyproject.toml", true, "3.15")]
-    [InlineData(null, "pip", 0, true, false, "poetry.lock", false, "3.15")]
-    [InlineData("uv", "uv", 0, true, false, "poetry.lock", false, "3.15")]
-    [InlineData(null, "pip", 0, true, false, "requirements.txt", true, "3.15")]
-    [InlineData("uv", "uv", 0, true, false, "requirements.txt", false, "3.15")]
+    [InlineData(null, "uv", 0, true, false, null, "3.15")]
+    [InlineData(null, "uv", 0, true, true, null, null)]
+    [InlineData(null, "uv", -1, false, false, null, "3.15")]
+    [InlineData("pip", "pip", 0, false, false, null, "3.15")]
+    [InlineData("uv", "uv", 0, true, false, null, "3.15")]
+    [InlineData("uv", "uv", 0, true, false, null, null)]
+    [InlineData("UV", "uv", 0, true, true, null, "3.15")]
+    [InlineData("uv", "uv", -1, false, false, null, "3.15")]
+    [InlineData("uv", "uv", 2, true, false, null, "3.15")]
+    [InlineData("invalid", "invalid", 0, true, false, null, "3.15")]
+    [InlineData("uv", "conflict", 0, true, false, null, "3.15")]
+    [InlineData(null, "uv", 0, true, true, "uv.lock", "3.15")]
+    [InlineData(null, "conflict", 0, true, false, "pyproject.toml", "3.15")]
+    [InlineData("pip", "pip", 0, true, false, "uv.lock", "3.15")]
+    [InlineData(null, "pip", 0, true, false, "poetry.lock", "3.15")]
+    [InlineData("uv", "uv", 0, true, false, "poetry.lock", "3.15")]
+    [InlineData("uv", "uv", 0, true, false, "requirements.txt", "3.15")]
     public async Task Init_UsesShippedPythonTemplate(
-        string? choice, string expected, int restoreExit, bool runnerAvailable, bool named, string? evidence, bool reinitialize, string? pythonVersion)
+        string? choice, string expected, int restoreExit, bool runnerAvailable, bool named, string? evidence, string? pythonVersion)
     {
         string root = Path.Combine(Path.GetTempPath(), $"func-init-python-{Guid.NewGuid():N}");
         string output = Path.Combine(root, "My App");
@@ -156,10 +153,9 @@ public sealed class PythonTemplateInitTests
             });
 
             string[] options = choice is null ? [] : ["--package-manager", choice];
-            string[] force = expected == "invalid" || reinitialize ? ["--force"] : [];
             string[] selection = named ? ["func-proj"] : ["--stack", "python"];
             string[] versionOption = pythonVersion is null ? [] : ["--python-version", pythonVersion];
-            int exit = await command.Parse(["init", .. selection, "--output", output, .. force, .. options, .. versionOption])
+            int exit = await command.Parse(["init", .. selection, "--output", output, .. options, .. versionOption])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             if (expected is "invalid" or "conflict")
@@ -174,11 +170,10 @@ public sealed class PythonTemplateInitTests
 
             bool restoreFailed = expected == "uv" && (!runnerAvailable || restoreExit != 0);
             exit.Should().Be(restoreFailed ? 1 : 0, interaction.AllOutput);
-            File.Exists(Path.Combine(output, "requirements.txt"))
-                .Should().Be(expected == "pip" || (!reinitialize && evidence == "requirements.txt"));
+            File.Exists(Path.Combine(output, "requirements.txt")).Should().Be(expected == "pip" || evidence == "requirements.txt");
             File.Exists(Path.Combine(output, "pyproject.toml")).Should().Be(expected == "uv");
             File.Exists(Path.Combine(output, ".func", "config.json")).Should().BeTrue();
-            if (!reinitialize && evidence is not null)
+            if (evidence is not null)
             {
                 File.ReadAllText(Path.Combine(output, evidence)).Should().Be("existing");
             }

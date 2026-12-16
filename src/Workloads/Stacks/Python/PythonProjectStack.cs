@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.Python;
@@ -14,7 +15,7 @@ internal class PythonProjectStack(StackDescriptor descriptor, PythonPackageManag
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [new("python", "Python", "py")];
 
     async ValueTask<IEnumerable<KeyValuePair<string, string>>> IProjectStack.ReadProjectAttributesAsync(
-        DirectoryInfo projectDirectory, CancellationToken cancellationToken)
+        IDirectory projectDirectory, CancellationToken cancellationToken)
     {
         try
         {
@@ -32,7 +33,7 @@ internal class PythonProjectStack(StackDescriptor descriptor, PythonPackageManag
     /// <exception cref="PythonManifestReadException">A project or required ancestor manifest could not be read.</exception>
     /// <exception cref="ProjectAttributeResolutionException">Programming-model evidence could not be read.</exception>
     internal virtual ValueTask<PythonProjectAttributes> GetProjectAttributesAsync(
-        DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
+        IDirectory projectDirectory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();
@@ -58,21 +59,21 @@ internal class PythonProjectStack(StackDescriptor descriptor, PythonPackageManag
         return new(new PythonProjectAttributes(manager, workspaceMember, hasV2ProgrammingModel));
     }
 
-    internal virtual bool HasV2EntryPoint(DirectoryInfo directory, CancellationToken cancellationToken)
+    internal virtual bool HasV2EntryPoint(IDirectory directory, CancellationToken cancellationToken)
     {
-        string entryPoint = Path.Combine(directory.FullName, "function_app.py");
-        if ((File.GetAttributes(entryPoint) & FileAttributes.ReparsePoint) != 0)
+        IFile entryPoint = directory.GetFile("function_app.py");
+        if ((entryPoint.Attributes & FileAttributes.ReparsePoint) != 0)
         {
             return false;
         }
 
-        using FileStream stream = File.OpenRead(entryPoint);
+        using Stream stream = entryPoint.OpenRead();
         if (HasLegacyFunction(directory))
         {
             return false;
         }
 
-        foreach (DirectoryInfo child in directory.EnumerateDirectories())
+        foreach (IDirectory child in directory.EnumerateDirectories())
         {
             cancellationToken.ThrowIfCancellationRequested();
             if ((child.Attributes & FileAttributes.ReparsePoint) == 0 && HasLegacyFunction(child))
@@ -84,12 +85,12 @@ internal class PythonProjectStack(StackDescriptor descriptor, PythonPackageManag
         return true;
     }
 
-    private bool HasLegacyFunction(DirectoryInfo directory)
+    private bool HasLegacyFunction(IDirectory directory)
     {
         try
         {
             // File.Exists hides access errors, which must not be mistaken for absent v1 metadata.
-            _ = File.GetAttributes(Path.Combine(directory.FullName, "function.json"));
+            _ = directory.GetFile("function.json").Attributes;
             return true;
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)

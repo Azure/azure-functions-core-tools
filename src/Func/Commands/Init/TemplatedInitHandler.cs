@@ -4,6 +4,7 @@
 using System.Text.Json;
 using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -20,11 +21,12 @@ namespace Azure.Functions.Cli.Commands.Init;
 /// Project content and template-specific options are owned by the template.
 /// The stack and language are validated by <see cref="InitWorkflow.ResolveAsync"/> before this handler runs.
 /// </remarks>
-internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory)
+internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory, IFileSystem fileSystem)
 {
     private readonly InitWorkflow _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
     private readonly ITemplaterFactory _templaterFactory = templaterFactory
         ?? throw new ArgumentNullException(nameof(templaterFactory));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     /// <summary>
     /// Selects and preflights a template before persisting CLI configuration and running template creation.
@@ -36,9 +38,10 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         ArgumentNullException.ThrowIfNull(resolution);
 
         bool creating = resolution.Mode == InitMode.Create;
+        IDirectory projectDirectory = _fileSystem.GetDirectory(request.WorkingDirectory.Info.FullName);
         string? identity = resolution.TemplateIdentity ?? await resolution.Stack.GetInitTemplateAsync(
             new ProjectInitContext(creating ? ProjectInitOperation.Create : ProjectInitOperation.Adopt,
-                resolution.Language, request.WorkingDirectory, request.ProjectName), cancellationToken);
+                resolution.Language, projectDirectory, request.ProjectName), cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (identity is null && !creating)
         {
@@ -52,7 +55,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 return 1;
             }
 
-            return await ReportSuccessAsync(request, resolution, cancellationToken);
+            return await ReportSuccessAsync(projectDirectory, resolution, cancellationToken);
         }
 
         if (string.IsNullOrWhiteSpace(identity))
@@ -69,7 +72,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         try
         {
             validatedAttributes = await TemplateCommand.ReadValidatedProjectAttributesAsync(
-                resolution.Stack, request.WorkingDirectory.Info, cancellationToken);
+                resolution.Stack, projectDirectory, cancellationToken);
         }
         catch (ProjectAttributeResolutionException ex)
         {
@@ -148,30 +151,25 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         }
 
         IProjectStack stack = resolution.Stack;
-        bool force = creating && request.Force;
         string outputPath = request.WorkingDirectory.Info.FullName;
         ITemplateCreationResult preflight = await template.InstantiateAsync(
-            request.ProjectName, outputPath, parameters, force, dryRun: true, cancellationToken);
+            request.ProjectName, outputPath, parameters, force: false, dryRun: true, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        // The CLI owns .func/ and template output must stay in the project folder, even with --force. The engine passes
-        // "." and ".." segments through unresolved, so each planned path is resolved against the folder first.
-        if (DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
+        if (TemplateOutputGuard.DescribeDisallowedOutput(preflight, outputPath) is { } disallowedOutput)
         {
             _workflow.Interaction.WriteError(
                 $"Template '{template.Identity}' would write {disallowedOutput}. Report this to the template author.");
             return 1;
         }
 
-        if ((preflight.Status != CreationResultStatus.Success
-                && !(force && preflight.Status == CreationResultStatus.DestructiveChangesDetected))
-            || (!force && HasExistingFileChanges(preflight)))
+        if (preflight.Status != CreationResultStatus.Success || HasExistingFileChanges(preflight))
         {
             _workflow.Interaction.WriteError(DescribeCreationFailure(resolution, template, preflight, parameters));
             return 1;
         }
 
-        if (creating && !await _workflow.PrepareDestinationAsync(request, cancellationToken))
+        if (creating && !_workflow.PrepareDestination(request))
         {
             return 1;
         }
@@ -185,7 +183,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         try
         {
             result = await template.InstantiateAsync(
-                request.ProjectName, outputPath, parameters, force, dryRun: false, cancellationToken);
+                request.ProjectName, outputPath, parameters, force: false, dryRun: false, cancellationToken);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -218,15 +216,15 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return 1;
         }
 
-        return await ReportSuccessAsync(request, resolution, cancellationToken);
+        return await ReportSuccessAsync(projectDirectory, resolution, cancellationToken);
     }
 
-    private async Task<int> ReportSuccessAsync(InitRequest request, InitResolution resolution, CancellationToken cancellationToken)
+    private async Task<int> ReportSuccessAsync(IDirectory projectDirectory, InitResolution resolution, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         if (resolution.Mode == InitMode.Create)
         {
-            return await _workflow.ReportInitializedAsync(request.WorkingDirectory.Info, resolution.Stack, cancellationToken);
+            return await _workflow.ReportInitializedAsync(projectDirectory, resolution.Stack, cancellationToken);
         }
 
         _workflow.WriteSuccess(resolution.Mode == InitMode.Complete
@@ -245,7 +243,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
                 + (resolution.Mode == InitMode.Create
-                    ? "Use --force to replace the directory contents."
+                    ? "Use --output <empty-directory> to create a fresh project."
                     : "Choose an adoption template that only adds new files; existing project files must be preserved.");
         }
 
@@ -289,26 +287,4 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
 
     private static bool HasExistingFileChanges(ITemplateCreationResult result)
         => result.CreationEffects?.FileChanges.Any(change => change.ChangeKind != ChangeKind.Create) == true;
-
-    private static string? DescribeDisallowedOutput(ITemplateCreationResult result, string projectPath)
-    {
-        foreach (string path in result.CreationEffects?.FileChanges.Select(change => change.TargetRelativePath) ?? [])
-        {
-            string relativePath = Path.GetRelativePath(projectPath, Path.GetFullPath(path.Replace('\\', '/'), projectPath));
-            if (Path.IsPathRooted(relativePath)
-                || relativePath == ".."
-                || relativePath.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
-            {
-                return $"'{path}' outside the project folder";
-            }
-
-            string folder = relativePath.Split(Path.DirectorySeparatorChar)[0];
-            if (string.Equals(folder, CliConfigurationNames.ProjectConfigFolderName, StringComparison.OrdinalIgnoreCase))
-            {
-                return $"'{path}' under .func/, which the CLI owns";
-            }
-        }
-
-        return null;
-    }
 }

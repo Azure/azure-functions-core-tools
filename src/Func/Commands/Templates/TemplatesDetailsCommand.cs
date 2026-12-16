@@ -42,13 +42,13 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
         Options.Add(FormatOption);
     }
 
-    internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
+    internal override bool WritesJsonOutput(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
-
-        return parseResult.CommandResult.Command is TemplatesDetailsCommand details
-            && UsesJsonFormat(parseResult, details.FormatOption);
+        return UsesJsonFormat(parseResult, FormatOption);
     }
+
+    internal override bool ReservesStandardOutput(ParseResult parseResult) => false;
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {

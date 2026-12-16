@@ -1,22 +1,24 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
-using Xunit;
 
 namespace Azure.Functions.Cli.Workloads.PowerShell.Tests;
 
 public class PowerShellProjectFactoryTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
+    private readonly TestFileSystem _fileSystem;
     private readonly IFunctionsWorkerResolver _workerResolver = Substitute.For<IFunctionsWorkerResolver>();
 
     public PowerShellProjectFactoryTests()
     {
         _projectDir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "func-ps-resolver-" + Guid.NewGuid().ToString("N")));
+        _fileSystem = new(files: null, currentDirectory: _projectDir.FullName);
+        _fileSystem.AddDirectory(_projectDir.FullName);
         _workerResolver.ResolveWorkerAsync(Arg.Any<FunctionsWorkerId>(), Arg.Any<CancellationToken>())
             .Returns(FunctionsWorkerResolutionResults.Resolved(CreateWorker("powershell", "powershell")));
     }
@@ -62,7 +64,7 @@ public class PowerShellProjectFactoryTests : IDisposable
     [Fact]
     public async Task Modules_folder_creates_project()
     {
-        Directory.CreateDirectory(Path.Combine(_projectDir.FullName, "Modules"));
+        _fileSystem.AddDirectory(Path.Combine(_projectDir.FullName, "Modules"));
 
         ProjectCreationResult result = await new PowerShellProjectFactory(PowerShellWorkloadTests.Stack).TryCreateProjectAsync(
             CreateContext(), TestContext.Current.CancellationToken);
@@ -168,10 +170,10 @@ public class PowerShellProjectFactoryTests : IDisposable
     }
 
     private void WriteFile(string name, string contents)
-        => File.WriteAllText(Path.Combine(_projectDir.FullName, name), contents);
+        => _fileSystem.AddFile(Path.Combine(_projectDir.FullName, name), contents);
 
     private ProjectCreationContext CreateContext()
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName));
+        => new(_fileSystem.GetDirectory(_projectDir.FullName));
 
     private async Task<IFunctionsWorker> ResolveWorkerAsync(FunctionsProject project)
     {

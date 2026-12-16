@@ -3,8 +3,10 @@
 
 using System.ComponentModel;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
+using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 
@@ -12,6 +14,9 @@ namespace Azure.Functions.Cli.Workloads.DotNet.Tests.Templates;
 
 public sealed class DotNetAddReferencePostActionProcessorTests
 {
+    private static IEnumerable<TemplateFileChange> Changes(params string[] targetPaths)
+        => targetPaths.Select(path => new TemplateFileChange(path, path, TemplateFileChangeKind.Create));
+
     private readonly IDotnetCliRunner _runner = Substitute.For<IDotnetCliRunner>();
     private readonly IProjectFileLocator _locator = Substitute.For<IProjectFileLocator>();
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
@@ -80,11 +85,11 @@ public sealed class DotNetAddReferencePostActionProcessorTests
         string target = Path.Combine(_outputDirectory, "App.csproj");
         string source = Path.Combine("Template.Lib", "Template.Lib.csproj");
         string renamed = Path.Combine("MyApp.Lib", "MyApp.Lib.csproj");
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths(source).Returns(matchCount switch
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern(source).Returns(matchCount switch
         {
-            1 => [renamed],
-            2 => [renamed, "Other.csproj"],
+            1 => Changes(renamed),
+            2 => Changes(renamed, "Other.csproj"),
             _ => [],
         });
         _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>()).Returns([target]);
@@ -92,7 +97,7 @@ public sealed class DotNetAddReferencePostActionProcessorTests
         Dictionary<string, string> arguments = new() { ["reference"] = source, ["referenceType"] = referenceType };
 
         bool result = await CreateProcessor().ProcessAsync(
-            Context(arguments, matcher), TestContext.Current.CancellationToken);
+            Context(arguments, outputs), TestContext.Current.CancellationToken);
 
         result.Should().BeTrue();
         calls.Should().ContainSingle().Which.Should().Equal(
@@ -213,12 +218,12 @@ public sealed class DotNetAddReferencePostActionProcessorTests
             "start" => new InvalidOperationException("Failed to start dotnet process."),
             _ => new Win32Exception(2),
         };
-        IPostActionFileMatcher matcher = Substitute.For<IPostActionFileMatcher>();
-        matcher.MatchTargetPaths("*.csproj").Returns(["A.csproj", "B.csproj"]);
+        PostActionOutputs outputs = Outputs();
+        outputs.FileChanges.MatchSourcePattern("*.csproj").Returns(Changes("A.csproj", "B.csproj"));
         FailRunner(exception);
 
         bool result = await CreateProcessor().ProcessAsync(
-            Context(Package("Pkg", null, ("targetFiles", "*.csproj")), matcher), TestContext.Current.CancellationToken);
+            Context(Package("Pkg", null, ("targetFiles", "*.csproj")), outputs), TestContext.Current.CancellationToken);
 
         result.Should().BeFalse();
         _runner.ReceivedCalls().Should().ContainSingle();
@@ -284,9 +289,12 @@ public sealed class DotNetAddReferencePostActionProcessorTests
 
     private DotNetAddReferencePostActionProcessor CreateProcessor() => new(_runner, DotNetWorkloadTests.Stack, _locator);
 
-    private PostActionContext Context(
-        IReadOnlyDictionary<string, string> arguments, IPostActionFileMatcher? matcher = null)
-        => new(CreateProcessor().Id, arguments, null, null, false, _outputDirectory, [], [], _reporter, matcher);
+    private PostActionContext Context(IReadOnlyDictionary<string, string> arguments, PostActionOutputs? outputs = null)
+        => new(new PostAction(CreateProcessor().Id, arguments), outputs ?? new PostActionOutputs(_outputDirectory, [], Substitute.For<ITemplateFileChangeList>()),
+            Substitute.For<IConfiguration>(), _reporter);
+
+    private PostActionOutputs Outputs()
+        => new(_outputDirectory, [], Substitute.For<ITemplateFileChangeList>());
 
     private List<IReadOnlyList<string>> RecordCalls(CancellationToken expectedToken)
     {

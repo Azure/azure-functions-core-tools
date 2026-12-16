@@ -53,6 +53,8 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       FUNC_TERMINAL_NATIVE_TESTS: '1'
       FUNC_CLIPBOARD_NATIVE_TESTS: '1'
+      # This job only builds/tests; GitHub Actions cannot restore uncached macOS Crossgen2 packages.
+      PublishReadyToRun: 'false'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

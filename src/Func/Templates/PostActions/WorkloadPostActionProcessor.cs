@@ -3,7 +3,6 @@
 
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads;
-using Microsoft.TemplateEngine.Abstractions;
 
 namespace Azure.Functions.Cli.Templates.PostActions;
 
@@ -46,39 +45,7 @@ internal sealed class WorkloadPostActionProcessor(
             return Task.FromResult(false);
         }
 
-        IPostAction action = context.Action;
-        IPostActionFileMatcher? fileMatcher = context.CreationEffects is ICreationEffects2 effects
-            ? new PostActionFileMatcher(effects.FileChanges)
-            : null;
-        PostActionContext snapshot = new(
-            action.ActionId,
-            action.Args ?? new Dictionary<string, string>(),
-            action.Description,
-            action.ManualInstructions,
-            action.ContinueOnError,
-            context.OutputBasePath,
-            context.CreationResult.PrimaryOutputs.Select(output => output.Path.Replace(Path.DirectorySeparatorChar, '/')).ToArray(),
-            context.CreationEffects.FileChanges?.Select(change =>
-            {
-                string targetRelativePath = change.TargetRelativePath.Replace(Path.DirectorySeparatorChar, '/');
-                if (targetRelativePath.StartsWith("./", StringComparison.Ordinal))
-                {
-                    targetRelativePath = targetRelativePath[2..];
-                }
-
-                return new PostActionFileChange(
-                    targetRelativePath,
-                    change.ChangeKind switch
-                    {
-                        ChangeKind.Create => PostActionFileChangeKind.Create,
-                        ChangeKind.Delete => PostActionFileChangeKind.Delete,
-                        ChangeKind.Overwrite => PostActionFileChangeKind.Overwrite,
-                        ChangeKind.Change => PostActionFileChangeKind.Change,
-                        _ => throw new InvalidOperationException($"Unknown template file change kind '{change.ChangeKind}'."),
-                    });
-            }).ToArray() ?? [],
-            reporter: new InteractionFunctionsReporter(_interaction),
-            fileMatcher: fileMatcher);
+        PostActionContext snapshot = new EngineWorkloadPostActionContext(context, new InteractionFunctionsReporter(_interaction));
         return matches[0].Processor.ProcessAsync(snapshot, cancellationToken);
     }
 }

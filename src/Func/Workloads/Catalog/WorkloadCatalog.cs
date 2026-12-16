@@ -85,15 +85,15 @@ internal sealed class WorkloadCatalog(IOptions<WorkloadCatalogOptions> options, 
     }
 
     /// <inheritdoc />
-    public async Task<ResolvedPackage?> ResolveLatestVersionOnChannelAsync(string packageId, string? prereleaseLabel, VersionRange? versionRange = null,
-        string? source = null, CancellationToken cancellationToken = default)
+    public async Task<ResolvedPackage?> ResolveLatestVersionOnChannelAsync(string packageId, Func<NuGetVersion, bool> matchesChannel,
+        VersionRange? versionRange = null, string? source = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
-        bool includePrerelease = prereleaseLabel is not null;
+        ArgumentNullException.ThrowIfNull(matchesChannel);
 
         return await ResolveMatchingVersionAsync(packageId, source, cancellationToken,
-            versions => SelectLatest(versions, candidate => MatchesChannel(candidate, prereleaseLabel)
-                && (versionRange is null || SatisfiesRange(versionRange, candidate, includePrerelease))));
+            versions => SelectLatest(versions, candidate => matchesChannel(candidate)
+                && (versionRange is null || SatisfiesRange(versionRange, candidate, includePrerelease: true))));
     }
 
     /// <inheritdoc />
@@ -172,9 +172,4 @@ internal sealed class WorkloadCatalog(IOptions<WorkloadCatalogOptions> options, 
 
     private static bool SatisfiesRange(VersionRange range, NuGetVersion candidate, bool includePrerelease)
         => WorkloadVersionRanges.SatisfiesRange(range, candidate, includePrerelease);
-
-    private static bool MatchesChannel(NuGetVersion candidate, string? prereleaseLabel)
-        => prereleaseLabel is null
-            ? !candidate.IsPrerelease
-            : candidate.IsPrerelease && string.Equals(candidate.ReleaseLabels.FirstOrDefault(), prereleaseLabel, StringComparison.OrdinalIgnoreCase);
 }

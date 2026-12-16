@@ -2,7 +2,9 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 using Azure.Functions.Cli.Workers;
 using NSubstitute;
 
@@ -11,12 +13,15 @@ namespace Azure.Functions.Cli.Workloads.DotNet.Tests;
 public class DotNetSourceProjectTests : IDisposable
 {
     private readonly DirectoryInfo _projectDir;
+    private readonly TestFileSystem _fileSystem;
     private readonly IDotnetCliRunner _dotnetCli = Substitute.For<IDotnetCliRunner>();
 
     public DotNetSourceProjectTests()
     {
         _projectDir = Directory.CreateDirectory(
             Path.Combine(Path.GetTempPath(), "func-dotnet-source-" + Guid.NewGuid().ToString("N")));
+        _fileSystem = new(files: null, currentDirectory: _projectDir.FullName);
+        _fileSystem.AddDirectory(_projectDir.FullName);
     }
 
     public void Dispose()
@@ -80,8 +85,7 @@ public class DotNetSourceProjectTests : IDisposable
         string projectFile = Path.Combine(_projectDir.FullName, "MyApp.csproj");
         File.WriteAllText(projectFile, "<Project></Project>");
         string assemblyPath = Path.Combine(_projectDir.FullName, "bin", "MyApp.dll");
-        Directory.CreateDirectory(Path.GetDirectoryName(assemblyPath)!);
-        File.WriteAllText(assemblyPath, string.Empty);
+        _fileSystem.AddFile(assemblyPath, string.Empty);
         SetupTargetPathResult(BuildTargetResultJson(assemblyPath, "GetTargetPath"));
 
         await CreateProject(projectFile).PrepareForHostRunAsync(CreateHostRunContext(skipBuild: true, offline: true), TestContext.Current.CancellationToken);
@@ -137,8 +141,7 @@ public class DotNetSourceProjectTests : IDisposable
         string json = BuildTargetResultJson(assemblyPath, "GetTargetPath");
 
         // --no-build trusts existing output, so the assembly must actually be on disk.
-        Directory.CreateDirectory(Path.GetDirectoryName(assemblyPath)!);
-        File.WriteAllText(assemblyPath, string.Empty);
+        _fileSystem.AddFile(assemblyPath, string.Empty);
 
         SetupTargetPathResult(json);
 
@@ -450,13 +453,15 @@ public class DotNetSourceProjectTests : IDisposable
     }
 
     private DotNetSourceProject CreateProject(string projectFile)
-        => new(WorkingDirectory.FromExplicit(_projectDir.FullName), projectFile, _dotnetCli, DotNetWorkloadTests.Stack);
+        => new(_fileSystem.GetDirectory(_projectDir.FullName), projectFile, _dotnetCli,
+            DotNetWorkloadTests.Stack);
 
     private FunctionsProjectHostRunContext CreateHostRunContext(bool skipBuild = false, bool offline = false)
     {
         IFunctionsWorker worker = Substitute.For<IFunctionsWorker>();
         worker.WorkerRuntime.Returns("dotnet");
-        return new(_projectDir, worker, new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
+        return new(_fileSystem.GetDirectory(_projectDir.FullName), worker,
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase), skipBuild, offline);
     }
 
     private void SetupTargetPathResult(string json)
@@ -466,7 +471,7 @@ public class DotNetSourceProjectTests : IDisposable
                 Arg.Is<IReadOnlyList<string>>(args => args.Contains("--getTargetResult:GetTargetPath")),
                 Arg.Any<string?>(),
                 Arg.Any<CancellationToken>()))
-            .Do(callInfo => File.WriteAllText(GetResultFilePath(callInfo.ArgAt<IReadOnlyList<string>>(0)), json));
+            .Do(callInfo => _fileSystem.AddFile(GetResultFilePath(callInfo.ArgAt<IReadOnlyList<string>>(0)), json));
     }
 
     private void SetupStreamingBuild(string targetResultArg, string json, string[]? outputLines = null, string[]? errorLines = null)
@@ -496,7 +501,7 @@ public class DotNetSourceProjectTests : IDisposable
 
                 // Mirror MSBuild's --getResultOutputFile behavior: the structured result is written to the
                 // file path supplied in the arguments rather than to stdout.
-                File.WriteAllText(GetResultFilePath(args), json);
+                _fileSystem.AddFile(GetResultFilePath(args), json);
             });
     }
 

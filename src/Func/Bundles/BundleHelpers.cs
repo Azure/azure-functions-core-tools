@@ -50,34 +50,24 @@ internal static class BundleHelpers
         };
 
     /// <summary>
-    /// Returns the NuGet prerelease label that identifies <paramref name="channel"/>,
-    /// or <c>null</c> for the stable channel (whose versions carry no prerelease label).
-    /// </summary>
-    /// <param name="channel">The channel to convert.</param>
-    /// <returns>The prerelease label, or <c>null</c> for stable.</returns>
-    public static string? ToPrereleaseLabel(this BundleChannel channel) =>
-        channel switch
-        {
-            BundleChannel.Stable => null,
-            BundleChannel.Preview => PreviewLabel,
-            BundleChannel.Experimental => ExperimentalLabel,
-            _ => throw new ArgumentOutOfRangeException(nameof(channel), channel, null)
-        };
-
-    /// <summary>
     /// Determines whether <paramref name="version"/> belongs to <paramref name="channel"/>.
-    /// Stable matches only released versions; preview and experimental match prerelease
-    /// versions whose label identifies that channel.
+    /// Preview and experimental match prerelease versions whose label identifies that channel.
+    /// Stable matches released versions, plus prerelease builds of the stable channel
+    /// (e.g. <c>4.39.1-ci.1</c>) when <paramref name="includePrerelease"/> is set.
     /// </summary>
     /// <param name="version">The nuget package version.</param>
     /// <param name="channel">The channel to test against.</param>
+    /// <param name="includePrerelease">Whether prerelease builds of the stable channel are accepted.</param>
     /// <returns>True when the version belongs to the channel.</returns>
-    public static bool MatchesChannel(NuGetVersion version, BundleChannel channel)
+    public static bool MatchesChannel(NuGetVersion version, BundleChannel channel, bool includePrerelease = false)
     {
         ArgumentNullException.ThrowIfNull(version);
-        return channel == BundleChannel.Stable
-            ? !version.IsPrerelease
-            : version.IsPrerelease && GetBundleChannel(version) == channel;
+        if (channel == BundleChannel.Stable)
+        {
+            return !version.IsPrerelease || (includePrerelease && GetBundleChannel(version) == BundleChannel.Stable);
+        }
+
+        return version.IsPrerelease && GetBundleChannel(version) == channel;
     }
 
     /// <summary>

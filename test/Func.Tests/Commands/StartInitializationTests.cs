@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Start.Azurite;
+using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
@@ -28,6 +29,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using NuGet.Versioning;
 using Spectre.Console;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -125,7 +128,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(_tempDir));
-        DirectoryInfo startupDirectory = new(Path.Combine(_tempDir, "bin"));
+        IDirectory startupDirectory = new SystemFileSystem().GetDirectory(Path.Combine(_tempDir, "bin"));
         project.PrepareAction = context => context.StartupDirectory = startupDirectory;
         projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
             .Returns(ProjectResolutionResults.Resolved(project, "found .csproj"));
@@ -205,7 +208,7 @@ public class StartInitializationTests : IDisposable
     {
         IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
         TestFunctionsProject project = CreateProject(WorkingDirectory.FromExplicit(_tempDir));
-        DirectoryInfo startupDirectory = new(Path.Combine(_tempDir, "bin"));
+        IDirectory startupDirectory = new SystemFileSystem().GetDirectory(Path.Combine(_tempDir, "bin"));
         project.PrepareAction = context =>
         {
             context.StartupDirectory = startupDirectory;
@@ -252,6 +255,39 @@ public class StartInitializationTests : IDisposable
                         && startContext.CliConfiguration["AzureFunctionsCli:Functions:1"] == "TimerFn"
                     : startContext.CliConfiguration.Count == 0)),
             Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Runner_StartupEndsAfterAzuriteStarted_StopsManagedAzurite(bool cancelled)
+    {
+        IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
+        projectResolver.ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(ProjectResolutionResults.Resolved(CreateProject(WorkingDirectory.FromExplicit(_tempDir)), "found .csproj"));
+        IHostWorkloadResolver hostWorkloadResolver = Substitute.For<IHostWorkloadResolver>();
+        hostWorkloadResolver.ResolveAsync(Arg.Any<HostWorkloadResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(new HostWorkloadResolution.Installed(CreateHostWorkload("4.1000.0"), NuGetVersion.Parse("4.1000.0"), ExplicitlyRequested: false));
+        IAzuriteProcess azurite = Substitute.For<IAzuriteProcess>();
+        IManagedAzuriteOrchestrator orchestrator = Substitute.For<IManagedAzuriteOrchestrator>();
+        var endpoint = new Uri("http://127.0.0.1:10000/devstoreaccount1");
+        orchestrator.EnsureReadyAsync(Arg.Any<ManagedAzuriteRequest>(), Arg.Any<IProgress<string>?>(), Arg.Any<CancellationToken>())
+            .Returns(new ManagedAzuriteResult.Started(
+                azurite, AzuriteLaunchMode.Native, new AzuriteEndpointTuple(endpoint, endpoint, endpoint, "devstoreaccount1"),
+                new AzuriteManagedPaths("azurite-data", "azurite.log")));
+        Exception hostFailure = cancelled ? new OperationCanceledException() : new GracefulException("Port 7071 is unavailable.");
+        IHostProcessRunner hostProcessRunner = Substitute.For<IHostProcessRunner>();
+        hostProcessRunner.StartAsync(Arg.Any<HostProcessStartContext>(), Arg.Any<CancellationToken>())
+            .Returns<Task<IHostEventStream>>(_ => throw hostFailure);
+        var runner = CreateRunner(projectResolver, hostWorkloadResolver: hostWorkloadResolver, hostProcessRunner: hostProcessRunner,
+            azuriteOrchestrator: orchestrator);
+        StartInitializationContext context = CreateContext(WorkingDirectory.FromExplicit(_tempDir), "5.0.0-test", 1, 0.001, true, demoMode: false);
+
+        Func<Task> act = () => runner.RunAsync(context, new RecordingStartInitializationRenderer(), CancellationToken.None);
+
+        (await act.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(hostFailure);
+        await azurite.Received(1).StopAsync(Arg.Any<CancellationToken>());
+        await azurite.Received(1).DisposeAsync();
     }
 
     [Theory]
@@ -1217,7 +1253,7 @@ public class StartInitializationTests : IDisposable
 
     private static FunctionsProjectHostRunContext CreateHostRunContext(WorkingDirectory workingDirectory)
         => new(
-            workingDirectory.Info,
+            new SystemFileSystem().GetDirectory(workingDirectory.Info.FullName),
             CreateWorker("dotnet-isolated", "dotnet-isolated"),
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -1297,7 +1333,8 @@ public class StartInitializationTests : IDisposable
         IFunctionsWorkerResolverFactory? workerResolverFactory = null,
         IFunctionsWorkerInstaller? workerInstaller = null,
         IInteractionService? interaction = null,
-        IHostProcessRunner? hostProcessRunner = null)
+        IHostProcessRunner? hostProcessRunner = null,
+        IManagedAzuriteOrchestrator? azuriteOrchestrator = null)
     {
         IProfileResolver profileResolver = Substitute.For<IProfileResolver>();
         profileResolver.ResolveAsync(Arg.Any<ProfileResolutionContext>(), Arg.Any<CancellationToken>())
@@ -1320,7 +1357,7 @@ public class StartInitializationTests : IDisposable
             .Returns(true);
         hostProcessRunner ??= CreateSuccessfulHostProcessRunner();
         IExtensionBundleResolver bundleResolver = Substitute.For<IExtensionBundleResolver>();
-        var bundleSectionReader = new HostJsonBundleSectionReader();
+        var bundleSectionReader = new HostJsonBundleSectionReader(new SystemFileSystem());
 
         return new DemoStartInitializationRunner(
             projectResolver,
@@ -1332,10 +1369,10 @@ public class StartInitializationTests : IDisposable
             workerInstaller,
             workloadInstaller,
             interaction,
-            new LocalSettingsProvider(),
+            new LocalSettingsProvider(new SystemFileSystem()),
             hostProcessRunner,
             new ProcessEnvironment(),
-            CreateDisabledAzuriteOrchestrator(),
+            azuriteOrchestrator ?? CreateDisabledAzuriteOrchestrator(),
             NullLoggerFactory.Instance);
     }
 
@@ -1611,7 +1648,7 @@ public class StartInitializationTests : IDisposable
 
         public Action<FunctionsProjectHostRunContext>? PrepareAction { get; set; }
 
-        public override WorkingDirectory WorkingDirectory => workingDirectory;
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(workingDirectory.Info.FullName);
 
         public override IProjectStack Stack { get; } = new TestProjectStack(stackName, stackDisplayName);
 

@@ -1,7 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using static Azure.Functions.Cli.Projects.ProjectCreationResults;
 
@@ -20,7 +20,7 @@ internal sealed class JavaProjectFactory(JavaProjectStack stack) : IFunctionsPro
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        DirectoryInfo workingDirectory = context.WorkingDirectory.Info;
+        IDirectory workingDirectory = context.WorkingDirectory;
         if (!workingDirectory.Exists)
         {
             return Task.FromResult(NotCreated("directory does not exist"));
@@ -36,10 +36,10 @@ internal sealed class JavaProjectFactory(JavaProjectStack stack) : IFunctionsPro
         return Task.FromResult(Created(project, reason));
     }
 
-    private static string? TryGetReason(DirectoryInfo workingDirectory)
+    private static string? TryGetReason(IDirectory workingDirectory)
     {
         // Maven manifest: strongest and most common signal for Java Functions.
-        if (File.Exists(Path.Combine(workingDirectory.FullName, "pom.xml")))
+        if (workingDirectory.GetFile("pom.xml").Exists)
         {
             return "found pom.xml";
         }
@@ -52,7 +52,7 @@ internal sealed class JavaProjectFactory(JavaProjectStack stack) : IFunctionsPro
         }
 
         // Fallback: a conventional Java source tree.
-        if (Directory.Exists(Path.Combine(workingDirectory.FullName, "src", "main", "java")))
+        if (workingDirectory.GetDirectory(Path.Combine("src", "main", "java")).Exists)
         {
             return "found src/main/java";
         }
@@ -60,11 +60,11 @@ internal sealed class JavaProjectFactory(JavaProjectStack stack) : IFunctionsPro
         return null;
     }
 
-    private static string? FirstExisting(DirectoryInfo directory, params string[] fileNames)
+    private static string? FirstExisting(IDirectory directory, params string[] fileNames)
     {
         foreach (string name in fileNames)
         {
-            if (File.Exists(Path.Combine(directory.FullName, name)))
+            if (directory.GetFile(name).Exists)
             {
                 return name;
             }

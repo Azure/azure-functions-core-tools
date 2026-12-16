@@ -71,6 +71,7 @@ internal static class TestParser
         services.AddSingleton(Substitute.For<IPlatform>());
         services.AddSingleton<IConfiguration>(new ConfigurationBuilder().Build());
         services.AddSingleton<IFileSystem, PhysicalFileSystem>();
+        services.AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>();
         services.AddSingleton(new CliConfigurationPathsOptions(
             Path.Combine(Path.GetTempPath(), "func-cli-tests", Guid.NewGuid().ToString("N"))));
         services.AddOptions<StackOptions>();
@@ -134,6 +135,8 @@ internal static class TestParser
             Options.Create(new TemplateCatalogOptions()),
             (Func<NuGet.Configuration.PackageSource, Cli.Workloads.Catalog.NuGetProtocolSourceClient>)(_ => null!));
         services.AddSingleton(templateCatalog);
+        services.AddSingleton(Substitute.For<TemplateSearch>(
+            Substitute.For<ITemplateSearchCatalog>()));
 
         // Update: stub network, installation metadata, and updater boundaries.
         services.AddSingleton(Substitute.For<IReleaseFeed>());

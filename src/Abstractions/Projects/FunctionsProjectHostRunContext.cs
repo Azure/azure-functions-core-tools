@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workers;
 
 namespace Azure.Functions.Cli.Projects;
@@ -13,10 +14,15 @@ public sealed class FunctionsProjectHostRunContext
 {
     public const string WorkerRuntimeEnvironmentVariable = "FUNCTIONS_WORKER_RUNTIME";
 
-    private DirectoryInfo _startupDirectory;
+    private IDirectory _startupDirectory;
     private IFunctionsReporter _reporter = NullFunctionsReporter.Instance;
 
-    public FunctionsProjectHostRunContext(DirectoryInfo startupDirectory, IFunctionsWorker worker, IDictionary<string, string> environmentVariables, bool skipBuild = false, bool offline = false)
+    public FunctionsProjectHostRunContext(
+        IDirectory startupDirectory,
+        IFunctionsWorker worker,
+        IDictionary<string, string> environmentVariables,
+        bool skipBuild = false,
+        bool offline = false)
     {
         ArgumentNullException.ThrowIfNull(startupDirectory);
         ArgumentNullException.ThrowIfNull(worker);
@@ -35,7 +41,7 @@ public sealed class FunctionsProjectHostRunContext
     /// </summary>
     public IFunctionsWorker Worker { get; }
 
-    public DirectoryInfo StartupDirectory
+    public IDirectory StartupDirectory
     {
         get => _startupDirectory;
         set => _startupDirectory = value ?? throw new ArgumentNullException(nameof(value));

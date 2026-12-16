@@ -422,6 +422,8 @@ public sealed class FirstRunCoordinatorTests
 
         public bool IsInteractive => InteractiveOverride;
 
+        public bool IsStandardOutputReserved => false;
+
         public void WriteLine(string text) => _lines.Add(text);
 
         public void WriteRawLine(string text) => WriteLine(text);

@@ -5,6 +5,8 @@ using System.CommandLine;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start;
 using Azure.Functions.Cli.Commands.Start.Azurite;
+using Azure.Functions.Cli.Commands.Start.Azurite.Launching;
+using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
@@ -21,6 +23,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NSubstitute;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -200,7 +204,7 @@ public class StartCommandTests : IDisposable
         worker.WorkerRuntime.Returns("fake");
         worker.WorkerConfigPath.Returns(Path.Combine(_tempDir, "worker.config.json"));
         ILocalSettingsProvider localSettings = Substitute.For<ILocalSettingsProvider>();
-        localSettings.Get(Arg.Any<DirectoryInfo>()).Returns(LocalSettingsSnapshot.Empty);
+        localSettings.Get(Arg.Any<IDirectory>()).Returns(LocalSettingsSnapshot.Empty);
         IProcessEnvironment environment = Substitute.For<IProcessEnvironment>();
         var step = new PrepareProjectHostRunInitializationStep(localSettings, environment, _interaction);
         var state = new StartInitializationState { Project = project, Worker = worker };
@@ -220,7 +224,7 @@ public class StartCommandTests : IDisposable
     {
         public FunctionsProjectHostRunContext? Context { get; private set; }
 
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(directory);
 
         public override IProjectStack Stack => stack;
 
@@ -816,11 +820,43 @@ public class StartCommandTests : IDisposable
         _interaction.Lines.Should().Contain("WARNING: Project cleanup failed: cleanup failed");
     }
 
+    [Fact]
+    public async Task StartCommand_CancelledBeforeTakingOwnership_StopsHostAndManagedAzurite()
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        IHostEventStream hostStream = Substitute.For<IHostEventStream>();
+        IAzuriteProcess azurite = Substitute.For<IAzuriteProcess>();
+        StartInitializationResult initializationResult = CreateInitializationResult(hostStream) with
+        {
+            ManagedAzurite = ManagedAzuriteHandle.Owning(azurite, AzuriteLaunchMode.Native),
+        };
+        _initializationRunner.RunAsync(Arg.Any<StartInitializationContext>(), Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                // Ctrl+C arrives after startup finished but before the completion event is rendered.
+                cts.Cancel();
+                return initializationResult;
+            });
+        IServiceProvider services = TestParser.BuildServiceProviderWith(_interaction, services =>
+        {
+            services.AddSingleton(_cliVersionProvider);
+            services.AddSingleton(_initializationRunner);
+        });
+
+        Func<Task> act = () => Parser.CreateCommand(services).Parse($"run \"{_tempDir}\" --format=plain")
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cts.Token);
+
+        await act.Should().ThrowAsync<OperationCanceledException>();
+        await hostStream.Received(1).DisposeAsync();
+        await azurite.Received(1).StopAsync(Arg.Any<CancellationToken>());
+        await azurite.Received(1).DisposeAsync();
+    }
+
     private static StartInitializationResult CreateInitializationResult(IHostEventStream eventStream, TestFunctionsProject? project = null)
     {
         project ??= new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
-            project.WorkingDirectory.Info,
+            project.WorkingDirectory,
             project.TestWorker,
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase));
 
@@ -847,7 +883,7 @@ public class StartCommandTests : IDisposable
 
     private sealed class TestFunctionsProject : FunctionsProject
     {
-        private readonly WorkingDirectory _workingDirectory = WorkingDirectory.FromExplicit(Environment.CurrentDirectory);
+        private readonly IDirectory _workingDirectory = new SystemFileSystem().CurrentDirectory;
         private readonly FunctionsWorkerReference _workerReference = FunctionsWorkerReference.FromWorkload("dotnet-isolated");
 
         public List<FunctionsProjectHostRunCompletionContext> CompletionContexts { get; } = [];
@@ -856,7 +892,7 @@ public class StartCommandTests : IDisposable
 
         public IFunctionsWorker TestWorker { get; } = new TestFunctionsWorker();
 
-        public override WorkingDirectory WorkingDirectory => _workingDirectory;
+        public override IDirectory WorkingDirectory => _workingDirectory;
 
         public override IProjectStack Stack { get; } = new TestProjectStack("dotnet-isolated", ".NET");
 

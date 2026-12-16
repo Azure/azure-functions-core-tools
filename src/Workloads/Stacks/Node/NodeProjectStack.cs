@@ -4,6 +4,7 @@
 using System.Collections.ObjectModel;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 
 namespace Azure.Functions.Cli.Workloads.Node;
@@ -18,15 +19,16 @@ internal partial class NodeProjectStack(StackDescriptor descriptor) : IProjectSt
     public IReadOnlyList<LanguageDescriptor> SupportedLanguages { get; } = [JavaScript, TypeScript];
 
     public virtual async ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(
-        DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
+        IDirectory projectDirectory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();
-        string packagePath = Path.Combine(projectDirectory.FullName, "package.json");
-        FileStream stream;
+        IFile package = projectDirectory.GetFile("package.json");
+        string packagePath = package.FullName;
+        Stream stream;
         try
         {
-            stream = File.OpenRead(packagePath);
+            stream = package.OpenRead();
         }
         catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {

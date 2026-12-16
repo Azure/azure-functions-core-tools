@@ -18,12 +18,14 @@ internal sealed record TemplateEngineContext
     public TemplateEngineContext(
         WorkingDirectory commandDirectory,
         TemplateEngineProjectContext? project = null,
-        TemplateEngineBundleContext? bundle = null)
+        TemplateEngineBundleContext? bundle = null,
+        bool evaluateInstalledStacks = false)
     {
         ArgumentNullException.ThrowIfNull(commandDirectory);
         CommandDirectory = commandDirectory;
         Project = project;
         Bundle = bundle;
+        EvaluateInstalledStacks = evaluateInstalledStacks;
     }
 
     public WorkingDirectory CommandDirectory { get; }
@@ -31,6 +33,23 @@ internal sealed record TemplateEngineContext
     public TemplateEngineProjectContext? Project { get; }
 
     public TemplateEngineBundleContext? Bundle { get; }
+
+    /// <summary>
+    /// Gets whether stack constraints check installed stacks instead of project requirements.
+    /// </summary>
+    public bool EvaluateInstalledStacks { get; }
+
+    /// <summary>
+    /// Creates a context suitable for listing templates, with the current working directory as the command directory
+    /// and installed stacks evaluated.
+    /// </summary>
+    /// <returns>A template engine context.</returns>
+    public static TemplateEngineContext ForListCommand()
+    {
+        // 'evaluateInstalledStacks' changes the behavior of our 'func-stack' constraint: instead of evaluating
+        // the full constraint, it just assesses whether there is ANY installed stack that satisfies it.
+        return new TemplateEngineContext(commandDirectory: WorkingDirectory.FromCwd(), evaluateInstalledStacks: true);
+    }
 }
 
 /// <summary>

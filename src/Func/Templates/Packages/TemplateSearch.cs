@@ -4,18 +4,29 @@
 namespace Azure.Functions.Cli.Templates.Packages;
 
 /// <summary>
-/// Reserves the CDN-backed template search boundary independently of NuGet package acquisition.
+/// Searches individual templates from the configured catalog.
 /// </summary>
-internal class TemplateSearch
+internal class TemplateSearch(ITemplateSearchCatalog catalog)
 {
+    private readonly ITemplateSearchCatalog _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+
     /// <summary>
-    /// Reserves search against the published template index; the manifest and result contracts are not yet implemented.
+    /// Returns templates whose name or short name contains the supplied name, ignoring case.
     /// </summary>
-    /// <exception cref="NotSupportedException">CDN-backed template search is not yet available.</exception>
-    public virtual Task SearchAsync(string? query, CancellationToken cancellationToken)
+    /// <exception cref="ArgumentException">The name is empty or whitespace.</exception>
+    /// <exception cref="ArgumentNullException">The name is null.</exception>
+    /// <exception cref="TemplateSearchException">The catalog cannot acquire a supported index.</exception>
+    public virtual Task<IReadOnlyList<TemplateSearchResult>> SearchAsync(string name, CancellationToken cancellationToken)
+        => SearchAsync(name, forceRefresh: false, cancellationToken);
+
+    /// <summary>
+    /// Searches the catalog, optionally forcing a fresh index download.
+    /// </summary>
+    public virtual async Task<IReadOnlyList<TemplateSearchResult>> SearchAsync(string name, bool forceRefresh, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromException(new NotSupportedException(
-            "CDN-backed template search is not yet available."));
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        TemplateSearchIndex index = await _catalog.GetIndexAsync(forceRefresh, cancellationToken);
+        return index.Search(name);
     }
 }

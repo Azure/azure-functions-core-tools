@@ -7,6 +7,7 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Workloads;
 using Microsoft.TemplateEngine.Abstractions;
+using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Abstractions.TemplateFiltering;
 using Microsoft.TemplateEngine.Abstractions.TemplatePackage;
 using Microsoft.TemplateEngine.Edge.Settings;
@@ -461,13 +462,60 @@ public sealed class TemplaterTests : IDisposable
     }
 
     [Fact]
+    public async Task ListVisibleTemplatesAsync_UsesNativeResultsAndBypassesEvaluationWhenIgnored()
+    {
+        string package = Path.Combine(_root, "constraints");
+        TemplateFixtures.WriteFunctionTemplate(package, "Test.Allowed", "Python", name: "Allowed",
+            constraints: """{"test":{"type":"test-list","args":"allowed"}}""");
+        TemplateFixtures.WriteFunctionTemplate(package, "Test.Restricted", "Python", name: "Restricted",
+            constraints: """{"test":{"type":"test-list","args":"restricted"}}""");
+        TemplateFixtures.WriteFunctionTemplate(package, "Test.Unknown", "Python", name: "Unknown",
+            constraints: """{"test":{"type":"unknown-list"}}""");
+        TemplateFixtures.WriteFunctionTemplate(package, "Test.Hidden", "Python", name: "Hidden",
+            hostJson: """{"isHidden":true}""",
+            constraints: """{"test":{"type":"test-list","args":"hidden"}}""");
+        await TemplateFixtures.InstallAsync(package, _hive);
+        var constraint = Substitute.For<ITemplateConstraint>();
+        constraint.Type.Returns("test-list");
+        constraint.Evaluate(Arg.Any<string?>()).Returns(call => call.Arg<string?>() == "\"allowed\""
+            ? TemplateConstraintResult.CreateAllowed(constraint)
+            : TemplateConstraintResult.CreateRestricted(constraint, "Restricted for testing."));
+        var factory = Substitute.For<ITemplateConstraintFactory>();
+        factory.Id.Returns(Guid.NewGuid());
+        factory.Type.Returns("test-list");
+        factory.CreateTemplateConstraintAsync(Arg.Any<IEngineEnvironmentSettings>(), Arg.Any<CancellationToken>())
+            .Returns(constraint);
+        var component = Substitute.For<ICoreTemplateComponent>();
+        component.InterfaceType.Returns(typeof(ITemplateConstraintFactory));
+        component.Instance.Returns(factory);
+        var components = new FuncTemplateComponentsProvider([component], [], Substitute.For<IInteractionService>()).Get();
+        using Templater templater = new(Context(), _hive, components, EngineFileSystem());
+
+        var filtered = await templater.ListVisibleTemplatesAsync(null, false, TestContext.Current.CancellationToken);
+
+        filtered.Templates.Should().ContainSingle().Which.Identity.Should().Be("Test.Allowed");
+        filtered.ConstrainedCount.Should().Be(2);
+        constraint.Received(2).Evaluate(Arg.Any<string?>());
+        constraint.ClearReceivedCalls();
+        var ignored = await templater.ListVisibleTemplatesAsync(null, true, TestContext.Current.CancellationToken);
+        ignored.Templates.Select(template => template.Identity).Should().Equal("Test.Allowed", "Test.Restricted", "Test.Unknown");
+        ignored.ConstrainedCount.Should().Be(0);
+        constraint.DidNotReceive().Evaluate(Arg.Any<string?>());
+
+        var unmatched = await templater.ListVisibleTemplatesAsync("no match", false, TestContext.Current.CancellationToken);
+        unmatched.Templates.Should().BeEmpty();
+        unmatched.ConstrainedCount.Should().Be(0);
+        constraint.DidNotReceive().Evaluate(Arg.Any<string?>());
+    }
+
+    [Fact]
     public async Task ListVisibleTemplatesAsync_CanceledToken_ThrowsOperationCanceledException()
     {
         using Templater templater = CreateTemplater();
         using CancellationTokenSource cancellation = new();
         await cancellation.CancelAsync();
 
-        Func<Task> act = () => templater.ListVisibleTemplatesAsync(null, cancellation.Token);
+        Func<Task> act = () => templater.ListVisibleTemplatesAsync(null, false, cancellation.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
     }

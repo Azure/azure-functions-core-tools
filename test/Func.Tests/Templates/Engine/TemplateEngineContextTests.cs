@@ -19,6 +19,15 @@ public class TemplateEngineContextTests
     }
 
     [Fact]
+    public void Context_ListingModeDoesNotChangeProjectModeDefault()
+    {
+        TemplateEngineContext listing = new(_directory, evaluateInstalledStacks: true);
+
+        listing.EvaluateInstalledStacks.Should().BeTrue();
+        new TemplateEngineContext(_directory).EvaluateInstalledStacks.Should().BeFalse();
+    }
+
+    [Fact]
     public void ProjectContext_WithoutLanguage_LeavesLanguageUnresolved()
     {
         TemplateEngineProjectContext project = new(_directory, "node");

@@ -4,11 +4,15 @@
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workers;
+using InMemoryFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
 
 namespace Azure.Functions.Cli.Tests.Projects;
 
 public sealed class FunctionsProjectHostRunContextTests
 {
+    private readonly IDirectory _directory = new InMemoryFileSystem().CurrentDirectory;
+
     [Fact]
     public void Constructor_SetsWorkerAndWorkerRuntimeEnvironmentVariable()
     {
@@ -16,11 +20,12 @@ public sealed class FunctionsProjectHostRunContextTests
         IFunctionsWorker worker = new TestFunctionsWorker();
 
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            _directory,
             worker,
             environmentVariables);
 
         context.Worker.Should().BeSameAs(worker);
+        context.StartupDirectory.Should().BeSameAs(_directory);
         environmentVariables[FunctionsProjectHostRunContext.WorkerRuntimeEnvironmentVariable].Should().Be("dotnet-isolated");
     }
 
@@ -30,7 +35,7 @@ public sealed class FunctionsProjectHostRunContextTests
     public void Constructor_SetsOfflinePolicy(bool offline)
     {
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            _directory,
             new TestFunctionsWorker(),
             new Dictionary<string, string>(),
             offline: offline);
@@ -41,7 +46,7 @@ public sealed class FunctionsProjectHostRunContextTests
     [Fact]
     public void Constructor_NullWorker_Throws()
     {
-        FluentActions.Invoking(() => new FunctionsProjectHostRunContext(new DirectoryInfo(Environment.CurrentDirectory), (IFunctionsWorker)null!, new Dictionary<string, string>()))
+        FluentActions.Invoking(() => new FunctionsProjectHostRunContext(_directory, (IFunctionsWorker)null!, new Dictionary<string, string>()))
             .Should().ThrowExactly<ArgumentNullException>();
     }
 
@@ -49,7 +54,7 @@ public sealed class FunctionsProjectHostRunContextTests
     public void StartupDirectory_SetToNull_Throws()
     {
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            _directory,
             new TestFunctionsWorker(),
             new Dictionary<string, string>());
 
@@ -60,7 +65,7 @@ public sealed class FunctionsProjectHostRunContextTests
     public void Constructor_ProvidesNonNullReporter()
     {
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            _directory,
             new TestFunctionsWorker(),
             new Dictionary<string, string>());
 
@@ -72,7 +77,7 @@ public sealed class FunctionsProjectHostRunContextTests
     public void Reporter_SetToNull_Throws()
     {
         var context = new FunctionsProjectHostRunContext(
-            new DirectoryInfo(Environment.CurrentDirectory),
+            _directory,
             new TestFunctionsWorker(),
             new Dictionary<string, string>());
 
@@ -93,7 +98,7 @@ public sealed class FunctionsProjectHostRunContextTests
     {
         var project = new TestFunctionsProject();
         var hostRunContext = new FunctionsProjectHostRunContext(
-            project.WorkingDirectory.Info,
+            project.WorkingDirectory,
             project.TestWorker,
             new Dictionary<string, string>());
         var completionContext = new FunctionsProjectHostRunCompletionContext(
@@ -106,12 +111,12 @@ public sealed class FunctionsProjectHostRunContextTests
 
     private sealed class TestFunctionsProject : FunctionsProject
     {
-        private readonly WorkingDirectory _workingDirectory = WorkingDirectory.FromExplicit(Environment.CurrentDirectory);
+        private readonly IDirectory _workingDirectory = new InMemoryFileSystem().CurrentDirectory;
         private readonly FunctionsWorkerReference _workerReference = FunctionsWorkerReference.FromWorkload("dotnet-isolated");
 
         public IFunctionsWorker TestWorker { get; } = new TestFunctionsWorker();
 
-        public override WorkingDirectory WorkingDirectory => _workingDirectory;
+        public override IDirectory WorkingDirectory => _workingDirectory;
 
         public override IProjectStack Stack { get; } = new TestProjectStack("dotnet-isolated", ".NET");
 

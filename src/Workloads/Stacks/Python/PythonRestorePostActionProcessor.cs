@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.PostActions;
 
@@ -10,10 +11,11 @@ namespace Azure.Functions.Cli.Workloads.Python;
 /// <summary>
 /// Restores uv-managed Python project templates.
 /// </summary>
-internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonProjectStack stack) : RestorePostAction
+internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonProjectStack stack, IFileSystem fileSystem) : RestorePostAction
 {
     private readonly IUvSyncRunner _uv = uv ?? throw new ArgumentNullException(nameof(uv));
     private readonly PythonProjectStack _stack = stack ?? throw new ArgumentNullException(nameof(stack));
+    private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     public override bool CanProcess(PostActionSelectionContext context)
     {
@@ -32,7 +34,7 @@ internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonP
             PythonProjectAttributes attributes;
             try
             {
-                attributes = await _stack.GetProjectAttributesAsync(new DirectoryInfo(directory), cancellationToken);
+                attributes = await _stack.GetProjectAttributesAsync(_fileSystem.GetDirectory(directory), cancellationToken);
             }
             catch (Exception ex) when (ex is PythonManifestReadException or ProjectAttributeResolutionException)
             {
@@ -51,7 +53,7 @@ internal sealed class PythonRestorePostActionProcessor(IUvSyncRunner uv, PythonP
                 return false;
             }
 
-            isUvManifest = File.Exists(targetPath) && attributes.PackageManager == PythonPackageManager.Uv;
+            isUvManifest = _fileSystem.FileExists(targetPath) && attributes.PackageManager == PythonPackageManager.Uv;
         }
 
         if (!isUvManifest)

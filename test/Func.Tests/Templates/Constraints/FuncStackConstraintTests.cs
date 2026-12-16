@@ -6,6 +6,7 @@ using System.Text;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,6 +25,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
         """;
     private readonly TempDirectory _root = new PhysicalFileSystem().CreateTempDirectory();
     private readonly ServiceProvider _services;
+    private readonly List<IProjectStack> _installedStacks = [];
 
     public FuncStackConstraintTests()
     {
@@ -33,6 +35,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
             .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(_root.Path, "home")))
             .AddSingleton(Substitute.For<IInteractionService>())
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
+            .AddSingleton<InstalledProjectStackCatalog>(_ => new(_installedStacks))
             .AddTemplating()
             .BuildServiceProvider();
     }
@@ -81,6 +84,68 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
             result.LocalizedErrorMessage.Should().Contain(stack == "python" ? "'node'" : "'v4'");
             result.LocalizedErrorMessage.Should().Contain($"'{(stack == "python" ? stack : value)}'");
         }
+    }
+
+    [Fact]
+    public async Task Evaluate_ProjectMode_DoesNotResolveInstalledStacks()
+    {
+        WriteTemplate(NodeV4);
+        using Templater templater = CreateTemplater("node", new Dictionary<string, string> { ["programmingModel"] = "v4" });
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(Status.Allowed);
+        _services.GetRequiredService<Lazy<InstalledProjectStackCatalog>>().IsValueCreated.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Evaluate_ListingMode_UsesInstalledStackInsteadOfProjectAndAttributes()
+    {
+        WriteTemplate(NodeV4, stackTag: "python");
+        _installedStacks.Add(new TestProjectStack("NODE", "Node", "node", new LanguageDescriptor("javascript", "JavaScript")));
+        var directory = WorkingDirectory.FromExplicit(_root.Path);
+        using Templater templater = _services.GetRequiredService<ITemplaterFactory>().Create(new(
+            directory, new(directory, "python"), evaluateInstalledStacks: true));
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(Status.Allowed);
+    }
+
+    [Theory]
+    [InlineData(true, Status.Allowed)]
+    [InlineData(false, Status.Restricted)]
+    public async Task Evaluate_ListingMode_SynthesizedConstraintRequiresInstalledStack(bool installed, Status expected)
+    {
+        WriteTemplate("{}", stackTag: "node");
+        if (installed)
+        {
+            _installedStacks.Add(new TestProjectStack("NODE", "Node", "node", new LanguageDescriptor("javascript", "JavaScript")));
+        }
+
+        using Templater templater = _services.GetRequiredService<ITemplaterFactory>().Create(new(
+            WorkingDirectory.FromExplicit(_root.Path), evaluateInstalledStacks: true));
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task Evaluate_ListingMode_StillRejectsMalformedAttributes()
+    {
+        WriteTemplate("""{"stack":{"type":"func-stack","args":{"name":"node","attributes":{"model":4}}}}""");
+        _installedStacks.Add(new TestProjectStack("node", "Node", "node", new LanguageDescriptor("javascript", "JavaScript")));
+        using Templater templater = _services.GetRequiredService<ITemplaterFactory>().Create(new(
+            WorkingDirectory.FromExplicit(_root.Path), evaluateInstalledStacks: true));
+        var template = (await templater.ListAsync(TestContext.Current.CancellationToken)).Templates.Single();
+
+        var results = await templater.EvaluateConstraintsAsync(template, TestContext.Current.CancellationToken);
+
+        results.Should().ContainSingle().Which.EvaluationStatus.Should().Be(Status.NotEvaluated);
     }
 
     [Fact]
@@ -216,7 +281,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     [Fact]
     public async Task Factory_Cancelled_DoesNotCreateConstraint()
     {
-        FuncStackConstraintFactory factory = new();
+        FuncStackConstraintFactory factory = new(new(() => new InstalledProjectStackCatalog([])));
         using CancellationTokenSource cancellation = new();
         cancellation.Cancel();
 
@@ -228,7 +293,7 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     [Fact]
     public async Task Factory_NullSettings_Throws()
     {
-        FuncStackConstraintFactory factory = new();
+        FuncStackConstraintFactory factory = new(new(() => new InstalledProjectStackCatalog([])));
 
         var create = () => factory.CreateTemplateConstraintAsync(null!, TestContext.Current.CancellationToken);
 
@@ -236,10 +301,24 @@ public sealed class FuncStackConstraintTests : IAsyncDisposable
     }
 
     [Fact]
-    public void Constraint_NullHost_Throws()
+    public void ProjectConstraint_NullHost_Throws()
     {
-        var create = () => new FuncStackConstraint(null!);
+        var create = () => new ProjectFuncStackConstraint(null!);
         create.Should().Throw<ArgumentNullException>().WithParameterName("host");
+    }
+
+    [Fact]
+    public void Factory_NullStacks_Throws()
+    {
+        var create = () => new FuncStackConstraintFactory(null!);
+        create.Should().Throw<ArgumentNullException>().WithParameterName("stacks");
+    }
+
+    [Fact]
+    public void InstalledConstraint_NullStacks_Throws()
+    {
+        var create = () => new InstalledFuncStackConstraint(null!);
+        create.Should().Throw<ArgumentNullException>().WithParameterName("stacks");
     }
 
     private Templater CreateTemplater(string? stack, IReadOnlyDictionary<string, string>? attributes = null)

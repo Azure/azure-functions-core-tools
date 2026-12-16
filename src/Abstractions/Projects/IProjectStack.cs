@@ -1,6 +1,8 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.IO;
+
 namespace Azure.Functions.Cli.Projects;
 
 /// <summary>
@@ -36,7 +38,7 @@ public interface IProjectStack
     /// The project's current state prevents detection. The CLI shows the message to the user and stops the template run.
     /// </exception>
     public ValueTask<IEnumerable<KeyValuePair<string, string>>> ReadProjectAttributesAsync(
-        DirectoryInfo projectDirectory, CancellationToken cancellationToken = default)
+        IDirectory projectDirectory, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(projectDirectory);
         cancellationToken.ThrowIfCancellationRequested();

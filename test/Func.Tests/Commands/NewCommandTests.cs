@@ -8,15 +8,19 @@ using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Constraints;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
+using Azure.Functions.Cli.Tests.Console;
 using Azure.Functions.Cli.Tests.Templates;
 using Azure.Functions.Cli.Workers;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using NSubstitute;
+using IDirectory = Azure.Functions.Cli.IO.IDirectory;
+using SystemFileSystem = Azure.Functions.Cli.IO.SystemFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Commands;
 
@@ -133,6 +137,28 @@ public sealed class NewCommandTests : IDisposable
         await _projectResolver.Received(1).ResolveProjectAsync(
             Arg.Is<ProjectResolutionContext>(context => context.WorkingDirectory.Info.FullName == _project),
             Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Output_PreservesExplicitPathInTemplateProjectContext()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string suppliedPath = Path.Combine(_project, ".");
+        TemplateEngineContext? capturedContext = null;
+        ITemplaterFactory actualFactory = TemplateFixtures.CreateTemplaterFactory(_home);
+        ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
+        templaterFactory.Create(Arg.Do<TemplateEngineContext>(context => capturedContext = context))
+            .Returns(callInfo => actualFactory.Create(callInfo.Arg<TemplateEngineContext>()));
+        NewCommand command = CreateCommand(templaterFactory: templaterFactory);
+
+        int exitCode = await InvokeAsync(command, ["--output", suppliedPath, "http", "--name", "Orders"]);
+
+        exitCode.Should().Be(0, _interaction.AllOutput);
+        TemplateEngineContext context = capturedContext!;
+        context.Project!.RootDirectory.OriginalPath.Should().Be(suppliedPath);
+        context.Project.RootDirectory.WasExplicit.Should().BeTrue();
     }
 
     [Fact]
@@ -258,6 +284,23 @@ public sealed class NewCommandTests : IDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Equal("ERROR: No function item templates are available for this dotnet (C#) project.");
+    }
+
+    [Theory]
+    [InlineData("FUNC-TESTS-PROJECT", true, "FUNC-TESTS-PROJECT")]
+    [InlineData(TemplateFixtures.ProjectTemplateIdentity, false, TemplateFixtures.ProjectTemplateShortName)]
+    public async Task ProjectTemplateReference_SuggestsInit(string reference, bool hasCSharpItem, string shortName)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, hasCSharpItem ? CSharpHttp : FSharpHttp, hasCSharpItem ? "C#" : "F#");
+        await InstallAsync(includeBasicPackage: true);
+        ResolveProject("C#");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), reference, "--name", "Orders");
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal(
+            $"ERROR: '{reference}' is a project template. Run 'func init {shortName}' to create a Functions project.");
+        AssertOnlyProjectConfig();
     }
 
     [Fact]
@@ -436,17 +479,39 @@ public sealed class NewCommandTests : IDisposable
         TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.B", "C#", shortName: "b");
         TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.A", "C#", shortName: "a");
         TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.C", "C#", name: "HTTP trigger (Func.Tests.A)", shortName: "c");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.D", "C#", name: "http trigger", shortName: "d");
         await InstallAsync();
         ResolveProject();
         ScriptedInteractionService interaction = new(selections: ["HTTP trigger (Func.Tests.A) #2"]);
 
         int exitCode = await RunAsync(CreateCommand(interaction), "--name", "Orders");
 
+        // Names group by ordinal comparison, so a name that differs only by case keeps its plain label.
         exitCode.Should().Be(0, interaction.AllOutput);
         interaction.Lines[0].Should().Be(
             "SELECT: Select a template "
-                + "[HTTP trigger (Func.Tests.A), HTTP trigger (Func.Tests.B), HTTP trigger (Func.Tests.A) #2]");
+                + "[HTTP trigger (Func.Tests.A), HTTP trigger (Func.Tests.B), HTTP trigger (Func.Tests.A) #2, http trigger]");
         interaction.Lines[1].Should().Be("SUCCESS: Created function 'Orders' from template 'Func.Tests.C'.");
+    }
+
+    [Fact]
+    public async Task Picker_ShowsTemplateNamesAsText()
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.Preview", "C#", name: "HTTP trigger [preview]", shortName: "preview");
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        using BufferedConsole stdout = new(interactive: true, ansi: true, noColor: true);
+        using BufferedConsole stderr = new(interactive: true, ansi: true, noColor: true);
+        stderr.Enqueue(ConsoleKey.DownArrow);
+        stderr.Enqueue(ConsoleKey.Enter);
+        SpectreInteractionService interaction = new(new DefaultTheme(), stdout, stderr);
+
+        int exitCode = await RunAsync(CreateCommand(interaction), "--name", "Orders");
+
+        exitCode.Should().Be(0, stderr.Output);
+        stderr.Output.Should().Contain("HTTP trigger [preview]");
+        stdout.Output.Should().Contain("Created function 'Orders' from template 'Func.Tests.Preview'.");
     }
 
     [Fact]
@@ -808,6 +873,44 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
+    [InlineData("../escape", false)]
+    [InlineData("../escape", true)]
+    [InlineData(@"..\escape", true)]
+    [InlineData("sub/../../escape", false)]
+    public async Task NameWritingOutsideProject_FailsWithoutWritingFiles(string name, bool force)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+        string outside = Path.Combine(_root, "escape.cs");
+        File.WriteAllText(outside, "existing");
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", force ? ["--name", name, "--force"] : ["--name", name]);
+
+        exitCode.Should().Be(1);
+        _interaction.Lines.Should().Equal($"ERROR: Cannot create function '{name}': template '{CSharpHttp}' would write './{name}.cs' outside the project folder.");
+        File.ReadAllText(outside).Should().Be("existing");
+        AssertOnlyProjectConfig();
+    }
+
+    [Theory]
+    [InlineData(".func/config", true)]
+    [InlineData(@"x\..\.FUNC\new", false)]
+    public async Task NameWritingUnderCliFolder_FailsWithoutWritingFiles(string name, bool force)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        ResolveProject();
+
+        int exitCode = await RunTemplateAsync(CreateCommand(), "http", force ? ["--name", name, "--force"] : ["--name", name]);
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("under .func/, which the CLI owns.");
+        AssertOnlyProjectConfig();
+        File.ReadAllText(Path.Combine(_project, ".func", "config.json")).Should().Be("{}");
+    }
+
+    [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task JsonFormat_PostActions_ReportsOverallResultAndCreatedFiles(bool succeeds)
@@ -859,7 +962,7 @@ public sealed class NewCommandTests : IDisposable
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task ThrowingPostAction_KeepsFilesAndReportsFailure(bool json, bool processorTimeout)
+    public async Task ThrowingPostAction_PropagatesAfterFileCreation(bool json, bool processorTimeout)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: _postActionId);
         await InstallAsync();
@@ -870,48 +973,17 @@ public sealed class NewCommandTests : IDisposable
             : new InvalidOperationException("The package feed is unavailable.");
         processor.ProcessAsync(Arg.Any<EnginePostActionContext>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromException<bool>(failure));
-        List<string> args = ["--name", "Orders"];
-        if (json)
-        {
-            args.AddRange(["--format", "json"]);
-        }
-
-        // Only the non-timeout cases pass --verbose, which adds the exception details.
-        bool verbose = !processorTimeout;
-        if (verbose)
-        {
-            args.Add("--verbose");
-        }
-
+        string[] format = json ? ["--format", "json"] : [];
         NewCommand command = CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor));
-        command.Options.Add(new Option<bool>("--verbose"));
-        int exitCode = await RunTemplateAsync(command, "http", [.. args]);
 
-        string expectedError =
-            $"Function 'Orders' was created, but its post-creation actions failed: {failure.Message}";
-        exitCode.Should().Be(1, _interaction.AllOutput);
+        Func<Task> invoke = () => RunTemplateAsync(command, "http", ["--name", "Orders", .. format]);
+
+        (await invoke.Should().ThrowAsync<Exception>()).Which.Should().BeSameAs(failure);
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
-        _interaction.Lines.Should().Contain($"ERROR: {expectedError}");
-        string verboseDetail = $"ERROR: {failure.GetType().FullName}: {failure.Message}";
-        _interaction.Lines.Count(line => line.StartsWith(verboseDetail, StringComparison.Ordinal))
-            .Should().Be(verbose ? 1 : 0);
-        command.FailureMessage.Should().Be(expectedError);
-        command.JsonResultWritten.Should().Be(json);
-        if (json)
-        {
-            using var document = JsonDocument.Parse(
-            _interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..]);
-            JsonElement root = document.RootElement;
-            root.GetProperty("success").GetBoolean().Should().BeFalse();
-            root.GetProperty("exit_code").GetInt32().Should().Be(1);
-            root.GetProperty("error").GetString().Should().Be(expectedError);
-            root.GetProperty("post_action_status").GetString().Should().Be("failure");
-            root.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
-        }
-        else
-        {
-            _interaction.Lines.Should().NotContain(line => line.StartsWith("JSON: ", StringComparison.Ordinal));
-        }
+        _interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal))
+            .And.NotContain(line => line.StartsWith("JSON:", StringComparison.Ordinal));
+        command.FailureMessage.Should().BeNull();
+        command.JsonResultWritten.Should().BeFalse();
     }
 
     [Fact]
@@ -933,9 +1005,11 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CancellationDuringPostAction_PropagatesAfterFileCreation(bool processorThrows)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task CancellationDuringPostAction_PropagatesAfterFileCreation(bool processorThrows, bool json)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#", postActionId: _postActionId);
         await InstallAsync();
@@ -955,13 +1029,31 @@ public sealed class NewCommandTests : IDisposable
             return true;
         });
         NewCommand command = CreateCommand(templaterFactory: CreatePostActionTemplaterFactory(processor));
+        string[] format = json ? ["--format", "json"] : [];
 
         Func<Task> invoke = () => command
-            .Parse(["http", "--output", _project, "--name", "Orders"], _parserConfiguration)
+            .Parse(["http", "--output", _project, "--name", "Orders", .. format], _parserConfiguration)
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellation.Token);
 
         await invoke.Should().ThrowAsync<OperationCanceledException>();
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        command.JsonResultWritten.Should().Be(json);
+        string[] results = [.. _interaction.Lines.Where(line => line.StartsWith("JSON: ", StringComparison.Ordinal))];
+        if (json)
+        {
+            using var document = JsonDocument.Parse(results.Single()[6..]);
+            JsonElement root = document.RootElement;
+            root.GetProperty("success").GetBoolean().Should().BeFalse();
+            root.GetProperty("exit_code").GetInt32().Should().Be(130);
+            root.GetProperty("error").GetString().Should().Be("Function 'Orders' was created, but the operation was cancelled.");
+            root.GetProperty("name").GetString().Should().Be("Orders");
+            root.GetProperty("post_action_status").GetString().Should().Be("cancelled");
+            root.GetProperty("files").EnumerateArray().Select(file => file.GetString()).Should().Equal("./Orders.cs");
+        }
+        else
+        {
+            results.Should().BeEmpty();
+        }
     }
 
     [Theory]
@@ -1018,13 +1110,26 @@ public sealed class NewCommandTests : IDisposable
 
         interaction.Lines.Should().NotContain(line => line.StartsWith("CONFIRM:", StringComparison.Ordinal));
         await processor.DidNotReceiveWithAnyArgs().ProcessAsync(default!, TestContext.Current.CancellationToken);
-        exitCode.Should().Be(1);
+
+        // As with func init, the declined script leaves its manual instructions and the command still succeeds.
+        exitCode.Should().Be(0, interaction.AllOutput);
         File.ReadAllText(Path.Combine(_project, "Orders.cs")).Should().Be("class Orders { Function }");
+        interaction.Lines.Should().NotContain(line => line.StartsWith("ERROR:", StringComparison.Ordinal))
+            .And.Contain(line => line.StartsWith("WARNING: Execution of 'Run script' post action", StringComparison.Ordinal))
+            .And.Contain("Manual instructions: Register the function manually.");
         if (options.Contains("json"))
         {
             string json = interaction.Lines.Single(line => line.StartsWith("JSON: ", StringComparison.Ordinal))[6..];
             using var document = JsonDocument.Parse(json);
-            document.RootElement.GetProperty("post_action_status").GetString().Should().Be("cancelled");
+            JsonElement root = document.RootElement;
+            root.GetProperty("success").GetBoolean().Should().BeTrue();
+            root.GetProperty("exit_code").GetInt32().Should().Be(0);
+            root.TryGetProperty("error", out _).Should().BeFalse();
+            root.GetProperty("post_action_status").GetString().Should().Be("cancelled");
+        }
+        else
+        {
+            interaction.Lines.Should().EndWith([$"SUCCESS: Created function 'Orders' from template '{CSharpHttp}'.", "  ./Orders.cs"]);
         }
     }
 
@@ -1082,7 +1187,7 @@ public sealed class NewCommandTests : IDisposable
         WriteConstrainedTemplate();
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(detected is null
                 ? [] : new Dictionary<string, string> { ["programmingModel"] = detected }));
         File.WriteAllText(Path.Combine(_project, ".func", "config.json"),
@@ -1106,7 +1211,7 @@ public sealed class NewCommandTests : IDisposable
         }
 
         await stack.Received(1).ReadProjectAttributesAsync(
-            Arg.Is<DirectoryInfo>(directory => directory.FullName == _project), Arg.Any<CancellationToken>());
+            Arg.Is<IDirectory>(directory => directory.FullName == _project), Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -1141,7 +1246,7 @@ public sealed class NewCommandTests : IDisposable
         IProjectStack stack = ResolveAttributeProject();
         string modelFile = Path.Combine(_project, "model.txt");
         File.WriteAllText(modelFile, "v4");
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>()).Returns(_ =>
             new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
                 new Dictionary<string, string> { ["programmingModel"] = File.ReadAllText(modelFile) }));
         NewCommand command = CreateConstraintCommand();
@@ -1155,7 +1260,7 @@ public sealed class NewCommandTests : IDisposable
         refused.Should().Be(1);
         command.FailureMessage.Should().Contain("this project has 'v3'");
         File.Exists(Path.Combine(_project, "Refused.cs")).Should().BeFalse();
-        await stack.Received(2).ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>());
+        await stack.Received(2).ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>());
     }
 
     [Theory]
@@ -1166,7 +1271,7 @@ public sealed class NewCommandTests : IDisposable
         WriteConstrainedTemplate();
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns<IEnumerable<KeyValuePair<string, string>>>(_ =>
                 throw new ProjectAttributeResolutionException("Cannot read model.txt."));
         NewCommand command = CreateConstraintCommand();
@@ -1187,7 +1292,7 @@ public sealed class NewCommandTests : IDisposable
         WriteConstrainedTemplate();
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(
                 new Dictionary<string, string> { ["programming model"] = "v4" }));
         NewCommand command = CreateConstraintCommand();
@@ -1207,7 +1312,7 @@ public sealed class NewCommandTests : IDisposable
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
         KeyValuePair<string, string>[] attributes = [new("programmingModel", "v4"), new("programmingModel", "v4")];
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(attributes));
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>()).Returns(new ValueTask<IEnumerable<KeyValuePair<string, string>>>(attributes));
         NewCommand command = CreateConstraintCommand();
 
         int exitCode = await RunTemplateAsync(command, "http", "--name", "Orders");
@@ -1227,7 +1332,7 @@ public sealed class NewCommandTests : IDisposable
         await InstallAsync();
         IProjectStack stack = ResolveAttributeProject();
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>()).Returns(call =>
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>()).Returns(call =>
         {
             CancellationToken commandToken = call.Arg<CancellationToken>();
             commandToken.CanBeCanceled.Should().BeTrue();
@@ -1254,7 +1359,7 @@ public sealed class NewCommandTests : IDisposable
     public async Task UnexpectedAttributeFailure_PropagatesWithoutWriting()
     {
         IProjectStack stack = ResolveAttributeProject();
-        stack.ReadProjectAttributesAsync(Arg.Any<DirectoryInfo>(), Arg.Any<CancellationToken>())
+        stack.ReadProjectAttributesAsync(Arg.Any<IDirectory>(), Arg.Any<CancellationToken>())
             .Returns<IEnumerable<KeyValuePair<string, string>>>(_ => throw new InvalidOperationException("Workload defect."));
         NewCommand command = CreateConstraintCommand();
 
@@ -1280,7 +1385,7 @@ public sealed class NewCommandTests : IDisposable
 
     private NewCommand CreateConstraintCommand(IInteractionService? interaction = null)
         => CreateCommand(interaction, TemplateFixtures.CreateTemplaterFactory(_home,
-            [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory())]));
+            [CreateComponent(typeof(ITemplateConstraintFactory), new FuncStackConstraintFactory(new(() => new InstalledProjectStackCatalog([]))))]));
 
     private NewCommand CreateCommand(IInteractionService? interaction = null, ITemplaterFactory? templaterFactory = null)
         => new(
@@ -1374,11 +1479,12 @@ public sealed class NewCommandTests : IDisposable
 
         public override bool IsInteractive => true;
 
-        public override async Task<string> PromptForSelectionAsync(
-            string title, IEnumerable<string> choices, CancellationToken cancellationToken = default)
+        public override async Task<T> PromptForSelectionAsync<T>(
+            string title, IEnumerable<T> choices, Func<T, string> display, CancellationToken cancellationToken = default)
         {
-            string selected = await base.PromptForSelectionAsync(title, choices, cancellationToken);
-            return _selections.TryDequeue(out string? scripted) ? scripted : selected;
+            List<T> values = [.. choices];
+            T selected = await base.PromptForSelectionAsync(title, values, display, cancellationToken);
+            return _selections.TryDequeue(out string? scripted) ? values.Single(value => display(value) == scripted) : selected;
         }
 
         public override async Task<string> PromptForInputAsync(
@@ -1392,7 +1498,7 @@ public sealed class NewCommandTests : IDisposable
     private sealed class StubFunctionsProject(string directory, IProjectStack stack, LanguageDescriptor? language)
         : FunctionsProject
     {
-        public override WorkingDirectory WorkingDirectory { get; } = WorkingDirectory.FromExplicit(directory);
+        public override IDirectory WorkingDirectory { get; } = new SystemFileSystem().GetDirectory(directory);
 
         public override IProjectStack Stack { get; } = stack;
 

@@ -7,7 +7,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Azure.Functions.Cli.Console;
-using Microsoft.TemplateEngine.Abstractions;
+using EnginePostAction = Microsoft.TemplateEngine.Abstractions.IPostAction;
 
 namespace Azure.Functions.Cli.Templates.PostActions;
 
@@ -32,7 +32,7 @@ internal sealed class InstructionDisplayPostActionProcessor(IInteractionService 
         ArgumentNullException.ThrowIfNull(context);
         cancellationToken.ThrowIfCancellationRequested();
 
-        IPostAction action = context.Action;
+        EnginePostAction action = context.Action;
         _interaction.WriteLine($"Description: {action.Description}");
         _interaction.WriteLine($"Manual instructions: {action.ManualInstructions}");
         if (action.Args is not null && action.Args.TryGetValue("executable", out string? executable))

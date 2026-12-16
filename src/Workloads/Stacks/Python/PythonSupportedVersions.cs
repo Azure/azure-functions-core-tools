@@ -13,9 +13,12 @@ internal class PythonSupportedVersions
     internal const string PreferredVersion = "3.14";
     internal const string WinArm64Rid = "win-arm64";
 
-    // Mirrors the payloads shipped by the Python worker workload (src/Workloads/Workers/Python).
+    // Oldest Python version func runs, even when the installed worker payload still ships older versions.
+    internal static readonly Version MinimumVersion = new(3, 11);
+
+    // Mirrors the payloads shipped by the Python worker workload (src/Workloads/Workers/Python), from MinimumVersion up.
     // Used only when the installed worker payload can't be read.
-    private static readonly string[] _defaultFallback = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"];
+    private static readonly string[] _defaultFallback = ["3.11", "3.12", "3.13", "3.14", "3.15"];
     private static readonly string[] _winArm64Fallback = ["3.15"];
 
     internal static IReadOnlyList<string> GetFallback(string runtimeIdentifier) =>
