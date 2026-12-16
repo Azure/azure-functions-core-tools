@@ -21,6 +21,7 @@ internal static class TelemetryConventions
     public const string CliCommandName = "cli.command.name";
     public const string ProcessExitCode = "process.exit_code";
     public const string CliWorkloadCount = "cli.workload.count";
+    public const string TelemetryItemId = "azure.functions.cli.telemetry_item_id";
 
     /// <summary>
     /// OTel general semconv attribute used to classify failures. Absent /
@@ -31,6 +32,7 @@ internal static class TelemetryConventions
     /// value works for both span dimensions and metric tags.
     /// </summary>
     public const string ErrorType = "error.type";
+    public const string CommandFailureErrorType = "Azure.Functions.Cli.CommandFailed";
 
     // Activity (span) names.
     public const string WorkloadBootActivityName = "cli.workload.boot";

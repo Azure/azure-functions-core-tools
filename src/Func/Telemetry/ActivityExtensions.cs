@@ -68,8 +68,7 @@ internal static class ActivityExtensions
         }
 
         /// <summary>
-        /// Records the exception on the activity and marks its status as
-        /// <see cref="ActivityStatusCode.Error"/>. Sets the OTel
+        /// Marks the activity as failed and sets the OTel
         /// <see cref="TelemetryConventions.ErrorType"/> attribute so the
         /// failure kind is queryable on the span (and on any metric a
         /// listener derives from it). Use this on the failure path; success
@@ -77,9 +76,19 @@ internal static class ActivityExtensions
         /// </summary>
         public Activity Fail(Exception exception)
         {
-            activity.AddException(exception);
-            activity.SetStatus(ActivityStatusCode.Error, exception.Message);
-            activity.SetTag(TelemetryConventions.ErrorType, exception.GetType().FullName);
+            ArgumentNullException.ThrowIfNull(exception);
+            return activity.Fail(exception.GetType().FullName ?? exception.GetType().Name);
+        }
+
+        /// <summary>
+        /// Marks the activity as failed with a stable failure category when a
+        /// command reports a nonzero exit code without throwing.
+        /// </summary>
+        public Activity Fail(string errorType)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(errorType);
+            activity.SetStatus(ActivityStatusCode.Error);
+            activity.SetTag(TelemetryConventions.ErrorType, errorType);
             return activity;
         }
     }

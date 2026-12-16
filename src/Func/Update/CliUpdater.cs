@@ -3,6 +3,7 @@
 
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Common.Processes;
+using Azure.Functions.Cli.Telemetry;
 using Microsoft.Extensions.Logging;
 using Semver;
 
@@ -17,6 +18,11 @@ internal sealed partial class CliUpdater(
     ILogger<CliUpdater> logger) : ICliUpdater
 {
     private const string OldFileSuffix = ".old";
+    private static readonly IReadOnlyDictionary<string, string?> _telemetrySuppressed =
+        new Dictionary<string, string?>
+        {
+            [TelemetryConfiguration.SuppressUploadEnvironmentVariable] = "1",
+        };
 
     private readonly IHttpClientFactory _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
@@ -39,7 +45,12 @@ internal sealed partial class CliUpdater(
 
         // Load process-launch dependencies while the original single-file bundle is still available.
         ProcessOutcome preflight = await _processRunner.RunAsync(
-            new ProcessRunRequest(binaryPath, ["--version"], installDir, TimeSpan.FromSeconds(30)),
+            new ProcessRunRequest(
+                binaryPath,
+                ["--version"],
+                installDir,
+                TimeSpan.FromSeconds(30),
+                EnvironmentVariables: _telemetrySuppressed),
             cancellationToken);
         if (preflight.ExitCode is not 0)
         {
@@ -248,7 +259,12 @@ internal sealed partial class CliUpdater(
     private async Task VerifyAsync(Release release, string binaryPath, string installDir, CancellationToken cancellationToken)
     {
         ProcessOutcome outcome = await _processRunner.RunAsync(
-            new ProcessRunRequest(binaryPath, ["--version"], installDir, TimeSpan.FromSeconds(30)),
+            new ProcessRunRequest(
+                binaryPath,
+                ["--version"],
+                installDir,
+                TimeSpan.FromSeconds(30),
+                EnvironmentVariables: _telemetrySuppressed),
             cancellationToken);
 
         if (outcome.ExitCode is not 0 || !VersionOutputMatches(outcome.StandardOutput, release.Version))

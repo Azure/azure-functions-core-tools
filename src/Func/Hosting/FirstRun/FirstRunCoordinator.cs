@@ -3,7 +3,9 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands.Setup;
+using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
 
@@ -20,6 +22,9 @@ internal sealed class FirstRunCoordinator(
     IInteractionService interaction,
     IFirstRunStateStore stateStore,
     ISetupRunner setupRunner,
+    ITelemetryNoticeStore telemetryNoticeStore,
+    ITelemetryNoticePolicy telemetryNoticePolicy,
+    CliConfigurationPathsOptions paths,
     IOptions<WorkloadCatalogOptions> catalogOptions) : IFirstRunCoordinator
 {
     private const string PromptParagraph1 =
@@ -36,6 +41,11 @@ internal sealed class FirstRunCoordinator(
 
     private const string BreadcrumbHint =
         "Tip: run `func setup` to install your dev environment and language stack dependencies.";
+
+    private const string TelemetryNotice =
+        "Azure Functions CLI collects anonymous usage data to improve the product. "
+        + "Set FUNC_CLI_TELEMETRY_OPTOUT, FUNCTIONS_CORE_TOOLS_TELEMETRY_OPTOUT, "
+        + "or DOTNET_CLI_TELEMETRY_OPTOUT to opt out.";
 
     // Top-level command segments that should not trigger the first-run prompt
     // or breadcrumb. We deliberately do NOT skip on "help" / "unknown" here:
@@ -67,6 +77,11 @@ internal sealed class FirstRunCoordinator(
     private readonly IInteractionService _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
     private readonly IFirstRunStateStore _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
     private readonly ISetupRunner _setupRunner = setupRunner ?? throw new ArgumentNullException(nameof(setupRunner));
+    private readonly ITelemetryNoticeStore _telemetryNoticeStore =
+        telemetryNoticeStore ?? throw new ArgumentNullException(nameof(telemetryNoticeStore));
+    private readonly ITelemetryNoticePolicy _telemetryNoticePolicy =
+        telemetryNoticePolicy ?? throw new ArgumentNullException(nameof(telemetryNoticePolicy));
+    private readonly CliConfigurationPathsOptions _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly WorkloadCatalogOptions _catalogOptions = catalogOptions?.Value ?? throw new ArgumentNullException(nameof(catalogOptions));
 
     public async Task<int?> EnsureFirstRunPromptedAsync(string commandName, ParseResult parseResult, CancellationToken cancellationToken)
@@ -80,9 +95,27 @@ internal sealed class FirstRunCoordinator(
             return null;
         }
 
-        if (IsSkipped(commandName, parseResult))
+        if (IsSkipped(commandName, parseResult) || UsesJsonFormat(parseResult))
         {
             return null;
+        }
+
+        if (_telemetryNoticePolicy.ShouldShowNotice() && !_telemetryNoticeStore.IsRecorded(_paths.Home))
+        {
+            _interaction.WriteBlankLine();
+            _interaction.WriteLine(TelemetryNotice);
+            try
+            {
+                await _telemetryNoticeStore.RecordAsync(_paths.Home, cancellationToken);
+            }
+            catch (IOException)
+            {
+                // The notice marker is best effort and must not block the requested command.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // The notice marker is best effort and must not block the requested command.
+            }
         }
 
         FirstRunState state = await _stateStore.GetStateAsync(cancellationToken);
@@ -140,6 +173,24 @@ internal sealed class FirstRunCoordinator(
         if (!isBareInvocation && parseResult.Errors.Count > 0)
         {
             return true;
+        }
+
+        return false;
+    }
+
+    private static bool UsesJsonFormat(ParseResult parseResult)
+    {
+        IReadOnlyList<System.CommandLine.Parsing.Token> tokens = parseResult.Tokens;
+        for (int index = 0; index < tokens.Count; index++)
+        {
+            string value = tokens[index].Value;
+            if (string.Equals(value, "--format=json", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(value, "--format", StringComparison.OrdinalIgnoreCase)
+                    && index + 1 < tokens.Count
+                    && string.Equals(tokens[index + 1].Value, "json", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
         }
 
         return false;

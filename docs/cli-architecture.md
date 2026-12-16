@@ -1,6 +1,6 @@
 # How the CLI Works
 
-This document explains the runtime architecture of the Azure Functions Core Tools v5 CLI — how commands are composed, how telemetry is wired, and how the console layer works.
+This document explains the runtime architecture of the Azure Functions CLI v5 — how commands are composed, how telemetry is wired, and how the console layer works.
 
 > **Status**: v5 is in active development. As of this PR, the workload abstractions, the DI host that loads workloads, profile inspection, and the `func workload install` / `uninstall` commands are wired into the CLI. Workloads are installed from a local `.nupkg` on disk; NuGet feed acquisition lands in a follow-up. Built-in commands that depend on workload contributions (e.g. `func init`) report "no workloads installed" and exit cleanly until at least one workload is installed.
 
@@ -12,17 +12,13 @@ Program.cs
   │
   ├── HostApplicationBuilder
   │   ├── Register IInteractionService
-  │   ├── Register OpenTelemetry (when a connection string is baked in)
-  │   │   ├── ConfigureResource(CliTelemetry.ConfigureResource)
-  │   │   ├── WithTracing → AzureMonitorTraceExporter
-  │   │   └── WithMetrics → AzureMonitorMetricExporter
   │   └── WorkloadRegistration.RegisterWorkloads(FunctionsCliBuilder)
   │       └── For each installed workload: workload.Configure(workloadBuilder)
   │           (workloadBuilder is scoped to the WorkloadInfo so RegisterCommand
   │            calls tag commands with the owning workload; the builder also
   │            registers IProjectStack and any supporting services)
   │
-  ├── host.StartAsync()    ← OTel listeners subscribed before any tracing
+  ├── host.StartAsync()
   │
   ├── Parser.CreateCommand(host.Services)
   │   ├── Build root command
@@ -45,7 +41,9 @@ Program.cs
   │
   ├── Record command metrics (name, exit code, duration)
   │
-  ├── host.StopAsync(3s)  ← flushes OTel exporters with a bounded wait
+  ├── Persist the bounded telemetry record and launch the detached uploader
+  │
+  ├── host.StopAsync()
   │
   └── Error handling
       ├── OperationCanceledException → exit 130
@@ -352,23 +350,23 @@ throw new GracefulException(
 
 ## Telemetry
 
-The CLI uses [OpenTelemetry](https://opentelemetry.io/) with the Azure Monitor exporter to send usage data to Application Insights, wired through `Microsoft.Extensions.Hosting` so the providers are owned by the host.
+The CLI records a bounded OpenTelemetry activity and metric set to disk, then sends it to Application Insights from a detached helper process. Command completion never waits for network telemetry.
 
 ### How It Works
 
-- `CliTelemetry` owns a single `ActivitySource` and `Meter`, both named `Azure.Functions.Cli`.
-- The OTel SDK is registered on the host via `AddOpenTelemetry().WithTracing/.WithMetrics` only when an instrumentation key is baked in. The hosted services subscribe listeners on `host.StartAsync` and flush + dispose on `host.StopAsync`.
-- The root activity wraps the entire command invocation; command name, exit code, OS, and runtime version land as activity tags / resource attributes.
-- A `Counter<long>` records command-execution counts with the same dimensions, plus a `Histogram<double>` for command duration in milliseconds.
-- `host.StopAsync(TimeSpan.FromSeconds(3))` bounds the export flush so a slow exporter can't hang the CLI on exit.
+- `CliTelemetry` owns a single `ActivitySource` and `Meter`, both named `azure.functions.cli`.
+- In-process listeners retain only the approved command, failure, workload-count, exit-code, duration, producer-version, OS, and runtime fields.
+- Queue files are private to the user, size- and age-bounded, and partitioned by telemetry destination.
+- The detached uploader preserves original timestamps and trace identity, acknowledges each record independently, and has a bounded runtime and per-request deadline.
+- Opt-out writes a tombstone before purging queued telemetry so an already-running uploader cannot recreate acknowledged records.
 
 ### Opt-Out
 
-The CLI is opt-out: when no instrumentation key is baked in (the default for local builds) or `CliTelemetry.TryGetConnectionString` returns `false`, no OTel services are added to the host and the `ActivitySource` / `Meter` calls become no-ops.
+The CLI is opt-out. Telemetry remains disabled until the first-run notice has been shown and recorded. A configured opt-out environment variable writes a persistent tombstone and purges the queue and installation identifier.
 
 ### Instrumentation Key
 
-The telemetry instrumentation key is injected at build time via `eng/build/Telemetry.props` as an assembly attribute. Local builds use an all-zeros placeholder (which disables telemetry). CI builds override via `/p:TelemetryInstrumentationKey=<key>`.
+The telemetry connection string is injected at build time via `eng/build/Telemetry.props` as an assembly attribute. Local builds use an all-zeros placeholder (which disables telemetry). Release builds supply `/p:TelemetryConnectionString=<connection-string>` or `/p:TelemetryInstrumentationKey=<key>`.
 
 ## CLI Home Directory
 
