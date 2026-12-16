@@ -3,12 +3,14 @@
 
 using System.ComponentModel;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Templates;
 using Azure.Functions.Cli.Templates.PostActions;
 using Azure.Functions.Cli.Workloads.DotNet.Templates;
 using Microsoft.Extensions.Configuration;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using TestFileSystem = Azure.Functions.Cli.Tests.IO.InMemoryFileSystem;
 
 namespace Azure.Functions.Cli.Workloads.DotNet.Tests.Templates;
 
@@ -20,6 +22,7 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     private readonly IDotnetCliRunner _runner = Substitute.For<IDotnetCliRunner>();
     private readonly IProjectFileLocator _locator = Substitute.For<IProjectFileLocator>();
     private readonly IFunctionsReporter _reporter = Substitute.For<IFunctionsReporter>();
+    private readonly TestFileSystem _fileSystem = new();
     private readonly string _outputDirectory = Path.Combine(Path.GetTempPath(), "func add tests");
 
     [Theory]
@@ -37,7 +40,7 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     public async Task ProcessAsync_PackageReference_RunsDotnetAddPackage(string? version)
     {
         string project = Path.Combine(_outputDirectory, "App.csproj");
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>()).Returns([project]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Any<IReadOnlySet<string>>()).Returns([File(project)]);
         using CancellationTokenSource cancellation = new();
         List<IReadOnlyList<string>> calls = RecordCalls(cancellation.Token);
 
@@ -59,7 +62,7 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     public async Task ProcessAsync_ProjectReference_RunsDotnetAddReference()
     {
         string project = Path.Combine(_outputDirectory, "App.csproj");
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>()).Returns([project]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Any<IReadOnlySet<string>>()).Returns([File(project)]);
         List<IReadOnlyList<string>> calls = RecordCalls(TestContext.Current.CancellationToken);
         Dictionary<string, string> arguments = new()
         {
@@ -92,7 +95,7 @@ public sealed class DotNetAddReferencePostActionProcessorTests
             2 => Changes(renamed, "Other.csproj"),
             _ => [],
         });
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>()).Returns([target]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Any<IReadOnlySet<string>>()).Returns([File(target)]);
         List<IReadOnlyList<string>> calls = RecordCalls(TestContext.Current.CancellationToken);
         Dictionary<string, string> arguments = new() { ["reference"] = source, ["referenceType"] = referenceType };
 
@@ -109,7 +112,7 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     {
         string target = Path.Combine(_outputDirectory, "App.csproj");
         string reference = Path.Combine("..", "Shared", "Shared.csproj");
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>()).Returns([target]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Any<IReadOnlySet<string>>()).Returns([File(target)]);
         List<IReadOnlyList<string>> calls = RecordCalls(TestContext.Current.CancellationToken);
         Dictionary<string, string> arguments = new() { ["reference"] = reference, ["referenceType"] = "project" };
 
@@ -125,8 +128,8 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     [InlineData("custom")]
     public async Task ProcessAsync_UnregisteredReferenceType_ReportsUnsupported(string referenceType)
     {
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>())
-            .Returns([Path.Combine(_outputDirectory, "App.csproj")]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Any<IReadOnlySet<string>>())
+            .Returns([File(Path.Combine(_outputDirectory, "App.csproj"))]);
         Dictionary<string, string> arguments = new() { ["reference"] = "Value", ["referenceType"] = referenceType };
 
         bool result = await CreateProcessor().ProcessAsync(Context(arguments), TestContext.Current.CancellationToken);
@@ -141,8 +144,8 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     public async Task ProcessAsync_ProjectFileExtensions_PassesLiteralSetToLocator()
     {
         IReadOnlySet<string>? extensions = null;
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Do<IReadOnlySet<string>>(set => extensions = set))
-            .Returns([Path.Combine(_outputDirectory, "App.csproj")]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Do<IReadOnlySet<string>>(set => extensions = set))
+            .Returns([File(Path.Combine(_outputDirectory, "App.csproj"))]);
         RecordCalls(TestContext.Current.CancellationToken);
 
         bool result = await CreateProcessor().ProcessAsync(
@@ -176,7 +179,7 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     {
         string first = Path.Combine(_outputDirectory, "A.csproj");
         string second = Path.Combine(_outputDirectory, "B.csproj");
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>()).Returns([first, second]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Any<IReadOnlySet<string>>()).Returns([File(first), File(second)]);
 
         bool result = await CreateProcessor().ProcessAsync(
             Context(Package("Pkg")), TestContext.Current.CancellationToken);
@@ -193,7 +196,7 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     [Fact]
     public async Task ProcessAsync_NothingFound_ReportsMissingTarget()
     {
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>()).Returns([]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Any<IReadOnlySet<string>>()).Returns([]);
 
         bool result = await CreateProcessor().ProcessAsync(
             Context(Package("Pkg")), TestContext.Current.CancellationToken);
@@ -235,8 +238,8 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     public async Task ProcessAsync_Cancellation_Propagates()
     {
         using CancellationTokenSource cancellation = new();
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>())
-            .Returns([Path.Combine(_outputDirectory, "App.csproj")]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Any<IReadOnlySet<string>>())
+            .Returns([File(Path.Combine(_outputDirectory, "App.csproj"))]);
         FailRunner(new OperationCanceledException(cancellation.Token));
 
         Func<Task> act = () => CreateProcessor().ProcessAsync(Context(Package("Pkg")), cancellation.Token);
@@ -249,8 +252,8 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     public async Task ProcessAsync_UnexpectedFailure_Propagates()
     {
         IOException exception = new("Unexpected runner failure");
-        _locator.FindProjectFilesAtOrAbove(_outputDirectory, Arg.Any<IReadOnlySet<string>>())
-            .Returns([Path.Combine(_outputDirectory, "App.csproj")]);
+        _locator.FindProjectFilesAtOrAbove(OutputDirectoryArg(), Arg.Any<IReadOnlySet<string>>())
+            .Returns([File(Path.Combine(_outputDirectory, "App.csproj"))]);
         FailRunner(exception);
 
         Func<Task> act = () => CreateProcessor().ProcessAsync(
@@ -290,11 +293,14 @@ public sealed class DotNetAddReferencePostActionProcessorTests
     private DotNetAddReferencePostActionProcessor CreateProcessor() => new(_runner, DotNetWorkloadTests.Stack, _locator);
 
     private PostActionContext Context(IReadOnlyDictionary<string, string> arguments, PostActionOutputs? outputs = null)
-        => new(new PostAction(CreateProcessor().Id, arguments), outputs ?? new PostActionOutputs(_outputDirectory, [], Substitute.For<ITemplateFileChangeList>()),
-            Substitute.For<IConfiguration>(), _reporter);
+        => new(new PostAction(CreateProcessor().Id, arguments), outputs ?? Outputs(), Substitute.For<IConfiguration>(), _reporter);
 
     private PostActionOutputs Outputs()
-        => new(_outputDirectory, [], Substitute.For<ITemplateFileChangeList>());
+        => new(_fileSystem.GetDirectory(_outputDirectory), [], Substitute.For<ITemplateFileChangeList>());
+
+    private IFile File(string path) => _fileSystem.GetFile(path);
+
+    private IDirectory OutputDirectoryArg() => Arg.Is<IDirectory>(directory => directory.FullName == _outputDirectory);
 
     private List<IReadOnlyList<string>> RecordCalls(CancellationToken expectedToken)
     {

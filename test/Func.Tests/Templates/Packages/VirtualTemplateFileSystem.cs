@@ -2,17 +2,18 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.IO;
+using Azure.Functions.Cli.Tests.IO;
 using Microsoft.Extensions.FileProviders;
-using Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem;
-using Microsoft.TemplateEngine.Utils;
 using NSubstitute;
+using IFileSystem = Azure.Functions.Cli.Common.IFileSystem;
 
 namespace Azure.Functions.Cli.Tests.Templates.Packages;
 
 /// <summary>
 /// Gives the installer and template engine a shared in-memory filesystem with no disk backing.
 /// </summary>
-internal sealed class VirtualTemplateFileSystem(string home) : InMemoryFileSystem(home, Substitute.For<IPhysicalFileSystem>()), IFileSystem
+internal sealed class VirtualTemplateFileSystem(string home) : IFileSystem
 {
     public VirtualTemplateFileSystem()
         : this(Path.GetFullPath($"virtual-template-home-{Guid.NewGuid():N}"))
@@ -21,44 +22,45 @@ internal sealed class VirtualTemplateFileSystem(string home) : InMemoryFileSyste
 
     public string Home { get; } = home;
 
-    public Task<string?> ReadAllTextIfExistsAsync(string path, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(FileExists(path) ? ReadAllText(path) : null);
-    }
+    public InMemoryFileSystem FileSystem { get; } = new();
 
-    public Stream? OpenReadIfExists(string path) => FileExists(path) ? OpenRead(path) : null;
+    public bool FileExists(string path) => FileSystem.FileExists(path);
+
+    public bool DirectoryExists(string path) => FileSystem.DirectoryExists(path);
+
+    public void CreateDirectory(string path) => FileSystem.GetDirectory(path).Create();
+
+    public DateTime GetLastWriteTimeUtc(string path) => DirectoryExists(path)
+        ? FileSystem.GetDirectory(path).LastWriteTimeUtc
+        : FileSystem.GetFile(path).LastWriteTimeUtc;
+
+    public Task<string?> ReadAllTextIfExistsAsync(string path, CancellationToken cancellationToken)
+        => FileSystem.GetFile(path).ReadAllTextIfExistsAsync(cancellationToken);
+
+    public Stream? OpenReadIfExists(string path) => FileSystem.GetFile(path).OpenReadIfExists();
 
     public Task WriteAllTextAsync(string path, string contents, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        CreateDirectory(Path.GetDirectoryName(path)!);
-        WriteAllText(path, contents);
-        return Task.CompletedTask;
+        return FileSystem.GetFile(path).EnsureDirectory().WriteAllTextAsync(contents, cancellationToken);
     }
 
-    public async Task SaveStreamToFileAsync(string filePath, Stream content, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        using var file = CreateFile(filePath);
-        await content.CopyToAsync(file, cancellationToken);
-    }
+    public Task SaveStreamToFileAsync(string filePath, Stream content, CancellationToken cancellationToken)
+        => FileSystem.GetFile(filePath).WriteAsync(content, cancellationToken);
 
     public void MoveFile(string sourcePath, string destinationPath, bool overwrite = false)
-    {
-        FileCopy(sourcePath, destinationPath, overwrite);
-        FileDelete(sourcePath);
-    }
+        => FileSystem.GetFile(sourcePath).MoveTo(destinationPath, overwrite);
 
-    public void CopyFile(string sourcePath, string destinationPath) => FileCopy(sourcePath, destinationPath, overwrite: true);
+    public void CopyFile(string sourcePath, string destinationPath)
+        => FileSystem.GetFile(sourcePath).CopyTo(destinationPath, overwrite: true);
 
-    public void DeleteFile(string path) => FileDelete(path);
+    public void DeleteFile(string path) => FileSystem.GetFile(path).Delete();
 
     public Task DeleteFileIfExistsAsync(string path)
     {
         if (FileExists(path))
         {
-            FileDelete(path);
+            DeleteFile(path);
         }
 
         return Task.CompletedTask;
@@ -73,9 +75,10 @@ internal sealed class VirtualTemplateFileSystem(string home) : InMemoryFileSyste
         return new(path, this);
     }
 
-    public void DeleteDirectory(string path) => DirectoryDelete(path, recursive: true);
+    public void DeleteDirectory(string path) => FileSystem.GetDirectory(path).Delete(recursive: true);
 
-    public IReadOnlyList<string> GetFiles(string directoryPath) => [.. EnumerateFiles(directoryPath, "*", SearchOption.AllDirectories)];
+    public IReadOnlyList<string> GetFiles(string directoryPath)
+        => [.. FileSystem.GetDirectory(directoryPath).EnumerateFiles("*", SearchOption.AllDirectories).Select(file => file.FullName)];
 
     public IFileInfo GetFileInfo(string path)
     {

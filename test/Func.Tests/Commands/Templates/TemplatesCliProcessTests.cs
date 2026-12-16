@@ -349,6 +349,7 @@ public sealed class TemplatesCliProcessTests(ITestOutputHelper output) : IDispos
             .AddTemplateCatalog()
             .AddSingleton(Substitute.For<TemplateCatalog>(
                 Options.Create(new TemplateCatalogOptions()), (Func<PackageSource, NuGetProtocolSourceClient>)(_ => null!)))
+            .AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider()
             .GetRequiredService<ITemplaterFactory>();

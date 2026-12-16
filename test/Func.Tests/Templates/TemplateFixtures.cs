@@ -55,7 +55,7 @@ internal static class TemplateFixtures
         return new TemplaterFactory(
             new CliConfigurationPathsOptions(home),
             new FuncTemplateComponentsProvider(registered, [], interaction),
-            new Microsoft.TemplateEngine.Utils.PhysicalFileSystem());
+            new Cli.IO.SystemFileSystem());
     }
 
     /// <summary>
