@@ -442,7 +442,7 @@ internal sealed class NewCreateCommand : TemplateCommand
                 return null;
             }
 
-            WriteSelectionTip(reference, candidates);
+            WriteSelectionTip(candidates);
             int languageWidth = candidates.Max(template => GetTemplateLanguage(template).Length);
             int nameWidth = candidates.Max(template => template.Name.Length);
             ITemplateInfo selected = await _interaction.PromptForSelectionWithStyleAsync(
@@ -469,13 +469,16 @@ internal sealed class NewCreateCommand : TemplateCommand
                 GetTemplateLanguage(template),
                 template.Name,
                 GetTemplateType(template),
-                GetShortIdentity(template.Identity),
+                template.Identity,
             }));
 
-        WriteSelectionTip(reference, candidates, languageFiltered);
+        WriteSelectionTip(candidates, languageFiltered, fullIdentitiesVisible: true);
     }
 
-    private void WriteSelectionTip(string reference, IReadOnlyList<ITemplateInfo> candidates, bool languageFiltered = false)
+    private void WriteSelectionTip(
+        IReadOnlyList<ITemplateInfo> candidates,
+        bool languageFiltered = false,
+        bool fullIdentitiesVisible = false)
     {
         bool languagesDiffer = candidates
             .Select(GetTemplateLanguage)
@@ -484,7 +487,9 @@ internal sealed class NewCreateCommand : TemplateCommand
             .Any();
         _interaction.WriteHint(!languageFiltered && languagesDiffer
             ? "Tip: pass --language <language> to narrow the matches."
-            : $"Tip: use a template identity instead of '{reference}' to choose directly.");
+            : fullIdentitiesVisible
+                ? "Tip: copy an identity from the Identity column and run `func new \"<identity>\"`."
+                : "Tip: run 'func new details <template>' to see full template identities.");
     }
 
     private InlineLine CreateTemplateChoiceLabel(ITemplateInfo template, int languageWidth, int nameWidth)

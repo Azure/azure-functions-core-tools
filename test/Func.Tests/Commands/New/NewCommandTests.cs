@@ -582,8 +582,8 @@ public sealed class NewCommandTests : IDisposable
     [InlineData("HtTp")]
     public async Task Template_AmbiguousShortName_ListsIdentities(string reference)
     {
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.B", "C#", name: "http");
-        TemplateFixtures.WriteFunctionTemplate(_packages, "Func.Tests.A", "C#");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Azure.Functions.Cli.Func.Tests.B", "C#", name: "http");
+        TemplateFixtures.WriteFunctionTemplate(_packages, "Azure.Functions.Cli.Func.Tests.A", "C#");
         await InstallAsync();
         ResolveProject();
 
@@ -593,10 +593,15 @@ public sealed class NewCommandTests : IDisposable
         _interaction.Lines.Should().Equal(
             $"ERROR: Multiple templates match '{reference}':",
             "TABLE: [Language, Name, Type, Identity]",
-            "  ROW: [C#, http, item, Func.Tests.B]",
-            "  ROW: [C#, HTTP trigger, item, Func.Tests.A]",
-            $"HINT: Tip: use a template identity instead of '{reference}' to choose directly.");
+            "  ROW: [C#, http, item, Azure.Functions.Cli.Func.Tests.B]",
+            "  ROW: [C#, HTTP trigger, item, Azure.Functions.Cli.Func.Tests.A]",
+            "HINT: Tip: copy an identity from the Identity column and run `func new \"<identity>\"`.");
         AssertOnlyProjectConfig();
+
+        int selectedExitCode = await RunTemplateAsync(CreateCommand(), "Azure.Functions.Cli.Func.Tests.A", "--name", "Orders");
+
+        selectedExitCode.Should().Be(0, _interaction.AllOutput);
+        File.Exists(Path.Combine(_project, "Orders.cs")).Should().BeTrue();
     }
 
     [Fact]
@@ -674,7 +679,7 @@ public sealed class NewCommandTests : IDisposable
             "TABLE: [Language, Name, Type, Identity]",
             "  ROW: [C#, HTTP trigger, item, Func.Tests.A]",
             "  ROW: [C#, Other HTTP, item, Func.Tests.B]",
-            "HINT: Tip: use a template identity instead of 'http' to choose directly.");
+            "HINT: Tip: copy an identity from the Identity column and run `func new \"<identity>\"`.");
         AssertOnlyProjectConfig();
     }
 
@@ -695,8 +700,8 @@ public sealed class NewCommandTests : IDisposable
         _interaction.Lines.Should().Equal(
             "ERROR: Multiple templates match 'func-proj':",
             "TABLE: [Language, Name, Type, Identity]",
-            "  ROW: [C#, Functions project, project, DotNet.Project.CSharp]",
-            "  ROW: [TypeScript, Functions project, project, Node.Project.TypeScript]",
+            "  ROW: [C#, Functions project, project, Azure.Functions.Cli.DotNet.Project.CSharp]",
+            "  ROW: [TypeScript, Functions project, project, Azure.Functions.Cli.Node.Project.TypeScript]",
             "HINT: Tip: pass --language <language> to narrow the matches.");
     }
 
@@ -727,7 +732,9 @@ public sealed class NewCommandTests : IDisposable
         {
             interaction.AllOutput.Should().Contain("Multiple templates match 'http'");
         }
-        interaction.AllOutput.Should().Contain("Tip: use a template identity instead of 'http' to choose directly.");
+        interaction.AllOutput.Should().Contain(interactive
+            ? "Tip: run 'func new details <template>' to see full template identities."
+            : "Tip: copy an identity from the Identity column and run `func new \"<identity>\"`.");
         File.Exists(Path.Combine(_project, "Orders.cs")).Should().Be(interactive);
     }
 
