@@ -20,10 +20,14 @@ internal class SpectreInteractionService : IInteractionService
     private IAnsiConsole _textOutput;
     private IAnsiConsole? _managedInputConsole;
 
-    public SpectreInteractionService(ITheme theme, IAnsiConsole? stdout = null, IAnsiConsole? stderr = null)
+    /// <param name="accessibleOutput">
+    /// Writes tables and definition lists as one labeled line per row instead of aligned columns.
+    /// </param>
+    public SpectreInteractionService(ITheme theme, IAnsiConsole? stdout = null, IAnsiConsole? stderr = null, bool accessibleOutput = false)
     {
         ArgumentNullException.ThrowIfNull(theme);
         _theme = theme;
+        AccessibleOutput = accessibleOutput;
         _stdout = stdout ?? AnsiConsole.Console;
         _stderr = stderr ?? AnsiConsole.Create(new AnsiConsoleSettings
         {
@@ -39,6 +43,8 @@ internal class SpectreInteractionService : IInteractionService
     }
 
     public bool IsStandardOutputReserved { get; private set; }
+
+    public bool AccessibleOutput { get; }
 
     public ITheme Theme => _theme;
 
@@ -140,6 +146,16 @@ internal class SpectreInteractionService : IInteractionService
 
     public void WriteDefinitionList(IEnumerable<DefinitionItem> items)
     {
+        if (AccessibleOutput)
+        {
+            foreach (DefinitionItem item in items)
+            {
+                WriteRawLine($"{item.Label}: {item.Description}");
+            }
+
+            return;
+        }
+
         Grid grid = new Grid()
             .AddColumn(new GridColumn().PadLeft(2).PadRight(4).NoWrap())
             .AddColumn(new GridColumn().PadRight(0));
@@ -154,8 +170,35 @@ internal class SpectreInteractionService : IInteractionService
         _textOutput.Write(grid);
     }
 
+    public void WriteDefinitionList(IEnumerable<DefinitionItem> items, string labelHeading, string descriptionHeading)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(labelHeading);
+        ArgumentException.ThrowIfNullOrEmpty(descriptionHeading);
+
+        if (!AccessibleOutput)
+        {
+            WriteDefinitionList(items);
+            return;
+        }
+
+        foreach (DefinitionItem item in items)
+        {
+            WriteRawLine(FormatAccessibleRow([labelHeading, descriptionHeading], [item.Label, item.Description]));
+        }
+    }
+
     public void WriteTable(string[] columns, IEnumerable<string[]> rows)
     {
+        if (AccessibleOutput)
+        {
+            foreach (string[] row in rows)
+            {
+                WriteRawLine(FormatAccessibleRow(columns, row));
+            }
+
+            return;
+        }
+
         Table table = new Table()
             .Border(TableBorder.Rounded)
             .BorderColor(Color.Grey);
@@ -172,6 +215,9 @@ internal class SpectreInteractionService : IInteractionService
 
         _textOutput.Write(table);
     }
+
+    private static string FormatAccessibleRow(string[] headings, string[] values) =>
+        string.Join(", ", headings.Zip(values, (heading, value) => $"{heading}: {value?.ReplaceLineEndings("; ")}"));
 
     public void WriteJson(object value)
     {

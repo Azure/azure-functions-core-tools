@@ -33,6 +33,11 @@ internal interface IInteractionService
     public bool IsInteractive { get; }
 
     /// <summary>
+    /// True when output should favor labeled rows over visual layouts.
+    /// </summary>
+    public bool AccessibleOutput => false;
+
+    /// <summary>
     /// True when stdout is reserved for a machine-readable result, so text output goes to stderr.
     /// </summary>
     public bool IsStandardOutputReserved { get; }
@@ -97,7 +102,16 @@ internal interface IInteractionService
     /// </summary>
     public void WriteDefinitionList(IEnumerable<DefinitionItem> items);
 
-    /// <summary>Writes a bordered data table.</summary>
+    /// <summary>
+    /// Writes a definition list whose columns have names, so accessible output can label each value.
+    /// </summary>
+    public void WriteDefinitionList(IEnumerable<DefinitionItem> items, string labelHeading, string descriptionHeading)
+        => WriteDefinitionList(items);
+
+    /// <summary>
+    /// Writes a bordered data table. Accessible output writes one labeled row per line,
+    /// replacing line breaks within cell values with a semicolon and a space.
+    /// </summary>
     public void WriteTable(string[] columns, IEnumerable<string[]> rows);
 
     /// <summary>

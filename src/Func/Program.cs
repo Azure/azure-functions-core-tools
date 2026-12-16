@@ -31,7 +31,8 @@ catch (System.IO.IOException)
 }
 
 DefaultTheme theme = new();
-SpectreInteractionService interaction = new(theme);
+bool accessibleOutput = new ProcessEnvironment().Get(Constants.AccessibleOutputEnvironmentVariable) == "1";
+SpectreInteractionService interaction = new(theme, accessibleOutput: accessibleOutput);
 UnexpectedErrorReporter unexpectedErrors = new(interaction);
 
 // Wire cancellation to Ctrl+C / SIGTERM
