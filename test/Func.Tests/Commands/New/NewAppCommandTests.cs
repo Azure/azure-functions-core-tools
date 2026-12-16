@@ -2865,6 +2865,29 @@ public class NewAppCommandTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task NewAppCommand_Adopt_SelectedLanguageConflictsWithResolvedProject_AttributesSelection()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        File.WriteAllText(Path.Combine(directory.Path, "host.json"), "{}");
+        FakeProjectStack node = new("node", [_javascript, _typescript]);
+        FakeProjectStack python = new("python", [_python]);
+        _projectResolver
+            .ResolveProjectAsync(Arg.Any<ProjectResolutionContext>(), Arg.Any<CancellationToken>())
+            .Returns(ProjectResolutionResults.Resolved(new StubFunctionsProject("node", _typescript), "stub"));
+        InteractiveTestInteractionService interaction = new();
+        RootCommand root = [CreateCommand([node, python], interaction)];
+
+        int exitCode = await root.Parse(["new", "app", "--output", directory.Path]).InvokeAsync(
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(1);
+        interaction.AllOutput.Should().Contain("selected language 'javascript'")
+            .And.Contain("detected project language 'typescript'")
+            .And.NotContain(ProjectStackSettings.LanguageSource);
+        Directory.Exists(Path.Combine(directory.Path, ".func")).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(new[] { "--does-not-exist" },
         "ERROR: Option '--does-not-exist' is not supported for an existing project because no project template was selected. "

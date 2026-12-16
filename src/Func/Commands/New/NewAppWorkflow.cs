@@ -174,9 +174,12 @@ internal sealed class NewAppWorkflow(
             LanguageDescriptor? detected = await DetectLanguageAsync(directory, stack, cancellationToken);
             if (language is not null && detected is not null && detected != language)
             {
-                string source = explicitLanguage is null ? ProjectStackSettings.LanguageSource : "--language";
+                string source = explicitLanguage is not null
+                    ? "--language"
+                    : settings.Language is not null ? ProjectStackSettings.LanguageSource : "selected language";
+                string sourceLanguage = explicitLanguage ?? settings.Language ?? language.LanguageIdentifier;
                 throw new ProjectStackResolutionException(
-                    $"{source} '{explicitLanguage ?? settings.Language}' conflicts with detected project language " +
+                    $"{source} '{sourceLanguage}' conflicts with detected project language " +
                     $"'{detected.LanguageIdentifier}' for stack '{stack.Descriptor.Identifier}'.");
             }
 
