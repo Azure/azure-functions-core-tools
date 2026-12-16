@@ -66,7 +66,7 @@ public sealed class SystemFileSystemTests : IDisposable
     }
 
     [Fact]
-    public void CreateAndOpenRead_TruncateAndReadFile()
+    public void Create_TruncatesExistingFileAndAllowsReadingAndWriting()
     {
         IFile file = _fileSystem.GetFile(Path.Combine(_root.FullName, "a.bin"));
         File.WriteAllBytes(file.FullName, [1, 2, 3, 4]);
@@ -77,6 +77,8 @@ public sealed class SystemFileSystemTests : IDisposable
         using (Stream output = file.Create())
         {
             output.Write([5, 6]);
+            output.Position = 0;
+            output.ReadByte().Should().Be(5);
         }
 
         using Stream input = file.OpenRead();

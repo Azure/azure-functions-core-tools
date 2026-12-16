@@ -64,7 +64,7 @@ internal sealed partial class SystemFileSystem
             Open(new FileStreamOptions
             {
                 Mode = overwrite ? FileMode.Create : FileMode.CreateNew,
-                Access = FileAccess.Write,
+                Access = FileAccess.ReadWrite,
                 Share = FileShare.None,
             });
 

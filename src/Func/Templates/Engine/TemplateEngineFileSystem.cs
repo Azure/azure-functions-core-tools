@@ -62,7 +62,13 @@ internal sealed class TemplateEngineFileSystem(IFileSystem fileSystem) : IPhysic
 
     public void WriteAllText(string path, string value)
     {
-        using StreamWriter writer = new(FileSystem.GetFile(path).Create());
+        using Stream stream = FileSystem.GetFile(path).Open(new FileStreamOptions
+        {
+            Mode = FileMode.Create,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+        });
+        using StreamWriter writer = new(stream, leaveOpen: true);
         writer.Write(value);
     }
 
