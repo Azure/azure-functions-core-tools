@@ -370,7 +370,7 @@ internal class SpectreInteractionService : IInteractionService
 
         _managedInputConsole = _stderr;
         return await new SelectionPrompt<string>()
-            .Title(title)
+            .Title(Markup.Escape(title))
             .EnableSearch()
             .AddChoices(choiceList)
             .ShowAsync(_stderr, cancellationToken);
@@ -393,7 +393,7 @@ internal class SpectreInteractionService : IInteractionService
 
         _managedInputConsole = _stderr;
         return await new SelectionPrompt<T>()
-            .Title(title)
+            .Title(Markup.Escape(title))
             .EnableSearch()
             .UseConverter(value => Markup.Escape(display(value)))
             .AddChoices(values)
@@ -418,7 +418,7 @@ internal class SpectreInteractionService : IInteractionService
 
         _managedInputConsole = _stderr;
         return await new SelectionPrompt<T>()
-            .Title(title)
+            .Title(Markup.Escape(title))
             .EnableSearch()
             .UseConverter(value => display(value).ToMarkupString())
             .AddChoices(values)
@@ -441,7 +441,7 @@ internal class SpectreInteractionService : IInteractionService
         // (which surfaces as OperationCanceledException up the call stack).
         _managedInputConsole = _stderr;
         List<MultiSelectionChoice> selected = await new MultiSelectionPrompt<MultiSelectionChoice>()
-            .Title(title)
+            .Title(Markup.Escape(title))
             .Required()
             .InstructionsText("[grey](press [blue]<space>[/] to toggle, [green]<enter>[/] to confirm; [red]<ctrl+c>[/] to cancel)[/]")
             .UseConverter(static choice => choice.Label)

@@ -487,7 +487,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         line.Command(GetTemplateLanguage(template).PadRight(languageWidth))
             .Plain("  ")
             .Plain(template.Name.PadRight(nameWidth))
-            .Plain($" [{GetTemplateType(template)}] (")
+            .Plain($" ({GetTemplateType(template)}) (")
             .Muted(GetShortIdentity(template.Identity))
             .Plain(")");
         return line;

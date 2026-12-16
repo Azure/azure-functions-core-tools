@@ -162,6 +162,41 @@ public class SpectreInteractionServiceTests
     }
 
     [Fact]
+    public async Task PromptForSelectionAsync_EscapesMarkupInTitle_AllowsTypedSearch()
+    {
+        using var stdout = new BufferedConsole(false, false);
+        using var stderr = new BufferedConsole(true, true);
+        stderr.Enqueue(ConsoleKey.Y, 'y');
+        stderr.Enqueue(ConsoleKey.Enter);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+
+        string selected = await service.PromptForSelectionAsync(
+            "Multiple templates match '[demo]'. Select one:", ["Python (project)", "JavaScript (item)"], CancellationToken.None);
+
+        selected.Should().Be("Python (project)");
+        stderr.Reads.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task PromptForSelectionWithStyleAsync_EscapesMarkupInTitleAndPreservesStyledChoices()
+    {
+        using var stdout = new BufferedConsole(false, false);
+        using var stderr = new BufferedConsole(true, true);
+        stderr.Enqueue(ConsoleKey.DownArrow);
+        stderr.Enqueue(ConsoleKey.Enter);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+
+        string selected = await service.PromptForSelectionWithStyleAsync(
+            "Multiple templates match '[demo]'. Select one:",
+            ["[demo] (project)", "other"],
+            choice => new InlineLine(service.Theme).Plain(choice),
+            CancellationToken.None);
+
+        selected.Should().Be("other");
+        stderr.Reads.Should().Be(2);
+    }
+
+    [Fact]
     public void InlineLine_ToMarkupString_UsesThemeStylesAndEscapesText()
     {
         DefaultTheme theme = new();
@@ -187,6 +222,22 @@ public class SpectreInteractionServiceTests
         bool canSelect = input && stderrAnsi;
         result.Should().Equal(canSelect ? ["second"] : []);
         AssertStderrPrompt(stdout, stderr, canSelect, 3);
+    }
+
+    [Fact]
+    public async Task PromptForMultiSelectionAsync_EscapesMarkupInTitle()
+    {
+        using var stdout = new BufferedConsole(false, false);
+        using var stderr = new BufferedConsole(true, true);
+        stderr.Enqueue(ConsoleKey.Spacebar, ' ');
+        stderr.Enqueue(ConsoleKey.Enter);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+
+        IReadOnlyList<string> selected = await service.PromptForMultiSelectionAsync(
+            "Select for '[demo]':", ["project", "item"], CancellationToken.None);
+
+        selected.Should().Equal("project");
+        stderr.Reads.Should().Be(2);
     }
 
     [Theory]

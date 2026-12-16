@@ -692,7 +692,7 @@ public sealed class NewCommandTests : IDisposable
         TemplateFixtures.WriteListedTemplate(_packages, "Func.Tests.Project", "App", ["http"], language: "C#", type: "project");
         await InstallAsync();
         ResolveProject();
-        ScriptedInteractionService interaction = new(selections: [$"C#  HTTP trigger [item] ({CSharpHttp})"]);
+        ScriptedInteractionService interaction = new(selections: [$"C#  HTTP trigger (item) ({CSharpHttp})"]);
         string[] args = interactive ? ["http", "--name", "Orders"] : ["http", "--name", "Orders", "--non-interactive"];
 
         int exitCode = await RunAsync(CreateCommand(interaction), args);
