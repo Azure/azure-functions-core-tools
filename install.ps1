@@ -13,7 +13,8 @@
     With -AddAlias, it creates a 'func5' alias for the current PowerShell
     session only, pointing at the installed nightly CLI. 'func' is not changed,
     so Core Tools v4 keeps working. With -Python, it sets UV_DEFAULT_INDEX and
-    PIP_INDEX_URL for the current session. The script never reads or writes your
+    PIP_INDEX_URL to https://packagefeedproxy.microsoft.io/pypi/simple/ for the
+    current session, unless you already set them. The script never reads or writes your
     PowerShell profile. The first time the .NET SDK runs, it may add its tools
     folder to your user PATH; this script doesn't. Works in Windows PowerShell
     5.1 and PowerShell 7+.
@@ -33,8 +34,10 @@
     Set-Alias line the script prints at the end.
 
 .PARAMETER Python
-    Also set UV_DEFAULT_INDEX and PIP_INDEX_URL for the current session, for
-    testing the Python stack.
+    Also set UV_DEFAULT_INDEX and PIP_INDEX_URL to
+    https://packagefeedproxy.microsoft.io/pypi/simple/ for the current session,
+    for testing the Python stack. A variable you already set is kept. The script
+    prints one line saying which index it set.
 #>
 
 [CmdletBinding()]
@@ -74,7 +77,7 @@ function Install-FuncNightly {
     # The tool ships self-contained, per-platform packages (tool format 2), which need the .NET 10 SDK or later.
     $minSdkMajor = 10
     $dotnetDownload = 'https://dotnet.microsoft.com/download/dotnet'
-    $pythonIndex = 'https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/'
+    $pythonIndex = 'https://packagefeedproxy.microsoft.io/pypi/simple/'
 
     $onWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
 
@@ -165,9 +168,21 @@ function Install-FuncNightly {
 
     # These apply to this PowerShell session only; nothing is written to a profile.
     $settings = [ordered]@{}
+    $pythonLine = $null
     if ($Python) {
-        $settings['UV_DEFAULT_INDEX'] = $pythonIndex
-        $settings['PIP_INDEX_URL'] = $pythonIndex
+        # Values the user already set win; the script only fills in the ones that are empty.
+        $kept = @()
+        foreach ($name in 'UV_DEFAULT_INDEX', 'PIP_INDEX_URL') {
+            if ([Environment]::GetEnvironmentVariable($name)) { $kept += $name } else { $settings[$name] = $pythonIndex }
+        }
+
+        if ($settings.Count -gt 0) {
+            $pythonLine = "Python package index: set $(@($settings.Keys) -join ' and ') to $pythonIndex"
+            if ($kept) { $pythonLine += "; kept your $($kept -join ' and ')" }
+        }
+        else {
+            $pythonLine = 'Python package index: kept your UV_DEFAULT_INDEX and PIP_INDEX_URL; the script set none.'
+        }
     }
 
     if ($settings.Count -gt 0 -or $AddAlias) {
@@ -175,13 +190,20 @@ function Install-FuncNightly {
         Write-Host 'Set for this PowerShell session only (nothing was written to your profile):'
         foreach ($name in $settings.Keys) {
             Set-Item -Path "Env:$name" -Value $settings[$name]
-            Write-Host "  `$env:$name = '$($settings[$name])'"
+        }
+
+        if ($pythonLine) {
+            Write-Host "  $pythonLine"
         }
 
         if ($AddAlias) {
             Set-Alias -Name func5 -Value $aliasTarget -Scope Global
             Write-Host "  func5 = $aliasTarget (alias; 'func' is not changed)"
         }
+    }
+    elseif ($pythonLine) {
+        Write-Host ''
+        Write-Host $pythonLine
     }
 
     if ($env:FUNC_CLI_WORKLOADS_SOURCE) {
