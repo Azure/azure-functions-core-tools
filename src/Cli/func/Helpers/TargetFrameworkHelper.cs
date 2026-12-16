@@ -73,5 +73,20 @@ namespace Azure.Functions.Cli.Helpers
         {
             return _supportedInProcTargetFrameworks;
         }
+
+        /// <summary>
+        /// Returns the canonical spelling (for example "net10.0") of a known target framework, matched
+        /// case-insensitively. Unknown, null or empty values are returned unchanged.
+        /// </summary>
+        public static string NormalizeTargetFramework(string targetFramework)
+        {
+            if (string.IsNullOrEmpty(targetFramework))
+            {
+                return targetFramework;
+            }
+
+            return _supportedTargetFrameworks.FirstOrDefault(tf => tf.Equals(targetFramework, StringComparison.OrdinalIgnoreCase))
+                ?? targetFramework;
+        }
     }
 }

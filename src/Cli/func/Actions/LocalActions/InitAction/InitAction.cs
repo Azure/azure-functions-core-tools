@@ -203,7 +203,16 @@ namespace Azure.Functions.Cli.Actions.LocalActions
 
         private async Task InitDockerFileOnly()
         {
-            await WriteDockerfile(GlobalCoreToolsSettings.CurrentWorkerRuntime, Language, TargetFramework, Csx);
+            var workerRuntime = GlobalCoreToolsSettings.CurrentWorkerRuntime;
+            if (!string.IsNullOrEmpty(TargetFramework) && WorkerRuntimeLanguageHelper.IsDotnet(workerRuntime))
+            {
+                // Validate and normalize an explicit --target-framework the same way a full init does,
+                // so an unsupported value fails instead of silently producing the generic Dockerfile.
+                ResolvedWorkerRuntime = workerRuntime;
+                ValidateTargetFramework();
+            }
+
+            await WriteDockerfile(workerRuntime, Language, TargetFramework, Csx);
         }
 
         private async Task InitFunctionAppProject()
@@ -451,6 +460,10 @@ namespace Azure.Functions.Cli.Actions.LocalActions
                 throw new CliArgumentsException("The --target-framework option is supported only when --worker-runtime is set to dotnet-isolated or dotnet");
             }
 
+            // The value was matched case-insensitively above; store the canonical spelling so the
+            // ordinal comparisons further down (e.g. when picking the Dockerfile) match.
+            TargetFramework = TargetFrameworkHelper.NormalizeTargetFramework(TargetFramework);
+
             if (TargetFramework.Equals(Common.TargetFramework.Net11, StringComparison.OrdinalIgnoreCase)
                 && ResolvedLanguage == Constants.Languages.FSharp)
             {
@@ -503,6 +516,11 @@ namespace Azure.Functions.Cli.Actions.LocalActions
                     targetFramework = await DotnetHelpers.DetermineTargetFrameworkAsync(functionAppRoot);
                 }
             }
+
+            // Target frameworks are case-insensitive (MSBuild and NuGet accept "NET10.0"), so compare
+            // against the canonical spelling. Otherwise e.g. "NET10.0" misses every branch below and
+            // falls through to the generic Dockerfile, which is based on .NET 6.
+            targetFramework = TargetFrameworkHelper.NormalizeTargetFramework(targetFramework);
 
             if (workerRuntime == Helpers.WorkerRuntime.Dotnet)
             {
