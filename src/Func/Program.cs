@@ -7,12 +7,14 @@ using System.Runtime.InteropServices;
 using Azure.Functions.Cli;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start;
+using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Hosting.FirstRun;
 using Azure.Functions.Cli.Telemetry;
+using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -69,13 +71,22 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     ParseResult? commandParseResult = null;
     try
     {
-        using IHost host = await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
+        string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
+        using IHost maintenanceHost = CliHostFactory.BuildWithoutWorkloadActivation(CliHostFactory.CreateBuilder(interaction, interrupts));
+        rootCommand = Parser.CreateCommand(maintenanceHost.Services);
+        commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
+        bool bulkUninstall = commandParseResult.CommandResult.Command is WorkloadUninstallCommand uninstall
+            && commandParseResult.GetResult(uninstall.AllOption) is not null;
+        using IDisposable? workloadUsage = bulkUninstall ? null : AcquireWorkloadUsage(maintenanceHost.Services);
+        using IHost? activatedHost = bulkUninstall ? null : await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
+        IHost host = activatedHost ?? maintenanceHost;
         await host.StartAsync(cts.Token);
 
-        rootCommand = Parser.CreateCommand(host.Services);
-        string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
-
-        commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
+        if (!bulkUninstall)
+        {
+            rootCommand = Parser.CreateCommand(host.Services);
+            commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
+        }
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
         var selectedCommand = commandParseResult.CommandResult.Command as FuncCliCommand;
         jsonOutput = selectedCommand?.WritesJsonOutput(commandParseResult) is true;
@@ -103,7 +114,8 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         }
 
         IFirstRunCoordinator firstRunCoordinator = host.Services.GetRequiredService<IFirstRunCoordinator>();
-        int? firstRunExitCode = await firstRunCoordinator.EnsureFirstRunPromptedAsync(commandName, commandParseResult, cts.Token);
+        int? firstRunExitCode = bulkUninstall ? null
+            : await firstRunCoordinator.EnsureFirstRunPromptedAsync(commandName, commandParseResult, cts.Token);
         if (firstRunExitCode is int firstRunResult)
         {
             exitCode = firstRunResult;
@@ -190,6 +202,26 @@ if (allowAdvisories && exitCode != 130)
 // disposes the OTel providers, which flushes pending telemetry. No explicit
 // flush needed here.
 return exitCode;
+
+static IDisposable AcquireWorkloadUsage(IServiceProvider services)
+{
+    try
+    {
+        return services.GetRequiredService<WorkloadUsageLock>().Acquire(exclusive: false);
+    }
+    catch (WorkloadBusyException ex)
+    {
+        throw new GracefulException(ex.Message, ex, isUserError: true);
+    }
+    catch (IOException ex)
+    {
+        throw new GracefulException($"Could not open the workload usage lock: {ex.Message}", ex, isUserError: true);
+    }
+    catch (UnauthorizedAccessException ex)
+    {
+        throw new GracefulException($"Could not open the workload usage lock: {ex.Message}", ex, isUserError: true);
+    }
+}
 
 /// <summary>
 /// Prints a version update notice if a newer version is available.

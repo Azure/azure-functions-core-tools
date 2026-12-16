@@ -1,8 +1,11 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.CommandLine;
 using System.Text.Json;
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Commands.Workload;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads;
@@ -101,6 +104,175 @@ public sealed class CliHostFactoryTests : IDisposable
         rootCommand.Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         host.Services.GetRequiredService<InstalledProjectStackCatalog>().Stacks.Should().BeEmpty();
         interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task BuildWithoutWorkloadActivation_ResolvesUninstallWithoutLoadingInstalledWorkload()
+    {
+        const string PackageId = "withcommand.fixture";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(PackageId, CommandWorkloadType, stack: null, cancellationToken);
+        HostApplicationBuilder builder = CreateBuilderWithHome(new TestInteractionService(), _home);
+
+        using IHost host = CliHostFactory.BuildWithoutWorkloadActivation(builder);
+        await host.StartAsync(cancellationToken);
+        var root = Parser.CreateCommand(host.Services);
+        var parsed = Parser.Parse(root, ["workload", "uninstall", PackageId]);
+
+        parsed.Errors.Should().BeEmpty();
+        parsed.CommandResult.Command.Should().BeOfType<WorkloadUninstallCommand>();
+        root.Subcommands.Should().NotContain(command => command.Name == "hello-from-workload");
+        (await host.Services.GetRequiredService<IWorkloadStore>().GetWorkloadsAsync(cancellationToken))
+            .Should().ContainSingle().Which.PackageId.Should().Be(PackageId);
+    }
+
+    [Fact]
+    public async Task BulkUninstall_RequiresConfirmationThenPurgesAndBecomesANoOp()
+    {
+        const string PackageId = "withcommand.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(PackageId, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+        var interaction = new TestInteractionService();
+        using IHost host = CliHostFactory.BuildWithoutWorkloadActivation(CreateBuilderWithHome(interaction, _home));
+        string install = paths.GetInstallDirectory(PackageId, "1.0.0");
+        IWorkloadStore store = host.Services.GetRequiredService<IWorkloadStore>();
+
+        await FluentActions.Awaiting(() => InvokeBulkUninstallAsync(host, token))
+            .Should().ThrowAsync<GracefulException>().WithMessage("*Pass --yes*");
+        Directory.Exists(install).Should().BeTrue();
+        (await store.GetWorkloadsAsync(token)).Should().ContainSingle();
+
+        (await InvokeBulkUninstallAsync(host, token, "--yes")).Should().Be(0);
+        Directory.Exists(install).Should().BeFalse();
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(install)!).Should().BeEmpty();
+        (await store.GetWorkloadsAsync(token)).Should().BeEmpty();
+        interaction.Lines.Should().Contain(l => l.Contains($"'{PackageId}' version '1.0.0'"));
+
+        (await InvokeBulkUninstallAsync(host, token)).Should().Be(0);
+        interaction.Lines.Should().Contain("Nothing to uninstall.");
+    }
+
+    [Fact]
+    public async Task BulkUninstall_DeclinedConfirmationDoesNotStartRetirement()
+    {
+        const string PackageId = "withcommand.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(PackageId, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+        var interaction = new InteractiveDecline();
+        using IHost host = CliHostFactory.BuildWithoutWorkloadActivation(CreateBuilderWithHome(interaction, _home));
+
+        (await InvokeBulkUninstallAsync(host, token)).Should().Be(0);
+
+        string install = paths.GetInstallDirectory(PackageId, "1.0.0");
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(install)!).Should().Equal(install);
+        (await host.Services.GetRequiredService<IWorkloadStore>().GetWorkloadsAsync(token)).Should().ContainSingle();
+        interaction.Lines.Should().Contain(line => line.StartsWith("CONFIRM:", StringComparison.Ordinal));
+        interaction.Lines.Should().Contain("Uninstall cancelled. No workloads were removed.");
+    }
+
+    [Fact]
+    public async Task BulkUninstall_CancellationAfterOneVersionLeavesRemainingVersionsIntact()
+    {
+        const string PackageId = "multi.version.fixture";
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var paths = new WorkloadPathsOptions(_home);
+        var interaction = new TestInteractionService();
+        using IHost host = CliHostFactory.BuildWithoutWorkloadActivation(CreateBuilderWithHome(interaction, _home));
+        IWorkloadStore store = host.Services.GetRequiredService<IWorkloadStore>();
+        foreach (string version in new[] { "1.0.0", "2.0.0" })
+        {
+            StageFixtureWorkload(PackageId, version, CommandWorkloadType);
+            await store.SaveWorkloadAsync(new WorkloadEntry
+            {
+                PackageId = PackageId,
+                PackageVersion = version,
+                LogicalPackage = new LogicalPackage { PackageId = "logical.fixture", PackageVersion = version },
+                InstallRefCount = 2,
+            }, cancellation.Token);
+        }
+
+        List<string> removed = [];
+        IWorkloadPurgeService service = host.Services.GetRequiredService<IWorkloadPurgeService>();
+        await FluentActions.Awaiting(() => service.PurgeAsync(_ => Task.FromResult(true), (_, version, failure) =>
+        {
+            failure.Should().BeNull();
+            removed.Add(version);
+            cancellation.Cancel();
+        }, cancellation.Token)).Should().ThrowAsync<OperationCanceledException>();
+
+        string removedVersion = removed.Should().ContainSingle().Subject;
+        WorkloadEntry remaining = (await store.GetWorkloadsAsync(TestContext.Current.CancellationToken)).Should().ContainSingle().Subject;
+        remaining.PackageVersion.Should().NotBe(removedVersion);
+        remaining.LogicalPackage.Should().NotBeNull();
+        Directory.Exists(paths.GetInstallDirectory(PackageId, removedVersion)).Should().BeFalse();
+        Directory.Exists(paths.GetInstallDirectory(PackageId, remaining.PackageVersion)).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task BulkUninstall_ActivatedReaderKeepsItsOriginalWorkloadPath()
+    {
+        const string PackageId = "withcommand.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(PackageId, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+        var usage = new WorkloadUsageLock(paths);
+        using IDisposable admission = usage.Acquire(exclusive: false);
+        using IHost reader = await StartHostAsync(new TestInteractionService());
+        using IHost maintenance = CliHostFactory.BuildWithoutWorkloadActivation(CreateBuilderWithHome(new TestInteractionService(), _home));
+
+        await FluentActions.Awaiting(() => InvokeBulkUninstallAsync(maintenance, token, "--yes"))
+            .Should().ThrowAsync<GracefulException>().WithMessage("*Close other Azure Functions CLI sessions*");
+
+        Parser.CreateCommand(reader.Services).Subcommands.Should().Contain(c => c.Name == "hello-from-workload");
+        string install = paths.GetInstallDirectory(PackageId, "1.0.0");
+        Directory.EnumerateFiles(install, FixtureAssembly, SearchOption.AllDirectories).Should().ContainSingle();
+        (await maintenance.Services.GetRequiredService<IWorkloadStore>().GetWorkloadsAsync(token)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task BulkUninstall_FailedDeletionContinuesAndCanRetryAfterRegistryIsEmpty()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Open file handles can block deletion on Windows.");
+        CancellationToken token = TestContext.Current.CancellationToken;
+        const string First = "first.fixture";
+        const string Second = "second.fixture";
+        await StageWorkloadAsync(First, CommandWorkloadType, stack: null, token);
+        await StageWorkloadAsync(Second, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+        var interaction = new TestInteractionService();
+        using IHost host = CliHostFactory.BuildWithoutWorkloadActivation(CreateBuilderWithHome(interaction, _home));
+        string firstInstall = paths.GetInstallDirectory(First, "1.0.0");
+        string secondInstall = paths.GetInstallDirectory(Second, "1.0.0");
+        string? retired = await host.Services.GetRequiredService<IWorkloadRegistryLock>().RunAsync(
+            () => Task.FromResult(host.Services.GetRequiredService<WorkloadDirectoryReplacer>().RetireForPurge(firstInstall)), token);
+        retired.Should().NotBeNull();
+        string assembly = Directory.EnumerateFiles(retired!, FixtureAssembly, SearchOption.AllDirectories).Single();
+
+        using (FileStream holder = File.Open(assembly, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            (await InvokeBulkUninstallAsync(host, token, "--yes")).Should().Be(1);
+            File.Exists(assembly).Should().BeTrue();
+            Directory.Exists(secondInstall).Should().BeFalse();
+            (await host.Services.GetRequiredService<IWorkloadStore>().GetWorkloadsAsync(token)).Should().BeEmpty();
+            interaction.Lines.Should().Contain(l => l.Contains($"Could not fully uninstall workload '{First}'"));
+            interaction.Lines.Should().Contain(l => l.Contains($"Uninstalled workload '{Second}'"));
+        }
+
+        (await InvokeBulkUninstallAsync(host, token, "--yes")).Should().Be(0);
+        Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(firstInstall)!).Should().BeEmpty();
+        (await InvokeBulkUninstallAsync(host, token)).Should().Be(0);
+        interaction.Lines.Should().Contain("Nothing to uninstall.");
+    }
+
+    private static Task<int> InvokeBulkUninstallAsync(IHost host, CancellationToken cancellationToken, params string[] options)
+        => Parser.Parse(Parser.CreateCommand(host.Services), ["workload", "uninstall", "--all", .. options])
+            .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellationToken);
+
+    private sealed class InteractiveDecline : TestInteractionService
+    {
+        public override bool IsInteractive => true;
     }
 
     [Fact]

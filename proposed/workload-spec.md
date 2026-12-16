@@ -163,14 +163,26 @@ the catalog has one, the CLI prints a hint naming the available version.
 
 ```
 func workload uninstall <package> [--version|-v <v>] [--all-versions|-a] [--exact|-e]
+func workload uninstall --all [--yes]
 ```
 
 Removes an installed workload. By default removes only the active version.
 
+`--all` permanently removes every registered workload version and retries
+payload cleanup left by an earlier bulk uninstall. It cannot be combined with
+a package id or any single-workload option. Close other CLI sessions and
+processes using workload files before purging, including older CLI versions.
+When there is work, the CLI asks for confirmation; pass `--yes` when input is
+unavailable. With nothing to uninstall, it succeeds without prompting.
+
+The CLI reports removals per package version and continues after an individual
+filesystem failure. If anything could not be removed, it exits nonzero. Fix the
+reported error and rerun the same bulk command to finish cleanup.
+
 ##### Arguments
 
 - `<package>`
-  - Required. The workload to remove. Resolved using the same alias
+  - Required unless `--all` is specified. The workload to remove. Resolved using the same alias
     rules as `install` (see §6.1).
 
 ##### Options

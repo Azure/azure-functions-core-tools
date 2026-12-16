@@ -27,6 +27,87 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
     public void Dispose() => Directory.Delete(_home, recursive: true);
 
     [Fact]
+    public void CompletePurge_LiveInstallPath_RejectsWithoutDeleting()
+    {
+        Action delete = () => _replacer.CompletePurge(_installPath);
+
+        delete.Should().ThrowExactly<IOException>().WithMessage("*purge marker*is invalid*");
+        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
+    }
+
+    [Fact]
+    public void CompletePurge_RecordedRetirement_KeepsReplacementAndUnmarkedLookAlike()
+    {
+        string retired = _replacer.RetireForPurge(_installPath)!;
+        Directory.CreateDirectory(_installPath);
+        File.WriteAllText(Path.Combine(_installPath, "payload.txt"), "replacement");
+        string lookAlike = Directory.CreateDirectory(_installPath + WorkloadDirectoryReplacer.PurgeSeparator + Guid.NewGuid().ToString("N")).FullName;
+        File.WriteAllText(Path.Combine(lookAlike, "payload.txt"), "unowned");
+        WorkloadDirectoryReplacer retry = new(_paths, new FileWorkloadRegistryLock(_paths));
+
+        retry.Recover(_packageDirectory).Should().BeEmpty("the ordinary replacement sweep must leave purge payloads alone");
+        (string installPath, string retiredPath) = retry.GetPendingPurges().Should().ContainSingle().Subject;
+        (installPath, retiredPath).Should().Be((_installPath, retired));
+        Action deleteUnmarked = () => retry.CompletePurge(lookAlike);
+        deleteUnmarked.Should().Throw<IOException>();
+        retry.CompletePurge(retiredPath);
+
+        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("replacement");
+        File.ReadAllText(Path.Combine(lookAlike, "payload.txt")).Should().Be("unowned");
+        Directory.Exists(retired).Should().BeFalse();
+        retry.GetPendingPurges().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void RetireForPurge_RenameFails_RetryClearsMarkerWithoutDeletingLivePayload()
+    {
+        FailingPurgeRenameReplacer failing = new(_paths);
+        Action retire = () => failing.RetireForPurge(_installPath);
+
+        retire.Should().ThrowExactly<IOException>().WithMessage("Purge rename failed.");
+
+        (string installPath, string retiredPath) = _replacer.GetPendingPurges().Should().ContainSingle().Subject;
+        installPath.Should().Be(_installPath);
+        Directory.Exists(retiredPath).Should().BeFalse();
+        _replacer.CompletePurge(retiredPath);
+        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
+        _replacer.GetPendingPurges().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void CompletePurge_FileHeldAfterRename_KeepsMarkerUntilRetryDeletesPayload()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Open file handles can block deletion on Windows.");
+        string retired = _replacer.RetireForPurge(_installPath)!;
+        string payload = Path.Combine(retired, "payload.txt");
+        using (FileStream holder = File.Open(payload, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Action complete = () => _replacer.CompletePurge(retired);
+            Exception error = complete.Should().Throw<Exception>().Which;
+            (error is IOException or UnauthorizedAccessException).Should().BeTrue();
+            File.ReadAllText(payload).Should().Be("old");
+            _replacer.GetPendingPurges().Should().ContainSingle().Which.RetiredPath.Should().Be(retired);
+        }
+
+        _replacer.CompletePurge(retired);
+
+        Directory.Exists(retired).Should().BeFalse();
+        _replacer.GetPendingPurges().Should().BeEmpty();
+    }
+
+    [Fact]
+    public void RetireForPurge_PendingReplacementWithNoLivePayload_PreservesRecoverySource()
+    {
+        string aside = _replacer.MoveAside(_installPath)!;
+
+        Action retire = () => _replacer.RetireForPurge(_installPath);
+
+        retire.Should().ThrowExactly<IOException>().WithMessage("*interrupted replacement*");
+        File.ReadAllText(Path.Combine(aside, "payload.txt")).Should().Be("old");
+        _replacer.GetPendingPurges().Should().BeEmpty();
+    }
+
+    [Fact]
     public void Restore_NewPayloadInPlace_PutsPreviousDirectoryBackAndReturnsNewOne()
     {
         string asidePath = _replacer.MoveAside(_installPath)!;
@@ -211,6 +292,11 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
 
         File.Exists(tempMarker).Should().BeFalse();
         File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
+    }
+
+    private sealed class FailingPurgeRenameReplacer(IWorkloadPaths paths) : WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths))
+    {
+        internal override void MoveDirectory(string source, string destination) => throw new IOException("Purge rename failed.");
     }
 
     private sealed class FailingMarkerReplacer(IWorkloadPaths paths) : WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths))

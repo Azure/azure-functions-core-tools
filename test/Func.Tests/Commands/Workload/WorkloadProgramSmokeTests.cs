@@ -145,7 +145,15 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             document.RootElement.ValueKind.Should().Be(JsonValueKind.Array);
             document.RootElement.GetArrayLength().Should().Be(0);
 
-            Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories).Should().BeEmpty();
+            IEnumerable<string> workloadFiles = Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories);
+            if (preview3Archive is null)
+            {
+                workloadFiles.Should().Equal(workloads.WorkloadRegistryPath + ".usage");
+            }
+            else
+            {
+                workloadFiles.Should().BeEmpty();
+            }
             Directory.EnumerateFileSystemEntries(paths.Home, "*", SearchOption.AllDirectories)
                 .Should().ContainSingle().Which.Should().Be(paths.VersionCachePath);
             (await File.ReadAllTextAsync(paths.VersionCachePath, cancellation.Token)).Should().Be(cachedVersion);
@@ -443,7 +451,8 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
                 File.GetLastWriteTimeUtc(file).Should().Be(timestamp, "listing must not touch {0}", file);
             }
 
-            Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(inventory);
+            Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories)
+                .Should().BeEquivalentTo(inventory.Append(workloads.WorkloadRegistryPath + ".usage"));
             Directory.EnumerateFileSystemEntries(paths.Home, "*", SearchOption.AllDirectories)
                 .Should().ContainSingle().Which.Should().Be(paths.VersionCachePath);
             Directory.EnumerateFileSystemEntries(project, "*", SearchOption.AllDirectories)
@@ -457,6 +466,56 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             {
                 Directory.Delete(directory, recursive: true);
             }
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task WorkloadUninstallAll_RedirectedInputRequiresYesAndPurgesThroughProgram()
+    {
+        using CancellationTokenSource cancellation = new(CliProcessTestRunner.ExecutionTimeout);
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("func-bulk-uninstall-");
+        CliConfigurationPathsOptions configuration = new(Path.Combine(directory.FullName, "home"));
+        WorkloadPathsOptions workloads = new(Path.Combine(directory.FullName, "workload-home"));
+        string project = Path.Combine(directory.FullName, "project");
+        const string Id = "bulk.fixture";
+        const string Version = "1.0.0";
+        WorkloadStore store = new(workloads);
+        string install = workloads.GetInstallDirectory(Id, Version);
+        string payload = Path.Combine(install, "payload.txt");
+        CliProcessTestRunner runner = new(output);
+
+        try
+        {
+            Directory.CreateDirectory(configuration.Home);
+            Directory.CreateDirectory(project);
+            Directory.CreateDirectory(install);
+            await File.WriteAllTextAsync(payload, "purge fixture", cancellation.Token);
+            await store.SaveWorkloadAsync(new WorkloadEntry { PackageId = Id, PackageVersion = Version, Kind = WorkloadKind.Content }, cancellation.Token);
+
+            string[] args = ["workload", "uninstall", "--all"];
+            CliProcessTestRunner.CliResult rejected = await runner.RunAsync(
+                directory.FullName, configuration.Home, workloads.Home, project, args, cancellation.Token);
+            rejected.ExitCode.Should().Be(1);
+            rejected.StandardError.Should().Contain("Pass --yes");
+            File.Exists(payload).Should().BeTrue();
+
+            CliProcessTestRunner.CliResult purged = await runner.RunAsync(
+                directory.FullName, configuration.Home, workloads.Home, project, [.. args, "--yes"], cancellation.Token);
+            purged.ExitCode.Should().Be(0);
+            purged.StandardError.Should().BeEmpty();
+            purged.StandardOutput.Should().Contain($"Uninstalled workload '{Id}' version '{Version}'.");
+            (await store.GetWorkloadsAsync(cancellation.Token)).Should().BeEmpty();
+            Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(install)!).Should().BeEmpty();
+
+            CliProcessTestRunner.CliResult empty = await runner.RunAsync(
+                directory.FullName, configuration.Home, workloads.Home, project, args, cancellation.Token);
+            empty.ExitCode.Should().Be(0);
+            empty.StandardOutput.Should().Contain("Nothing to uninstall.");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
         }
     }
 

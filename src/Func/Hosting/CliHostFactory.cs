@@ -17,6 +17,7 @@ using Azure.Functions.Cli.Telemetry;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Update;
 using Azure.Functions.Cli.Workers;
+using Azure.Functions.Cli.Workloads;
 using Azure.Monitor.OpenTelemetry.Exporter;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -44,6 +45,17 @@ internal static class CliHostFactory
     {
         HostApplicationBuilder builder = CreateBuilder(interaction, interrupts);
         await builder.RegisterWorkloadsAsync(cancellationToken);
+        return builder.Build();
+    }
+
+    /// <summary>
+    /// Builds a host for built-in maintenance without activating installed workload assemblies.
+    /// </summary>
+    public static IHost BuildWithoutWorkloadActivation(HostApplicationBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.Services.AddSingleton<IWorkloadProvider, WorkloadProvider>();
         return builder.Build();
     }
 
