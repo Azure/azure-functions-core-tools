@@ -8,7 +8,9 @@
 #
 # The script runs in bash and never reads or writes your shell startup files. With --add-alias, it prints the line
 # that creates 'func5' for the current terminal only, pointing at the installed nightly CLI. 'func' is not changed,
-# so Core Tools v4 keeps working. With --python, it also prints export lines for UV_DEFAULT_INDEX and PIP_INDEX_URL.
+# so Core Tools v4 keeps working. With --python, it also prints export lines that set UV_DEFAULT_INDEX and PIP_INDEX_URL
+# to https://packagefeedproxy.microsoft.io/pypi/simple/, except for a variable you already exported (a value left over
+# from the old upstream-public feed is replaced).
 # Those lines are the only output on stdout; everything else goes to stderr. Run the script inside eval so your
 # terminal (bash or zsh) applies them:
 #   eval "$(curl -fsSL https://aka.ms/func-cli/nightly/install.sh | bash -s -- --add-alias)"
@@ -20,7 +22,9 @@
 #
 # Options:
 #   --add-alias   Print the line that creates 'func5' for the current terminal only.
-#   --python      Also print export lines for UV_DEFAULT_INDEX and PIP_INDEX_URL, for testing the Python stack.
+#   --python      Also print export lines for UV_DEFAULT_INDEX and PIP_INDEX_URL (the Microsoft package feed proxy), for
+#                 testing the Python stack. A variable you already exported is kept, except one set to the old
+#                 upstream-public feed, which an earlier run of this script left behind; it is replaced.
 #   -h, --help    Show this help.
 
 # Runs in a subshell so strict mode and 'exit' can't affect a shell that sources this file by mistake.
@@ -32,7 +36,9 @@ func_nightly_main() (
     # The tool ships self-contained, per-platform packages (tool format 2), which need the .NET 10 SDK or later.
     MIN_SDK_MAJOR=10
     DOTNET_DOWNLOAD="https://dotnet.microsoft.com/download/dotnet"
-    PYTHON_INDEX="https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/"
+    PYTHON_INDEX="https://packagefeedproxy.microsoft.io/pypi/simple/"
+    # Earlier versions of this script set this feed; a value equal to it is a leftover, not the user's choice.
+    OLD_PYTHON_INDEX="https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/"
 
     # stdout carries only the lines for eval; everything else goes to stderr.
     say() {
@@ -62,7 +68,9 @@ Run it inside eval so your terminal (bash or zsh) applies the printed lines:
 Options:
   --add-alias   Print the line that creates 'func5' for the current terminal only, pointing at the installed
                 nightly CLI. 'func' is not changed.
-  --python      Also print export lines for UV_DEFAULT_INDEX and PIP_INDEX_URL, for testing the Python stack.
+  --python      Also print export lines for UV_DEFAULT_INDEX and PIP_INDEX_URL (the Microsoft package feed proxy), for
+                testing the Python stack. A variable you already exported is kept, except one set to the old
+                upstream-public feed, which an earlier run of this script left behind; it is replaced.
   -h, --help    Show this help.
 
 The first time the .NET SDK runs, it may add its tools folder to your user PATH; this script doesn't.
@@ -166,9 +174,30 @@ EOF
     alias_line="alias func5='$(printf '%s' "$target_word" | sed "s/'/'\\\\''/g")'"
 
     eval_lines=""
+    python_line=""
     if [ "$python" = "yes" ]; then
-        eval_lines="export UV_DEFAULT_INDEX='${PYTHON_INDEX}'
-export PIP_INDEX_URL='${PYTHON_INDEX}'"
+        # Values the user already exported win; the script fills in the empty ones and replaces the old feed.
+        set_names=""
+        kept_names=""
+        replaced_names=""
+        for name in UV_DEFAULT_INDEX PIP_INDEX_URL; do
+            current="$(printenv "$name" || true)"
+            if [ -n "$current" ] && [ "${current%/}" != "${OLD_PYTHON_INDEX%/}" ]; then
+                kept_names="${kept_names:+${kept_names} and }${name}"
+            else
+                if [ -n "$current" ]; then
+                    replaced_names="${replaced_names:+${replaced_names} and }${name}"
+                fi
+                set_names="${set_names:+${set_names} and }${name}"
+                eval_lines="${eval_lines:+${eval_lines}
+}export ${name}='${PYTHON_INDEX}'"
+            fi
+        done
+        if [ -n "$set_names" ]; then
+            python_line="Python package index: set ${set_names} to ${PYTHON_INDEX}${replaced_names:+; replaced the old feed in ${replaced_names}}${kept_names:+; kept your ${kept_names}}"
+        else
+            python_line="Python package index: kept your UV_DEFAULT_INDEX and PIP_INDEX_URL; the script set none."
+        fi
     fi
     if [ "$add_alias" = "yes" ]; then
         eval_lines="${eval_lines:+${eval_lines}
@@ -181,6 +210,9 @@ export PIP_INDEX_URL='${PYTHON_INDEX}'"
         say "For this terminal only (nothing was written to your startup files):"
         printf '%s\n' "$eval_lines" | sed 's/^/  /' >&2
         say "If you didn't run this script inside eval \"\$(...)\", run those lines yourself to apply them."
+    fi
+    if [ -n "$python_line" ]; then
+        say "$python_line"
     fi
 
     if [ -n "${FUNC_CLI_WORKLOADS_SOURCE:-}" ]; then
