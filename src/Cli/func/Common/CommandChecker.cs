@@ -41,18 +41,20 @@ namespace Azure.Functions.Cli.Common
 
         internal static bool UnixCommandExists(string command, IEnumerable<string> shellPaths, string pathShell)
         {
-            var shell = shellPaths.FirstOrDefault(File.Exists) ?? pathShell;
+            foreach (var shell in shellPaths.Where(File.Exists).Append(pathShell))
+            {
+                try
+                {
+                    return CheckExitCode(shell, $"-c \"command -v {command}\"");
+                }
+                catch (Win32Exception)
+                {
+                    // The shell exists but cannot be started; try the next one.
+                }
+            }
 
-            try
-            {
-                return CheckExitCode(shell, $"-c \"command -v {command}\"");
-            }
-            catch (Win32Exception)
-            {
-                // No usable shell on this system, so the command cannot be confirmed.
-                ColoredConsole.WriteLine(WarningColor($"Could not find a shell (/bin/sh, /bin/bash or 'sh' on PATH) to check whether '{command}' exists."));
-                return false;
-            }
+            ColoredConsole.WriteLine(WarningColor($"Could not find a shell (/bin/sh, /bin/bash or 'sh' on PATH) to check whether '{command}' exists."));
+            return false;
         }
 
         public static async Task<bool> PowerShellModuleExistsAsync(string powershellExecutable, string module)

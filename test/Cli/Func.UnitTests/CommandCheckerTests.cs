@@ -14,7 +14,7 @@ namespace Azure.Functions.Cli.UnitTests
 
         // Shells commonly present on Unix-like systems. The tests use whichever one exists, so they do not
         // assume that /bin/sh, /bin/bash or "sh" on PATH is available.
-        private static readonly string[] KnownShells = ["/bin/sh", "/bin/bash", "/usr/bin/sh", "/usr/bin/bash", "/bin/dash"];
+        private static readonly string[] _knownShells = ["/bin/sh", "/bin/bash", "/usr/bin/sh", "/usr/bin/bash", "/bin/dash"];
 
         [Fact]
         public void CommandCheckerShouldWork()
@@ -53,6 +53,28 @@ namespace Azure.Functions.Cli.UnitTests
         }
 
         [Fact]
+        public void UnixCommandExists_SkipsShellThatCannotBeStarted()
+        {
+            var shell = FindShell();
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) || shell is null)
+            {
+                return;
+            }
+
+            var unusableShell = Path.GetTempFileName();
+            try
+            {
+                File.SetUnixFileMode(unusableShell, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                CommandChecker.UnixCommandExists("command", [unusableShell, shell], MissingShell).Should().BeTrue();
+                CommandChecker.UnixCommandExists("fooo", [unusableShell, shell], MissingShell).Should().BeFalse();
+            }
+            finally
+            {
+                File.Delete(unusableShell);
+            }
+        }
+
+        [Fact]
         public void UnixCommandExists_ReturnsFalseWhenNoShellIsAvailable()
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -66,6 +88,6 @@ namespace Azure.Functions.Cli.UnitTests
             result.Should().BeFalse();
         }
 
-        private static string FindShell() => KnownShells.FirstOrDefault(File.Exists);
+        private static string FindShell() => _knownShells.FirstOrDefault(File.Exists);
     }
 }
