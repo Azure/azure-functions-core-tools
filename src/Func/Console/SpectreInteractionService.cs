@@ -216,7 +216,7 @@ internal class SpectreInteractionService : IInteractionService
     }
 
     private static string FormatAccessibleRow(string[] headings, string[] values) =>
-        string.Join(", ", headings.Zip(values, (heading, value) => $"{heading}: {value}"));
+        string.Join(", ", headings.Zip(values, (heading, value) => $"{heading}: {value?.ReplaceLineEndings("; ")}"));
 
     public void WriteJson(object value)
     {

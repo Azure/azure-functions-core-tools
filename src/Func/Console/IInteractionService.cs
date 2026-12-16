@@ -103,7 +103,10 @@ internal interface IInteractionService
     public void WriteDefinitionList(IEnumerable<DefinitionItem> items, string labelHeading, string descriptionHeading)
         => WriteDefinitionList(items);
 
-    /// <summary>Writes a bordered data table.</summary>
+    /// <summary>
+    /// Writes a bordered data table. Accessible output writes one labeled row per line,
+    /// replacing line breaks within cell values with a semicolon and a space.
+    /// </summary>
     public void WriteTable(string[] columns, IEnumerable<string[]> rows);
 
     /// <summary>

@@ -91,6 +91,25 @@ public class SpectreInteractionServiceTests
             $"Name: [custom], Source: user, Status: active{Environment.NewLine}");
     }
 
+    [Theory]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    [InlineData("\r")]
+    public void WriteTable_AccessibleOutput_KeepsMultilineCellsOnOneLabeledRow(string lineEnding)
+    {
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr, accessibleOutput: true);
+
+        service.WriteTable(
+            ["Option", "Default", "Requirements"],
+            [["--auth-level", $"function{lineEnding}Without a value: anonymous", $"Required{lineEnding}Enabled if HTTP"]]);
+
+        stdout.Output.Should().Be(
+            "Option: --auth-level, Default: function; Without a value: anonymous, " +
+            $"Requirements: Required; Enabled if HTTP{Environment.NewLine}");
+    }
+
     [Fact]
     public void WriteDefinitionList_AccessibleOutput_LabelsColumnsWhenHeadingsAreProvided()
     {
