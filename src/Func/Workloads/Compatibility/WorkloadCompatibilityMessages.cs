@@ -24,6 +24,11 @@ internal static class WorkloadCompatibilityMessages
     public const string OlderContractReason = "was built for an older version of the Azure Functions CLI";
 
     /// <summary>
+    /// Reason for an installed version that another command was replacing when startup checked it.
+    /// </summary>
+    public const string BeingUpdatedReason = "is being updated by another command";
+
+    /// <summary>
     /// Error after the person declines the older version offered by <see cref="OlderVersionPrompt"/>.
     /// </summary>
     public const string Declined = "Nothing was installed. Update the Azure Functions CLI, then run the command again.";
@@ -164,6 +169,13 @@ internal static class WorkloadCompatibilityMessages
     /// </summary>
     public static string SkippedUnreadable(string name, string version, string detail)
         => $"Version {version} of the {name} workload's package details couldn't be read ({detail}), so it wasn't loaded. Close any program that's using the file or restore read access, then run the command again.";
+
+    /// <summary>
+    /// Formats the startup warning for an installed workload that another command is still replacing after startup waited for
+    /// it. Its folder isn't damaged, so there's no reinstall command; the next command checks it again.
+    /// </summary>
+    public static string SkippedBeingUpdated(string name, string version)
+        => $"Version {version} of the {name} workload {BeingUpdatedReason}, so it wasn't loaded. Wait for that command to finish, then run this command again.";
 
     private static (string PackageId, string Version, string? Source, string? LocalPath) ReinstallTarget(WorkloadEntry entry)
     {

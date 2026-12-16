@@ -456,8 +456,10 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
             }
             else if (placed)
             {
-                // Nothing was registered at this path, so the new payload is removed rather than left half-registered.
+                // Nothing was registered at this path, so the new payload is removed rather than left half-registered. A
+                // startup check may have read it while it was in place, so the next command checks again.
                 DiscardDirectory(installPath, leftovers);
+                _replacer.InvalidateStartupCheck();
             }
 
             throw;

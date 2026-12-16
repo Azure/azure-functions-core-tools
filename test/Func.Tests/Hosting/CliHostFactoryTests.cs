@@ -166,6 +166,7 @@ public sealed class CliHostFactoryTests : IDisposable
         using var provider = services.BuildServiceProvider();
         provider.GetServices<WorkloadInfo>().Should().ContainSingle(w => w.PackageId == "withcommand.fixture");
         interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(CurrentMarkerContent(), "the replacement finished within the wait");
     }
 
     [Fact]
@@ -1103,6 +1104,159 @@ public sealed class CliHostFactoryTests : IDisposable
         File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task RegisterWorkloads_ReplacementStillPendingAfterTheWait_SkipsItAsBeingUpdatedAndRecordsNoMarker()
+    {
+        var token = TestContext.Current.CancellationToken;
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        string installPath = paths.GetInstallDirectory("withcommand.fixture", "1.0.0");
+        await WorkloadRegistration.RegisterWorkloadsAsync(new ServiceCollection(), paths, new TestInteractionService(), token);
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeTrue("the store was checked clean before the replacement started");
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+
+        // Another CLI holds the registry lock past both waits with the folder still moved aside.
+        using (new FileStream(paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths)).MoveAside(installPath);
+
+            await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, token);
+        }
+
+        services.Should().NotContain(d => d.ServiceType == typeof(WorkloadInfo));
+        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().ContainSingle().Which.Should()
+            .Be("WARNING: Version 1.0.0 of the withcommand.fixture workload is being updated by another command, so it wasn't loaded. Wait for that command to finish, then run this command again.");
+        interaction.Lines.Should().NotContain(l => l.Contains("func workload install", StringComparison.Ordinal), "the package isn't damaged");
+        using var provider = services.BuildServiceProvider();
+        provider.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle()
+            .Which.Reason.Should().Be(WorkloadCompatibilityMessages.BeingUpdatedReason);
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_NewCopyInPlaceWhileItsReplacementIsPending_RecordsNoMarkerSoARollbackIsCheckedNext()
+    {
+        var token = TestContext.Current.CancellationToken;
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        string installPath = paths.GetInstallDirectory("withcommand.fixture", "1.0.0");
+        string healthy = Path.Combine(_home, "healthy-copy");
+        CopyDirectory(installPath, healthy);
+        File.Delete(Path.Combine(installPath, WorkloadMetadataReader.MetadataFileName));
+        var otherProcess = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths));
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+
+        // A forced reinstall of the damaged copy has its new copy in place but hasn't recorded it when startup's wait ends,
+        // then rolls back to the damaged copy without changing workloads.json.
+        using (new FileStream(paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            string asidePath = otherProcess.MoveAside(installPath)!;
+            CopyDirectory(healthy, installPath);
+
+            await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, token);
+
+            services.Should().Contain(d => d.ServiceType == typeof(WorkloadInfo));
+            interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+            File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("the replacement can still roll back to a copy this check didn't read");
+            otherProcess.Restore(installPath, asidePath);
+        }
+
+        var next = new TestInteractionService();
+        await WorkloadRegistration.RegisterWorkloadsAsync(new ServiceCollection(), paths, next, token);
+
+        next.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().ContainSingle().Which.Should()
+            .StartWith("WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (");
+        ShouldPrintRepairCommand(next, "func workload install withcommand.fixture --version 1.0.0 --exact --force");
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_RecoveryRestoresAPayload_RechecksEvenWhenTheMarkerStillMatches()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        string installPath = paths.GetInstallDirectory("withcommand.fixture", "1.0.0");
+
+        // A CLI exited after moving the folder aside; the copy recovery puts back has no workload.json, and the marker it
+        // vouched for couldn't be deleted.
+        string asidePath = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths)).MoveAside(installPath)!;
+        File.Delete(Path.Combine(asidePath, WorkloadMetadataReader.MetadataFileName));
+        IWorkloadCheckMarker marker = Substitute.For<IWorkloadCheckMarker>();
+        marker.Matches(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>()).Returns(true);
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
+
+        services.Should().NotContain(d => d.ServiceType == typeof(WorkloadInfo));
+        ShouldPrintRepairCommand(interaction, "func workload install withcommand.fixture --version 1.0.0 --exact --force");
+        marker.DidNotReceive().Write(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_ReplacementStartsBeforeThePackageIsRead_RecordsNoMarkerWhileItIsPending()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        string installPath = paths.GetInstallDirectory("withcommand.fixture", "1.0.0");
+
+        // After startup recovery found nothing to wait for, another CLI moves the folder aside and puts its new copy in place.
+        var marker = new StoreChangingMarker(new WorkloadCheckMarker(paths), () =>
+        {
+            string asidePath = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths)).MoveAside(installPath)!;
+            CopyDirectory(asidePath, installPath);
+        });
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
+
+        services.Should().Contain(d => d.ServiceType == typeof(WorkloadInfo));
+        interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+        marker.Writes.Should().Be(0);
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_PackageSwappedAndRestoredDuringItsRead_RecordsNoMarker()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        string installPath = paths.GetInstallDirectory("withcommand.fixture", "1.0.0");
+        string healthy = Path.Combine(_home, "healthy-copy");
+        CopyDirectory(installPath, healthy);
+        File.Delete(Path.Combine(installPath, WorkloadMetadataReader.MetadataFileName));
+        var otherProcess = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths));
+        string? asidePath = null;
+
+        // A forced reinstall puts its new copy in place just before the check reads workload.json, then rolls back to the
+        // damaged copy before the check finishes; the restored folder carries its original timestamps.
+        var reader = new ContractReadHookReader(read =>
+        {
+            if (read == 1)
+            {
+                asidePath = otherProcess.MoveAside(installPath)!;
+                CopyDirectory(healthy, installPath);
+            }
+            else if (read == 2)
+            {
+                otherProcess.Restore(installPath, asidePath!);
+            }
+        });
+        var interaction = new TestInteractionService();
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(new ServiceCollection(), paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
+
+        File.Exists(Path.Combine(installPath, WorkloadMetadataReader.MetadataFileName)).Should().BeFalse("the damaged copy is back");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("the check read a copy that's gone");
+    }
+
     [Theory]
     [InlineData("0.0")]
     [InlineData("")]
@@ -1481,6 +1635,21 @@ public sealed class CliHostFactoryTests : IDisposable
                 changePackage();
             }
 
+            return base.ReadContractVersion(packageDirectory);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="beforeRead"/> with the 1-based number of each contract read just before it, so a test can change
+    /// the package more than once during the check.
+    /// </summary>
+    private sealed class ContractReadHookReader(Action<int> beforeRead) : WorkloadMetadataReader
+    {
+        private int _reads;
+
+        public override Version ReadContractVersion(string packageDirectory)
+        {
+            beforeRead(++_reads);
             return base.ReadContractVersion(packageDirectory);
         }
     }

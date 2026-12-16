@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
 
@@ -32,24 +33,28 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
         string asidePath = _replacer.MoveAside(_installPath)!;
         Directory.CreateDirectory(_installPath);
         File.WriteAllText(Path.Combine(_installPath, "payload.txt"), "new");
+        File.WriteAllText(CheckMarkerPath, "written by a check that read the new payload");
 
         IReadOnlyList<string> leftovers = _replacer.Restore(_installPath, asidePath);
 
         File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
         File.ReadAllText(Path.Combine(leftovers.Should().ContainSingle().Subject, "payload.txt")).Should().Be("new");
         Directory.EnumerateFiles(_packageDirectory).Should().BeEmpty();
+        File.Exists(CheckMarkerPath).Should().BeFalse("workloads.json didn't change, so only this makes the next command check the restored payload");
     }
 
     [Fact]
     public void Recover_InstallMissing_RestoresAsideDirectory()
     {
         _replacer.MoveAside(_installPath);
+        File.WriteAllText(CheckMarkerPath, "clean");
 
         IReadOnlyList<string> leftovers = _replacer.Recover(_packageDirectory);
 
         File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
         leftovers.Should().BeEmpty();
         Directory.EnumerateFileSystemEntries(_packageDirectory).Should().Equal(_installPath);
+        File.Exists(CheckMarkerPath).Should().BeFalse("the payload at the install path changed");
     }
 
     [Fact]
@@ -58,12 +63,14 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
         string asidePath = _replacer.MoveAside(_installPath)!;
         Directory.CreateDirectory(_installPath);
         File.WriteAllText(Path.Combine(_installPath, "payload.txt"), "new");
+        File.WriteAllText(CheckMarkerPath, "clean");
 
         IReadOnlyList<string> leftovers = _replacer.Recover(_packageDirectory);
 
         File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("new", "the process exited after the new payload was in place");
         leftovers.Should().Equal(asidePath);
         Directory.EnumerateFiles(_packageDirectory).Should().BeEmpty();
+        File.Exists(CheckMarkerPath).Should().BeTrue("nothing at the install path moved");
     }
 
     [Fact]
@@ -86,7 +93,7 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
     {
         string asidePath = _replacer.MoveAside(_installPath)!;
         WorkloadDirectoryReplacer startup = new(_paths, new FileWorkloadRegistryLock(_paths, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(20)));
-        Task recovery;
+        Task<WorkloadRecoveryResult> recovery;
         using (new FileStream(_paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
             recovery = startup.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
@@ -95,7 +102,7 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
             Directory.Exists(asidePath).Should().BeTrue();
         }
 
-        await recovery;
+        (await recovery).Should().Be(new WorkloadRecoveryResult(PayloadChanged: true, ReplacementPending: false));
 
         File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be("old");
         Directory.EnumerateFiles(_packageDirectory).Should().BeEmpty();
@@ -108,10 +115,21 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
         WorkloadDirectoryReplacer startup = new(_paths, new FileWorkloadRegistryLock(_paths, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(20)));
         using (new FileStream(_paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
         {
-            await startup.RecoverInterruptedAsync(TestContext.Current.CancellationToken);
+            (await startup.RecoverInterruptedAsync(TestContext.Current.CancellationToken))
+                .Should().Be(new WorkloadRecoveryResult(PayloadChanged: false, ReplacementPending: true));
 
             Directory.Exists(asidePath).Should().BeTrue();
             File.Exists(MarkerPath).Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task RecoverInterruptedAsync_NoReplacementMarkers_ReturnsWithoutTakingTheLock()
+    {
+        WorkloadDirectoryReplacer startup = new(_paths, new FileWorkloadRegistryLock(_paths, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(20)));
+        using (new FileStream(_paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+        {
+            (await startup.RecoverInterruptedAsync(TestContext.Current.CancellationToken)).Should().Be(default(WorkloadRecoveryResult));
         }
     }
 
@@ -223,6 +241,8 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
     }
 
     private string MarkerPath => Path.Combine(_packageDirectory, WorkloadDirectoryReplacer.ReplacingMarkerPrefix + "1.0.0");
+
+    private string CheckMarkerPath => Path.Combine(_home, WorkloadCheckMarker.FileName);
 
     [Theory]
     [InlineData("1.0.0.old_0123456789abcdef0123456789abcdef", true)]

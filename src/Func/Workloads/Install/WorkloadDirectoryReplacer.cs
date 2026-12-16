@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Storage;
 using NuGet.Versioning;
 
@@ -115,6 +116,8 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
             // The marker stays, so the next workload change or CLI start restores the directory.
         }
 
+        // A startup check during the replacement may have read the payload that was just moved away.
+        InvalidateStartupCheck();
         return leftovers;
     }
 
@@ -169,9 +172,12 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
     /// Restores replacements a crash interrupted in <paramref name="packageDirectory"/>.
     /// </summary>
     /// <returns>Aside and stale staging directories to delete once the registry lock is released.</returns>
-    public IReadOnlyList<string> Recover(string packageDirectory)
+    public IReadOnlyList<string> Recover(string packageDirectory) => Recover(packageDirectory, out _);
+
+    private IReadOnlyList<string> Recover(string packageDirectory, out bool payloadChanged)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
+        payloadChanged = false;
         if (!Directory.Exists(packageDirectory))
         {
             return [];
@@ -202,7 +208,9 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
             if (asideName is not null && IsAsideNameFor(version, asideName))
             {
                 string asidePath = Path.Combine(packageDirectory, asideName);
-                if (!RestoreAside(installPath, asidePath, rollback))
+                bool restored = RestoreAside(installPath, asidePath, rollback, out bool moved);
+                payloadChanged |= moved;
+                if (!restored)
                 {
                     // Keep the marker and the aside directory for the next attempt.
                     pending.Add(Path.GetFullPath(asidePath));
@@ -214,6 +222,12 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
             TryDeleteFile(markerPath);
         }
 
+        if (payloadChanged)
+        {
+            // workloads.json didn't change, so only this tells the next command that a check of the old payload no longer holds.
+            InvalidateStartupCheck();
+        }
+
         return [.. EnumerateOrEmpty(() => Directory.EnumerateDirectories(packageDirectory))
             .Where(directory => !pending.Contains(Path.GetFullPath(directory)) && IsLeftover(directory))];
     }
@@ -222,30 +236,28 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
     /// Restores replacements a crash interrupted in any package. If another process holds the registry lock, waits as long
     /// as the lock allows and otherwise leaves recovery to that process or a later run.
     /// </summary>
+    /// <returns>Whether recovery moved a payload, and whether a replacement is still pending afterwards.</returns>
     /// <remarks>
     /// Runs at CLI startup so a workload whose directory was moved aside loads again. Takes the lock only when a marker
     /// exists, so a normal start neither waits nor writes. Waiting also lets a replacement in progress finish first.
     /// </remarks>
-    public async Task RecoverInterruptedAsync(CancellationToken cancellationToken = default)
+    public async Task<WorkloadRecoveryResult> RecoverInterruptedAsync(CancellationToken cancellationToken = default)
     {
-        string[] packageDirectories = [.. EnumerateOrEmpty(() => Directory.Exists(_paths.WorkloadsRoot)
-                ? Directory.EnumerateFiles(_paths.WorkloadsRoot, ReplacingMarkerPrefix + "*",
-                    new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1, IgnoreInaccessible = true, AttributesToSkip = 0 })
-                : [])
-            .Select(marker => Path.GetDirectoryName(marker)!)
-            .Distinct(StringComparer.OrdinalIgnoreCase)];
+        string[] packageDirectories = FindPendingPackageDirectories();
         if (packageDirectories.Length == 0)
         {
-            return;
+            return default;
         }
 
+        bool payloadChanged = false;
         try
         {
             await _registryLock.RunAsync(() =>
             {
                 foreach (string packageDirectory in packageDirectories)
                 {
-                    Recover(packageDirectory);
+                    Recover(packageDirectory, out bool changed);
+                    payloadChanged |= changed;
                 }
 
                 return Task.FromResult(true);
@@ -254,13 +266,46 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
         catch (WorkloadBusyException)
         {
             // Another process held the lock past the wait; it or a later run finishes the recovery.
+            return new(payloadChanged, ReplacementPending: true);
         }
+
+        return new(payloadChanged, HasAnyPendingReplacement());
     }
 
     /// <summary>
     /// Returns whether a replacement of <paramref name="installPath"/> is in progress or was interrupted.
     /// </summary>
     public bool HasPendingReplacement(string installPath) => File.Exists(GetMarkerPath(installPath));
+
+    /// <summary>
+    /// Returns whether a replacement of any package is in progress or was interrupted. Reads only the package folders, without
+    /// the lock.
+    /// </summary>
+    public bool HasAnyPendingReplacement() => FindPendingPackageDirectories().Length > 0;
+
+    /// <summary>
+    /// Deletes the startup check marker, <see cref="WorkloadCheckMarker.FileName"/>, so the next command checks the installed
+    /// workloads again. Call it after a payload at an install path changes while <c>workloads.json</c> stays the same.
+    /// </summary>
+    public void InvalidateStartupCheck()
+    {
+        try
+        {
+            File.Delete(Path.Combine(_paths.Home, WorkloadCheckMarker.FileName));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best effort, like WorkloadCheckMarker.Clear: a locked or read-only home keeps the marker until a check rewrites it.
+        }
+    }
+
+    private string[] FindPendingPackageDirectories()
+        => [.. EnumerateOrEmpty(() => Directory.Exists(_paths.WorkloadsRoot)
+                ? Directory.EnumerateFiles(_paths.WorkloadsRoot, ReplacingMarkerPrefix + "*",
+                    new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 1, IgnoreInaccessible = true, AttributesToSkip = 0 })
+                : [])
+            .Select(marker => Path.GetDirectoryName(marker)!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
 
     internal static bool IsAsideName(string name) => IsGeneratedName(name, AsideSeparator);
 
@@ -312,8 +357,10 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
         => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(installPath))!, ReplacingMarkerPrefix + Path.GetFileName(installPath));
 
     // Moves the aside directory back into place. A rollback first moves away the unregistered payload that took its place.
-    private static bool RestoreAside(string installPath, string asidePath, bool rollback)
+    // Sets moved when the install path changed, even if the restore then failed.
+    private static bool RestoreAside(string installPath, string asidePath, bool rollback, out bool moved)
     {
+        moved = false;
         if (!Directory.Exists(asidePath))
         {
             return true;
@@ -330,6 +377,7 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
             try
             {
                 Directory.Move(installPath, CreateAsidePath(installPath));
+                moved = true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -340,6 +388,7 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
         try
         {
             Directory.Move(asidePath, installPath);
+            moved = true;
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

@@ -136,7 +136,7 @@ internal static class WorkloadRegistration
         List<IncompatibleWorkload> skipped = [];
         var replacer = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths, StartupRecoveryWait, TimeSpan.FromMilliseconds(100)));
 
-        await replacer.RecoverInterruptedAsync(cancellationToken);
+        WorkloadRecoveryResult recovery = await replacer.RecoverInterruptedAsync(cancellationToken);
 
         WorkloadRegistrySnapshot snapshot = await store.ReadSnapshotAsync(cancellationToken);
         IReadOnlyList<WorkloadEntry> allEntries = snapshot.Workloads;
@@ -149,10 +149,12 @@ internal static class WorkloadRegistration
         // recheck only after the CLI changes or another CLI (including one that predates the marker) changes the registry.
         // The check reads only this runtime identifier's packages, so a marker written under another one doesn't cover them.
         // Filter before picking the live version so an older compatible version takes over from a skipped newer one. Until a
-        // recheck is clean, every command rechecks and repeats its warnings.
+        // recheck is clean, every command rechecks and repeats its warnings. A recovery that just moved a payload back changed
+        // what the marker vouched for without changing workloads.json, and a replacement still pending can do the same later,
+        // so neither trusts it.
         IReadOnlyList<WorkloadEntry> compatibleEntries = runtimeCompatibleEntries;
         string cliVersion = compatibility.CliInformationalVersion;
-        if (!checkMarker.Matches(cliVersion, runtimeIdentifierProvider.Current, snapshot.Fingerprint))
+        if (recovery.PayloadChanged || recovery.ReplacementPending || !checkMarker.Matches(cliVersion, runtimeIdentifierProvider.Current, snapshot.Fingerprint))
         {
             InstalledPackageCheck check = await CheckInstalledPackagesAsync(runtimeCompatibleEntries, compatibility, metadataReader, replacer, cancellationToken);
             if (check.Damaged && await TryReadChangedSnapshotAsync(store, snapshot, cancellationToken) is { } changed)
@@ -178,6 +180,12 @@ internal static class WorkloadRegistration
             if (!check.Clean)
             {
                 // Record nothing after a check that skipped a workload, so the warning repeats until the store fits.
+                checkMarker.Clear();
+            }
+            else if (recovery.ReplacementPending || replacer.HasAnyPendingReplacement() || HasFolderChanged(check))
+            {
+                // Another CLI is still replacing a package, couldn't finish, or moved a folder after this check read it; its
+                // rollback can restore a copy this check never read without changing workloads.json. Record nothing.
                 checkMarker.Clear();
             }
             else if (IsRegistryUnchanged(store, snapshot, cancellationToken))
@@ -318,7 +326,8 @@ internal static class WorkloadRegistration
     /// else, the entry is decided on that read and the check isn't clean. A missing package folder, a missing or damaged
     /// <c>.nuspec</c>, or a missing or damaged <c>workload.json</c> is skipped with reinstall guidance rather than advice to
     /// update the CLI. A package found missing or damaged while another CLI is replacing it (its replacement is pending, or its
-    /// folder changed during the read) is read once more after that replacement finishes or is recovered. Only rows not bound to
+    /// folder changed during the read) is read once more after that replacement finishes or is recovered; one still being
+    /// replaced after that is skipped for this command as being updated, without reinstall guidance. Only rows not bound to
     /// a store, which have no package folder, aren't read.
     /// </summary>
     private static async Task<InstalledPackageCheck> CheckInstalledPackagesAsync(IReadOnlyList<WorkloadEntry> entries, WorkloadCompatibilityChecker compatibility,
@@ -326,6 +335,7 @@ internal static class WorkloadRegistration
     {
         List<WorkloadEntry> compatible = [];
         List<(IncompatibleWorkload Workload, StartupWarning Warning)> skippedHere = [];
+        List<(string PackageDirectory, (DateTime, DateTime)? Stamp)> folders = [];
         bool unread = false;
         bool damaged = false;
         foreach (WorkloadEntry entry in entries)
@@ -338,15 +348,19 @@ internal static class WorkloadRegistration
             }
 
             (DateTime, DateTime)? before = GetDirectoryStamp(entry.PackageRoot);
+            string packageDirectory = Path.GetDirectoryName(Path.GetFullPath(entry.PackageRoot))!;
+            (DateTime, DateTime)? versions = GetDirectoryStamp(packageDirectory);
             PackageCheck result = CheckPackage(entry, compatibility, reader);
             if (result.Damage is not null && (replacer.HasPendingReplacement(entry.PackageRoot) || GetDirectoryStamp(entry.PackageRoot) != before))
             {
                 // A replacement moves the folder aside while it runs: wait for it, or recover one a crash left, then read the
                 // package once more, as LoadAsync does. A contract that can't be read isn't retried; it still fails closed.
                 await replacer.RecoverInterruptedAsync(cancellationToken);
+                versions = GetDirectoryStamp(packageDirectory);
                 result = CheckPackage(entry, compatibility, reader);
             }
 
+            folders.Add((packageDirectory, versions));
             unread |= result.Unread;
             if (result.Incompatibility is null && result.Damage is null && result.Unreadable is null)
             {
@@ -355,8 +369,16 @@ internal static class WorkloadRegistration
             }
 
             damaged |= result.Damage is not null || result.Unreadable is not null;
-            var workload = new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, result.Incompatibility?.Reason ?? result.Damage ?? result.Unreadable!);
             var reference = WorkloadReference.From(entry);
+            if (result.Damage is not null && replacer.HasPendingReplacement(entry.PackageRoot))
+            {
+                // Still being replaced after the wait, so it isn't damaged: no reinstall command, and the next command checks again.
+                var updating = new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, WorkloadCompatibilityMessages.BeingUpdatedReason);
+                skippedHere.Add((updating, new(WorkloadCompatibilityMessages.SkippedBeingUpdated(reference.Name, reference.Version), null)));
+                continue;
+            }
+
+            var workload = new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, result.Incompatibility?.Reason ?? result.Damage ?? result.Unreadable!);
             skippedHere.Add((workload, result.Incompatibility is not null
                 ? new(WorkloadCompatibilityMessages.SkippedInstalled(reference.Name, reference.Version, result.Incompatibility, reference.UpdateId), null)
                 : result.Damage is not null
@@ -367,8 +389,12 @@ internal static class WorkloadRegistration
         StartupWarning[] warnings = [.. skippedHere
             .Where(s => !compatible.Any(e => string.Equals(e.PackageId, s.Workload.PackageId, StringComparison.OrdinalIgnoreCase)))
             .Select(s => s.Warning)];
-        return new InstalledPackageCheck(compatible, [.. skippedHere.Select(s => s.Workload)], warnings, !unread && skippedHere.Count == 0, damaged);
+        return new InstalledPackageCheck(compatible, [.. skippedHere.Select(s => s.Workload)], warnings, !unread && skippedHere.Count == 0, damaged, folders);
     }
+
+    // Whether a replacement, or its rollback, ran in a package's folder after the check began reading that package. Each one
+    // renames a version folder there, which changes the package folder's write time even when the old copy is back.
+    private static bool HasFolderChanged(InstalledPackageCheck check) => check.Folders.Any(folder => GetDirectoryStamp(folder.PackageDirectory) != folder.Stamp);
 
     // Reads one package for CheckInstalledPackagesAsync: the contract, then workload.json when the contract fits, then the contract once more.
     private static PackageCheck CheckPackage(WorkloadEntry entry, WorkloadCompatibilityChecker compatibility, WorkloadMetadataReader reader)
@@ -476,8 +502,9 @@ internal static class WorkloadRegistration
     /// <param name="Skipped">Every skipped version, for <c>func workload list</c>.</param>
     /// <param name="Warnings">Startup warnings, one per skipped version that no other installed version of its package replaces.</param>
     /// <param name="Clean">Every entry was read, its contract read the same both times, and none was skipped.</param>
-    /// <param name="Damaged">A package was missing, damaged or unreadable, as an install running in another CLI can leave one for a moment.</param>
-    private sealed record InstalledPackageCheck(IReadOnlyList<WorkloadEntry> Compatible, IReadOnlyList<IncompatibleWorkload> Skipped, IReadOnlyList<StartupWarning> Warnings, bool Clean, bool Damaged);
+    /// <param name="Damaged">A package was missing, damaged, unreadable or being replaced, as an install running in another CLI can leave one for a moment.</param>
+    /// <param name="Folders">The folder holding each checked package's versions, with its stamp just before the read that decided that package.</param>
+    private sealed record InstalledPackageCheck(IReadOnlyList<WorkloadEntry> Compatible, IReadOnlyList<IncompatibleWorkload> Skipped, IReadOnlyList<StartupWarning> Warnings, bool Clean, bool Damaged, IReadOnlyList<(string PackageDirectory, (DateTime, DateTime)? Stamp)> Folders);
 
     /// <summary>
     /// What <see cref="CheckPackage"/> read for one package: at most one of a contract outside the range, damage or an unreadable

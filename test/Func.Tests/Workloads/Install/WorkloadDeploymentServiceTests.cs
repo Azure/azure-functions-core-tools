@@ -1138,6 +1138,26 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
             .Should().BeEquivalentTo([current.Entry.PackageRoot, target.Entry.PackageRoot]);
     }
 
+    [Fact]
+    public async Task InstallAsync_StoreFailsAfterPlacingANewDirectory_RemovesItAndDeletesTheStartupCheckMarker()
+    {
+        // The registry lists this version but its folder is gone, so the install places a new copy with nothing moved aside.
+        IWorkloadStore failing = Substitute.For<IWorkloadStore>();
+        failing.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([]);
+        failing.SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>()).ThrowsAsync(new IOException("disk full"));
+        string marker = Path.Combine(_paths.Home, WorkloadCheckMarker.FileName);
+        Directory.CreateDirectory(_paths.Home);
+        File.WriteAllText(marker, "written by a check that read the new copy");
+
+        Func<Task> act = () => NewDeployment(failing, new WorkloadMetadataReader()).InstallAsync(
+            Package("1.0.0", TemplateMetadata(null)), _root, WorkloadOwnershipKind.Explicit, logicalPackage: null, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<IOException>();
+        Directory.Exists(_paths.GetInstallDirectory("example.workload", "1.0.0")).Should().BeFalse();
+        File.Exists(marker).Should().BeFalse("the folder a startup check may have read is gone again, while workloads.json is unchanged");
+    }
+
     private static string CreateDirectoryWithFile(string parent, string name)
     {
         string path = Path.Combine(parent, name);

@@ -618,13 +618,19 @@ The metadata the CLI needs is split between two sources:
    decides the package, and the recheck isn't clean. A package whose folder, `.nuspec` or manifest is missing or can't
    be parsed is skipped as damaged with the command that reinstalls what
    the user installed (the pointer, for a RID package) from the same
-   source, printed alone on the next line.
+   source, printed alone on the next line. A package that another CLI
+   is still replacing when startup's wait for that CLI ends is skipped
+   for that command as being updated by another command, without a
+   reinstall command.
    It then writes its full version, its runtime identifier and a
    fingerprint of the registry it checked (the SHA-256 of `workloads.json`) to
    `workloads.check` in the workload home, only if the recheck skipped
-   nothing and the registry still matches what it read, including when
-   no workloads are installed; it never creates a missing workload
-   home. While they match the running CLI and the registry, startup
+   nothing, the registry still matches what it read, and no replacement
+   is pending or ran in a checked package's folder during the recheck,
+   including when no workloads are installed; it never creates a missing
+   workload home. Putting a package back after a failed or interrupted
+   replacement deletes `workloads.check`, and a startup whose own
+   recovery did that rechecks. While they match the running CLI and the registry, startup
    doesn't recheck. Install, update, `func setup` and auto-install
    check every package before copying it. The next command rechecks
    if the full CLI version, the runtime identifier or the bytes of
