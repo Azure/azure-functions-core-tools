@@ -3579,6 +3579,42 @@ public class NewAppCommandTests : IAsyncLifetime
         stack.Selections.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task NamedProjectHelp_ConflictingStackProvidersReportsWorkloadsToUninstall()
+    {
+        using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
+        string packages = Path.Combine(directory.Path, "packages");
+        string home = Path.Combine(directory.Path, "home");
+        string output = Path.Combine(directory.Path, "missing");
+        AddNamedTemplate(packages, "Named.CSharp", "custom", "dotnet", "C#");
+        await TemplateFixtures.InstallAsync(packages, Path.Combine(home, "templates"));
+        FakeProjectStack stack = new("dotnet", [_csharp]);
+        IProjectStackConfiguration configuration = Substitute.For<IProjectStackConfiguration>();
+        using var services = (ServiceProvider)TestParser.BuildServiceProviderWith(_interaction, collection =>
+        {
+            collection.AddSingleton<IProjectStack>(stack);
+            collection.AddSingleton<Azure.Functions.Cli.Workloads.WorkloadInfo>(
+                TestWorkloads.CreateInfo("Contoso.DotNet") with { Stack = stack.Descriptor });
+            collection.AddSingleton<Azure.Functions.Cli.Workloads.WorkloadInfo>(
+                TestWorkloads.CreateInfo("Contoso.DotNet.Other") with { Stack = stack.Descriptor });
+            collection.AddSingleton(configuration);
+            collection.AddSingleton(TemplateFixtures.CreateTemplaterFactory(home));
+        });
+        FuncRootCommand root = Parser.CreateCommand(services);
+
+        int exitCode = await root.Parse(["new", "Named.CSharp", "--output", output, "--help"])
+            .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("Multiple installed workloads claim the 'dotnet' stack")
+            .And.Contain("Contoso.DotNet")
+            .And.Contain("Contoso.DotNet.Other")
+            .And.Contain("uninstall the conflicting provider");
+        Directory.Exists(output).Should().BeFalse();
+        configuration.ReceivedCalls().Should().BeEmpty();
+        stack.Selections.Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(new[] { "--language", "ts" }, 0, "--no-http")]
     [InlineData(new[] { "--stack", "node" }, 0, "--no-http")]

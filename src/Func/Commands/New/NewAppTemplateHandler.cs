@@ -28,7 +28,17 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
     internal FuncTemplateInfo? GetNamedTemplateForHelp(NewAppRequest request, string name)
-        => _workflow.GetNamedTemplateForHelp(request, name);
+    {
+        try
+        {
+            return _workflow.GetNamedTemplateForHelp(request, name);
+        }
+        catch (ProjectStackResolutionException ex)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return null;
+        }
+    }
 
     /// <summary>
     /// Finds the template that creating a project with <paramref name="stackId"/> and <paramref name="language"/> would use.
