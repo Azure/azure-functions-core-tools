@@ -357,6 +357,46 @@ namespace Azure.Functions.Cli.UnitTests.ActionsTests
                 Times.Never);
         }
 
+        [Fact]
+        public void RemoveRunFromPackageSetting_RunFromPackageEnabled_RemovesSetting()
+        {
+            var site = new Site("test-site")
+            {
+                AzureAppSettings = new Dictionary<string, string>
+                {
+                    { Constants.WebsiteRunFromPackage, "1" },
+                    { "FUNCTIONS_WORKER_RUNTIME", "node" }
+                }
+            };
+
+            var removed = PublishFunctionAppAction.RemoveRunFromPackageSetting(site);
+
+            Assert.True(removed);
+            Assert.False(site.AzureAppSettings.ContainsKey(Constants.WebsiteRunFromPackage));
+            Assert.True(site.AzureAppSettings.ContainsKey("FUNCTIONS_WORKER_RUNTIME"));
+        }
+
+        [Theory]
+        [InlineData("0")]
+        [InlineData(null)]
+        public void RemoveRunFromPackageSetting_RunFromPackageNotEnabled_LeavesSettings(string value)
+        {
+            var site = new Site("test-site")
+            {
+                AzureAppSettings = new Dictionary<string, string>()
+            };
+
+            if (value != null)
+            {
+                site.AzureAppSettings[Constants.WebsiteRunFromPackage] = value;
+            }
+
+            var removed = PublishFunctionAppAction.RemoveRunFromPackageSetting(site);
+
+            Assert.False(removed);
+            Assert.Equal(value != null, site.AzureAppSettings.ContainsKey(Constants.WebsiteRunFromPackage));
+        }
+
         private static FlexFunctionsStacks CreateMockFlexStacks()
         {
             return new FlexFunctionsStacks
