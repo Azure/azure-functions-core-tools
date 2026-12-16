@@ -931,16 +931,8 @@ A workload is binary-compatible with a CLI when **both** of these hold:
 
 1. **Host-shared contract assemblies:** the workload was built against
    contract assemblies whose public surface the running CLI still
-   satisfies. The contract assemblies are the ones the loader
-   delegates back to the default load context — currently
-   `Azure.Functions.Cli.Abstractions`,
-   `Microsoft.Extensions.DependencyInjection.Abstractions`, and
-   `System.CommandLine`
-   ([`src/Func/Workloads/Loading/WorkloadLoadContext.cs:73-76`](../src/Func/Workloads/Loading/WorkloadLoadContext.cs)).
-   `System.CommandLine` is on the list today only as a transitional
-   measure; it is expected to be removed from the shared contract
-   before v1, leaving `Abstractions` and the DI abstractions as the
-   stable surface. The CLI ships exactly one version of each; the
+   satisfies. The loader delegates these assemblies to the default
+   load context (see §9.2). The CLI ships exactly one version of each; the
    workload's resolved reference must bind to that version. The
    workload's TFM is recorded in its assembly's
    `TargetFrameworkAttribute` and `.deps.json`; the .NET runtime's
@@ -1027,10 +1019,7 @@ Azure.Functions.Cli.Workload.Node.1.0.0.nupkg
 └── Azure.Functions.Cli.Workload.Node.nuspec
 ```
 
-> Host-shared contract assemblies (`Azure.Functions.Cli.Abstractions.dll`,
-> `Microsoft.Extensions.DependencyInjection.Abstractions.dll`, and —
-> transitionally — `System.CommandLine.dll`) are **not** in the
-> package — see §6 (2) and §9.2.
+> Host-shared contract assemblies are **not** in the package. See §9.2.
 >
 > Templates for `func init` / `func new` are **not** in the worked
 > example: whether they ship inside the workload package or as a
@@ -1286,17 +1275,19 @@ prefer a property-only flow can drop the attribute entirely.
 The CLI's load context delegates a fixed set of contract assemblies
 back to the default load context so types crossing the host/workload
 boundary keep a single `Type` identity
-([`WorkloadLoadContext.cs:73-76`](../src/Func/Workloads/Loading/WorkloadLoadContext.cs)).
+([`WorkloadLoadContext.cs`](../src/Func/Workloads/Loading/WorkloadLoadContext.cs)).
 Today the set is:
 
 - `Azure.Functions.Cli.Abstractions`
+- `Microsoft.Extensions.Configuration.Abstractions`
 - `Microsoft.Extensions.DependencyInjection.Abstractions`
-- `System.CommandLine` *(transitional — slated to be removed from
-  the shared contract before v1; workloads will then take a direct
-  package reference to whichever version they need and the loader
-  will load it inside the workload's ALC like any other library)*
+- `Microsoft.Extensions.Primitives`
 
-If the workload package ships its own copy of any of these, three
+Sharing `System.CommandLine` was transitional. Workloads now declare
+options through CLI descriptors. A workload that needs the parser for
+its own implementation references and packages it privately.
+
+If the workload ships a private copy of a host-shared assembly, three
 things go wrong: the package gets bigger for no reason, the workload
 carries a stale copy that drifts out of sync with the running CLI, and
 the loader's "default-context wins" rule has to deduplicate at every
@@ -1313,8 +1304,8 @@ should set:
 
 The pack target should additionally **validate** that none of the
 host-shared contract assemblies appear inside `tools/any/` before
-producing the `.nupkg`. This is the same validation rule for all
-three assemblies, not an `Abstractions`-special-case.
+producing the `.nupkg`. The rule applies to all shared assemblies,
+not just `Abstractions`.
 
 > The exact list of host-shared contract assemblies is owned by the
 > CLI, not the workload. The pack target should read it from a

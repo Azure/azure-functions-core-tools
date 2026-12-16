@@ -90,8 +90,9 @@ At GA and each subsequent release, manually apply `*REMOVED*` entries to Shipped
 | `Common/GracefulException` | User-friendly exception with optional verbose detail; drives non-zero exit codes |
 | `Workloads/IWorkload` | Workload entry point — identity properties + `Configure(FunctionsCliBuilder)` |
 | `Workloads/FunctionsCliBuilder` | DI seam (abstract base) — `Services` for plain DI plus `RegisterCommand(...)` overloads for top-level commands |
-| `Workloads/FuncCommand` | Parser-independent base for workload-contributed top-level commands (Name, Description, Options, Arguments, Subcommands, ExecuteAsync) |
-| `Workloads/FuncCommandOption`, `FuncCommandArgument`, `FuncCommandInvocationContext` | Typed descriptors and the invocation context used by `FuncCommand` |
+| `Commands/FuncCommand` | Parser-independent base for workload-contributed top-level commands (Name, Description, Options, Arguments, Subcommands, ExecuteAsync) |
+| `Commands/FuncCommandOption`, `FuncCommandArgument`, `FuncCommandInvocationContext` | Typed descriptors and the invocation context used by `FuncCommand` |
+| `Commands/IFuncCommandOptionValues`, `Projects/IStartHostOptionContributor` | Read declared options and contribute stack-specific `run`/`start` configuration without a parser dependency |
 | `Projects/IProjectStack` | Stack metadata and exact init template selection |
 | `Projects/ProjectInitContext`, `ProjectInitOperation` | Resolved facts for Create or Adopt template selection |
 

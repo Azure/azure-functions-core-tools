@@ -9,6 +9,7 @@ using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Primitives;
 using NSubstitute;
 
@@ -196,27 +197,30 @@ public class WorkloadLoaderTests
     }
 
     [Theory]
-    [InlineData(typeof(IConfiguration))]
-    [InlineData(typeof(IChangeToken))]
-    public void Load_ConfigurationContractsWithPrivateCopies_UseHostAssembly(Type contractType)
+    [InlineData(typeof(Workload), true)]
+    [InlineData(typeof(IServiceCollection), true)]
+    [InlineData(typeof(IConfiguration), true)]
+    [InlineData(typeof(IChangeToken), true)]
+    [InlineData(typeof(System.CommandLine.Command), false)]
+    public void Load_WithPrivateCopies_SharesOnlyHostContracts(Type dependency, bool shared)
     {
-        string directory = Path.Combine(Path.GetTempPath(), $"wl-configuration-{Guid.NewGuid():N}");
+        string directory = Path.Combine(Path.GetTempPath(), $"wl-dependency-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         WorkloadLoadContext? loadContext = null;
         try
         {
             CopyFixtureToDirectory(FixtureAssemblyFile, directory);
-            Assembly hostAssembly = contractType.Assembly;
-            string contractFile = Path.GetFileName(hostAssembly.Location);
-            string privateCopy = Path.Combine(directory, contractFile);
+            Assembly hostAssembly = dependency.Assembly;
+            string dependencyFile = Path.GetFileName(hostAssembly.Location);
+            string privateCopy = Path.Combine(directory, dependencyFile);
             File.Copy(hostAssembly.Location, privateCopy);
             string fixtureLibrary = FixturePackageId + "/1.0.0";
-            string contractLibrary = hostAssembly.GetName().Name + "/" + hostAssembly.GetName().Version;
+            string dependencyLibrary = hostAssembly.GetName().Name + "/" + hostAssembly.GetName().Version;
             const string runtimeTarget = ".NETCoreApp,Version=v11.0";
             Dictionary<string, object> libraries = new()
             {
                 [fixtureLibrary] = new { type = "project", serviceable = false, sha512 = "" },
-                [contractLibrary] = new { type = "project", serviceable = false, sha512 = "" },
+                [dependencyLibrary] = new { type = "project", serviceable = false, sha512 = "" },
             };
             Dictionary<string, object> assets = new()
             {
@@ -228,7 +232,7 @@ public class WorkloadLoaderTests
                     },
                     runtime = new Dictionary<string, object> { [FixtureAssemblyFile] = new { } },
                 },
-                [contractLibrary] = new { runtime = new Dictionary<string, object> { [contractFile] = new { } } },
+                [dependencyLibrary] = new { runtime = new Dictionary<string, object> { [dependencyFile] = new { } } },
             };
             string depsFile = Path.ChangeExtension(Path.Combine(directory, FixtureAssemblyFile), ".deps.json");
             File.WriteAllText(depsFile, JsonSerializer.Serialize(new
@@ -246,8 +250,16 @@ public class WorkloadLoaderTests
 
             Assembly resolved = loadContext.LoadFromAssemblyName(hostAssembly.GetName());
 
-            resolved.Should().BeSameAs(hostAssembly);
-            AssemblyLoadContext.GetLoadContext(resolved).Should().BeSameAs(AssemblyLoadContext.Default);
+            if (shared)
+            {
+                resolved.Should().BeSameAs(hostAssembly);
+                AssemblyLoadContext.GetLoadContext(resolved).Should().BeSameAs(AssemblyLoadContext.Default);
+            }
+            else
+            {
+                resolved.Location.Should().Be(privateCopy);
+                AssemblyLoadContext.GetLoadContext(resolved).Should().BeSameAs(loadContext);
+            }
         }
         finally
         {

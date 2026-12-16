@@ -283,16 +283,16 @@ public class HelpCommandTests
     [InlineData("help run")]
     public async Task RunHelp_GroupsStackOptionsAlphabeticallyAndKeepsBuiltInAndSharedOptionsGeneral(string commandLine)
     {
-        var dotnet = CreateStartContributor("dotnet", ".NET", registry =>
+        var dotnet = CreateStartContributor("dotnet", ".NET",
         [
-            registry.GetOrAdd(new Option<bool>("--first-only")),
-            registry.GetOrAdd(new Option<int?>("--port")),
-            registry.GetOrAdd(new Option<bool>("--shared")),
+            new FuncCommandOption<bool>("--first-only", null, "First"),
+            new FuncCommandOption<int?>("--port", null, "Port"),
+            new FuncCommandOption<bool>("--shared", null, "Shared"),
         ]);
-        var node = CreateStartContributor("node", "Node.js", registry =>
+        var node = CreateStartContributor("node", "Node.js",
         [
-            registry.GetOrAdd(new Option<bool>("--second-only")),
-            registry.GetOrAdd(new Option<bool>("--shared")),
+            new FuncCommandOption<bool>("--second-only", null, "Second"),
+            new FuncCommandOption<bool>("--shared", null, "Shared"),
         ]);
         var provider = TestParser.BuildServiceProviderWith(_interaction, services =>
         {
@@ -343,13 +343,11 @@ public class HelpCommandTests
         .Skip(1)
         .TakeWhile(line => !line.StartsWith("RULE: ", StringComparison.Ordinal)));
 
-    private static IStartHostOptionContributor CreateStartContributor(
-        string stack, string displayName, Func<StartOptionRegistry, IReadOnlyList<Option>> options)
+    private static IStartHostOptionContributor CreateStartContributor(string stack, string displayName, IReadOnlyList<FuncCommandOption> options)
     {
         var contributor = Substitute.For<IStartHostOptionContributor>();
         contributor.Stack.Returns(new TestProjectStack(stack, displayName));
-        contributor.GetStartOptions(Arg.Any<StartOptionRegistry>())
-            .Returns(call => options(call.Arg<StartOptionRegistry>()));
+        contributor.Options.Returns(options);
         return contributor;
     }
 
