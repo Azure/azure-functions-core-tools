@@ -13,7 +13,9 @@
     With -AddAlias, it creates a 'func5' alias for the current PowerShell
     session only, pointing at the installed nightly CLI. 'func' is not changed,
     so Core Tools v4 keeps working. With -Python, it sets UV_DEFAULT_INDEX and
-    PIP_INDEX_URL for the current session. The script never reads or writes your
+    PIP_INDEX_URL to https://packagefeedproxy.microsoft.io/pypi/simple/ for the
+    current session, unless you already set them (a value left over from the old
+    upstream-public feed is replaced). The script never reads or writes your
     PowerShell profile. The first time the .NET SDK runs, it may add its tools
     folder to your user PATH; this script doesn't. Works in Windows PowerShell
     5.1 and PowerShell 7+.
@@ -33,8 +35,13 @@
     Set-Alias line the script prints at the end.
 
 .PARAMETER Python
-    Also set UV_DEFAULT_INDEX and PIP_INDEX_URL for the current session, for
-    testing the Python stack.
+    Also set UV_DEFAULT_INDEX and PIP_INDEX_URL to
+    https://packagefeedproxy.microsoft.io/pypi/simple/ for the current session,
+    for testing the Python stack. A variable you already set is kept, except one
+    set to the old feed
+    (https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/),
+    which an earlier run of this script left in the session; it is replaced. The
+    script prints one line saying which index it set.
 #>
 
 [CmdletBinding()]
@@ -74,7 +81,9 @@ function Install-FuncNightly {
     # The tool ships self-contained, per-platform packages (tool format 2), which need the .NET 10 SDK or later.
     $minSdkMajor = 10
     $dotnetDownload = 'https://dotnet.microsoft.com/download/dotnet'
-    $pythonIndex = 'https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/'
+    $pythonIndex = 'https://packagefeedproxy.microsoft.io/pypi/simple/'
+    # Earlier versions of this script set this feed; a value equal to it is a leftover, not the user's choice.
+    $oldPythonIndex = 'https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/'
 
     $onWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
 
@@ -165,9 +174,26 @@ function Install-FuncNightly {
 
     # These apply to this PowerShell session only; nothing is written to a profile.
     $settings = [ordered]@{}
+    $pythonLine = $null
     if ($Python) {
-        $settings['UV_DEFAULT_INDEX'] = $pythonIndex
-        $settings['PIP_INDEX_URL'] = $pythonIndex
+        # Values the user already set win; the script fills in the empty ones and replaces the old feed.
+        $kept = @()
+        $replaced = @()
+        foreach ($name in 'UV_DEFAULT_INDEX', 'PIP_INDEX_URL') {
+            $current = [Environment]::GetEnvironmentVariable($name)
+            if ($current -and $current.TrimEnd('/') -eq $oldPythonIndex.TrimEnd('/')) { $replaced += $name; $settings[$name] = $pythonIndex }
+            elseif ($current) { $kept += $name }
+            else { $settings[$name] = $pythonIndex }
+        }
+
+        if ($settings.Count -gt 0) {
+            $pythonLine = "Python package index: set $(@($settings.Keys) -join ' and ') to $pythonIndex"
+            if ($replaced) { $pythonLine += "; replaced the old feed in $($replaced -join ' and ')" }
+            if ($kept) { $pythonLine += "; kept your $($kept -join ' and ')" }
+        }
+        else {
+            $pythonLine = 'Python package index: kept your UV_DEFAULT_INDEX and PIP_INDEX_URL; the script set none.'
+        }
     }
 
     if ($settings.Count -gt 0 -or $AddAlias) {
@@ -175,13 +201,20 @@ function Install-FuncNightly {
         Write-Host 'Set for this PowerShell session only (nothing was written to your profile):'
         foreach ($name in $settings.Keys) {
             Set-Item -Path "Env:$name" -Value $settings[$name]
-            Write-Host "  `$env:$name = '$($settings[$name])'"
+        }
+
+        if ($pythonLine) {
+            Write-Host "  $pythonLine"
         }
 
         if ($AddAlias) {
             Set-Alias -Name func5 -Value $aliasTarget -Scope Global
             Write-Host "  func5 = $aliasTarget (alias; 'func' is not changed)"
         }
+    }
+    elseif ($pythonLine) {
+        Write-Host ''
+        Write-Host $pythonLine
     }
 
     if ($env:FUNC_CLI_WORKLOADS_SOURCE) {
