@@ -528,8 +528,9 @@ internal static class WorkloadRegistration
             return $"Workload '{packageId}@{workload.Version}' {verb}: {exception.Message}";
         }
 
-        skipped.Add(new IncompatibleWorkload(packageId, workload.Version, WorkloadCompatibilityMessages.BinaryMismatchReason(compatibility.CliVersion, mismatch.Message)));
-        return WorkloadCompatibilityMessages.BinaryMismatch(workload, compatibility.CliVersion, mismatch.Message);
+        string detail = WorkloadBinaryMismatch.Describe(mismatch);
+        skipped.Add(new IncompatibleWorkload(packageId, workload.Version, WorkloadCompatibilityMessages.BinaryMismatchReason(compatibility.CliVersion, detail)));
+        return WorkloadCompatibilityMessages.BinaryMismatch(workload, compatibility.CliVersion, detail);
     }
 
     private static IReadOnlyList<WorkloadEntry> SelectRuntimeCompatibleEntries(

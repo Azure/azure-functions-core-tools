@@ -29,7 +29,7 @@ internal sealed class UnexpectedErrorReporter(
         WorkloadReference? workload = mismatch is null ? null : WorkloadBinaryMismatch.FindWorkload(mismatch, _identifyWorkload);
         string message = workload is null
             ? $"An unexpected error occurred: {Describe(exception)}"
-            : WorkloadCompatibilityMessages.BinaryMismatch(workload, _cliVersion.Version, Describe(mismatch!));
+            : WorkloadCompatibilityMessages.BinaryMismatch(workload, _cliVersion.Version, WorkloadBinaryMismatch.Describe(mismatch!));
         _interaction.WriteError(message);
         if (mismatch is not null && workload is null)
         {

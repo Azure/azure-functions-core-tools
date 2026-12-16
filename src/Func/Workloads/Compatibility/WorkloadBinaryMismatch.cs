@@ -30,6 +30,21 @@ internal static class WorkloadBinaryMismatch
     }
 
     /// <summary>
+    /// Returns the detail printed for <paramref name="mismatch"/>: its message, or, when the runtime gives none (a single-file
+    /// CLI has no text for type-load failures), the type that couldn't be loaded, else the exception's type name.
+    /// </summary>
+    public static string Describe(Exception mismatch)
+    {
+        ArgumentNullException.ThrowIfNull(mismatch);
+        if (!string.IsNullOrWhiteSpace(mismatch.Message))
+        {
+            return mismatch.Message;
+        }
+
+        return mismatch is TypeLoadException { TypeName.Length: > 0 } typeLoad ? $"Could not load type '{typeLoad.TypeName}'" : mismatch.GetType().Name;
+    }
+
+    /// <summary>
     /// Returns the first workload named by <paramref name="identifyWorkload"/> for an assembly on the exception's stack.
     /// </summary>
     /// <remarks>

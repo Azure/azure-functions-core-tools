@@ -76,6 +76,15 @@ public sealed class BinaryMismatchWorkload : Workloads.Workload
 }
 
 /// <summary>
+/// Simulates a type-load failure in a single-file CLI, where the runtime gives the exception no message.
+/// </summary>
+public sealed class UnnamedTypeLoadWorkload : Workloads.Workload
+{
+    public override void Configure(FunctionsCliBuilder builder)
+        => throw new TypeLoadException(string.Empty);
+}
+
+/// <summary>
 /// Trivial workload-contributed command used by the host-startup smoke test.
 /// Public because the loader instantiates it across the workload ALC
 /// boundary; the test only asserts its presence on the root command tree.
