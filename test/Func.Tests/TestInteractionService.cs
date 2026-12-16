@@ -31,6 +31,8 @@ internal class TestInteractionService : IInteractionService
 
     public void WriteRawLine(string text) => WriteLine(text);
 
+    public void WriteRawErrorLine(string text) => _lines.Add($"STDERR: {text}");
+
     public void WriteBlankLine() => _lines.Add(string.Empty);
 
     // --- Composed styled output ---

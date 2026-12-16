@@ -56,6 +56,12 @@ internal interface IInteractionService
     /// </summary>
     public void WriteRawLine(string text);
 
+    /// <summary>
+    /// Writes text followed by a newline to stderr without markup processing, styling or line wrapping, so a command in it can
+    /// be pasted as is.
+    /// </summary>
+    public void WriteRawErrorLine(string text);
+
     /// <summary>Writes a blank line to stdout.</summary>
     public void WriteBlankLine();
 

@@ -428,6 +428,8 @@ public sealed class FirstRunCoordinatorTests
 
         public void WriteRawLine(string text) => WriteLine(text);
 
+        public void WriteRawErrorLine(string text) => _lines.Add(text);
+
         public void WriteBlankLine() => _lines.Add(string.Empty);
 
         public void WriteLine(Action<InlineLine> build) => _lines.Add("LINE");

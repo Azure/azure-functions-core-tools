@@ -609,13 +609,15 @@ The metadata the CLI needs is split between two sources:
    (another version or build), or after `workloads.json` changes, the
    CLI re-reads the `.nuspec` and then the manifest of each registered
    package that can run on this machine, including a meta package and
-   the RID package a pointer selected (no workload code runs). A package
+   the RID package a pointer selected, then reads the `.nuspec` once
+   more (no workload code runs). A package
    whose contract version is out of range is skipped, even when its
    manifest is missing, and so is one whose `.nuspec` can't be read right
-   now; a package whose folder, `.nuspec` or manifest is missing or can't
+   now, at either read; a contract that changed between the two reads
+   decides the package, and the recheck isn't clean. A package whose folder, `.nuspec` or manifest is missing or can't
    be parsed is skipped as damaged with the command that reinstalls what
    the user installed (the pointer, for a RID package) from the same
-   source.
+   source, printed alone on the next line.
    It then writes its full version and a fingerprint
    of the registry it checked (the SHA-256 of `workloads.json`) to
    `workloads.check` in the workload home, only if the recheck skipped

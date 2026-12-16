@@ -230,7 +230,7 @@ public sealed class WorkloadInstallerCatalogTests : WorkloadInstallerTestBase
         File.Delete(manifest);
 
         WorkloadEntry damaged = (await store.GetWorkloadsAsync(token)).Should().ContainSingle().Subject;
-        WorkloadCompatibilityMessages.SkippedDamaged(damaged, "No workload.json found").Should().EndWith($"Reinstall it with func workload install {pointerId} --version 2.0.0 --exact --force --source {pointer.Source.Source}.");
+        WorkloadCompatibilityMessages.ReinstallCommand(damaged).Should().Be($"func workload install {pointerId} --version 2.0.0 --exact --force --source {pointer.Source.Source}");
 
         // What that command runs: the pointer id, its version, --exact, --force and --source.
         await installer.InstallFromCatalogAsync(pointerId, pointer.Version, pointer.Source.Source, null, true, true, cancellationToken: token);

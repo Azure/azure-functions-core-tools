@@ -60,12 +60,12 @@ internal static class WorkloadRegistration
         WorkloadPathsOptions paths,
         IInteractionService interaction,
         CancellationToken cancellationToken = default)
-        => await RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), cancellationToken);
+        => await RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), new WorkloadMetadataReader(), cancellationToken);
 
     /// <summary>
     /// Same as <see cref="RegisterWorkloadsAsync(IServiceCollection, WorkloadPathsOptions, IInteractionService, CancellationToken)"/>,
-    /// with the checker that decides which installed workloads this CLI can activate and the marker that records which CLI
-    /// last checked them.
+    /// with the checker that decides which installed workloads this CLI can activate, the marker that records which CLI
+    /// last checked them, and the reader the recheck uses for each package's <c>.nuspec</c> and <c>workload.json</c>.
     /// </summary>
     public static async Task RegisterWorkloadsAsync(
         IServiceCollection services,
@@ -73,6 +73,7 @@ internal static class WorkloadRegistration
         IInteractionService interaction,
         WorkloadCompatibilityChecker compatibility,
         IWorkloadCheckMarker checkMarker,
+        WorkloadMetadataReader metadataReader,
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -80,6 +81,7 @@ internal static class WorkloadRegistration
         ArgumentNullException.ThrowIfNull(interaction);
         ArgumentNullException.ThrowIfNull(compatibility);
         ArgumentNullException.ThrowIfNull(checkMarker);
+        ArgumentNullException.ThrowIfNull(metadataReader);
 
         // The activity name doubles as the metric scope: WorkloadBootMetricListener
         // translates the stop event into cli.workload.boot_duration with the
@@ -87,7 +89,7 @@ internal static class WorkloadRegistration
         using Activity? activity = CliTelemetry.Trace.StartWorkloadBootActivity();
         try
         {
-            int loadedCount = await RegisterCoreAsync(services, paths, interaction, compatibility, checkMarker, cancellationToken);
+            int loadedCount = await RegisterCoreAsync(services, paths, interaction, compatibility, checkMarker, metadataReader, cancellationToken);
             activity?.SetTag(TelemetryConventions.CliWorkloadCount, loadedCount);
         }
         catch (Exception ex)
@@ -116,6 +118,7 @@ internal static class WorkloadRegistration
         IInteractionService interaction,
         WorkloadCompatibilityChecker compatibility,
         IWorkloadCheckMarker checkMarker,
+        WorkloadMetadataReader metadataReader,
         CancellationToken cancellationToken)
     {
         var store = new WorkloadStore(paths);
@@ -138,20 +141,25 @@ internal static class WorkloadRegistration
         string cliVersion = compatibility.CliInformationalVersion;
         if (!checkMarker.Matches(cliVersion, snapshot.Fingerprint))
         {
-            InstalledPackageCheck check = CheckInstalledPackages(runtimeCompatibleEntries, compatibility);
+            InstalledPackageCheck check = CheckInstalledPackages(runtimeCompatibleEntries, compatibility, metadataReader);
             if (check.Damaged && await TryReadChangedSnapshotAsync(store, snapshot, cancellationToken) is { } changed)
             {
                 // Another CLI installed, updated or removed a workload during the check, so the damage may be its copy in
                 // progress: check the new registry once more and warn only about what's still damaged.
                 snapshot = changed;
-                check = CheckInstalledPackages(SelectRuntimeCompatibleEntries(snapshot.Workloads, runtimeIdentifierProvider.Current, interaction: null), compatibility);
+                check = CheckInstalledPackages(SelectRuntimeCompatibleEntries(snapshot.Workloads, runtimeIdentifierProvider.Current, interaction: null), compatibility, metadataReader);
             }
 
             compatibleEntries = check.Compatible;
             skipped.AddRange(check.Skipped);
-            foreach (string warning in check.Warnings)
+            foreach (StartupWarning warning in check.Warnings)
             {
-                interaction.WriteWarning(warning);
+                interaction.WriteWarning(warning.Message);
+                if (warning.Command is not null)
+                {
+                    // On its own line, unwrapped and without a trailing period, so it can be pasted as printed.
+                    interaction.WriteRawErrorLine(warning.Command);
+                }
             }
 
             if (!check.Clean)
@@ -251,15 +259,15 @@ internal static class WorkloadRegistration
     /// remains usable, so a skipped newer version that an older one replaces does not warn on every command. A <c>.nuspec</c>
     /// that can't be read right now (locked, no read access) is skipped, because its contract decides whether this CLI may run
     /// the package; a <c>workload.json</c> that can't be read after its contract fits keeps the entry, as before this check
-    /// existed. A missing package folder, a missing or damaged <c>.nuspec</c>, or a missing or damaged <c>workload.json</c> is
-    /// skipped with reinstall guidance rather than advice to update the CLI. Only rows not bound to a store, which have no
-    /// package folder, aren't read.
+    /// existed. The contract is read once more after <c>workload.json</c>: if it can't be read then, or now says something
+    /// else, the entry is decided on that read and the check isn't clean. A missing package folder, a missing or damaged
+    /// <c>.nuspec</c>, or a missing or damaged <c>workload.json</c> is skipped with reinstall guidance rather than advice to
+    /// update the CLI. Only rows not bound to a store, which have no package folder, aren't read.
     /// </summary>
-    private static InstalledPackageCheck CheckInstalledPackages(IReadOnlyList<WorkloadEntry> entries, WorkloadCompatibilityChecker compatibility)
+    private static InstalledPackageCheck CheckInstalledPackages(IReadOnlyList<WorkloadEntry> entries, WorkloadCompatibilityChecker compatibility, WorkloadMetadataReader reader)
     {
-        var reader = new WorkloadMetadataReader();
         List<WorkloadEntry> compatible = [];
-        List<(IncompatibleWorkload Workload, string Warning)> skippedHere = [];
+        List<(IncompatibleWorkload Workload, StartupWarning Warning)> skippedHere = [];
         bool unread = false;
         bool damaged = false;
         foreach (WorkloadEntry entry in entries)
@@ -274,11 +282,13 @@ internal static class WorkloadRegistration
             WorkloadIncompatibility? incompatibility = null;
             string? damage = null;
             string? unreadable = null;
+            Version? contract = null;
             try
             {
                 // The contract version comes first, even without a workload.json: a package built for a newer CLI may have a
                 // manifest this CLI can't read, or none.
-                incompatibility = compatibility.GetIncompatibility(reader.ReadContractVersion(entry.PackageRoot));
+                contract = reader.ReadContractVersion(entry.PackageRoot);
+                incompatibility = compatibility.GetIncompatibility(contract);
             }
             catch (DirectoryNotFoundException)
             {
@@ -294,11 +304,12 @@ internal static class WorkloadRegistration
                 damage = ex.Message.TrimEnd('.');
             }
 
+            bool manifestUnread = false;
             if (incompatibility is null && damage is null && unreadable is null)
             {
                 try
                 {
-                    _ = reader.Read(entry.PackageRoot);
+                    _ = reader.ReadManifest(entry.PackageRoot, contract!);
                 }
                 catch (DirectoryNotFoundException)
                 {
@@ -307,9 +318,7 @@ internal static class WorkloadRegistration
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // The contract fits, so a manifest that can't be read right now loads as before this check existed; the check isn't clean.
-                    compatible.Add(entry);
-                    unread = true;
-                    continue;
+                    manifestUnread = true;
                 }
                 catch (UnsupportedWorkloadSchemaException)
                 {
@@ -324,7 +333,35 @@ internal static class WorkloadRegistration
 
             if (incompatibility is null && damage is null && unreadable is null)
             {
+                // The package can change while workload.json is read: decide on the contract it has now, and don't call a
+                // check clean that saw two different contracts.
+                try
+                {
+                    Version current = reader.ReadContractVersion(entry.PackageRoot);
+                    if (current != contract)
+                    {
+                        unread = true;
+                        incompatibility = compatibility.GetIncompatibility(current);
+                    }
+                }
+                catch (DirectoryNotFoundException)
+                {
+                    damage = $"No package folder found at '{entry.PackageRoot}'";
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    unreadable = ex.Message.TrimEnd('.');
+                }
+                catch (InvalidWorkloadException ex)
+                {
+                    damage = ex.Message.TrimEnd('.');
+                }
+            }
+
+            if (incompatibility is null && damage is null && unreadable is null)
+            {
                 compatible.Add(entry);
+                unread |= manifestUnread;
                 continue;
             }
 
@@ -332,13 +369,13 @@ internal static class WorkloadRegistration
             var workload = new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, incompatibility?.Reason ?? damage ?? unreadable!);
             var reference = WorkloadReference.From(entry);
             skippedHere.Add((workload, incompatibility is not null
-                ? WorkloadCompatibilityMessages.SkippedInstalled(reference.Name, reference.Version, incompatibility, reference.UpdateId)
+                ? new(WorkloadCompatibilityMessages.SkippedInstalled(reference.Name, reference.Version, incompatibility, reference.UpdateId), null)
                 : damage is not null
-                    ? WorkloadCompatibilityMessages.SkippedDamaged(entry, damage)
-                    : WorkloadCompatibilityMessages.SkippedUnreadable(reference.Name, reference.Version, unreadable!)));
+                    ? new(WorkloadCompatibilityMessages.SkippedDamaged(entry, damage), WorkloadCompatibilityMessages.ReinstallCommand(entry))
+                    : new(WorkloadCompatibilityMessages.SkippedUnreadable(reference.Name, reference.Version, unreadable!), null)));
         }
 
-        string[] warnings = [.. skippedHere
+        StartupWarning[] warnings = [.. skippedHere
             .Where(s => !compatible.Any(e => string.Equals(e.PackageId, s.Workload.PackageId, StringComparison.OrdinalIgnoreCase)))
             .Select(s => s.Warning)];
         return new InstalledPackageCheck(compatible, [.. skippedHere.Select(s => s.Workload)], warnings, !unread && skippedHere.Count == 0, damaged);
@@ -364,9 +401,12 @@ internal static class WorkloadRegistration
     /// <param name="Compatible">Entries this CLI may activate.</param>
     /// <param name="Skipped">Every skipped version, for <c>func workload list</c>.</param>
     /// <param name="Warnings">Startup warnings, one per skipped version that no other installed version of its package replaces.</param>
-    /// <param name="Clean">Every entry was read and none was skipped.</param>
+    /// <param name="Clean">Every entry was read, its contract read the same both times, and none was skipped.</param>
     /// <param name="Damaged">A package was missing, damaged or unreadable, as an install running in another CLI can leave one for a moment.</param>
-    private sealed record InstalledPackageCheck(IReadOnlyList<WorkloadEntry> Compatible, IReadOnlyList<IncompatibleWorkload> Skipped, IReadOnlyList<string> Warnings, bool Clean, bool Damaged);
+    private sealed record InstalledPackageCheck(IReadOnlyList<WorkloadEntry> Compatible, IReadOnlyList<IncompatibleWorkload> Skipped, IReadOnlyList<StartupWarning> Warnings, bool Clean, bool Damaged);
+
+    /// <summary>A startup warning, and the command that fixes it when there is one, printed on the next line by itself.</summary>
+    private sealed record StartupWarning(string Message, string? Command);
 
     private static string DescribeFailure(
         string packageId,

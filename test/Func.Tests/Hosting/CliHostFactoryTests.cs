@@ -5,8 +5,11 @@ using System.Diagnostics;
 using System.Text.Json;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Console.Theme;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Tests.Console;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
@@ -407,7 +410,7 @@ public sealed class CliHostFactoryTests : IDisposable
             () => WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType), ("withcommand.fixture", "2.0.0", CommandWorkloadType)));
 
         await WorkloadRegistration.RegisterWorkloadsAsync(
-            new ServiceCollection(), paths, new TestInteractionService(), new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, TestContext.Current.CancellationToken);
+            new ServiceCollection(), paths, new TestInteractionService(), new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), TestContext.Current.CancellationToken);
 
         marker.Writes.Should().Be(0, "the check didn't read the store as it is now");
         string markerPath = Path.Combine(_home, WorkloadCheckMarker.FileName);
@@ -435,7 +438,7 @@ public sealed class CliHostFactoryTests : IDisposable
         var interaction = new TestInteractionService();
         var services = new ServiceCollection();
 
-        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, TestContext.Current.CancellationToken);
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), TestContext.Current.CancellationToken);
 
         interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal), "an update removed the 1.0.0 folder; nothing is damaged");
         services.Where(d => d.ServiceType == typeof(WorkloadInfo)).Select(d => ((WorkloadInfo)d.ImplementationInstance!).PackageVersion).Should().Equal("2.0.0");
@@ -452,7 +455,7 @@ public sealed class CliHostFactoryTests : IDisposable
         var interaction = new TestInteractionService();
         var services = new ServiceCollection();
 
-        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, TestContext.Current.CancellationToken);
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), marker, new WorkloadMetadataReader(), TestContext.Current.CancellationToken);
 
         interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().ContainSingle()
             .Which.Should().StartWith("WARNING: Version 1.0.0 of the missing.fixture workload can't be read (No package folder found at ");
@@ -485,7 +488,8 @@ public sealed class CliHostFactoryTests : IDisposable
         using IHost host = await StartHostAsync(interaction);
 
         interaction.Lines.Should().Contain(l => l.StartsWith($"WARNING: Version 1.0.0 of the {packageId} workload can't be read (No workload.json found in ", StringComparison.Ordinal)
-            && l.EndsWith($"), so it wasn't loaded. Reinstall it with func workload install withcommand.fixture --version 1.0.0 --exact --force --source {packageSource}.", StringComparison.Ordinal));
+            && l.EndsWith("), so it wasn't loaded. Reinstall it with the command below.", StringComparison.Ordinal));
+        ShouldPrintRepairCommand(interaction, $"func workload install withcommand.fixture --version 1.0.0 --exact --force --source {packageSource}");
         File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
     }
 
@@ -594,6 +598,63 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
+    public async Task RegisterWorkloads_NuspecLockedBeforeItsSecondRead_IsSkippedAsUnreadableAndRecordsNoMarker()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        string nuspec = Path.Combine(paths.GetInstallDirectory("withcommand.fixture", "1.0.0"), "withcommand.fixture.nuspec");
+        FileStream? held = null;
+        var reader = new PackageChangingReader(() => held = new FileStream(nuspec, FileMode.Open, FileAccess.Read, FileShare.None));
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+
+        try
+        {
+            await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+
+        reader.ContractReads.Should().Be(2);
+        services.Should().NotContain(d => d.ServiceType == typeof(WorkloadInfo), "the contract couldn't be read the second time");
+        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().ContainSingle().Which.Should()
+            .StartWith("WARNING: Version 1.0.0 of the withcommand.fixture workload's package details couldn't be read (")
+            .And.EndWith("), so it wasn't loaded. Close any program that's using the file or restore read access, then run the command again.");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a contract the CLI couldn't read is not a clean check");
+    }
+
+    [Theory]
+    [InlineData("1.1", false)]
+    [InlineData("", true)]
+    public async Task RegisterWorkloads_ContractChangesBeforeItsSecondRead_DecidesOnTheNewContractAndRecordsNoMarker(string contract, bool loads)
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        var reader = new PackageChangingReader(() => WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract));
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, TestContext.Current.CancellationToken);
+
+        reader.ContractReads.Should().Be(2);
+        services.Any(d => d.ServiceType == typeof(WorkloadInfo)).Should().Be(loads);
+        if (loads)
+        {
+            interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+        }
+        else
+        {
+            interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Equal("WARNING: Version 1.0.0 of the withcommand.fixture workload requires a newer version of the Azure Functions CLI, so it wasn't loaded. Update the CLI, or run func workload uninstall withcommand.fixture, then func workload install withcommand.fixture.");
+        }
+
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("the check saw two different contracts");
+    }
+
+    [Fact]
     public async Task CreateHostAsync_MalformedNuspec_IsSkippedAsDamagedAndRecordsNoMarker()
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
@@ -605,7 +666,8 @@ public sealed class CliHostFactoryTests : IDisposable
 
         Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         interaction.Lines.Should().Contain(l => l.StartsWith("WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (Failed to read ", StringComparison.Ordinal)
-            && l.EndsWith("), so it wasn't loaded. Reinstall it with func workload install withcommand.fixture --version 1.0.0 --exact --force.", StringComparison.Ordinal));
+            && l.EndsWith("), so it wasn't loaded. Reinstall it with the command below.", StringComparison.Ordinal));
+        ShouldPrintRepairCommand(interaction, "func workload install withcommand.fixture --version 1.0.0 --exact --force");
         File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
     }
 
@@ -672,8 +734,9 @@ public sealed class CliHostFactoryTests : IDisposable
 
         interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
             && l.Contains("Version 1.0.0 of the withcommand.fixture workload can't be read (", StringComparison.Ordinal)
-            && l.EndsWith("), so it wasn't loaded. Reinstall it with func workload install withcommand.fixture --version 1.0.0 --exact --force.", StringComparison.Ordinal)
+            && l.EndsWith("), so it wasn't loaded. Reinstall it with the command below.", StringComparison.Ordinal)
             && !l.Contains("Update the CLI", StringComparison.Ordinal));
+        ShouldPrintRepairCommand(interaction, "func workload install withcommand.fixture --version 1.0.0 --exact --force");
         File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
     }
 
@@ -704,7 +767,8 @@ public sealed class CliHostFactoryTests : IDisposable
 
         Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         interaction.Lines.Should().Contain(l => l.StartsWith("WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (No .nuspec found in ", StringComparison.Ordinal)
-            && l.EndsWith("), so it wasn't loaded. Reinstall it with func workload install withcommand.fixture --version 1.0.0 --exact --force.", StringComparison.Ordinal));
+            && l.EndsWith("), so it wasn't loaded. Reinstall it with the command below.", StringComparison.Ordinal));
+        ShouldPrintRepairCommand(interaction, "func workload install withcommand.fixture --version 1.0.0 --exact --force");
         File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
     }
 
@@ -748,8 +812,30 @@ public sealed class CliHostFactoryTests : IDisposable
 
         Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         interaction.Lines.Should().Contain(l => l.StartsWith("WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (No workload.json found in ", StringComparison.Ordinal)
-            && l.EndsWith("), so it wasn't loaded. Reinstall it with func workload install withcommand.fixture --version 1.0.0 --exact --force.", StringComparison.Ordinal));
+            && l.EndsWith("), so it wasn't loaded. Reinstall it with the command below.", StringComparison.Ordinal));
+        ShouldPrintRepairCommand(interaction, "func workload install withcommand.fixture --version 1.0.0 --exact --force");
         File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_DamagedPackage_PrintsTheRepairCommandAloneOnOneUnwrappedStderrLine()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        File.Delete(Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory("withcommand.fixture", "1.0.0"), WorkloadMetadataReader.MetadataFileName));
+        using var stdout = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        using var stderr = new BufferedConsole(interactive: false, ansi: false, noColor: true);
+        stderr.Profile.Width = 40;
+        var interaction = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(new ServiceCollection(), new WorkloadPathsOptions(_home), interaction, TestContext.Current.CancellationToken);
+
+        stdout.Output.Should().BeEmpty();
+        string[] lines = stderr.Output.Split(Environment.NewLine);
+        lines.Length.Should().BeGreaterThan(4, "the warning wraps at the console width");
+        lines[^3].TrimEnd().Should().EndWith("command below.");
+        lines[^2].Should().Be("func workload install withcommand.fixture --version 1.0.0 --exact --force");
+        lines[^1].Should().BeEmpty();
     }
 
     [Fact]
@@ -763,7 +849,8 @@ public sealed class CliHostFactoryTests : IDisposable
 
         Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().ContainSingle()
-            .Which.Should().Be($"WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (No package folder found at '{packageRoot}'), so it wasn't loaded. Reinstall it with func workload install withcommand.fixture --version 1.0.0 --exact --force.");
+            .Which.Should().Be($"WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (No package folder found at '{packageRoot}'), so it wasn't loaded. Reinstall it with the command below.");
+        ShouldPrintRepairCommand(interaction, "func workload install withcommand.fixture --version 1.0.0 --exact --force");
         File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
     }
 
@@ -910,6 +997,15 @@ public sealed class CliHostFactoryTests : IDisposable
                 }
             }
         }
+    }
+
+    // The damage warning points to the command, which follows on its own stderr line, unwrapped and with nothing after it.
+    private static void ShouldPrintRepairCommand(TestInteractionService interaction, string command)
+    {
+        int warning = interaction.Lines.ToList().FindIndex(l => l.StartsWith("WARNING:", StringComparison.Ordinal) && l.Contains("Reinstall it with the command below.", StringComparison.Ordinal));
+        warning.Should().BeGreaterThanOrEqualTo(0);
+        interaction.Lines.Should().HaveCountGreaterThan(warning + 1);
+        interaction.Lines[warning + 1].Should().Be($"STDERR: {command}");
     }
 
     private string CurrentMarkerContent()
@@ -1113,5 +1209,24 @@ public sealed class CliHostFactoryTests : IDisposable
         }
 
         public void Clear() => inner.Clear();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="changePackage"/> just before the check reads a package's contract the second time, after
+    /// <c>workload.json</c>, as a program changing the package at that moment would.
+    /// </summary>
+    private sealed class PackageChangingReader(Action changePackage) : WorkloadMetadataReader
+    {
+        public int ContractReads { get; private set; }
+
+        public override Version ReadContractVersion(string packageDirectory)
+        {
+            if (++ContractReads == 2)
+            {
+                changePackage();
+            }
+
+            return base.ReadContractVersion(packageDirectory);
+        }
     }
 }

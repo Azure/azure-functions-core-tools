@@ -83,12 +83,12 @@ public sealed class WorkloadCompatibilityCheckerTests
     }
 
     [Theory]
-    [InlineData("default", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force.")]
-    [InlineData("https://contoso.example/v3/index.json", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force --source https://contoso.example/v3/index.json.")]
-    [InlineData("https://contoso.example/v3/index.json?sig=secret", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force and the same --source you installed it from.")]
-    [InlineData("https://user:secret@contoso.example/v3/index.json", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force and the same --source you installed it from.")]
-    [InlineData("", "Reinstall it with func workload install Contoso.Node --version 4.2.0 --exact --force, adding --source if you installed it from another source.")]
-    public void SkippedDamaged_ReinstallsThePointerFromTheSourceItCameFrom(string source, string expected)
+    [InlineData("default", "", "")]
+    [InlineData("https://contoso.example/v3/index.json", "", " --source https://contoso.example/v3/index.json")]
+    [InlineData("https://contoso.example/v3/index.json?sig=secret", " Add the same --source you installed it from.", "")]
+    [InlineData("https://user:secret@contoso.example/v3/index.json", " Add the same --source you installed it from.", "")]
+    [InlineData("", " Add --source if you installed it from another source.", "")]
+    public void SkippedDamaged_ReinstallsThePointerFromTheSourceItCameFrom(string source, string guidance, string sourceOption)
     {
         string recorded = source == "default" ? Constants.DefaultNuGetSource.Url : source;
         WorkloadEntry ridPackage = new()
@@ -102,7 +102,8 @@ public sealed class WorkloadCompatibilityCheckerTests
             LogicalPackage = new LogicalPackage { PackageId = "Contoso.Node", PackageVersion = "4.2.0", Source = recorded },
         };
 
-        WorkloadCompatibilityMessages.SkippedDamaged(ridPackage, "No workload.json found").Should().Be($"Version 4.2.0 of the Node.js workload can't be read (No workload.json found), so it wasn't loaded. {expected}");
+        WorkloadCompatibilityMessages.SkippedDamaged(ridPackage, "No workload.json found").Should().Be($"Version 4.2.0 of the Node.js workload can't be read (No workload.json found), so it wasn't loaded. Reinstall it with the command below.{guidance}");
+        WorkloadCompatibilityMessages.ReinstallCommand(ridPackage).Should().Be($"func workload install Contoso.Node --version 4.2.0 --exact --force{sourceOption}");
     }
 
     [Fact]
@@ -118,8 +119,9 @@ public sealed class WorkloadCompatibilityCheckerTests
         };
         WorkloadEntry package = new() { PackageId = "Contoso.Python", PackageVersion = "1.4.0", Source = new Uri(pointer).AbsoluteUri };
 
-        WorkloadCompatibilityMessages.SkippedDamaged(ridPackage, "x").Should().EndWith($"Reinstall it with func workload install \"{pointer}\" --force.");
-        WorkloadCompatibilityMessages.SkippedDamaged(package, "x").Should().EndWith($"Reinstall it with func workload install \"{pointer}\" --force.");
+        WorkloadCompatibilityMessages.SkippedDamaged(ridPackage, "x").Should().EndWith("so it wasn't loaded. Reinstall it with the command below.");
+        WorkloadCompatibilityMessages.ReinstallCommand(ridPackage).Should().Be($"func workload install \"{pointer}\" --force");
+        WorkloadCompatibilityMessages.ReinstallCommand(package).Should().Be($"func workload install \"{pointer}\" --force");
         WorkloadCompatibilityMessages.SkippedUnreadable("Python", "1.4.0", "The file is locked").Should().Be("Version 1.4.0 of the Python workload's package details couldn't be read (The file is locked), so it wasn't loaded. Close any program that's using the file or restore read access, then run the command again.");
     }
 

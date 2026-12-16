@@ -124,16 +124,38 @@ internal static class WorkloadCompatibilityMessages
 
     /// <summary>
     /// Formats the startup warning for an installed workload whose package folder, <c>workload.json</c> or <c>.nuspec</c> is
-    /// missing or damaged; updating the CLI wouldn't help. From the registry record only, the command reinstalls what the user
-    /// installed (the pointer for a RID package) from the source it came from: a local package from the same file, and a package
-    /// source other than the default with <c>--source</c>. A source URL with credentials or a query, or a source that wasn't
-    /// recorded, isn't printed; the message asks for the same <c>--source</c> instead.
+    /// missing or damaged; updating the CLI wouldn't help. The warning points to <see cref="ReinstallCommand"/>, which the
+    /// caller prints on its own line so it can be pasted as is. A source URL with credentials or a query, or a source that
+    /// wasn't recorded, isn't printed; the warning asks for the same <c>--source</c> in a separate sentence instead.
     /// </summary>
     public static string SkippedDamaged(WorkloadEntry entry, string detail)
     {
         ArgumentNullException.ThrowIfNull(entry);
         var reference = WorkloadReference.From(entry);
-        return $"Version {reference.Version} of the {reference.Name} workload can't be read ({detail}), so it wasn't loaded. {ReinstallGuidance(entry)}";
+        (_, _, string? source, string? localPath) = ReinstallTarget(entry);
+        string sourceGuidance = localPath is not null || string.Equals(source, Constants.DefaultNuGetSource.Url, StringComparison.OrdinalIgnoreCase) || IsPrintableSource(source)
+            ? string.Empty
+            : string.IsNullOrWhiteSpace(source) ? " Add --source if you installed it from another source." : " Add the same --source you installed it from.";
+        return $"Version {reference.Version} of the {reference.Name} workload can't be read ({detail}), so it wasn't loaded. Reinstall it with the command below.{sourceGuidance}";
+    }
+
+    /// <summary>
+    /// Formats the command that reinstalls what the user installed for a damaged entry (the pointer for a RID package), from
+    /// the registry record only: a local package from the same file, and a package source other than the default with
+    /// <c>--source</c> unless its URL has credentials or a query. It has no trailing punctuation, so it can be pasted as is.
+    /// </summary>
+    public static string ReinstallCommand(WorkloadEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        (string packageId, string version, string? source, string? localPath) = ReinstallTarget(entry);
+        if (localPath is not null)
+        {
+            // A local pointer package finds its RID package in the same folder, as it did when it was installed.
+            return $"func workload install \"{localPath}\" --force";
+        }
+
+        string command = $"func workload install {packageId} --version {version} --exact --force";
+        return IsPrintableSource(source) ? $"{command} --source {source}" : command;
     }
 
     /// <summary>
@@ -143,33 +165,20 @@ internal static class WorkloadCompatibilityMessages
     public static string SkippedUnreadable(string name, string version, string detail)
         => $"Version {version} of the {name} workload's package details couldn't be read ({detail}), so it wasn't loaded. Close any program that's using the file or restore read access, then run the command again.";
 
-    private static string ReinstallGuidance(WorkloadEntry entry)
+    private static (string PackageId, string Version, string? Source, string? LocalPath) ReinstallTarget(WorkloadEntry entry)
     {
         string packageId = entry.LogicalPackage?.PackageId ?? entry.PackageId;
         string version = entry.LogicalPackage?.PackageVersion ?? entry.PackageVersion;
         string? source = entry.LogicalPackage is null ? entry.Source : entry.LogicalPackage.Source;
         string? localPath = string.IsNullOrWhiteSpace(source) ? null : Path.IsPathFullyQualified(source) ? source : Uri.TryCreate(source, UriKind.Absolute, out Uri? file) && file.IsFile ? file.LocalPath : null;
-        if (localPath is not null)
-        {
-            // A local pointer package finds its RID package in the same folder, as it did when it was installed.
-            return $"Reinstall it with func workload install \"{localPath}\" --force.";
-        }
-
-        string command = $"func workload install {packageId} --version {version} --exact --force";
-        if (string.IsNullOrWhiteSpace(source))
-        {
-            return $"Reinstall it with {command}, adding --source if you installed it from another source.";
-        }
-
-        if (string.Equals(source, Constants.DefaultNuGetSource.Url, StringComparison.OrdinalIgnoreCase))
-        {
-            return $"Reinstall it with {command}.";
-        }
-
-        return Uri.TryCreate(source, UriKind.Absolute, out Uri? url) && url.UserInfo.Length == 0 && url.Query.Length == 0
-            ? $"Reinstall it with {command} --source {source}."
-            : $"Reinstall it with {command} and the same --source you installed it from.";
+        return (packageId, version, source, localPath);
     }
+
+    // A package source other than the default that the command can name: a URL without credentials or a query.
+    private static bool IsPrintableSource(string? source)
+        => !string.IsNullOrWhiteSpace(source)
+            && !string.Equals(source, Constants.DefaultNuGetSource.Url, StringComparison.OrdinalIgnoreCase)
+            && Uri.TryCreate(source, UriKind.Absolute, out Uri? url) && !url.IsFile && url.UserInfo.Length == 0 && url.Query.Length == 0;
 
     /// <summary>
     /// Formats the reason recorded for a missing-member or type-load failure raised from workload code.

@@ -57,6 +57,24 @@ public class WorkloadMetadataReaderTests : IDisposable
     }
 
     [Fact]
+    public void ReadManifest_ReadsOnlyWorkloadJsonAndRecordsTheGivenContract()
+    {
+        WriteMetadata($$"""{ "$schema": "{{SchemaUrl}}", "kind": "content" }""");
+        string nuspec = Directory.EnumerateFiles(_tempDir, "*.nuspec").Single();
+
+        WorkloadMetadata metadata;
+        using (new FileStream(nuspec, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            metadata = _reader.ReadManifest(_tempDir, new Version(1, 0));
+        }
+
+        metadata.Kind.Should().Be(WorkloadKind.Content);
+        metadata.ContractVersion.Should().Be(new Version(1, 0));
+        Action missing = () => _reader.ReadManifest(Path.Combine(_tempDir, "missing"), new Version(1, 0));
+        missing.Should().Throw<DirectoryNotFoundException>();
+    }
+
+    [Fact]
     public void Read_RejectsAnUnresolvedStackDescriptor()
     {
         WriteMetadata($$"""

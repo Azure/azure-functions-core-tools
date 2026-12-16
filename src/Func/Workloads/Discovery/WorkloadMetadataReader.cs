@@ -14,7 +14,7 @@ namespace Azure.Functions.Cli.Workloads.Discovery;
 /// <c>workload.json</c> from the package root and deserializes it through
 /// the source-generated <see cref="WorkloadJsonContext"/>.
 /// </summary>
-internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
+internal class WorkloadMetadataReader : IWorkloadMetadataReader
 {
     /// <summary>
     /// Conventional file name for the per-workload manifest at the root of
@@ -33,15 +33,24 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
     public WorkloadMetadata Read(string packageDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
-
-        if (!Directory.Exists(packageDirectory))
-        {
-            throw new DirectoryNotFoundException(
-                $"Workload package directory '{packageDirectory}' does not exist.");
-        }
+        ThrowIfMissing(packageDirectory);
 
         // The contract version comes first, so a damaged .nuspec is reported before anything in workload.json.
-        Version contractVersion = ReadContractVersion(packageDirectory);
+        return ReadManifest(packageDirectory, ReadContractVersion(packageDirectory));
+    }
+
+    /// <summary>
+    /// Reads and validates <c>workload.json</c> from <paramref name="packageDirectory"/> without opening the <c>.nuspec</c>,
+    /// recording <paramref name="contractVersion"/>, which the caller read with <see cref="ReadContractVersion"/>.
+    /// </summary>
+    /// <exception cref="DirectoryNotFoundException">The package directory doesn't exist.</exception>
+    /// <exception cref="InvalidWorkloadException"><c>workload.json</c> is missing, malformed, or omits a required property.</exception>
+    /// <exception cref="UnsupportedWorkloadSchemaException"><c>workload.json</c> declares a schema this CLI doesn't support.</exception>
+    public WorkloadMetadata ReadManifest(string packageDirectory, Version contractVersion)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
+        ArgumentNullException.ThrowIfNull(contractVersion);
+        ThrowIfMissing(packageDirectory);
 
         string metadataPath = Path.Combine(packageDirectory, MetadataFileName);
         if (!File.Exists(metadataPath))
@@ -149,7 +158,7 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
     /// an error) with a forward-only scan. Runs during package inspection and when startup needs a recheck, not on every
     /// command.
     /// </remarks>
-    public Version ReadContractVersion(string packageDirectory)
+    public virtual Version ReadContractVersion(string packageDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageDirectory);
 
@@ -212,6 +221,14 @@ internal sealed class WorkloadMetadataReader : IWorkloadMetadataReader
         catch (XmlException ex)
         {
             throw new InvalidWorkloadException($"Failed to read '{nuspecPath}': {ex.Message}", ex);
+        }
+    }
+
+    private static void ThrowIfMissing(string packageDirectory)
+    {
+        if (!Directory.Exists(packageDirectory))
+        {
+            throw new DirectoryNotFoundException($"Workload package directory '{packageDirectory}' does not exist.");
         }
     }
 
