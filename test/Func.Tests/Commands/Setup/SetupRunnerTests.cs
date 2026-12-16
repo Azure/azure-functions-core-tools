@@ -909,24 +909,20 @@ public sealed class SetupRunnerTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task EnsureDependency_Check_InstalledPrereleaseOfAPinnedHostVersion_SatisfiesIfNeededOnlyWithPrerelease(bool includePrerelease)
+    public async Task RunAsync_IfNeededCheck_InstalledPrereleaseOfAPinnedHostVersion_IsSatisfiedOnlyWithPrerelease(bool includePrerelease)
     {
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([LogicalEntry(_hostPackageId, "4.1055.100-preview.2", "win-x64")]);
-        var installer = new SetupDependencyInstaller(_interaction, _store, Catalog(), _installer, SetupTestInventory.RuntimeIdentifiers());
-        var dependency = new SetupDependency(SetupDependencyKind.Host, "host", "Functions host", _hostPackageId, VersionRange.Parse("[4.1055.100]"), "[4.1055.100]", ResolvedPackageId: null);
+        SetupRunner runner = CreateRunner(Catalog(), profileCatalog: new ProfileCatalog([
+            new FakeProfileSource(new ProfileSourceInfo(ProfileSourceKind.BuiltIn, "built-in"), [
+                new("pinned", new ProfileDefinition { Host = new ProfileVersionConstraint { Version = "[4.1055.100]" } }),
+            ]),
+        ], NullLogger<ProfileCatalog>.Instance));
 
-        SetupDependencyResult result = await installer.EnsureDependencyAsync(
-            Options(installPolicy: SetupInstallPolicy.IfNeeded, includePrerelease: includePrerelease, check: true, outputMode: SetupOutputMode.Json), dependency, TestContext.Current.CancellationToken);
+        // The catalog has no host, so only the installed copy can satisfy the check.
+        SetupRunResult result = await runner.RunAsync(
+            Options(features: ["host"], profiles: ["pinned"], installPolicy: SetupInstallPolicy.IfNeeded, includePrerelease: includePrerelease, check: true), TestContext.Current.CancellationToken);
 
-        if (includePrerelease)
-        {
-            result.Status.Should().Be(SetupDependencyStatus.Satisfied, "the first resolution accepts a prerelease of the pinned version, so the installed one counts too");
-            result.Version.Should().Be("4.1055.100-preview.2");
-        }
-        else
-        {
-            result.Status.Should().Be(SetupDependencyStatus.Failed, "prerelease builds don't count unless --prerelease is set");
-        }
+        result.ExitCode.Should().Be(includePrerelease ? 0 : 1, "with --prerelease a prerelease of the pinned version counts, as it does in the catalog resolution");
     }
 
     [Fact]
