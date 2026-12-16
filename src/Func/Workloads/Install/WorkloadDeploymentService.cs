@@ -424,6 +424,21 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
     private async Task<T> ReplaceAsync<T>(string stagingPath, string installPath, List<string> leftovers, Func<Task<T>> commit,
         CancellationToken cancellationToken)
     {
+        if (_replacer.GetLivePurgeRetirement(installPath) is { } retired)
+        {
+            IReadOnlyList<WorkloadEntry> entries = await _store.GetWorkloadsAsync(cancellationToken);
+            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (entries.Any(entry => string.Equals(GetPackageRoot(entry), installPath, comparison)))
+            {
+                _replacer.RestoreLivePurgeRetirement(installPath, retired);
+            }
+            else
+            {
+                // An old retirement must not be attributed to the new registry row at the same path.
+                _replacer.MarkLivePurgeCommitted(retired);
+            }
+        }
+
         string? asidePath = _replacer.MoveAside(installPath);
         bool placed = false;
         T result;

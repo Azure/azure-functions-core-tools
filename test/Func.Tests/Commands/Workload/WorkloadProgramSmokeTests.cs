@@ -11,6 +11,7 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Discovery;
+using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
 
 namespace Azure.Functions.Cli.Tests.Commands.Workload;
@@ -146,14 +147,7 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             document.RootElement.GetArrayLength().Should().Be(0);
 
             IEnumerable<string> workloadFiles = Directory.EnumerateFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories);
-            if (preview3Archive is null)
-            {
-                workloadFiles.Should().Equal(workloads.WorkloadRegistryPath + ".usage");
-            }
-            else
-            {
-                workloadFiles.Should().BeEmpty();
-            }
+            workloadFiles.Should().BeEmpty();
             Directory.EnumerateFileSystemEntries(paths.Home, "*", SearchOption.AllDirectories)
                 .Should().ContainSingle().Which.Should().Be(paths.VersionCachePath);
             (await File.ReadAllTextAsync(paths.VersionCachePath, cancellation.Token)).Should().Be(cachedVersion);
@@ -471,7 +465,7 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
 
     [Fact]
     [Trait("Category", "Integration")]
-    public async Task WorkloadUninstallAll_RedirectedInputRequiresYesAndPurgesThroughProgram()
+    public async Task WorkloadUninstallAll_CorruptPackage_StillPurgesRecordedReplacementAndAllowsRetry()
     {
         using CancellationTokenSource cancellation = new(CliProcessTestRunner.ExecutionTimeout);
         DirectoryInfo directory = Directory.CreateTempSubdirectory("func-bulk-uninstall-");
@@ -492,6 +486,10 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             Directory.CreateDirectory(install);
             await File.WriteAllTextAsync(payload, "purge fixture", cancellation.Token);
             await store.SaveWorkloadAsync(new WorkloadEntry { PackageId = Id, PackageVersion = Version, Kind = WorkloadKind.Content }, cancellation.Token);
+            WorkloadDirectoryReplacer replacer = new(workloads, new FileWorkloadRegistryLock(workloads));
+            string aside = replacer.MoveAside(install)!;
+            Directory.CreateDirectory(install);
+            await File.WriteAllTextAsync(payload, "replacement", cancellation.Token);
 
             string[] args = ["workload", "uninstall", "--all"];
             CliProcessTestRunner.CliResult rejected = await runner.RunAsync(
@@ -499,15 +497,32 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             rejected.ExitCode.Should().Be(1);
             rejected.StandardError.Should().Contain("Pass --yes");
             File.Exists(payload).Should().BeTrue();
+            Directory.Exists(aside).Should().BeTrue();
 
+            const string BlockedId = "blocked.fixture";
+            string blocked = workloads.GetInstallDirectory(BlockedId, Version);
+            Directory.CreateDirectory(blocked);
+            string corrupt = Path.Combine(Path.GetDirectoryName(blocked)!, ".purging-corrupt");
+            await File.WriteAllTextAsync(corrupt, "invalid", cancellation.Token);
+            await store.SaveWorkloadAsync(
+                new WorkloadEntry { PackageId = BlockedId, PackageVersion = Version, Kind = WorkloadKind.Content }, cancellation.Token);
             CliProcessTestRunner.CliResult purged = await runner.RunAsync(
                 directory.FullName, configuration.Home, workloads.Home, project, [.. args, "--yes"], cancellation.Token);
-            purged.ExitCode.Should().Be(0);
-            purged.StandardError.Should().BeEmpty();
+            purged.ExitCode.Should().Be(1);
+            purged.StandardError.Should().Contain($"'{BlockedId}'").And.MatchRegex(@"purge\s+marker[\s\S]*is\s+invalid\.");
             purged.StandardOutput.Should().Contain($"Uninstalled workload '{Id}' version '{Version}'.");
-            (await store.GetWorkloadsAsync(cancellation.Token)).Should().BeEmpty();
+            (await store.GetWorkloadsAsync(cancellation.Token)).Should().ContainSingle().Which.PackageId.Should().Be(BlockedId);
             Directory.EnumerateFileSystemEntries(Path.GetDirectoryName(install)!).Should().BeEmpty();
+            Directory.Exists(blocked).Should().BeTrue();
+            File.Exists(corrupt).Should().BeTrue();
 
+            File.Delete(corrupt);
+            CliProcessTestRunner.CliResult retried = await runner.RunAsync(
+                directory.FullName, configuration.Home, workloads.Home, project, [.. args, "--yes"], cancellation.Token);
+            retried.ExitCode.Should().Be(0);
+            retried.StandardOutput.Should().Contain($"Uninstalled workload '{BlockedId}' version '{Version}'.");
+            Directory.Exists(blocked).Should().BeFalse();
+            (await store.GetWorkloadsAsync(cancellation.Token)).Should().BeEmpty();
             CliProcessTestRunner.CliResult empty = await runner.RunAsync(
                 directory.FullName, configuration.Home, workloads.Home, project, args, cancellation.Token);
             empty.ExitCode.Should().Be(0);
@@ -515,6 +530,79 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
         }
         finally
         {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task NewJson_WorkloadUsageLockHeld_ReportsMachineReadableFailure()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("func-new-usage-lock-");
+        string home = directory.CreateSubdirectory("home").FullName;
+        string project = directory.CreateSubdirectory("project").FullName;
+        var workloads = new WorkloadPathsOptions(Path.Combine(directory.FullName, "workload-home"));
+        try
+        {
+            using IDisposable admission = new WorkloadUsageLock(workloads).Acquire(exclusive: true);
+            CliProcessTestRunner.CliResult result = await new CliProcessTestRunner(output).RunAsync(
+                directory.FullName, home, workloads.Home, project, ["new", "--format", "json"], token);
+
+            result.ExitCode.Should().Be(1);
+            using var json = JsonDocument.Parse(result.StandardOutput);
+            json.RootElement.GetProperty("success").GetBoolean().Should().BeFalse();
+            json.RootElement.GetProperty("exit_code").GetInt32().Should().Be(1);
+            json.RootElement.GetProperty("error").GetString().Should().Contain("purging workloads");
+            result.StandardError.Should().Contain("purging workloads");
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task WorkloadHome_ReadOnlyEmpty_MetadataCommandsAndPurgeSucceedWithoutCreatingLocks()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("This scenario requires Unix directory permissions.");
+            return;
+        }
+
+        using CancellationTokenSource cancellation = new(CliProcessTestRunner.ExecutionTimeout);
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("func-readonly-workloads-");
+        string home = Directory.CreateDirectory(Path.Combine(directory.FullName, "home")).FullName;
+        string workloads = Directory.CreateDirectory(Path.Combine(directory.FullName, "workloads")).FullName;
+        string project = Directory.CreateDirectory(Path.Combine(directory.FullName, "project")).FullName;
+        UnixFileMode original = File.GetUnixFileMode(workloads);
+        File.SetUnixFileMode(workloads, original & ~(UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite));
+
+        try
+        {
+            CliProcessTestRunner runner = new(output);
+            CliProcessTestRunner.CliResult version = await runner.RunAsync(
+                directory.FullName, home, workloads, project, ["--version"], cancellation.Token);
+            version.ExitCode.Should().Be(0);
+            version.StandardOutput.Trim().Should().Be(AssemblyCliVersionProvider.Instance.Version);
+            version.StandardError.Should().BeEmpty();
+            CliProcessTestRunner.CliResult list = await runner.RunAsync(
+                directory.FullName, home, workloads, project, ["workload", "list", "--format", "json"], cancellation.Token);
+            list.ExitCode.Should().Be(0);
+            list.StandardOutput.Trim().Should().Be("[]");
+            list.StandardError.Should().BeEmpty();
+            CliProcessTestRunner.CliResult purge = await runner.RunAsync(
+                directory.FullName, home, workloads, project, ["workload", "uninstall", "--all"], cancellation.Token);
+            purge.ExitCode.Should().Be(0);
+            purge.StandardOutput.Trim().Should().Be("Nothing to uninstall.");
+            purge.StandardError.Should().BeEmpty();
+            Directory.EnumerateFileSystemEntries(workloads).Should().BeEmpty();
+        }
+        finally
+        {
+            File.SetUnixFileMode(workloads, original);
             directory.Delete(recursive: true);
         }
     }

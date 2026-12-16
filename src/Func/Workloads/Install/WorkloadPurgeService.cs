@@ -10,6 +10,9 @@ namespace Azure.Functions.Cli.Workloads.Install;
 internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths paths, IWorkloadRegistryLock registryLock,
     WorkloadUsageLock usageLock, WorkloadDirectoryReplacer replacer) : IWorkloadPurgeService
 {
+    private static readonly StringComparer _pathComparer = OperatingSystem.IsWindows()
+        ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
     private readonly IWorkloadStore _store = store ?? throw new ArgumentNullException(nameof(store));
     private readonly IWorkloadPaths _paths = paths ?? throw new ArgumentNullException(nameof(paths));
     private readonly IWorkloadRegistryLock _registryLock = registryLock ?? throw new ArgumentNullException(nameof(registryLock));
@@ -22,10 +25,17 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
         ArgumentNullException.ThrowIfNull(confirm);
         ArgumentNullException.ThrowIfNull(report);
 
-        if (!await _registryLock.RunAsync(async () =>
-            (await _store.GetWorkloadsAsync(cancellationToken)).Count > 0 || _replacer.GetPendingPurges().Count > 0, cancellationToken))
+        // Only a no-op can be decided without admission. Read the registry first because retirement
+        // publishes its marker before removing the row.
+        cancellationToken.ThrowIfCancellationRequested();
+        if ((await _store.GetWorkloadsAsync(cancellationToken)).Count == 0)
         {
-            return WorkloadPurgeStatus.Empty;
+            bool discoveryFailed = false;
+            if (_replacer.GetPendingPurges((_, _) => discoveryFailed = true).Count == 0 && !discoveryFailed)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return WorkloadPurgeStatus.Empty;
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -33,8 +43,9 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
         return await _registryLock.RunAsync(async () =>
         {
             IReadOnlyList<WorkloadEntry> entries = await _store.GetWorkloadsAsync(cancellationToken);
-            IReadOnlyList<(string InstallPath, string RetiredPath)> pending = _replacer.GetPendingPurges();
-            if (entries.Count == 0 && pending.Count == 0)
+            Dictionary<string, Exception> discoveryFailures = [with(_pathComparer)];
+            IReadOnlyList<(string InstallPath, string RetiredPath)> pending = _replacer.GetPendingPurges(discoveryFailures.Add);
+            if (entries.Count == 0 && pending.Count == 0 && discoveryFailures.Count == 0)
             {
                 return WorkloadPurgeStatus.Empty;
             }
@@ -45,38 +56,54 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
                 return WorkloadPurgeStatus.Declined;
             }
 
-            return await PurgeTargetsAsync(entries, pending, report, cancellationToken);
+            foreach ((string path, Exception failure) in discoveryFailures)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                report(Path.GetFileName(path), string.Empty, failure);
+            }
+
+            return await PurgeTargetsAsync(entries, pending, discoveryFailures, report, cancellationToken);
         }, cancellationToken);
     }
 
     private async Task<WorkloadPurgeStatus> PurgeTargetsAsync(IReadOnlyList<WorkloadEntry> entries,
-        IReadOnlyList<(string InstallPath, string RetiredPath)> pending, Action<string, string, Exception?> report,
+        IReadOnlyList<(string InstallPath, string RetiredPath)> pending, IReadOnlyDictionary<string, Exception> discoveryFailures,
+        Action<string, string, Exception?> report,
         CancellationToken cancellationToken)
     {
-        StringComparer pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        Dictionary<string, WorkloadEntry> installed = [with(pathComparer)];
-        ILookup<string, string> retired = pending.ToLookup(item => item.InstallPath, item => item.RetiredPath, pathComparer);
-        bool failed = false;
+        Dictionary<string, WorkloadEntry> installed = [with(_pathComparer)];
+        HashSet<string> ambiguous = [with(_pathComparer)];
+        ILookup<string, string> retired = pending.ToLookup(item => item.InstallPath, item => item.RetiredPath, _pathComparer);
+        bool failed = discoveryFailures.Count > 0;
         foreach (WorkloadEntry entry in entries)
         {
-            if (!PackageIdValidator.IsValidPackageId(entry.PackageId) || !NuGetVersion.TryParse(entry.PackageVersion, out _))
+            cancellationToken.ThrowIfCancellationRequested();
+            if (string.IsNullOrEmpty(entry.PackageId) || !PackageIdValidator.IsValidPackageId(entry.PackageId)
+                || string.IsNullOrEmpty(entry.PackageVersion) || !NuGetVersion.TryParse(entry.PackageVersion, out _))
             {
                 failed = true;
-                report(entry.PackageId, entry.PackageVersion, new IOException("The registry entry does not identify a valid workload version."));
+                report(entry.PackageId ?? "(unknown)", entry.PackageVersion ?? string.Empty,
+                    new IOException("The registry entry does not identify a valid workload version."));
                 continue;
             }
 
             string installPath = _paths.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
-            if (!installed.TryAdd(installPath, entry))
+            if (!installed.TryAdd(installPath, entry) && ambiguous.Add(installPath))
             {
-                throw new IOException($"More than one registry entry points at '{installPath}'.");
+                failed = true;
+                report(entry.PackageId, entry.PackageVersion, new IOException($"More than one registry entry points at '{installPath}'."));
             }
         }
 
-        foreach (string installPath in installed.Keys.Union(retired.Select(group => group.Key), pathComparer))
+        foreach (string installPath in installed.Keys.Union(retired.Select(group => group.Key), _pathComparer))
         {
             cancellationToken.ThrowIfCancellationRequested();
             string packageDirectory = Path.GetDirectoryName(installPath)!;
+            if (discoveryFailures.ContainsKey(packageDirectory) || ambiguous.Contains(installPath))
+            {
+                continue;
+            }
+
             installed.TryGetValue(installPath, out WorkloadEntry? entry);
             string packageId = entry?.PackageId ?? Path.GetFileName(packageDirectory);
             string version = entry?.PackageVersion ?? Path.GetFileName(installPath);
@@ -84,25 +111,67 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
 
             try
             {
+                string? previousRetirement = null;
                 if (entry is not null)
                 {
-                    _replacer.RecoverPurgeTarget(installPath);
-                    string? newlyRetired = _replacer.RetireForPurge(installPath);
-                    if (!await _store.RemoveWorkloadAsync(packageId, version, cancellationToken))
+                    previousRetirement = _replacer.GetLivePurgeRetirement(installPath);
+                    if (previousRetirement is not null)
                     {
-                        throw new IOException($"The registry entry for '{packageId}' version '{version}' changed during purge.");
+                        _replacer.RestoreLivePurgeRetirement(installPath, previousRetirement);
+                    }
+
+                    string? obsolete = _replacer.RecoverPurgeTarget(installPath);
+                    string? newlyRetired = _replacer.RetireForPurge(installPath);
+                    try
+                    {
+                        if (!await _store.RemoveWorkloadAsync(packageId, version, cancellationToken))
+                        {
+                            throw new IOException($"The registry entry for '{packageId}' version '{version}' changed during purge.");
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+                    {
+                        if (newlyRetired is not null)
+                        {
+                            try
+                            {
+                                _replacer.RestoreLivePurgeRetirement(installPath, newlyRetired);
+                            }
+                            catch (Exception restoreFailure) when (restoreFailure is IOException or UnauthorizedAccessException)
+                            {
+                                var incomplete = new IOException($"Could not restore the registered payload at '{installPath}'.", restoreFailure);
+                                if (ex is OperationCanceledException)
+                                {
+                                    report(packageId, version, incomplete);
+                                }
+                                else
+                                {
+                                    failures.Add(incomplete);
+                                }
+                            }
+                        }
+
+                        throw;
                     }
 
                     if (newlyRetired is not null)
                     {
                         TryComplete(newlyRetired, failures);
                     }
+
+                    if (obsolete is not null)
+                    {
+                        TryComplete(obsolete, failures);
+                    }
                 }
 
                 foreach (string retiredPath in retired[installPath])
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    TryComplete(retiredPath, failures);
+                    if (!_pathComparer.Equals(retiredPath, previousRetirement))
+                    {
+                        TryComplete(retiredPath, failures);
+                    }
                 }
             }
             catch (IOException ex)

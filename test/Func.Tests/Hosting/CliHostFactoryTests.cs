@@ -232,6 +232,96 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
+    public async Task BulkUninstall_DuplicatePath_SkipsOnlyAmbiguousVersion()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        const string Ambiguous = "ambiguous.fixture";
+        const string Healthy = "healthy.fixture";
+        const string Version = "1.0.0";
+        StageFixtureWorkload(Ambiguous, Version, CommandWorkloadType);
+        StageFixtureWorkload(Healthy, Version, CommandWorkloadType);
+        WriteRegistry((Ambiguous, Version, CommandWorkloadType), ("Ambiguous.Fixture", Version, CommandWorkloadType), (Healthy, Version, CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        var interaction = new TestInteractionService();
+        using IHost host = CliHostFactory.BuildWithoutWorkloadActivation(CreateBuilderWithHome(interaction, _home));
+
+        (await InvokeBulkUninstallAsync(host, token, "--yes")).Should().Be(1);
+
+        IReadOnlyList<WorkloadEntry> entries = await host.Services.GetRequiredService<IWorkloadStore>().GetWorkloadsAsync(token);
+        entries.Select(entry => entry.PackageId).Should().BeEquivalentTo(Ambiguous, "Ambiguous.Fixture");
+        Directory.Exists(paths.GetInstallDirectory(Ambiguous, Version)).Should().BeTrue();
+        Directory.Exists(paths.GetInstallDirectory(Healthy, Version)).Should().BeFalse();
+        interaction.Lines.Should().Contain(line => line.Contains("More than one registry entry points at"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BulkUninstall_RegistryWriteFailsOrCancels_RestoresRegisteredPayload(bool cancel)
+    {
+        const string PackageId = "withcommand.fixture";
+        const string Version = "1.0.0";
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        CancellationToken token = cancellation.Token;
+        StageFixtureWorkload(PackageId, Version, CommandWorkloadType);
+        var paths = new WorkloadPathsOptions(_home);
+        var registryLock = new FileWorkloadRegistryLock(paths);
+        var replacer = new WorkloadDirectoryReplacer(paths, registryLock);
+        string installPath = paths.GetInstallDirectory(PackageId, Version);
+        IWorkloadStore store = Substitute.For<IWorkloadStore>();
+        IReadOnlyList<WorkloadEntry> entries = [new() { PackageId = PackageId, PackageVersion = Version }];
+        store.GetWorkloadsAsync(token).Returns(entries);
+        store.RemoveWorkloadAsync(PackageId, Version, token).Returns(_ =>
+        {
+            Directory.Exists(installPath).Should().BeFalse();
+            if (cancel)
+            {
+                cancellation.Cancel();
+                return Task.FromCanceled<bool>(token);
+            }
+
+            return Task.FromException<bool>(new IOException("Registry write failed."));
+        });
+        var service = new WorkloadPurgeService(store, paths, registryLock, new WorkloadUsageLock(paths), replacer);
+        List<Exception?> reports = [];
+        Func<Task<WorkloadPurgeStatus>> purge = () => service.PurgeAsync(_ => Task.FromResult(true), (_, _, error) => reports.Add(error), token);
+
+        if (cancel)
+        {
+            await purge.Should().ThrowAsync<OperationCanceledException>();
+        }
+        else
+        {
+            (await purge()).Should().Be(WorkloadPurgeStatus.Incomplete);
+            reports.Should().ContainSingle().Which.Should().BeOfType<IOException>().Which.Message.Should().Be("Registry write failed.");
+        }
+
+        Directory.EnumerateFiles(installPath, FixtureAssembly, SearchOption.AllDirectories).Should().ContainSingle();
+        replacer.GetPendingPurges().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BulkUninstall_ActivationRestoresPayloadWhenInterruptedBeforeRegistryCommit()
+    {
+        const string PackageId = "withcommand.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(PackageId, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+        var registryLock = new FileWorkloadRegistryLock(paths);
+        var replacer = new WorkloadDirectoryReplacer(paths, registryLock);
+        string installPath = paths.GetInstallDirectory(PackageId, "1.0.0");
+        string? retired = await registryLock.RunAsync(() => Task.FromResult(replacer.RetireForPurge(installPath)), token);
+        Directory.Exists(installPath).Should().BeFalse();
+
+        using IHost reader = await StartHostAsync(new TestInteractionService());
+
+        Parser.CreateCommand(reader.Services).Subcommands.Should().Contain(command => command.Name == "hello-from-workload");
+        Directory.EnumerateFiles(installPath, FixtureAssembly, SearchOption.AllDirectories).Should().ContainSingle();
+        Directory.Exists(retired).Should().BeFalse();
+        replacer.GetPendingPurges().Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task BulkUninstall_FailedDeletionContinuesAndCanRetryAfterRegistryIsEmpty()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Open file handles can block deletion on Windows.");
@@ -248,6 +338,7 @@ public sealed class CliHostFactoryTests : IDisposable
         string? retired = await host.Services.GetRequiredService<IWorkloadRegistryLock>().RunAsync(
             () => Task.FromResult(host.Services.GetRequiredService<WorkloadDirectoryReplacer>().RetireForPurge(firstInstall)), token);
         retired.Should().NotBeNull();
+        (await host.Services.GetRequiredService<IWorkloadStore>().RemoveWorkloadAsync(First, "1.0.0", token)).Should().BeTrue();
         string assembly = Directory.EnumerateFiles(retired!, FixtureAssembly, SearchOption.AllDirectories).Single();
 
         using (FileStream holder = File.Open(assembly, FileMode.Open, FileAccess.Read, FileShare.Read))

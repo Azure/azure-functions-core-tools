@@ -173,11 +173,21 @@ payload cleanup left by an earlier bulk uninstall. It cannot be combined with
 a package id or any single-workload option. Close other CLI sessions and
 processes using workload files before purging, including older CLI versions.
 When there is work, the CLI asks for confirmation; pass `--yes` when input is
-unavailable. With nothing to uninstall, it succeeds without prompting.
+unavailable. With nothing to uninstall, it succeeds without prompting or
+creating workload lock files.
 
 The CLI reports removals per package version and continues after an individual
-filesystem failure. If anything could not be removed, it exits nonzero. Fix the
-reported error and rerun the same bulk command to finish cleanup.
+filesystem failure. If it cannot inventory a package's recorded purge files,
+it leaves that package untouched and continues with the other packages.
+If multiple registry rows refer to the same physical version, it reports the
+conflict and skips that version. If the registry update fails after a payload
+was retired, the CLI attempts to restore the original path. If interrupted
+before the update commits, the next workload-activating invocation restores
+the still-registered payload before loading it.
+Successful removal includes any obsolete payload still recorded by an
+interrupted replacement for that version. If anything could not be removed,
+it exits nonzero. Fix the reported error and rerun the same bulk command to
+finish cleanup.
 
 ##### Arguments
 

@@ -24,7 +24,9 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
     internal const string AsideSeparator = ".old_";
 
     internal const string PurgeSeparator = ".purge_";
+    private const string LivePurgeSeparator = ".purgl_";
     private const string PurgeMarkerPrefix = ".purging-";
+    private const string LivePurgeMarkerPrefix = PurgeMarkerPrefix + "live-";
 
     // NuGet versions can't contain '_', so neither generated suffix ever matches an install directory.
     internal const string StagingSeparator = ".staging_";
@@ -182,29 +184,67 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
             return null;
         }
 
-        string retiredPath = fullPath + PurgeSeparator + Guid.NewGuid().ToString("N");
-        if (GetAttributesIfPresent(retiredPath) is not null)
-        {
-            throw new IOException($"The purge destination '{retiredPath}' already exists.");
-        }
-
-        WriteMarker(GetPurgeMarkerPath(retiredPath), Path.GetFileName(retiredPath), overwrite: false);
-        MoveDirectory(fullPath, retiredPath);
-        return retiredPath;
+        return RecordPurgeRetirement(fullPath, fullPath, LivePurgeSeparator);
     }
 
-    /// <summary>
-    /// Restores the specific replacement a purge target depends on without sweeping other payloads.
-    /// </summary>
-    /// <exception cref="IOException">The replacement marker or its payload could not be recovered safely.</exception>
-    public void RecoverPurgeTarget(string installPath)
+    internal string? GetLivePurgeRetirement(string installPath)
     {
         string fullPath = NormalizePayloadPath(installPath);
-        _ = PayloadExists(fullPath);
+        string version = Path.GetFileName(fullPath);
+        string markerPath = Path.Combine(Path.GetDirectoryName(fullPath)!, LivePurgeMarkerPrefix + version);
+        if (GetAttributesIfPresent(markerPath) is not FileAttributes attributes)
+        {
+            return null;
+        }
+
+        EnsureRegularDirectory(_paths.WorkloadsRoot);
+        EnsureRegularDirectory(Path.GetDirectoryName(fullPath)!);
+        return ReadLivePurgeRetirement(markerPath, version, attributes);
+    }
+
+    internal bool HasLivePurgeRecord(string installPath)
+        => File.Exists(Path.Combine(Path.GetDirectoryName(installPath)!, LivePurgeMarkerPrefix + Path.GetFileName(installPath)));
+
+    internal void RestoreLivePurgeRetirement(string installPath, string retiredPath)
+    {
+        string fullPath = NormalizePayloadPath(installPath);
+        if (!string.Equals(GetLivePurgeRetirement(fullPath), retiredPath, StringComparison.Ordinal))
+        {
+            throw new IOException($"The live purge record for '{fullPath}' changed before restoration.");
+        }
+
+        if (PayloadExists(retiredPath))
+        {
+            if (PayloadExists(fullPath))
+            {
+                throw new IOException($"Cannot restore '{retiredPath}' because '{fullPath}' already exists.");
+            }
+
+            MoveDirectory(retiredPath, fullPath);
+        }
+        else if (!PayloadExists(fullPath))
+        {
+            throw new IOException($"Neither the original nor the retired payload for '{fullPath}' exists.");
+        }
+
+        File.Delete(GetPurgeMarkerPath(retiredPath));
+    }
+
+    internal void MarkLivePurgeCommitted(string retiredPath)
+        => File.Move(GetPurgeMarkerPath(retiredPath), GetCommittedPurgeMarkerPath(retiredPath));
+
+    /// <summary>
+    /// Resolves an interrupted replacement, returning the recorded retirement of any obsolete payload.
+    /// </summary>
+    /// <exception cref="IOException">The replacement marker or its payload could not be recovered safely.</exception>
+    public string? RecoverPurgeTarget(string installPath)
+    {
+        string fullPath = NormalizePayloadPath(installPath);
+        bool liveExists = PayloadExists(fullPath);
         string markerPath = GetMarkerPath(fullPath);
         if (GetAttributesIfPresent(markerPath) is not FileAttributes attributes)
         {
-            return;
+            return null;
         }
 
         if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0
@@ -215,20 +255,35 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
         }
 
         string asidePath = Path.Combine(Path.GetDirectoryName(fullPath)!, asideName);
-        if (PayloadExists(asidePath) && !RestoreAside(fullPath, asidePath, rollback))
+        string? retired = null;
+        if (PayloadExists(asidePath))
         {
-            throw new IOException($"The interrupted replacement at '{fullPath}' could not be recovered.");
+            if (liveExists && !rollback)
+            {
+                retired = RecordPurgeRetirement(asidePath, fullPath);
+            }
+            else
+            {
+                if (liveExists)
+                {
+                    retired = RecordPurgeRetirement(fullPath, fullPath);
+                }
+
+                MoveDirectory(asidePath, fullPath);
+            }
         }
 
         File.Delete(markerPath);
+        return retired;
     }
 
     /// <summary>
     /// Returns recorded purge destinations, including markers whose rename or final marker deletion was interrupted.
     /// </summary>
-    /// <exception cref="IOException">A marker is invalid or the inventory could not be read.</exception>
+    /// <param name="reportFailure">Reports a failed package inventory, or throws if no callback is supplied.</param>
+    /// <exception cref="IOException">The root inventory failed, or a package failed without a callback.</exception>
     /// <exception cref="UnauthorizedAccessException">Access to the inventory was denied.</exception>
-    public IReadOnlyList<(string InstallPath, string RetiredPath)> GetPendingPurges()
+    public IReadOnlyList<(string InstallPath, string RetiredPath)> GetPendingPurges(Action<string, Exception>? reportFailure = null)
     {
         if (GetAttributesIfPresent(_paths.WorkloadsRoot) is null)
         {
@@ -239,21 +294,41 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
         List<(string InstallPath, string RetiredPath)> pending = [];
         foreach (string packageDirectory in Directory.EnumerateDirectories(_paths.WorkloadsRoot))
         {
-            if ((File.GetAttributes(packageDirectory) & FileAttributes.ReparsePoint) != 0)
+            try
             {
-                continue;
-            }
-
-            foreach (string markerPath in Directory.EnumerateFileSystemEntries(packageDirectory, PurgeMarkerPrefix + "*"))
-            {
-                string retiredName = Path.GetFileName(markerPath)[PurgeMarkerPrefix.Length..];
-                if (!IsGeneratedName(retiredName, PurgeSeparator))
+                if ((File.GetAttributes(packageDirectory) & FileAttributes.ReparsePoint) != 0)
                 {
-                    throw new IOException($"The purge marker '{markerPath}' does not identify a workload version.");
+                    continue;
                 }
 
-                string version = retiredName[..retiredName.LastIndexOf(PurgeSeparator, StringComparison.Ordinal)];
-                pending.Add((Path.Combine(packageDirectory, version), Path.Combine(packageDirectory, retiredName)));
+                List<(string InstallPath, string RetiredPath)> packagePending = [];
+                foreach (string markerPath in Directory.EnumerateFileSystemEntries(packageDirectory, PurgeMarkerPrefix + "*"))
+                {
+                    string markerName = Path.GetFileName(markerPath);
+                    if (markerName.StartsWith(LivePurgeMarkerPrefix, StringComparison.Ordinal))
+                    {
+                        string liveVersion = markerName[LivePurgeMarkerPrefix.Length..];
+                        string liveRetirement = ReadLivePurgeRetirement(markerPath, liveVersion, File.GetAttributes(markerPath));
+                        packagePending.Add((Path.Combine(packageDirectory, liveVersion), liveRetirement));
+                        continue;
+                    }
+
+                    string retiredName = markerName[PurgeMarkerPrefix.Length..];
+                    ValidatePurgeMarker(markerPath, retiredName);
+                    string separator = IsGeneratedName(retiredName, LivePurgeSeparator) ? LivePurgeSeparator : PurgeSeparator;
+                    string version = retiredName[..retiredName.LastIndexOf(separator, StringComparison.Ordinal)];
+                    packagePending.Add((Path.Combine(packageDirectory, version), Path.Combine(packageDirectory, retiredName)));
+                }
+
+                pending.AddRange(packagePending);
+            }
+            catch (IOException ex) when (reportFailure is not null)
+            {
+                reportFailure(packageDirectory, ex);
+            }
+            catch (UnauthorizedAccessException ex) when (reportFailure is not null)
+            {
+                reportFailure(packageDirectory, ex);
             }
         }
 
@@ -271,7 +346,26 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
         EnsureRegularDirectory(_paths.WorkloadsRoot);
         EnsureRegularDirectory(Path.GetDirectoryName(fullPath)!);
         string markerPath = GetPurgeMarkerPath(fullPath);
-        ValidatePurgeMarker(markerPath, Path.GetFileName(fullPath));
+        string retiredName = Path.GetFileName(fullPath);
+        if (IsGeneratedName(retiredName, LivePurgeSeparator))
+        {
+            string committedMarker = GetCommittedPurgeMarkerPath(fullPath);
+            string version = retiredName[..retiredName.LastIndexOf(LivePurgeSeparator, StringComparison.Ordinal)];
+            if (GetAttributesIfPresent(committedMarker) is not null)
+            {
+                markerPath = committedMarker;
+                ValidatePurgeMarker(markerPath, retiredName);
+            }
+            else if (!string.Equals(GetLivePurgeRetirement(Path.Combine(Path.GetDirectoryName(fullPath)!, version)), fullPath, StringComparison.Ordinal))
+            {
+                throw new IOException($"The purge marker '{markerPath}' does not name '{fullPath}'.");
+            }
+        }
+        else
+        {
+            ValidatePurgeMarker(markerPath, retiredName);
+        }
+
         DeletePayloadIfPresent(fullPath);
         File.Delete(markerPath);
     }
@@ -387,6 +481,19 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
 
     internal static bool IsAsideName(string name) => IsGeneratedName(name, AsideSeparator);
 
+    private string RecordPurgeRetirement(string sourcePath, string installPath, string separator = PurgeSeparator)
+    {
+        string retiredPath = installPath + separator + Guid.NewGuid().ToString("N");
+        if (GetAttributesIfPresent(retiredPath) is not null)
+        {
+            throw new IOException($"The purge destination '{retiredPath}' already exists.");
+        }
+
+        WriteMarker(GetPurgeMarkerPath(retiredPath), Path.GetFileName(retiredPath), overwrite: false);
+        MoveDirectory(sourcePath, retiredPath);
+        return retiredPath;
+    }
+
     private string NormalizePayloadPath(string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
@@ -439,12 +546,27 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
 
     private static void ValidatePurgeMarker(string markerPath, string retiredName)
     {
-        if (!IsGeneratedName(retiredName, PurgeSeparator)
+        if (!(IsGeneratedName(retiredName, PurgeSeparator) || IsGeneratedName(retiredName, LivePurgeSeparator))
             || (File.GetAttributes(markerPath) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0
             || !string.Equals(File.ReadAllText(markerPath), retiredName, StringComparison.Ordinal))
         {
             throw new IOException($"The purge marker '{markerPath}' is invalid.");
         }
+
+    }
+
+    private static string ReadLivePurgeRetirement(string markerPath, string version, FileAttributes attributes)
+    {
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0)
+        {
+            string name = File.ReadAllText(markerPath);
+            if (name.StartsWith(version + LivePurgeSeparator, StringComparison.Ordinal) && IsGeneratedName(name, LivePurgeSeparator))
+            {
+                return Path.Combine(Path.GetDirectoryName(markerPath)!, name);
+            }
+        }
+
+        throw new IOException($"The live purge marker '{markerPath}' is invalid.");
     }
 
     private static void EnsureRegularDirectory(string path)
@@ -504,6 +626,14 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
         => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(installPath))!, ReplacingMarkerPrefix + Path.GetFileName(installPath));
 
     private static string GetPurgeMarkerPath(string retiredPath)
+    {
+        string name = Path.GetFileName(retiredPath);
+        int liveSeparator = name.LastIndexOf(LivePurgeSeparator, StringComparison.Ordinal);
+        string markerName = liveSeparator >= 0 ? LivePurgeMarkerPrefix + name[..liveSeparator] : PurgeMarkerPrefix + name;
+        return Path.Combine(Path.GetDirectoryName(retiredPath)!, markerName);
+    }
+
+    private static string GetCommittedPurgeMarkerPath(string retiredPath)
         => Path.Combine(Path.GetDirectoryName(retiredPath)!, PurgeMarkerPrefix + Path.GetFileName(retiredPath));
 
     // Moves the aside directory back into place. A rollback first moves away the unregistered payload that took its place.

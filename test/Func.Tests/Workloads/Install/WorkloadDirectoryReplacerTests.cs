@@ -39,6 +39,7 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
     public void CompletePurge_RecordedRetirement_KeepsReplacementAndUnmarkedLookAlike()
     {
         string retired = _replacer.RetireForPurge(_installPath)!;
+        _replacer.MarkLivePurgeCommitted(retired);
         Directory.CreateDirectory(_installPath);
         File.WriteAllText(Path.Combine(_installPath, "payload.txt"), "replacement");
         string lookAlike = Directory.CreateDirectory(_installPath + WorkloadDirectoryReplacer.PurgeSeparator + Guid.NewGuid().ToString("N")).FullName;
@@ -46,6 +47,7 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
         WorkloadDirectoryReplacer retry = new(_paths, new FileWorkloadRegistryLock(_paths));
 
         retry.Recover(_packageDirectory).Should().BeEmpty("the ordinary replacement sweep must leave purge payloads alone");
+        retry.GetLivePurgeRetirement(_installPath).Should().BeNull("a new installation must not inherit the committed retirement");
         (string installPath, string retiredPath) = retry.GetPendingPurges().Should().ContainSingle().Subject;
         (installPath, retiredPath).Should().Be((_installPath, retired));
         Action deleteUnmarked = () => retry.CompletePurge(lookAlike);
@@ -105,6 +107,35 @@ public sealed class WorkloadDirectoryReplacerTests : IDisposable
         retire.Should().ThrowExactly<IOException>().WithMessage("*interrupted replacement*");
         File.ReadAllText(Path.Combine(aside, "payload.txt")).Should().Be("old");
         _replacer.GetPendingPurges().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false, "new", "old")]
+    [InlineData(true, "old", "new")]
+    public void RecoverPurgeTarget_TwoPayloads_RecordsObsoleteCopyForRetry(bool rollback, string retained, string obsolete)
+    {
+        string aside = _replacer.MoveAside(_installPath)!;
+        string marker = Path.Combine(_packageDirectory, WorkloadDirectoryReplacer.ReplacingMarkerPrefix + "1.0.0");
+        if (rollback)
+        {
+            File.AppendAllText(marker, "\nrollback");
+        }
+
+        Directory.CreateDirectory(_installPath);
+        File.WriteAllText(Path.Combine(_installPath, "payload.txt"), "new");
+        string lookAlike = Directory.CreateDirectory(_installPath + ".old_" + Guid.NewGuid().ToString("N")).FullName;
+
+        string retired = _replacer.RecoverPurgeTarget(_installPath)!;
+
+        File.Exists(marker).Should().BeFalse();
+        Directory.Exists(aside).Should().BeFalse();
+        File.ReadAllText(Path.Combine(_installPath, "payload.txt")).Should().Be(retained);
+        File.ReadAllText(Path.Combine(retired, "payload.txt")).Should().Be(obsolete);
+        WorkloadDirectoryReplacer retry = new(_paths, new FileWorkloadRegistryLock(_paths));
+        retry.GetPendingPurges().Should().ContainSingle().Which.RetiredPath.Should().Be(retired);
+        retry.CompletePurge(retired);
+        Directory.Exists(retired).Should().BeFalse();
+        Directory.Exists(lookAlike).Should().BeTrue();
     }
 
     [Fact]

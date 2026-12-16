@@ -11,6 +11,8 @@ using Azure.Functions.Cli.Workloads.Invocation;
 using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
 using Microsoft.Extensions.DependencyInjection;
+using NuGet.Packaging;
+using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Hosting;
 
@@ -89,11 +91,36 @@ internal static class WorkloadRegistration
         var store = new WorkloadStore(paths);
         var runtimeIdentifierProvider = new WorkloadRuntimeIdentifierProvider();
         var loader = new WorkloadLoader(runtimeIdentifierProvider);
-        var replacer = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths, StartupRecoveryWait, TimeSpan.FromMilliseconds(100)));
+        var registryLock = new FileWorkloadRegistryLock(paths, StartupRecoveryWait, TimeSpan.FromMilliseconds(100));
+        var replacer = new WorkloadDirectoryReplacer(paths, registryLock);
 
         await replacer.RecoverInterruptedAsync(cancellationToken);
 
         IReadOnlyList<WorkloadEntry> allEntries = await store.GetWorkloadsAsync(cancellationToken);
+        if (allEntries.Any(entry => HasLivePurgeRecord(replacer, entry)))
+        {
+            allEntries = await registryLock.RunAsync(async () =>
+            {
+                IReadOnlyList<WorkloadEntry> registered = await store.GetWorkloadsAsync(cancellationToken);
+                foreach (WorkloadEntry entry in registered)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!HasLivePurgeRecord(replacer, entry))
+                    {
+                        continue;
+                    }
+
+                    string installPath = entry.PackageRoot;
+                    if (replacer.GetLivePurgeRetirement(installPath) is { } retired)
+                    {
+                        replacer.RestoreLivePurgeRetirement(installPath, retired);
+                    }
+                }
+
+                return registered;
+            }, cancellationToken);
+        }
+
         IReadOnlyList<WorkloadEntry> compatibleEntries = SelectRuntimeCompatibleEntries(
             allEntries,
             runtimeIdentifierProvider.Current,
@@ -158,6 +185,12 @@ internal static class WorkloadRegistration
             [.. services.Where(IsProjectStack).Select(stackOwners.GetValueOrDefault)]));
         return runtimeWorkloads.Count;
     }
+
+    private static bool HasLivePurgeRecord(WorkloadDirectoryReplacer replacer, WorkloadEntry entry)
+        => !string.IsNullOrEmpty(entry.PackageId)
+            && PackageIdValidator.IsValidPackageId(entry.PackageId)
+            && NuGetVersion.TryParse(entry.PackageVersion, out _)
+            && replacer.HasLivePurgeRecord(entry.PackageRoot);
 
     /// <summary>
     /// Loads one workload, retrying once after another process finishes replacing its directory.

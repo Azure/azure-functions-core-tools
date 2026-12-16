@@ -75,18 +75,36 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         using IHost maintenanceHost = CliHostFactory.BuildWithoutWorkloadActivation(CliHostFactory.CreateBuilder(interaction, interrupts));
         rootCommand = Parser.CreateCommand(maintenanceHost.Services);
         commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
+        newJson = commandParseResult.CommandResult.Command is NewCommand preliminaryNew
+            && preliminaryNew.ReservesStandardOutput(commandParseResult);
+        if (newJson)
+        {
+            reservesStandardOutput = true;
+            interaction.RedirectTextToStandardError();
+        }
+
         bool bulkUninstall = commandParseResult.CommandResult.Command is WorkloadUninstallCommand uninstall
             && commandParseResult.GetResult(uninstall.AllOption) is not null;
-        using IDisposable? workloadUsage = bulkUninstall ? null : AcquireWorkloadUsage(maintenanceHost.Services);
-        using IHost? activatedHost = bulkUninstall ? null : await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
+        bool builtInOnly = bulkUninstall || commandParseResult.Action is VersionOptionAction
+            || commandParseResult.CommandResult.Command is VersionCommand;
+        if (!builtInOnly && commandParseResult.CommandResult.Command is WorkloadListCommand)
+        {
+            IReadOnlyList<WorkloadEntry> entries =
+                await maintenanceHost.Services.GetRequiredService<IWorkloadStore>().GetWorkloadsAsync(cts.Token);
+            builtInOnly = entries.Count == 0;
+        }
+
+        using IDisposable? workloadUsage = builtInOnly ? null : AcquireWorkloadUsage(maintenanceHost.Services);
+        using IHost? activatedHost = builtInOnly ? null : await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
         IHost host = activatedHost ?? maintenanceHost;
         await host.StartAsync(cts.Token);
 
-        if (!bulkUninstall)
+        if (!builtInOnly)
         {
             rootCommand = Parser.CreateCommand(host.Services);
             commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
         }
+
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
         var selectedCommand = commandParseResult.CommandResult.Command as FuncCliCommand;
         jsonOutput = selectedCommand?.WritesJsonOutput(commandParseResult) is true;

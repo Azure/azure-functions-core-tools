@@ -12,10 +12,6 @@ Program.cs
   │
   ├── HostApplicationBuilder
   │   ├── Register IInteractionService
-  │   ├── Register OpenTelemetry (when a connection string is baked in)
-  │   │   ├── ConfigureResource(CliTelemetry.ConfigureResource)
-  │   │   ├── WithTracing → AzureMonitorTraceExporter
-  │   │   └── WithMetrics → AzureMonitorMetricExporter
   │   └── WorkloadRegistration.RegisterWorkloads(FunctionsCliBuilder)
   │       └── For each installed workload: workload.Configure(workloadBuilder)
   │           (workloadBuilder is scoped to the WorkloadInfo so RegisterCommand
@@ -352,23 +348,21 @@ throw new GracefulException(
 
 ## Telemetry
 
-The CLI uses [OpenTelemetry](https://opentelemetry.io/) with the Azure Monitor exporter to send usage data to Application Insights, wired through `Microsoft.Extensions.Hosting` so the providers are owned by the host.
+**CLI telemetry export is disabled.** The CLI retains its diagnostic instrumentation but does not register any trace or metric exporters.
 
 ### How It Works
 
-- `CliTelemetry` owns a single `ActivitySource` and `Meter`, both named `Azure.Functions.Cli`.
-- The OTel SDK is registered on the host via `AddOpenTelemetry().WithTracing/.WithMetrics` only when an instrumentation key is baked in. The hosted services subscribe listeners on `host.StartAsync` and flush + dispose on `host.StopAsync`.
+- `CliTelemetry` owns a single `ActivitySource` and `Meter`, both named `azure.functions.cli`.
 - The root activity wraps the entire command invocation; command name, exit code, OS, and runtime version land as activity tags / resource attributes.
 - A `Counter<long>` records command-execution counts with the same dimensions, plus a `Histogram<double>` for command duration in milliseconds.
-- `host.StopAsync(TimeSpan.FromSeconds(3))` bounds the export flush so a slow exporter can't hang the CLI on exit.
 
 ### Opt-Out
 
-The CLI is opt-out: when no instrumentation key is baked in (the default for local builds) or `CliTelemetry.TryGetConnectionString` returns `false`, no OTel services are added to the host and the `ActivitySource` / `Meter` calls become no-ops.
+`CliTelemetry.TryGetConnectionString` still evaluates the instrumentation key and opt-out environment variables, but nothing calls it while export is disabled.
 
 ### Instrumentation Key
 
-The telemetry instrumentation key is injected at build time via `eng/build/Telemetry.props` as an assembly attribute. Local builds use an all-zeros placeholder (which disables telemetry). CI builds override via `/p:TelemetryInstrumentationKey=<key>`.
+The telemetry instrumentation key is injected at build time via `eng/build/Telemetry.props` as an assembly attribute. Local builds use an all-zeros placeholder. CI builds override via `/p:TelemetryInstrumentationKey=<key>`. Neither enables export.
 
 ## CLI Home Directory
 

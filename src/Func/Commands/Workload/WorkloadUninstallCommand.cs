@@ -145,7 +145,8 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
                     }
                     else
                     {
-                        _interaction.WriteError($"Could not fully uninstall workload '{package}' version '{version}': {failure.Message}");
+                        string target = version.Length == 0 ? $"'{package}'" : $"'{package}' version '{version}'";
+                        _interaction.WriteError($"Could not fully uninstall workload {target}: {failure.Message}");
                     }
                 },
                 cancellationToken);

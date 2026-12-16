@@ -20,11 +20,11 @@ public interface IFile : IFileSystemEntry
     public IDirectory? Directory { get; }
 
     /// <summary>
-    /// Creates the file and opens it for writing, or replaces it when <paramref name="overwrite"/> is
-    /// <see langword="true"/>.
+    /// Creates the file, or truncates it when <paramref name="overwrite"/> is <see langword="true"/>,
+    /// and opens it for reading and writing without sharing.
     /// </summary>
     /// <param name="overwrite">Whether to replace an existing file.</param>
-    /// <returns>A writable stream.</returns>
+    /// <returns>A readable, writable stream.</returns>
     /// <exception cref="DirectoryNotFoundException">The containing directory does not exist.</exception>
     /// <exception cref="IOException">
     /// The file exists and <paramref name="overwrite"/> is <see langword="false"/>.
