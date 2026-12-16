@@ -1007,6 +1007,102 @@ public sealed class CliHostFactoryTests : IDisposable
         File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
     }
 
+    [Fact]
+    public async Task RegisterWorkloads_PackageReplacedDuringTheCheck_WaitsForTheReplacementAndRecordsACleanMarker()
+    {
+        var token = TestContext.Current.CancellationToken;
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        string installPath = paths.GetInstallDirectory("withcommand.fixture", "1.0.0");
+        Task? replacement = null;
+        var reader = new PackageChangingReader(() =>
+        {
+            // Another CLI process takes the registry lock and moves the folder aside just before the check reads it, then
+            // puts the new copy in place and releases the lock.
+            var held = new FileStream(paths.WorkloadRegistryPath + ".lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            var otherProcess = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths));
+            string asidePath = otherProcess.MoveAside(installPath)!;
+            replacement = Task.Run(async () =>
+            {
+                await Task.Delay(300, token);
+                CopyDirectory(asidePath, installPath);
+                otherProcess.Complete(installPath);
+                held.Dispose();
+            }, token);
+        }, beforeRead: 1);
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, new WorkloadRuntimeIdentifierProvider(), token);
+        await replacement!;
+
+        reader.ContractReads.Should().Be(3, "the package was read once while it was moved aside, then again after the replacement");
+        services.Should().Contain(d => d.ServiceType == typeof(WorkloadInfo));
+        interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
+        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(CurrentMarkerContent());
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_PackageFolderMissingWithAPendingReplacement_ChecksOnceMoreAndStillReportsDamage()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        string packageRoot = paths.GetInstallDirectory("withcommand.fixture", "1.0.0");
+        string replacing = Path.Combine(Path.GetDirectoryName(packageRoot)!, WorkloadDirectoryReplacer.ReplacingMarkerPrefix + "1.0.0");
+        var reader = new PackageChangingReader(() =>
+        {
+            // A replacement that stopped after moving the folder aside, and whose aside copy is gone as well.
+            Directory.Delete(packageRoot, recursive: true);
+            File.WriteAllText(replacing, "1.0.0" + WorkloadDirectoryReplacer.AsideSeparator + new string('0', 32));
+        }, beforeRead: 1);
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+
+        await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
+
+        reader.ContractReads.Should().Be(2, "the package was read once more after recovery");
+        File.Exists(replacing).Should().BeFalse("recovery cleared the replacement it couldn't restore");
+        services.Should().NotContain(d => d.ServiceType == typeof(WorkloadInfo));
+        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().ContainSingle()
+            .Which.Should().Be($"WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (No package folder found at '{packageRoot}'), so it wasn't loaded. Reinstall it with the command below.");
+        ShouldPrintRepairCommand(interaction, "func workload install withcommand.fixture --version 1.0.0 --exact --force");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a damaged package is not a clean check");
+    }
+
+    [Fact]
+    public async Task RegisterWorkloads_NuspecUnreadableWithAPendingReplacement_IsNotRetriedAndFailsClosed()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        var paths = new WorkloadPathsOptions(_home);
+        string packageRoot = paths.GetInstallDirectory("withcommand.fixture", "1.0.0");
+        FileStream? held = null;
+        var reader = new PackageChangingReader(() =>
+        {
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(packageRoot)!, WorkloadDirectoryReplacer.ReplacingMarkerPrefix + "1.0.0"), string.Empty);
+            held = new FileStream(Path.Combine(packageRoot, "withcommand.fixture.nuspec"), FileMode.Open, FileAccess.Read, FileShare.None);
+        }, beforeRead: 1);
+        var interaction = new TestInteractionService();
+        var services = new ServiceCollection();
+
+        try
+        {
+            await WorkloadRegistration.RegisterWorkloadsAsync(services, paths, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), reader, new WorkloadRuntimeIdentifierProvider(), TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+
+        reader.ContractReads.Should().Be(1);
+        services.Should().NotContain(d => d.ServiceType == typeof(WorkloadInfo));
+        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().ContainSingle().Which.Should()
+            .StartWith("WARNING: Version 1.0.0 of the withcommand.fixture workload's package details couldn't be read (");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData("0.0")]
     [InlineData("")]
@@ -1370,16 +1466,17 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     /// <summary>
-    /// Runs <paramref name="changePackage"/> just before the check reads a package's contract the second time, after
-    /// <c>workload.json</c>, as a program changing the package at that moment would.
+    /// Runs <paramref name="changePackage"/> just before the check reads a package's contract for the
+    /// <paramref name="beforeRead"/>th time (by default the second, after <c>workload.json</c>), as a program changing the
+    /// package at that moment would.
     /// </summary>
-    private sealed class PackageChangingReader(Action changePackage) : WorkloadMetadataReader
+    private sealed class PackageChangingReader(Action changePackage, int beforeRead = 2) : WorkloadMetadataReader
     {
         public int ContractReads { get; private set; }
 
         public override Version ReadContractVersion(string packageDirectory)
         {
-            if (++ContractReads == 2)
+            if (++ContractReads == beforeRead)
             {
                 changePackage();
             }
