@@ -12,12 +12,14 @@ using Microsoft.Azure.WebJobs.Script.WebHost.Controllers;
 using Microsoft.Azure.WebJobs.Script.WebHost.DependencyInjection;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Azure.Functions.Cli.Workloads.Host;
 
-internal sealed class FunctionsHostStartup(IConfiguration configuration, bool enableAuth, ScriptApplicationHostOptions hostOptions) : IStartup
+internal sealed class FunctionsHostStartup(IConfiguration configuration, bool enableAuth, ScriptApplicationHostOptions hostOptions, IConfiguration cliConfiguration) : IStartup
 {
     private readonly IConfiguration _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+    private readonly IConfiguration _cliConfiguration = cliConfiguration ?? throw new ArgumentNullException(nameof(cliConfiguration));
     private readonly ScriptApplicationHostOptions _hostOptions = hostOptions ?? throw new ArgumentNullException(nameof(hostOptions));
 
     public IServiceProvider ConfigureServices(IServiceCollection services)
@@ -49,6 +51,10 @@ internal sealed class FunctionsHostStartup(IConfiguration configuration, bool en
             options.IsSelfHost = _hostOptions.IsSelfHost;
             options.SecretsPath = _hostOptions.SecretsPath;
         });
+
+        services.AddOptions<CliFunctionSelectionOptions>().Bind(_cliConfiguration.GetSection(CliFunctionSelectionOptions.SectionName));
+        services.AddSingleton<IValidateOptions<CliFunctionSelectionOptions>, CliFunctionSelectionOptionsValidator>();
+        services.AddSingleton<IPostConfigureOptions<ScriptJobHostOptions>, CliScriptJobHostOptionsSetup>();
 
         services.AddSingleton<IDependencyValidator, ThrowingDependencyValidator>();
 
