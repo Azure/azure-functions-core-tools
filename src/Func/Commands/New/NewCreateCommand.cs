@@ -78,6 +78,12 @@ internal sealed class NewCreateCommand : TemplateCommand
             return await base.ShowHelpAsync(parseResult, help, cancellationToken);
         }
 
+        if (parseResult.Errors.Count > 0)
+        {
+            WriteError(string.Join(Environment.NewLine, parseResult.Errors.Select(error => error.Message)));
+            return 1;
+        }
+
         if (GetMisplacedParentInputError(parseResult) is { } misplacedInput)
         {
             WriteError(misplacedInput);

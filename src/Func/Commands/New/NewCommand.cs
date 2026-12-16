@@ -74,6 +74,12 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return await base.ShowHelpAsync(parseResult, help, cancellationToken);
         }
 
+        if (parseResult.Errors.Count > 0)
+        {
+            _interaction.WriteError(string.Join(Environment.NewLine, parseResult.Errors.Select(error => error.Message)));
+            return 1;
+        }
+
         return await _createCommand.ShowTemplateHelpAsync(this, Bind(parseResult), help, cancellationToken);
     }
 

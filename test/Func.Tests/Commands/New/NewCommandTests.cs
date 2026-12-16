@@ -628,6 +628,23 @@ public sealed class NewCommandTests : IDisposable
         Directory.EnumerateFileSystemEntries(_project).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task NamedTemplateHelp_MissingOutputValue_ReportsParseError(bool useCreateSubcommand)
+    {
+        TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
+        await InstallAsync();
+        string[] args = useCreateSubcommand
+            ? ["new", "create", "http", "--help", "--output"]
+            : ["new", "http", "--help", "--output"];
+
+        int exitCode = await InvokeWithParserAsync(args);
+
+        exitCode.Should().Be(1);
+        _interaction.AllOutput.Should().Contain("Required argument missing for option: '--output'.");
+    }
+
     [Fact]
     public async Task NamedItemHelp_WithStack_StillFails()
     {
