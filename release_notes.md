@@ -13,3 +13,4 @@
 
 #### Changes
 - Fixed `func kubernetes deploy` not completing for LoadBalancer services whose ingress reports only a hostname (such as Docker Desktop). The command now falls back to the ingress hostname when no IP is set, and keeps polling until an ingress entry has an address. (#3215)
+- Fixed the npm package's install script crashing with `TypeError: chalk.red is not a function` whenever the download or zip extraction failed, which hid the real error. It now uses Node's built-in `util.styleText`, and the `chalk` dependency is removed. (#6128)

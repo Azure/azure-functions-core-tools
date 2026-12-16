@@ -5,12 +5,31 @@ const { HttpsProxyAgent } = require('https-proxy-agent');
 const https = require('https');
 const version = require('../package.json').version;
 const consolidatedBuildId = "4.0." + require('../package.json').consolidatedBuildId;
-const chalk = require('chalk');
+const { styleText } = require('util');
 const path = require('path');
 const fs = require('fs');
 const { rimrafSync } = require('rimraf');
 const ProgressBar = require('progress');
 const os = require('os');
+
+// util.styleText is built in on every supported Node version, so error output
+// doesn't depend on an ESM-only color package that require() can't load as CJS.
+// styleText only honors `stream` and NO_COLOR/FORCE_COLOR from Node 22.8.0, so
+// decide on color here to get the same behavior across the whole engines range.
+function stderrHasColors() {
+    const stream = process.stderr;
+    if (stream.isTTY && typeof stream.hasColors === 'function') {
+        // Honors NO_COLOR, NODE_DISABLE_COLORS, FORCE_COLOR and TERM.
+        return stream.hasColors();
+    }
+    const force = process.env.FORCE_COLOR;
+    return force !== undefined && force !== '0' && force !== 'false';
+}
+
+function logError(message) {
+    const text = String(message);
+    console.error(stderrHasColors() ? styleText('red', text, { validateStream: false }) : text);
+}
 
 function getPath() {
     const bin = path.resolve(path.join(path.dirname(__filename), '..', 'bin'));
@@ -122,18 +141,18 @@ https.get(options, response => {
                         }
                     }
                 }).catch(err => {
-                    console.error(chalk.red('Error extracting zip file: ' + err.message));
+                    logError('Error extracting zip file: ' + err.message);
                     process.exit(1);
                 });
             });
         });
     } else {
-        console.error(chalk.red('Error downloading zip file from ' + endpoint));
-        console.error(chalk.red('Expected: 200, Actual: ' + response.statusCode));
+        logError('Error downloading zip file from ' + endpoint);
+        logError('Expected: 200, Actual: ' + response.statusCode);
         process.exit(1);
     }
 })
 .on('error', err => {
-    console.error(chalk.red(err));
+    logError(err);
     process.exit(1);
 });
