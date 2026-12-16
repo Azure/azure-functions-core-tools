@@ -25,7 +25,7 @@ irm https://aka.ms/func-cli/install.ps1 | iex
 curl -sSL https://aka.ms/func-cli/install.sh | bash
 ```
 
-Both scripts auto-detect your OS and architecture, download the latest 5.x release from GitHub, and install to `~/.azure-functions`.
+Both scripts auto-detect your OS and architecture, download the latest 5.x release from the Azure Functions CDN, and install to `~/.azure-functions`.
 
 > By default the installers resolve the latest stable 5.x release. Add `-Prerelease` / `--prerelease` (see below) to include pre-releases.
 
