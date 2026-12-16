@@ -1,6 +1,5 @@
 #! /usr/bin/env node
 
-const extract = require('extract-zip');
 const { HttpsProxyAgent } = require('https-proxy-agent');
 const https = require('https');
 const version = require('../package.json').version;
@@ -8,15 +7,13 @@ const consolidatedBuildId = "4.0." + require('../package.json').consolidatedBuil
 const chalk = require('chalk');
 const path = require('path');
 const fs = require('fs');
-const { rimrafSync } = require('rimraf');
 const ProgressBar = require('progress');
 const os = require('os');
+const extract = require('./extract');
 
 function getPath() {
     const bin = path.resolve(path.join(path.dirname(__filename), '..', 'bin'));
-    if (fs.existsSync(bin)) {
-        rimrafSync(bin);
-    }
+    fs.rmSync(bin, { recursive: true, force: true });
     return bin
 }
 
@@ -97,9 +94,7 @@ https.get(options, response => {
         response.pipe(file);
         file.on('finish', function() {
             file.close(() => {
-                extract(file.path, {
-                    dir: installPath
-                }).then(() => {
+                extract(file.path, installPath).then(() => {
                     try {
                         fs.closeSync(fs.openSync(`${installPath}/telemetryDefaultOn.sentinel`, 'w'));
                         console.log(telemetryInfo);
