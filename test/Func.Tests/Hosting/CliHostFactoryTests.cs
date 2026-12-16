@@ -5,6 +5,7 @@ using System.Text.Json;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Hosting;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Loading;
@@ -72,6 +73,36 @@ public sealed class CliHostFactoryTests : IDisposable
         provider.GetRequiredService<Azure.Functions.Cli.Common.IFileSystem>()
             .Should().BeOfType<Azure.Functions.Cli.Common.PhysicalFileSystem>();
     }
+
+    [Fact]
+    public void WorkloadContracts_DoNotReferenceHostImplementationLibraries()
+    {
+        typeof(Workload).Assembly.GetReferencedAssemblies().Should().NotContain(assembly => IsHostImplementation(assembly.Name!));
+    }
+
+    [Fact]
+    public async Task CreateBuilder_DoesNotExposeHostImplementationTypesAsServices()
+    {
+        var builder = CreateBuilderWithHome(new TestInteractionService(), _home);
+        builder.Services.Select(descriptor => descriptor.ServiceType).Should().NotContain(type => ExposesImplementation(type));
+
+        await builder.RegisterWorkloadsAsync(TestContext.Current.CancellationToken);
+        await using var provider = builder.Services.BuildServiceProvider();
+
+        provider.GetRequiredService<ITemplaterFactory>().Should().BeOfType<TemplaterFactory>();
+        provider.GetService<Microsoft.TemplateEngine.Abstractions.PhysicalFileSystem.IPhysicalFileSystem>().Should().BeNull();
+    }
+
+    private static bool ExposesImplementation(Type type) =>
+        IsHostImplementation(type.Assembly.GetName().Name!)
+        || type.GetGenericArguments().Any(ExposesImplementation)
+        || (type.GetElementType() is Type element && ExposesImplementation(element));
+
+    private static bool IsHostImplementation(string assembly) =>
+        assembly is "System.CommandLine" or "Spectre.Console" or "Microsoft.TemplateEngine"
+        || assembly.StartsWith("System.CommandLine.", StringComparison.Ordinal)
+        || assembly.StartsWith("Spectre.Console.", StringComparison.Ordinal)
+        || assembly.StartsWith("Microsoft.TemplateEngine.", StringComparison.Ordinal);
 
     [Fact]
     public void CreateBuilder_RegistersInstalledProjectStackCatalog()

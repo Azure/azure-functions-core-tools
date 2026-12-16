@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using System.Globalization;
+using Azure.Functions.Cli.Commands.Start;
 using Azure.Functions.Cli.Commands.Start.Azurite;
 using Azure.Functions.Cli.Commands.Start.Azurite.Orchestration;
 using Azure.Functions.Cli.Commands.Start.Host;
@@ -130,7 +131,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
     private readonly CompactDashboardShortcutLabels _shortcutLabels;
     private readonly StartDashboardEventStreamFactory _eventStreamFactory;
     private readonly IOptionsMonitor<HostStartupOptions> _hostStartupOptions;
-    private readonly IReadOnlyList<IStartHostOptionContributor> _startOptionContributors;
+    private readonly IReadOnlyList<StartOptionBinding> _startOptionBindings;
     private readonly ITerminalSessionFactory? _terminalFactory;
     private readonly IClipboardWriter? _clipboard;
     private readonly ConsoleInterruptCoordinator? _interrupts;
@@ -171,7 +172,6 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         _shortcutLabels = shortcutLabels;
         _eventStreamFactory = eventStreamFactory ?? new StartDashboardEventStreamFactory();
         _hostStartupOptions = hostStartupOptions;
-        _startOptionContributors = [.. startOptionContributors ?? []];
         _terminalFactory = terminalFactory;
         _clipboard = clipboard;
         _interrupts = interrupts;
@@ -197,19 +197,15 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         // Contributors can reuse built-in options; those must remain in the general help section.
         Option[] builtInOptions = [.. Options];
-        var registry = new StartOptionRegistry(this);
-        HashSet<StackDescriptor> contributorStacks = [];
-        foreach (IStartHostOptionContributor contributor in _startOptionContributors)
+        _startOptionBindings = StartOptionBinding.Bind(this, startOptionContributors ?? []);
+        foreach (Option option in _startOptionBindings.SelectMany(binding => binding.Options).Except(builtInOptions))
         {
-            StackDescriptor descriptor = contributor.Stack.Descriptor;
-            if (!contributorStacks.Add(descriptor))
-            {
-                throw new InvalidOperationException($"Multiple start option contributors are registered for stack '{descriptor.Identifier}'.");
-            }
+            Options.Add(option);
+        }
 
-            registry.SetActiveStack(descriptor.Identifier);
-            IReadOnlyList<Option> options = contributor.GetStartOptions(registry);
-            RegisterStackOptionHelp(descriptor, options.Except(builtInOptions));
+        foreach (StartOptionBinding binding in _startOptionBindings)
+        {
+            RegisterStackOptionHelp(binding.Descriptor, binding.Options.Except(builtInOptions));
         }
     }
 
@@ -437,9 +433,21 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
     private IReadOnlyDictionary<IProjectStack, StartHostConfiguration> BuildStackHostConfigurations(ParseResult parseResult)
     {
         Dictionary<IProjectStack, StartHostConfiguration> configurations = [with(ReferenceEqualityComparer.Instance)];
-        foreach (IStartHostOptionContributor contributor in _startOptionContributors)
+        foreach (StartOptionBinding binding in _startOptionBindings)
         {
-            configurations.Add(contributor.Stack, contributor.Configure(parseResult));
+            StartHostConfiguration configuration;
+            try
+            {
+                configuration = binding.Configure(parseResult);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or GracefulException)
+            {
+                var error = ex as GracefulException;
+                throw new GracefulException($"Stack '{binding.Descriptor.Identifier}' could not configure its run options: {ex.Message}",
+                    ex, isUserError: error?.IsUserError == true, verboseMessage: error?.VerboseMessage);
+            }
+
+            configurations.Add(binding.Stack, configuration);
         }
 
         return configurations;

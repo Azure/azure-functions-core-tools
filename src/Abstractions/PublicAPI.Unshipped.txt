@@ -235,6 +235,8 @@ Azure.Functions.Cli.Commands.FuncCommandOption<T>.DefaultValue.get -> T
 Azure.Functions.Cli.Commands.FuncCommandOption<T>.FuncCommandOption(string! name, string? shortName, string! description) -> void
 Azure.Functions.Cli.Commands.FuncCommandOption<T>.FuncCommandOption(string! name, string? shortName, string! description, T defaultValue) -> void
 Azure.Functions.Cli.Commands.FuncCommandOption<T>.HasDefaultValue.get -> bool
+Azure.Functions.Cli.Commands.IFuncCommandOptionValues
+Azure.Functions.Cli.Commands.IFuncCommandOptionValues.GetValue<T>(Azure.Functions.Cli.Commands.FuncCommandOption<T>! option) -> T?
 Azure.Functions.Cli.Common.CommandParsingException
 Azure.Functions.Cli.Common.CommandParsingException.CommandParsingException(string! message) -> void
 Azure.Functions.Cli.Common.CommandUnknownException
@@ -330,8 +332,8 @@ Azure.Functions.Cli.Projects.IProjectStack.GetInitTemplateAsync(Azure.Functions.
 Azure.Functions.Cli.Projects.IProjectStack.ReadProjectAttributesAsync(Azure.Functions.Cli.IO.IDirectory! projectDirectory, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, string!>>!>
 Azure.Functions.Cli.Projects.IProjectStack.SupportedLanguages.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Projects.LanguageDescriptor!>!
 Azure.Functions.Cli.Projects.IStartHostOptionContributor
-Azure.Functions.Cli.Projects.IStartHostOptionContributor.Configure(System.CommandLine.ParseResult! parseResult) -> Azure.Functions.Cli.Projects.StartHostConfiguration!
-Azure.Functions.Cli.Projects.IStartHostOptionContributor.GetStartOptions(Azure.Functions.Cli.Projects.StartOptionRegistry! registry) -> System.Collections.Generic.IReadOnlyList<System.CommandLine.Option!>!
+Azure.Functions.Cli.Projects.IStartHostOptionContributor.Configure(Azure.Functions.Cli.Commands.IFuncCommandOptionValues! options) -> Azure.Functions.Cli.Projects.StartHostConfiguration!
+Azure.Functions.Cli.Projects.IStartHostOptionContributor.Options.get -> System.Collections.Generic.IReadOnlyList<Azure.Functions.Cli.Commands.FuncCommandOption!>!
 Azure.Functions.Cli.Projects.IStartHostOptionContributor.Stack.get -> Azure.Functions.Cli.Projects.IProjectStack!
 Azure.Functions.Cli.Projects.LanguageDescriptor
 Azure.Functions.Cli.Projects.LanguageDescriptor.<Clone>$() -> Azure.Functions.Cli.Projects.LanguageDescriptor!
@@ -417,10 +419,6 @@ Azure.Functions.Cli.Projects.StartHostConfiguration.OutputInterceptor.init -> vo
 Azure.Functions.Cli.Projects.StartHostConfiguration.StartHostConfiguration() -> void
 Azure.Functions.Cli.Projects.StartHostConfiguration.StartupNotice.get -> string?
 Azure.Functions.Cli.Projects.StartHostConfiguration.StartupNotice.init -> void
-Azure.Functions.Cli.Projects.StartOptionRegistry
-Azure.Functions.Cli.Projects.StartOptionRegistry.GetOrAdd<T>(System.CommandLine.Option<T>! option) -> System.CommandLine.Option<T>!
-Azure.Functions.Cli.Projects.StartOptionRegistry.SetActiveStack(string! stack) -> void
-Azure.Functions.Cli.Projects.StartOptionRegistry.StartOptionRegistry(System.CommandLine.Command! command) -> void
 Azure.Functions.Cli.Templates.ITemplateComponent
 Azure.Functions.Cli.Templates.ITemplateComponent.Id.get -> System.Guid
 Azure.Functions.Cli.Templates.PostActions.AddReferencePostAction<TReference>

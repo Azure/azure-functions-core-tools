@@ -1,34 +1,35 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using System.CommandLine;
+using Azure.Functions.Cli.Commands;
 
 namespace Azure.Functions.Cli.Projects;
 
 /// <summary>
-/// Contributes stack-specific options to <c>azfunc start</c>/<c>azfunc run</c> and translates the
-/// parsed values into project preparation options and host run adjustments.
-/// Implementations are registered via DI and consumed by the start command.
-///
-/// The options an implementation registers via <see cref="GetStartOptions"/> appear in
-/// <c>--help</c> only while the owning workload is installed. Their parsed values are read back
-/// inside <see cref="Configure"/>, and the resulting <see cref="StartHostConfiguration"/> is
-/// applied only to projects belonging to <see cref="Stack"/>.
+/// Contributes stack-specific options to <c>azfunc run</c> and its <c>start</c> alias.
+/// Register at most one contributor per stack in dependency injection.
 /// </summary>
 public interface IStartHostOptionContributor
 {
+    /// <summary>
+    /// The stack whose projects receive the resulting configuration.
+    /// </summary>
     public IProjectStack Stack { get; }
 
     /// <summary>
-    /// Registers the options this contributor adds to the start command via
-    /// <paramref name="registry"/>, and returns the canonical instances to use when reading
-    /// values back inside <see cref="Configure"/>.
+    /// Declares the options to include in parsing and help. The CLI reads this list once
+    /// per command tree; reuse the same descriptor instances in <see cref="Configure"/>.
     /// </summary>
-    public IReadOnlyList<Option> GetStartOptions(StartOptionRegistry registry);
+    /// <remarks>
+    /// Shared options must agree on type, short name and default. To read a built-in option,
+    /// declare its primary name and type without specifying a default or adding an alias.
+    /// </remarks>
+    public IReadOnlyList<FuncCommandOption> Options { get; }
 
     /// <summary>
-    /// Translates the parsed options into a <see cref="StartHostConfiguration"/>. Returns
-    /// <see cref="StartHostConfiguration.Empty"/> when none of the contributor's options are set.
+    /// Translates this contributor's options into project preparation and host run adjustments.
+    /// Return <see cref="StartHostConfiguration.Empty"/> when no adjustments are needed.
     /// </summary>
-    public StartHostConfiguration Configure(ParseResult parseResult);
+    /// <param name="options">Values for this invocation only. Do not retain this reader.</param>
+    public StartHostConfiguration Configure(IFuncCommandOptionValues options);
 }

@@ -285,7 +285,12 @@ Abstractions (Azure.Functions.Cli.Abstractions)    ← NuGet package
 Workload (e.g. Azure.Functions.Cli.Workloads.Dotnet) ← NuGet package, loaded at runtime
 ```
 
-The CLI never has a compile-time reference to any workload. Workloads will be loaded dynamically via `AssemblyLoadContext`.
+The CLI has no compile-time reference to workloads. It loads each runtime
+workload dynamically in its own `AssemblyLoadContext`. The
+loader and workload packaging targets share Abstractions, DI abstractions,
+configuration abstractions, and `Microsoft.Extensions.Primitives` with the host.
+Keep `System.CommandLine`, `Spectre.Console`, and `Microsoft.TemplateEngine`
+types out of public contracts and host-provided service keys.
 
 ### Extension Points
 
@@ -298,8 +303,16 @@ The abstractions library exposes the surface workload authors program against:
 | `IProjectStack` | Describes the stack and selects an exact project-template identity for init, without generating or configuring project files. |
 | `ProjectInitContext` / `ProjectInitOperation` | Supplies Create or Adopt, resolved language, working directory, and optional project name. Adoption includes missing-language completion and may select no template. |
 | `FuncCommand` | Parser-independent base for workload-contributed top-level commands. Describes `Name`, `Description`, `Options`, `Arguments`, `Subcommands`, and an `ExecuteAsync(FuncCommandInvocationContext, CancellationToken)`. |
-| `FuncCommandOption` / `FuncCommandArgument` | Typed descriptors used by `FuncCommand`. Identity matters — pass the same descriptor instance to `context.GetValue(...)` to read parsed values. |
-| `FuncCommandInvocationContext` | Read parsed option / argument values without depending on `System.CommandLine`. |
+| `FuncCommandOption` / `FuncCommandArgument` | Typed descriptors. Pass the same instance to `GetValue` that the command or contributor declared. |
+| `IFuncCommandOptionValues` | Reads only the options declared by one contributor or command for this invocation. |
+| `FuncCommandInvocationContext` | Implements `IFuncCommandOptionValues` and also reads positional arguments for a `FuncCommand`. |
+| `IStartHostOptionContributor` | Declares `run`/`start` options and translates their values into a `StartHostConfiguration` for its stack. |
+
+`ExternalCommand` and `StartCommand` use the same option adapter. External commands
+reject duplicate tokens. For `run`, the host validates declarations before adding
+options to the tree, then maps each contributor's own descriptors to the shared
+parser symbols. Conflicts affect `run` and `start`, not unrelated commands.
+See [reading workload-specific options](building-a-workload.md#reading-workload-specific-options).
 
 `WorkloadInfo` (the render-ready manifest entry consumed by `azfunc workload list`) is a CLI-internal type — workload authors don't see it.
 

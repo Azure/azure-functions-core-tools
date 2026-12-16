@@ -10,7 +10,6 @@
     <_WorkloadUnifiedItems Include="Microsoft.Extensions.Configuration.Abstractions" Kind="Package" />
     <_WorkloadUnifiedItems Include="Microsoft.Extensions.DependencyInjection.Abstractions" Kind="Package" />
     <_WorkloadUnifiedItems Include="Microsoft.Extensions.Primitives" Kind="Package" />
-    <_WorkloadUnifiedItems Include="System.CommandLine" Kind="Package" />
   </ItemGroup>
 
 </Project>
