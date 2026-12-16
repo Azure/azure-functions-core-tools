@@ -22,7 +22,7 @@ public enum BundleChannel
 public static class ExtensionBundle
 {
     /// <summary>
-    /// Default version range pulled by <c>func new app</c> templates.
+    /// Default version range used by templates.
     /// </summary>
     public const string DefaultVersionRange = "[4.*, 5.0.0)";
 

@@ -29,7 +29,7 @@ internal sealed class NewAppCommand : TemplateCommand
 
     public Option<bool> NonInteractiveOption { get; } = new("--non-interactive")
     {
-        Description = "Refuse to prompt.",
+        Description = "Run without interactive prompts; fail if required input is missing.",
     };
 
     public Option<bool> ForceOption { get; } = new("--force")
