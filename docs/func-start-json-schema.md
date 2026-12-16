@@ -398,7 +398,7 @@ event from attribute presence (e.g. `function.invocation_id` +
 
 ## Stability notes
 
-The v1 prototype:
+Schema version 1:
 
 - Emits `kind: "log"` once per host log entry, regardless of whether a
   synthetic record will also be emitted from the same entry.
