@@ -331,6 +331,15 @@ internal sealed class WorkloadInstaller(IWorkloadPackageSource packageSource, IW
         return await _deploymentService.UninstallAsync(packageId, version, ownership, cancellationToken);
     }
 
+    public Task<bool> UninstallIfSupersededAsync(string packageId, string version, WorkloadOwnershipKind ownership,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(packageId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(version);
+
+        return _deploymentService.UninstallIfSupersededAsync(packageId, version, ownership, cancellationToken);
+    }
+
     private async Task<WorkloadUpdateResult> UpdateExplicitAsync(string packageId, NuGetVersion? targetInstalledVersion, string? source,
         bool? includePrerelease, bool allowMajor, IProgress<WorkloadInstallProgress>? progress, bool allowUntrusted, CancellationToken cancellationToken)
     {

@@ -23,6 +23,7 @@ internal static class WorkloadInstallRegistration
         services.AddSingleton<IWorkloadPackageInspector, WorkloadPackageInspector>();
         services.AddSingleton<IWorkloadPackageSource, WorkloadPackageSource>();
         services.AddSingleton<IWorkloadPackageTrust, WorkloadPackageTrust>();
+        services.AddSingleton<WorkloadDirectoryReplacer>();
         services.AddSingleton<IWorkloadDeploymentService, WorkloadDeploymentService>();
 
         // Explicit factory: the two-argument constructor would otherwise receive DI's empty IEnumerable<string>.
