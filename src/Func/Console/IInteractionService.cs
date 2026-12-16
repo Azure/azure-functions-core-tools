@@ -33,6 +33,11 @@ internal interface IInteractionService
     public bool IsInteractive { get; }
 
     /// <summary>
+    /// True when output should favor labeled rows over visual layouts.
+    /// </summary>
+    public bool AccessibleOutput => false;
+
+    /// <summary>
     /// True when stdout is reserved for a machine-readable result, so text output goes to stderr.
     /// </summary>
     public bool IsStandardOutputReserved { get; }

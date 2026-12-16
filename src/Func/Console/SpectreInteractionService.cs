@@ -17,7 +17,6 @@ internal class SpectreInteractionService : IInteractionService
     private readonly IAnsiConsole _stdout;
     private readonly IAnsiConsole _stderr;
     private readonly ITheme _theme;
-    private readonly bool _accessibleOutput;
     private IAnsiConsole _textOutput;
     private IAnsiConsole? _managedInputConsole;
 
@@ -28,7 +27,7 @@ internal class SpectreInteractionService : IInteractionService
     {
         ArgumentNullException.ThrowIfNull(theme);
         _theme = theme;
-        _accessibleOutput = accessibleOutput;
+        AccessibleOutput = accessibleOutput;
         _stdout = stdout ?? AnsiConsole.Console;
         _stderr = stderr ?? AnsiConsole.Create(new AnsiConsoleSettings
         {
@@ -44,6 +43,8 @@ internal class SpectreInteractionService : IInteractionService
     }
 
     public bool IsStandardOutputReserved { get; private set; }
+
+    public bool AccessibleOutput { get; }
 
     public ITheme Theme => _theme;
 
@@ -145,7 +146,7 @@ internal class SpectreInteractionService : IInteractionService
 
     public void WriteDefinitionList(IEnumerable<DefinitionItem> items)
     {
-        if (_accessibleOutput)
+        if (AccessibleOutput)
         {
             foreach (DefinitionItem item in items)
             {
@@ -174,7 +175,7 @@ internal class SpectreInteractionService : IInteractionService
         ArgumentException.ThrowIfNullOrEmpty(labelHeading);
         ArgumentException.ThrowIfNullOrEmpty(descriptionHeading);
 
-        if (!_accessibleOutput)
+        if (!AccessibleOutput)
         {
             WriteDefinitionList(items);
             return;
@@ -188,7 +189,7 @@ internal class SpectreInteractionService : IInteractionService
 
     public void WriteTable(string[] columns, IEnumerable<string[]> rows)
     {
-        if (_accessibleOutput)
+        if (AccessibleOutput)
         {
             foreach (string[] row in rows)
             {

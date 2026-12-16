@@ -300,7 +300,7 @@ These values are case-insensitive and ignore surrounding whitespace. An unset or
 
 ## Screen-reader friendly output
 
-Set the `FUNC_CLI_ACCESSIBLE_OUTPUT` environment variable to `1` to print tables and option lists as one labeled line per row (for example, `Option: --verbose, Description: Enable verbose output`), so screen readers keep column context. Use `export FUNC_CLI_ACCESSIBLE_OUTPUT=1` in a POSIX shell or `$env:FUNC_CLI_ACCESSIBLE_OUTPUT = "1"` in PowerShell. Unset the variable to restore the default output.
+Set the `FUNC_CLI_ACCESSIBLE_OUTPUT` environment variable to `1` to print tables and option lists as one labeled line per row (for example, `Option: --verbose, Description: Enable verbose output`), so screen readers keep column context. `func start` also streams labeled function rows instead of opening the compact dashboard, even on an interactive terminal. Explicit `--format=json` is unchanged. Use `export FUNC_CLI_ACCESSIBLE_OUTPUT=1` in a POSIX shell or `$env:FUNC_CLI_ACCESSIBLE_OUTPUT = "1"` in PowerShell. Unset the variable to restore the default output.
 
 ## License
 

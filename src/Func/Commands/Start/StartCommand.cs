@@ -226,10 +226,13 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         OutputMode mode = ResolveOutputMode(parseResult);
 
         mode = OutputModeResolver.ApplyTerminalSafetyFallback(mode, _interaction, out bool downgraded,
-            fullScreenAvailable: _terminalFactory is not null && _interaction.CanUseFullScreen(_terminalFactory));
+            fullScreenAvailable: mode == OutputMode.Compact && !_interaction.AccessibleOutput
+                && _terminalFactory is not null && _interaction.CanUseFullScreen(_terminalFactory));
         if (downgraded)
         {
-            _interaction.WriteWarning("Interactive input or ANSI output is unavailable; falling back to --format=plain.");
+            _interaction.WriteWarning(_interaction.AccessibleOutput
+                ? "Accessible output is enabled; falling back to --format=plain."
+                : "Interactive input or ANSI output is unavailable; falling back to --format=plain.");
         }
 
         HostStartupOptions hostStartupOptions = GetHostStartupOptions(workingDirectory.Info);

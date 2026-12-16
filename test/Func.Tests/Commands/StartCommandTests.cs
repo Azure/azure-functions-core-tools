@@ -18,6 +18,7 @@ using Azure.Functions.Cli.Hosting.Dashboard;
 using Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 using Azure.Functions.Cli.Hosting.Events;
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Tests.Console;
 using Azure.Functions.Cli.Workers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -521,6 +522,55 @@ public class StartCommandTests : IDisposable
         await _initializationRunner.Received(1).RunAsync(
             Arg.Is<StartInitializationContext>(context => context.Options.OutputMode == OutputMode.Compact),
             Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartCommand_AccessibleOutputOnInteractiveTerminal_StreamsLabeledFunctionRow(bool requestCompact)
+    {
+        using var stdout = new BufferedConsole(interactive: true, ansi: true);
+        using var stderr = new BufferedConsole(interactive: true, ansi: true);
+        stdout.Profile.Width = 50;
+        var interaction = new SpectreInteractionService(new DefaultTheme(), stdout, stderr, accessibleOutput: true);
+        var factory = Substitute.For<ITerminalSessionFactory>();
+        factory.IsSupported(stdout).Returns(true);
+
+        var source = new InMemoryHostEventStream();
+        string[] httpMethods = ["GET"];
+        source.Write(new HostLogEntry(
+            DateTimeOffset.UnixEpoch,
+            "Host.Lifecycle",
+            LogLevel.Information,
+            default,
+            string.Empty,
+            Exception: null,
+            new Dictionary<string, object?>
+            {
+                [HostLogAttributeKeys.CliEventKind] = CliEventKinds.FunctionDiscovered,
+                [HostLogAttributeKeys.FunctionName] = "HttpTrigger",
+                [HostLogAttributeKeys.FunctionTriggerType] = "http",
+                [HostLogAttributeKeys.FunctionRoute] = "/api/hello",
+                [HostLogAttributeKeys.FunctionHttpMethods] = httpMethods,
+                [HostLogAttributeKeys.HostListenUri] = "http://localhost:7071",
+            }));
+        source.Complete();
+        _initializationRunner.RunAsync(Arg.Any<StartInitializationContext>(), Arg.Any<IStartInitializationRenderer>(), Arg.Any<CancellationToken>())
+            .Returns(CreateInitializationResult(source));
+        var cmd = new StartCommand(interaction, _palette, _cliVersionProvider, _initializationRunner,
+            CreateHostStartupOptions(), _shortcutLabels, _platform, terminalFactory: factory);
+        var root = new RootCommand { cmd };
+        string[] args = requestCompact ? ["start", _tempDir, "--format=compact"] : ["start", _tempDir];
+
+        int exitCode = await root.Parse(args).InvokeAsync(
+            new InvocationConfiguration { EnableDefaultExceptionHandler = false },
+            TestContext.Current.CancellationToken);
+
+        exitCode.Should().Be(0);
+        interaction.IsInteractive.Should().BeTrue();
+        factory.DidNotReceive().Open(Arg.Any<Spectre.Console.IAnsiConsole>());
+        stdout.Output.Split(Environment.NewLine).Should()
+            .Contain("Function: HttpTrigger, Trigger: http, Route / Source: GET http://localhost:7071/api/hello");
     }
 
     [Fact]

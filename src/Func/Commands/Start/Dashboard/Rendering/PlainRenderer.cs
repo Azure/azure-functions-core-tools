@@ -10,8 +10,8 @@ using Spectre.Console;
 namespace Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 
 /// <summary>
-/// Streaming renderer for non-TTY / CI contexts. No live region, no ANSI
-/// colors by default, stable prefix tokens (<c>[host]</c>, <c>[invocation
+/// Streaming renderer for accessible output and non-TTY / CI contexts. No live region,
+/// no ANSI colors by default, stable prefix tokens (<c>[host]</c>, <c>[invocation
 /// start]</c>, …) so the output is both grep-friendly and human readable.
 /// </summary>
 internal sealed class PlainRenderer(IInteractionService interaction, IAnsiConsole? console = null) : IDashboardRenderer
@@ -171,23 +171,21 @@ internal sealed class PlainRenderer(IInteractionService interaction, IAnsiConsol
                     ? string.Join(",", fd.Function.HttpMethods) + " "
                     : string.Empty;
 
-                string displayRoute = methods + route;
-
-                // For HTTP-triggered functions, render the full clickable
-                // URL so developers can Ctrl/Cmd-click it to invoke the
-                // function — matching the legacy `func start` behavior.
-                // OSC 8 hyperlink emission is gated on the terminal's
-                // declared capability so we don't leak raw escape bytes
-                // into files or pipes.
                 bool isHttp = string.Equals(fd.Function.TriggerType, "http", StringComparison.OrdinalIgnoreCase);
-                if (isHttp && !string.IsNullOrEmpty(_listenUri) && !string.IsNullOrEmpty(fd.Function.Route))
+                string? url = isHttp && !string.IsNullOrEmpty(_listenUri) && !string.IsNullOrEmpty(fd.Function.Route)
+                    ? CombineUrl(_listenUri, fd.Function.Route)
+                    : null;
+
+                if (_interaction.AccessibleOutput)
                 {
-                    string url = CombineUrl(_listenUri, fd.Function.Route);
-                    string clickable = _console.Profile.Capabilities.Links
-                        ? Osc8Link(url, url)
-                        : url;
-                    displayRoute = methods + clickable;
+                    _interaction.WriteTable(
+                        ["Function", "Trigger", "Route / Source"],
+                        [[fd.Function.Name, fd.Function.TriggerType, methods + (url ?? route)]]);
+                    break;
                 }
+
+                // Emit OSC 8 hyperlinks only when the terminal supports them.
+                string displayRoute = methods + (url is not null && _console.Profile.Capabilities.Links ? Osc8Link(url, url) : url ?? route);
 
                 // Write directly to the underlying TextWriter so the raw
                 // OSC 8 sequence reaches the terminal intact and so the
