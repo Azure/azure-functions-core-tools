@@ -314,14 +314,29 @@ namespace Azure.Functions.Cli.Helpers
             Environment.SetEnvironmentVariable(Constants.FunctionsWorkerRuntimeVersion, versionStr, EnvironmentVariableTarget.Process);
         }
 
-        private static async Task<string> VerifyVersion(string pythonExe = "python")
+        internal static async Task<string> VerifyVersion(string pythonExe = "python")
         {
             var exe = new Executable(pythonExe, "--version");
             var sb = new StringBuilder();
             int exitCode = -1;
+
+            // stdout and stderr are delivered on different threads, and each one ends with a null line.
+            void AppendLine(string line)
+            {
+                if (line == null)
+                {
+                    return;
+                }
+
+                lock (sb)
+                {
+                    sb.AppendLine(line);
+                }
+            }
+
             try
             {
-                exitCode = await exe.RunAsync(l => sb.AppendLine(l), e => sb.AppendLine(e));
+                exitCode = await exe.RunAsync(AppendLine, AppendLine);
             }
             catch (Exception)
             {
