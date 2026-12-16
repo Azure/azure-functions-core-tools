@@ -5,6 +5,7 @@ using System.CommandLine;
 using System.CommandLine.Help;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Common;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
@@ -292,6 +293,12 @@ internal class HelpCommand : FuncCliCommand
     /// </summary>
     private void WriteUsageLine(Command command, string commandPath, bool includeCommandShape)
     {
+        if (includeCommandShape && command is NewCommand)
+        {
+            WriteNewUsageLines(commandPath);
+            return;
+        }
+
         _interaction.WriteLine(line =>
         {
             line.Plain("  ").Command(commandPath);
@@ -319,6 +326,19 @@ internal class HelpCommand : FuncCliCommand
                 line.Plain(" ").Muted("[options]");
             }
         });
+    }
+
+    private void WriteNewUsageLines(string commandPath)
+    {
+        _interaction.WriteLine(line => line
+            .Plain("  ").Command(commandPath)
+            .Plain(" ").Placeholder("<command>")
+            .Plain(" ").OptionalArg("[arguments]")
+            .Plain(" ").Muted("[options]"));
+        _interaction.WriteLine(line => line
+            .Plain("  ").Command(commandPath)
+            .Plain(" ").Placeholder("<template>")
+            .Plain(" ").Muted("[options]"));
     }
 
     private static string FormatArgumentName(Argument argument)

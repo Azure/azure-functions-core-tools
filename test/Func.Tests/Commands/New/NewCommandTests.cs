@@ -80,6 +80,18 @@ public sealed class NewCommandTests : IDisposable
         command.Arguments.Select(argument => argument.Name).Should().Equal("template");
     }
 
+    [Fact]
+    public async Task NewCommand_HelpShowsCommandAndTemplateUsageForms()
+    {
+        int exitCode = await InvokeWithParserAsync("new", "-?");
+
+        exitCode.Should().Be(0);
+        _interaction.AllOutput.Should()
+            .Contain("func new <command> [arguments] [options]")
+            .And.Contain("func new <template> [options]")
+            .And.NotContain("func new [template] <command>");
+    }
+
     [Theory]
     [InlineData("new template", false)]
     [InlineData("new create template", false)]
