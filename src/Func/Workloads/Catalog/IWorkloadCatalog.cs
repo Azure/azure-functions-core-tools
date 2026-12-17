@@ -32,6 +32,12 @@ internal interface IWorkloadCatalog
     public Task<IReadOnlyList<CatalogSearchResult>> SearchVersionsAsync(CatalogSearchQuery query, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Reads a result's contract version from its package metadata, without downloading the package.
+    /// </summary>
+    /// <exception cref="WorkloadCatalogException">The contract metadata could not be read.</exception>
+    public Task<Version> ReadContractVersionAsync(CatalogSearchResult result, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Returns the highest installable version of <paramref name="packageId"/>
     /// from the configured source, or <c>null</c> when no version matches.
     /// </summary>

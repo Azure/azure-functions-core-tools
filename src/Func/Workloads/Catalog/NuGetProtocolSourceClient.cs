@@ -2,8 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Globalization;
+using Azure.Functions.Cli.Workloads.Discovery;
 using Newtonsoft.Json.Linq;
 using NuGet.Common;
+using NuGet.Packaging;
 using NuGet.Protocol;
 using NuGet.Protocol.Core.Types;
 using NuGet.Versioning;
@@ -115,6 +117,31 @@ internal class NuGetProtocolSourceClient(SourceRepository repository)
         }
 
         return await FetchSearchResponseAsync(uri, cancellationToken);
+    }
+
+    public async Task<Version> ReadContractVersionAsync(string packageId, NuGetVersion version, CancellationToken cancellationToken)
+    {
+        if (!PackageIdValidator.IsValidPackageId(packageId))
+        {
+            throw new InvalidWorkloadException($"'{packageId}' is not a valid package ID.");
+        }
+
+        ServiceIndexResourceV3 index = await GetRequiredResourceAsync<ServiceIndexResourceV3>(cancellationToken);
+        Uri baseAddress = index.GetServiceEntryUri("PackageBaseAddress/3.0.0")
+            ?? throw new NuGetResourceUnavailableException("The source does not advertise a package base address.");
+        string id = packageId.ToLowerInvariant();
+        string normalizedVersion = version.ToNormalizedString().ToLowerInvariant();
+        Uri uri = new($"{baseAddress.AbsoluteUri.TrimEnd('/')}/{id}/{normalizedVersion}/{id}.nuspec");
+        return await FetchContractVersionAsync(uri, cancellationToken);
+    }
+
+    private async Task<Version> FetchContractVersionAsync(Uri uri, CancellationToken cancellationToken)
+    {
+        HttpSourceResource resource = await GetRequiredResourceAsync<HttpSourceResource>(cancellationToken);
+        HttpSourceRequest request = new(uri, NullLogger.Instance) { MaxTries = 1 };
+        return await resource.HttpSource.ProcessStreamAsync(request, stream => Task.FromResult(stream is null
+            ? throw new FileNotFoundException($"No package metadata found at '{uri}'.")
+            : WorkloadMetadataReader.ReadContractVersion(stream, uri.AbsoluteUri)), NullLogger.Instance, cancellationToken);
     }
 
     public async Task<IReadOnlyList<NuGetVersion>> ListVersionsAsync(string packageId, CancellationToken cancellationToken)

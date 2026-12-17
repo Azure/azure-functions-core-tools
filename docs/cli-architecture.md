@@ -442,6 +442,12 @@ suggests `func workload install <package-id> --exact`. Use `func workload search
 supported; they require a matching worker workload. A missing worker remains
 optional for recipes that install a stack.
 
+`func workload search` checks the package metadata for each displayed version
+without downloading workload packages. It marks versions that declare a newer
+CLI contract. In `--format json`, `requiresNewerCli` reports that mark and
+`contractVersion` is `null` when the metadata could not be read. Use `--verbose`
+to see why a compatibility check was skipped.
+
 Setup reads `.func/config.json`'s `stack.runtime` as a CLI identifier. Without that
 file, it resolves `FUNCTIONS_WORKER_RUNTIME` from `local.settings.json` against the
 declared host runtime. For example, Go declares host runtime `native`, but explicit

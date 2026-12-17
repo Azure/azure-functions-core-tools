@@ -1728,6 +1728,8 @@ public sealed class SetupRunnerTests : IDisposable
 
     private sealed class FakeCatalog : IWorkloadCatalog
     {
+        public Task<Version> ReadContractVersionAsync(CatalogSearchResult result, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         private readonly PackageSource _source = new("https://example.test/v3/index.json");
         private readonly Dictionary<string, CatalogSearchResult> _aliases = [with(StringComparer.OrdinalIgnoreCase)];
         private readonly Dictionary<string, NuGetVersion> _latest = [with(StringComparer.OrdinalIgnoreCase)];

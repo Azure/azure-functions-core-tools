@@ -2,9 +2,11 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using System.Text.Json;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Microsoft.Extensions.Options;
 using NuGet.Versioning;
 
@@ -109,6 +111,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
         }
 
         results = SelectChannelRows(results, effectivePrerelease);
+        results = await ReadContractsAsync(results, IsVerbose(parseResult), cancellationToken);
 
         if (json)
         {
@@ -116,6 +119,8 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
             {
                 packageId = r.PackageId,
                 latestVersion = r.LatestVersion.ToNormalizedString(),
+                requiresNewerCli = r.RequiresNewerCli,
+                contractVersion = JsonSerializer.SerializeToElement(r.ContractVersion?.ToString()),
                 channel = r.Channel,
                 title = r.Title,
                 description = r.Description,
@@ -194,10 +199,46 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
                 .DistinctBy(r => GetChannel(r.LatestVersion))
                 .Select(r => includePrerelease ? r with { Channel = GetChannel(r.LatestVersion) } : r))];
 
+    private async Task<IReadOnlyList<CatalogSearchResult>> ReadContractsAsync(IReadOnlyList<CatalogSearchResult> results, bool verbose, CancellationToken cancellationToken)
+    {
+        CatalogSearchResult[] rows = [.. results];
+        string?[] diagnostics = new string?[rows.Length];
+        await Parallel.ForEachAsync(Enumerable.Range(0, rows.Length), cancellationToken, async (i, ct) =>
+        {
+            CatalogSearchResult row = rows[i];
+            try
+            {
+                rows[i] = row with { ContractVersion = await _catalog.ReadContractVersionAsync(row, ct) };
+            }
+            catch (WorkloadCatalogException ex)
+            {
+                diagnostics[i] = ex.Message;
+            }
+        });
+
+        if (verbose)
+        {
+            foreach (string? diagnostic in diagnostics)
+            {
+                if (diagnostic is not null)
+                {
+                    _interaction.WriteWarning(diagnostic);
+                }
+            }
+        }
+
+        return rows;
+    }
+
     private static void WriteCard(WorkloadCardWriter card, CatalogSearchResult result)
     {
         card.WriteHeading(result.Stack?.DisplayName ?? (string.IsNullOrWhiteSpace(result.Title) ? result.PackageId : result.Title));
         card.WriteField("Version", result.LatestVersion.ToNormalizedString());
+        if (result.RequiresNewerCli)
+        {
+            card.WriteField("Status", WorkloadCompatibilityMessages.NeedsNewerCliReason);
+        }
+
         if (!string.IsNullOrEmpty(result.Channel))
         {
             card.WriteField("Channel", result.Channel);
