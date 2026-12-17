@@ -32,7 +32,7 @@ public sealed class DotNetJourneyTests(DotNetCliSessionFixture fixture, ITestOut
             File.Exists(Path.Combine(projectPath, "host.json")).Should().BeTrue();
 
             await CliTestSession.AssertHttpFunctionAsync(
-                cli, projectPath, "HelloWorld", "Hello, world!", TimeSpan.FromMinutes(2), output, cancellationToken);
+                cli, workspace.FullName, "HelloWorld", "Hello, world!", TimeSpan.FromMinutes(2), output, cancellationToken);
         }
         finally
         {

@@ -158,6 +158,38 @@ internal abstract class TemplateCommand : FuncCliCommand
     protected static bool HasReservedForceOption(ParseResult parseResult)
         => parseResult.Tokens.Any(token => token.Type == TokenType.Option && token.Value == "--force");
 
+    protected static string? GetMisplacedTemplateNameError(ParseResult parseResult, Argument<string?> templateArgument)
+    {
+        if (parseResult.GetResult(templateArgument) is not { Tokens.Count: > 0 } argumentResult)
+        {
+            return null;
+        }
+
+        Command command = parseResult.CommandResult.Command;
+        string commandPath = GetCommandPath(command);
+        int commandTokenIndex = -1;
+        for (int index = 0; index < parseResult.Tokens.Count; index++)
+        {
+            Token token = parseResult.Tokens[index];
+            if (token.Type == TokenType.Command && token.Value.Equals(command.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                commandTokenIndex = index;
+            }
+        }
+
+        if (commandTokenIndex >= 0 && commandTokenIndex + 1 < parseResult.Tokens.Count)
+        {
+            Token immediateToken = parseResult.Tokens[commandTokenIndex + 1];
+            if (immediateToken.Type == TokenType.Argument
+                && immediateToken.Value.Equals(argumentResult.Tokens[0].Value, StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        return $"The subcommand or template name must immediately follow '{commandPath}'.";
+    }
+
     protected string? GetMisplacedParentInputError(ParseResult parseResult)
     {
         if (Parents.OfType<TemplateCommand>().FirstOrDefault() is not { } parent)
@@ -169,14 +201,35 @@ internal abstract class TemplateCommand : FuncCliCommand
         {
             if (parseResult.GetResult(option) is { Implicit: false })
             {
-                return $"Specify '{option.Name}' after 'func new {Name}'.";
+                return GetMisplacedInputError(GetCommandPath(parent));
             }
         }
 
         return parent.Arguments.Any(argument => parseResult.GetResult(argument) is { Tokens.Count: > 0 })
-            ? $"Specify the subcommand 'func new {Name}' before any template arguments."
+            ? GetMisplacedInputError(GetCommandPath(parent))
             : null;
     }
+
+    private static string GetCommandPath(Command command)
+    {
+        List<string> names = [];
+        for (Command? current = command; current is not null;)
+        {
+            Command? parent = current.Parents.OfType<Command>().FirstOrDefault();
+            if (parent is null)
+            {
+                break;
+            }
+
+            names.Insert(0, current.Name);
+            current = parent;
+        }
+
+        return $"func {string.Join(' ', names)}";
+    }
+
+    private static string GetMisplacedInputError(string commandPath)
+        => $"The subcommand or template name must immediately follow '{commandPath}'.";
 
     internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
     {

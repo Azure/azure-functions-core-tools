@@ -80,6 +80,12 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
             return 1;
         }
 
+        if (GetMisplacedTemplateNameError(parseResult, _options.TemplateArgument) is { } misplacedTemplate)
+        {
+            _interaction.WriteError(misplacedTemplate);
+            return 1;
+        }
+
         return await _createCommand.ShowTemplateHelpAsync(this, Bind(parseResult), help, cancellationToken);
     }
 
@@ -88,6 +94,12 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         if (HasReservedForceOption(parseResult))
         {
             _interaction.WriteError("The '--force' option of 'func new' is reserved for future use.");
+            return 1;
+        }
+
+        if (GetMisplacedTemplateNameError(parseResult, _options.TemplateArgument) is { } misplacedTemplate)
+        {
+            _interaction.WriteError(misplacedTemplate);
             return 1;
         }
 

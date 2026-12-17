@@ -90,6 +90,12 @@ internal sealed class NewCreateCommand : TemplateCommand
             return 1;
         }
 
+        if (GetMisplacedTemplateNameError(parseResult, _options.TemplateArgument) is { } misplacedTemplate)
+        {
+            WriteError(misplacedTemplate);
+            return 1;
+        }
+
         return await ShowTemplateHelpAsync(this, Bind(parseResult), help, cancellationToken);
     }
 
@@ -104,6 +110,12 @@ internal sealed class NewCreateCommand : TemplateCommand
         if (GetMisplacedParentInputError(parseResult) is { } misplacedInput)
         {
             WriteError(misplacedInput);
+            return 1;
+        }
+
+        if (GetMisplacedTemplateNameError(parseResult, _options.TemplateArgument) is { } misplacedTemplate)
+        {
+            WriteError(misplacedTemplate);
             return 1;
         }
 
