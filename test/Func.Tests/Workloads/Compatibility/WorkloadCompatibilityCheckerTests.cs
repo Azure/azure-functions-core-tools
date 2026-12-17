@@ -39,6 +39,15 @@ public sealed class WorkloadCompatibilityCheckerTests
         }
     }
 
+    [Theory]
+    [InlineData(null, nameof(WorkloadIncompatibilityKind.NeedsNewerWorkload))]
+    [InlineData("0.0", nameof(WorkloadIncompatibilityKind.NeedsNewerWorkload))]
+    [InlineData("0.5", nameof(WorkloadIncompatibilityKind.NeedsNewerWorkload))]
+    [InlineData("1.0", null)]
+    [InlineData("1.1", nameof(WorkloadIncompatibilityKind.NeedsNewerCli))]
+    public void GetAssemblyIncompatibility_RefusesAnAssemblyWithoutAContractTheSdkWrites(string? contract, string? expected)
+        => (Checker().GetAssemblyIncompatibility(contract is null ? null : Version.Parse(contract))?.Kind.ToString()).Should().Be(expected);
+
     [Fact]
     public void GetIncompatibility_BelowTheMinimum_NeedsANewerWorkload()
     {

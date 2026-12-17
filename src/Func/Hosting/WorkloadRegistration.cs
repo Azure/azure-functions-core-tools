@@ -132,7 +132,7 @@ internal static class WorkloadRegistration
         CancellationToken cancellationToken)
     {
         var store = new WorkloadStore(paths);
-        var loader = new WorkloadLoader(runtimeIdentifierProvider);
+        var loader = new WorkloadLoader(runtimeIdentifierProvider, compatibility);
         List<IncompatibleWorkload> skipped = [];
         var replacer = new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths, StartupRecoveryWait, TimeSpan.FromMilliseconds(100)));
 
@@ -204,7 +204,7 @@ internal static class WorkloadRegistration
         foreach (WorkloadEntry entry in liveEntries)
         {
             // Load per-entry so one failure becomes a warning instead of aborting discovery for the rest.
-            if (await LoadAsync(loader, replacer, entry, interaction, compatibility, skipped, cancellationToken) is { } loaded)
+            if (await LoadAsync(loader, replacer, entry, interaction, compatibility, checkMarker, skipped, cancellationToken) is { } loaded)
             {
                 runtimeWorkloads.Add(loaded);
             }
@@ -268,10 +268,12 @@ internal static class WorkloadRegistration
     /// <returns>The loaded workload, or <c>null</c> after writing a warning when it can't be loaded.</returns>
     /// <remarks>
     /// A load that fails on a binary mismatch with this CLI warns with the compatibility message and adds the version to
-    /// <paramref name="skipped"/>.
+    /// <paramref name="skipped"/>. So does an entry assembly whose contract this CLI refuses (none, or a newer one), read right
+    /// before the load; that refusal also deletes the <paramref name="checkMarker"/>, because the assembly changed after the
+    /// check the marker records, so the next command rechecks every package.
     /// </remarks>
     internal static async Task<RuntimeWorkloadInfo?> LoadAsync(IWorkloadLoader loader, WorkloadDirectoryReplacer replacer, WorkloadEntry entry,
-        IInteractionService interaction, WorkloadCompatibilityChecker compatibility, List<IncompatibleWorkload> skipped, CancellationToken cancellationToken)
+        IInteractionService interaction, WorkloadCompatibilityChecker compatibility, IWorkloadCheckMarker checkMarker, List<IncompatibleWorkload> skipped, CancellationToken cancellationToken)
     {
         for (int attempt = 0; ; attempt++)
         {
@@ -289,6 +291,15 @@ internal static class WorkloadRegistration
                 {
                     await replacer.RecoverInterruptedAsync(cancellationToken);
                     continue;
+                }
+
+                if (ex is IncompatibleWorkloadException refused)
+                {
+                    var reference = WorkloadReference.From(entry);
+                    interaction.WriteWarning(WorkloadCompatibilityMessages.SkippedInstalled(reference.Name, reference.Version, refused.Incompatibility, reference.UpdateId));
+                    skipped.Add(new IncompatibleWorkload(entry.PackageId, entry.PackageVersion, refused.Reason));
+                    checkMarker.Clear();
+                    return null;
                 }
 
                 interaction.WriteWarning(
@@ -322,7 +333,10 @@ internal static class WorkloadRegistration
     /// remains usable, so a skipped newer version that an older one replaces does not warn on every command. A <c>.nuspec</c>
     /// that can't be read right now (locked, no read access) is skipped, because its contract decides whether this CLI may run
     /// the package; a <c>workload.json</c> that can't be read after its contract fits keeps the entry, as before this check
-    /// existed. The contract is read once more after <c>workload.json</c>: if it can't be read then, or now says something
+    /// existed. For a workload that loads code, the contract in its entry assembly is read next, without loading it: none or one
+    /// outside the range is skipped like a <c>.nuspec</c> contract, and one that differs from the <c>.nuspec</c>, a missing
+    /// assembly or one that isn't a .NET assembly is damage. The contract is read once more after <c>workload.json</c>: if it
+    /// can't be read then, or now says something
     /// else, the entry is decided on that read and the check isn't clean. A missing package folder, a missing or damaged
     /// <c>.nuspec</c>, or a missing or damaged <c>workload.json</c> is skipped with reinstall guidance rather than advice to
     /// update the CLI. A package found missing or damaged while another CLI is replacing it (its replacement is pending, or its
@@ -396,7 +410,8 @@ internal static class WorkloadRegistration
     // renames a version folder there, which changes the package folder's write time even when the old copy is back.
     private static bool HasFolderChanged(InstalledPackageCheck check) => check.Folders.Any(folder => GetDirectoryStamp(folder.PackageDirectory) != folder.Stamp);
 
-    // Reads one package for CheckInstalledPackagesAsync: the contract, then workload.json when the contract fits, then the contract once more.
+    // Reads one package for CheckInstalledPackagesAsync: the contract, then workload.json when the contract fits, then the contract
+    // in the entry assembly of a workload that loads code, then the contract once more.
     private static PackageCheck CheckPackage(WorkloadEntry entry, WorkloadCompatibilityChecker compatibility, WorkloadMetadataReader reader)
     {
         WorkloadIncompatibility? incompatibility = null;
@@ -444,6 +459,32 @@ internal static class WorkloadRegistration
             {
                 // A manifest schema written by a newer CLI: updating the CLI is the remedy.
                 incompatibility = new(WorkloadIncompatibilityKind.NeedsNewerCli, WorkloadCompatibilityMessages.NeedsNewerCliReason);
+            }
+            catch (InvalidWorkloadException ex)
+            {
+                damage = ex.Message.TrimEnd('.');
+            }
+        }
+
+        if (incompatibility is null && damage is null && unreadable is null && entry.Kind == WorkloadKind.Workload && entry.EntryPoint is { } entryPoint)
+        {
+            // The runtime check: the entry assembly the loader will load must carry the contract its .nuspec declares. Reading it
+            // here lets the marker vouch for it, so a warm start's load reads only the assembly.
+            try
+            {
+                string assemblyPath = WorkloadLoader.ResolveAssemblyPath(entry.PackageRoot, entryPoint.AssemblyPath, entry.PackageId);
+                Version? assemblyContract = WorkloadAssemblyContract.Read(assemblyPath, WorkloadAssemblyContract.GetName(entry.RuntimeIdentifier is not null));
+                incompatibility = compatibility.GetAssemblyIncompatibility(assemblyContract);
+                damage = incompatibility is null ? WorkloadAssemblyContract.DescribeMismatch(assemblyContract!, contract) : null;
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+            {
+                damage = $"No entry assembly '{entryPoint.AssemblyPath}' found in '{entry.PackageRoot}'";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Like the contract in the .nuspec, the contract in the assembly decides whether this CLI may run it.
+                unreadable = ex.Message.TrimEnd('.');
             }
             catch (InvalidWorkloadException ex)
             {

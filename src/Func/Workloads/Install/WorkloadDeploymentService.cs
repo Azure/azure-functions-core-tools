@@ -5,6 +5,7 @@ using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
+using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;
@@ -97,6 +98,13 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
         requiredStack?.ValidateInstalled(existing, metadata);
         _compatibility.EnsureCompatible(existing.PackageId, existing.PackageVersion, existing.DisplayName, metadata);
+        if (!HasUsableAssemblyContract(packageRoot, existing.PackageId, metadata))
+        {
+            // Packed before the Workload SDK wrote the contract into the assembly, or changed since: the download path checks the
+            // package and replaces this copy, or refuses it.
+            return null;
+        }
+
         return new WorkloadInstallResult(existing, true);
     }
 
@@ -551,7 +559,7 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
 
         // Same package and version means the same manifest, so a download wouldn't help; fail before ownership changes.
         _compatibility.EnsureCompatible(existing.PackageId, existing.PackageVersion, existing.DisplayName, metadata);
-        return existing;
+        return HasUsableAssemblyContract(installPath, existing.PackageId, metadata) ? existing : null;
     }
 
     private static WorkloadEntry CreateEntry(InspectedWorkloadPackage package, string source, WorkloadOwnershipKind ownership, LogicalPackage? logicalPackage)
@@ -634,9 +642,32 @@ internal sealed class WorkloadDeploymentService(IWorkloadPaths paths, IWorkloadS
                 && SameStackDeclaration(actual.Stack, entry.Stack)
                 && string.Equals(actual.TemplateRoot, expectedMetadata.TemplateRoot, StringComparison.Ordinal)
                 && string.Equals(actual.RuntimeIdentifier, expectedMetadata.RuntimeIdentifier, StringComparison.Ordinal)
-                && _compatibility.GetIncompatibilityReason(actual) is null;
+                && _compatibility.GetIncompatibilityReason(actual) is null
+                && HasUsableAssemblyContract(installPath, entry.PackageId, actual);
         }
         catch (InvalidWorkloadException)
+        {
+            return false;
+        }
+    }
+
+    // The runtime check (D10) for an installed copy about to be reused: a workload that loads code must carry, in its entry
+    // assembly, a contract this CLI accepts and the same one its .nuspec declares. Reads metadata only; a copy that can't be
+    // read, or fails, isn't reused. Other kinds don't load code into the CLI and pass.
+    private bool HasUsableAssemblyContract(string packageRoot, string packageId, WorkloadMetadata metadata)
+    {
+        if (metadata.Kind != WorkloadKind.Workload || metadata.EntryPoint is not { } entryPoint)
+        {
+            return true;
+        }
+
+        try
+        {
+            string assemblyPath = WorkloadLoader.ResolveAssemblyPath(packageRoot, entryPoint.AssemblyPath, packageId);
+            Version? contract = WorkloadAssemblyContract.Read(assemblyPath, WorkloadAssemblyContract.GetName(metadata.RuntimeIdentifier is not null));
+            return _compatibility.GetAssemblyIncompatibility(contract) is null && WorkloadAssemblyContract.DescribeMismatch(contract!, metadata.ContractVersion) is null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidWorkloadException)
         {
             return false;
         }

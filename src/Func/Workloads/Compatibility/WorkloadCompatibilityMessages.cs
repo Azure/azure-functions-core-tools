@@ -128,8 +128,8 @@ internal static class WorkloadCompatibilityMessages
     }
 
     /// <summary>
-    /// Formats the startup warning for an installed workload whose package folder, <c>workload.json</c> or <c>.nuspec</c> is
-    /// missing or damaged; updating the CLI wouldn't help. The warning points to <see cref="ReinstallCommand"/>, which the
+    /// Formats the startup warning for an installed workload whose package folder, <c>workload.json</c>, <c>.nuspec</c> or entry
+    /// assembly is missing or damaged, or whose assembly contract differs from its <c>.nuspec</c>; updating the CLI wouldn't help. The warning points to <see cref="ReinstallCommand"/>, which the
     /// caller prints on its own line so it can be pasted as is. A source URL with credentials or a query, or a source that
     /// wasn't recorded, isn't printed; the warning asks for the same <c>--source</c> in a separate sentence instead.
     /// </summary>
@@ -176,6 +176,19 @@ internal static class WorkloadCompatibilityMessages
     /// </summary>
     public static string SkippedBeingUpdated(string name, string version)
         => $"Version {version} of the {name} workload {BeingUpdatedReason}, so it wasn't loaded. Wait for that command to finish, then run this command again.";
+
+    /// <summary>
+    /// Formats how a workload's assembly contract differs from its package's, as the detail for <see cref="SkippedDamaged"/>
+    /// and <see cref="CannotInstall"/>. The package changed after the Workload SDK built it.
+    /// </summary>
+    public static string AssemblyContractMismatch(Version assemblyContract, Version packageContract)
+        => $"its assembly declares workload contract {assemblyContract}, but its package declares {packageContract}";
+
+    /// <summary>
+    /// Formats the error for a package whose own files contradict each other or are missing, so installing it again wouldn't help.
+    /// </summary>
+    public static string CannotInstall(string name, string version, string detail)
+        => $"Version {version} of the {name} workload can't be installed: {detail.TrimEnd('.')}. Pack it again with the Workload SDK, or install another version of the workload.";
 
     private static (string PackageId, string Version, string? Source, string? LocalPath) ReinstallTarget(WorkloadEntry entry)
     {

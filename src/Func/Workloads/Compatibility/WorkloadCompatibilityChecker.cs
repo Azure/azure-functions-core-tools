@@ -7,7 +7,8 @@ namespace Azure.Functions.Cli.Workloads.Compatibility;
 
 /// <summary>
 /// Decides whether this CLI can use a package from its contract version (<see cref="WorkloadMetadata.ContractVersion"/>, read
-/// from the package's <c>.nuspec</c>). Reads metadata only; never loads workload code.
+/// from the package's <c>.nuspec</c>), and a workload from the contract in its assembly. Reads metadata only; never loads
+/// workload code.
 /// </summary>
 internal sealed class WorkloadCompatibilityChecker
 {
@@ -68,6 +69,16 @@ internal sealed class WorkloadCompatibilityChecker
             ? new(WorkloadIncompatibilityKind.NeedsNewerWorkload, WorkloadCompatibilityMessages.OlderContractReason)
             : null;
     }
+
+    /// <summary>
+    /// Returns why this CLI can't run a workload whose assembly declares <paramref name="assemblyContract"/> (read with
+    /// <see cref="WorkloadAssemblyContract"/>), or <see langword="null"/> when it can. An assembly without one, or with a 0.x one
+    /// the Workload SDK never writes, was built before the SDK wrote it, so it needs a newer version of the workload.
+    /// </summary>
+    public WorkloadIncompatibility? GetAssemblyIncompatibility(Version? assemblyContract)
+        => assemblyContract is null || assemblyContract.Major < 1
+            ? new(WorkloadIncompatibilityKind.NeedsNewerWorkload, WorkloadCompatibilityMessages.OlderContractReason)
+            : GetIncompatibility(assemblyContract);
 
     /// <summary>
     /// Returns why this CLI cannot use the package, or <see langword="null"/> when it can.

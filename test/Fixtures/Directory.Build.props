@@ -4,6 +4,15 @@
     <IsTestProject>false</IsTestProject>
   </PropertyGroup>
 
+  <!--
+    Fixture workloads stand in for workloads built with the Workload SDK, which writes the contract into the assembly. They carry
+    both names so tests can stage them as ordinary and as runtime-specific packages.
+  -->
+  <ItemGroup>
+    <AssemblyMetadata Include="FuncCliWorkload" Value="1.0" />
+    <AssemblyMetadata Include="FuncCliWorkloadRidPackage" Value="1.0" />
+  </ItemGroup>
+
   <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
 
 </Project>

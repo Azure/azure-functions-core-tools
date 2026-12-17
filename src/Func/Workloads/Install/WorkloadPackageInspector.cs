@@ -42,6 +42,11 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
             WorkloadMetadata metadata = _metadataReader.Read(inspectionDirectory);
             IReadOnlyList<string> files = [.. await reader.GetFilesAsync(cancellationToken)];
             WorkloadPackageRole role = ValidatePackage(identity, metadata, files);
+            if (metadata.Kind == WorkloadKind.Workload && metadata.EntryPoint is { } entryPoint)
+            {
+                await EnsureAssemblyContractAsync(reader, identity, metadata, entryPoint, files, role == WorkloadPackageRole.RuntimeIdentifierImplementation, cancellationToken);
+            }
+
             return new InspectedWorkloadPackage(path, identity, metadata, role);
         }
         finally
@@ -167,6 +172,52 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
             throw new InvalidWorkloadException(
                 $"Package '{identity.PackageId}' is missing required package type '{expectedType}' in its .nuspec.");
         }
+    }
+
+    // The runtime check at install: the entry assembly the CLI will load must carry the contract its package declares, read from
+    // the downloaded package with System.Reflection.Metadata before anything is copied or registered. No contract means it was
+    // built before the Workload SDK wrote one; a different one means the package changed after the build.
+    private async Task EnsureAssemblyContractAsync(PackageArchiveReader reader, WorkloadPackageIdentity identity, WorkloadMetadata metadata,
+        EntryPointSpec entryPoint, IReadOnlyList<string> files, bool runtimeIdentifierPackage, CancellationToken cancellationToken)
+    {
+        string name = string.IsNullOrWhiteSpace(identity.Title) ? identity.PackageId : identity.Title;
+        string? assemblyFile = FindEntryAssembly(files, entryPoint.AssemblyPath)
+            ?? throw new InvalidWorkloadException(WorkloadCompatibilityMessages.CannotInstall(name, identity.Version, $"it doesn't contain its entry assembly '{entryPoint.AssemblyPath}'"));
+
+        using var assembly = new MemoryStream();
+        using (Stream entry = await reader.GetStreamAsync(assemblyFile, cancellationToken))
+        {
+            await entry.CopyToAsync(assembly, cancellationToken);
+        }
+
+        assembly.Position = 0;
+        Version? assemblyContract;
+        try
+        {
+            assemblyContract = WorkloadAssemblyContract.Read(assembly, WorkloadAssemblyContract.GetName(runtimeIdentifierPackage), assemblyFile);
+        }
+        catch (InvalidWorkloadException ex)
+        {
+            throw new InvalidWorkloadException(WorkloadCompatibilityMessages.CannotInstall(name, identity.Version, ex.Message), ex);
+        }
+
+        if (_compatibility.GetAssemblyIncompatibility(assemblyContract) is { } incompatibility)
+        {
+            throw new IncompatibleWorkloadException(identity.PackageId, identity.Version, identity.Title, incompatibility);
+        }
+
+        if (WorkloadAssemblyContract.DescribeMismatch(assemblyContract!, metadata.ContractVersion) is { } mismatch)
+        {
+            throw new InvalidWorkloadException(WorkloadCompatibilityMessages.CannotInstall(name, identity.Version, mismatch));
+        }
+    }
+
+    // The entry assembly path is relative to the package root, with the legacy tools/any/ fallback WorkloadLoader also uses.
+    private static string? FindEntryAssembly(IReadOnlyList<string> files, string assemblyPath)
+    {
+        string relative = assemblyPath.Replace('\\', '/');
+        return files.FirstOrDefault(f => string.Equals(f, relative, StringComparison.OrdinalIgnoreCase))
+            ?? files.FirstOrDefault(f => string.Equals(f, $"{WorkloadMetadataReader.ContentDirectoryName}/{relative}", StringComparison.OrdinalIgnoreCase));
     }
 
     private static PackageArchiveReader OpenPackage(string path)

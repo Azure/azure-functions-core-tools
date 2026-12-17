@@ -113,7 +113,7 @@ public sealed partial class WorkloadPackageTrustTests
         entry.LogicalPackage.PackageVersion.Should().Be("1.1.0");
         entry.LogicalPackage.Source.Should().Be(route == "local" ? Path.GetFullPath(pointer) : "https://example/v3/index.json");
         File.ReadAllBytes(Path.Combine(Paths.GetInstallDirectory(implementationId, "1.1.0"), "tools", "any", "Test.dll"))
-            .Should().Equal([0x4D, 0x5A]);
+            .Should().Equal(ReadPackagedFile(sibling, "tools/any/Test.dll"));
         (await File.ReadAllBytesAsync(pointer, TestContext.Current.CancellationToken)).Should().Equal(pointerBytes);
         (await File.ReadAllBytesAsync(
             sibling,

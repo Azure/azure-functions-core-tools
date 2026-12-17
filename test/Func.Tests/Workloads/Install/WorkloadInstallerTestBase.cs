@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.IO.Compression;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -112,13 +113,16 @@ public abstract class WorkloadInstallerTestBase : IDisposable
         return new WorkloadInstaller(packageSource, inspector, selector, deploymentService, trust);
     }
 
+    // The payload is an assembly with the contract the Workload SDK writes: the package's own (contractVersion) unless
+    // assemblyContract says otherwise, under the name its package type gives it, or none when stampAssembly is false.
     private protected string BuildNupkg(string? tags = null, bool includeFuncCliWorkloadType = true, string version = "1.0.0",
         string? title = null, string description = "For tests.", string id = "Test.Workload",
         string payloadFileName = "Test.dll", string packageType = WorkloadPackageTypes.Workload,
-        bool includePayload = true, IEnumerable<(string SourcePath, string TargetPath)>? extraFiles = null, string contractVersion = "1.0")
+        bool includePayload = true, IEnumerable<(string SourcePath, string TargetPath)>? extraFiles = null, string contractVersion = "1.0",
+        bool stampAssembly = true, string? assemblyContract = null)
     {
-        string stubAssembly = Path.Combine(_root, $"stub-{Guid.NewGuid():N}.dll");
-        File.WriteAllBytes(stubAssembly, [0x4D, 0x5A]);
+        string stubAssembly = TestWorkloadAssembly.Write(Path.Combine(_root, $"stub-{Guid.NewGuid():N}.dll"), stampAssembly ? assemblyContract ?? contractVersion : null,
+            packageType == WorkloadPackageTypes.RuntimeIdentifierPackage ? WorkloadPackageTypes.RuntimeIdentifierPackage : WorkloadPackageTypes.Workload);
 
         var builder = new PackageBuilder
         {
@@ -246,6 +250,15 @@ public abstract class WorkloadInstallerTestBase : IDisposable
         string path = Path.Combine(_root, $"{Guid.NewGuid():N}-{name}");
         File.WriteAllText(path, contents);
         return path;
+    }
+
+    private protected static byte[] ReadPackagedFile(string nupkg, string path)
+    {
+        using ZipArchive archive = ZipFile.OpenRead(nupkg);
+        using Stream stream = archive.GetEntry(path)!.Open();
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
     }
 }
 

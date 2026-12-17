@@ -30,6 +30,7 @@ public sealed class WorkloadInstallerOwnershipTests : WorkloadInstallerTestBase
     {
         string installDir = _paths.GetInstallDirectory("test.workload", "1.0.0");
         Directory.CreateDirectory(installDir);
+        TestWorkloadAssembly.Write(Path.Combine(installDir, "Test.dll"));
         WorkloadEntry priorEntry = new()
         {
             PackageId = "test.workload",

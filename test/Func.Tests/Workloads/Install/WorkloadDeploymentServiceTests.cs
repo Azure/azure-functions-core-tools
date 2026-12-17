@@ -313,7 +313,7 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         string installPath = _paths.GetInstallDirectory(entry.PackageId, entry.PackageVersion);
         string[] extracted = [.. Directory.EnumerateFiles(installPath, "*", SearchOption.AllDirectories)
             .Select(path => Path.GetRelativePath(installPath, path).Replace('\\', '/'))];
-        extracted.Should().BeEquivalentTo(payload.Concat(["workload.json", "example.workload.nuspec"]));
+        extracted.Should().BeEquivalentTo(payload.Concat(["workload.json", "example.workload.nuspec", "Example.dll"]));
         foreach (string path in payload)
         {
             File.ReadAllText(Path.Combine(installPath, path)).Should().Be(path);
@@ -712,6 +712,14 @@ public sealed class WorkloadDeploymentServiceTests : IDisposable
         }
 
         builder.Files.Add(new PhysicalPackageFile { SourcePath = manifestPath, TargetPath = "workload.json" });
+        if (metadata is { Kind: WorkloadKind.Workload, EntryPoint: { } entryPoint })
+        {
+            // The Workload SDK writes the package's contract into the entry assembly.
+            string assemblyPath = TestWorkloadAssembly.Write(Path.Combine(_root, $"assembly-{Guid.NewGuid():N}.dll"), metadata.ContractVersion?.ToString(),
+                metadata.RuntimeIdentifier is null ? WorkloadPackageTypes.Workload : WorkloadPackageTypes.RuntimeIdentifierPackage);
+            builder.Files.Add(new PhysicalPackageFile { SourcePath = assemblyPath, TargetPath = entryPoint.AssemblyPath });
+        }
+
         if (includeTemplates && metadata?.TemplateRoot is string templateRoot)
         {
             string templatePath = Path.Combine(_root, $"template-{Guid.NewGuid():N}.txt");

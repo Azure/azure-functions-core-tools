@@ -2,8 +2,9 @@
 
   <PropertyGroup>
     <!--
-      Workload contract version, written as the version of the FuncCliWorkload and FuncCliWorkloadRidPackage package types.
-      The CLI accepts a range of contract versions. The SDK owns it; authors don't set it.
+      Workload contract version, written as the version of the FuncCliWorkload and FuncCliWorkloadRidPackage package types and
+      into the workload's assembly (see the AssemblyMetadata items below). The CLI accepts a range of contract versions. The SDK
+      owns it; authors don't set it.
     -->
     <_FuncCliWorkloadContractVersion>1.0</_FuncCliWorkloadContractVersion>
 
@@ -37,6 +38,16 @@
     <PackageTags>$(PackageTags);rid:$(RuntimeIdentifier)</PackageTags>
     <NuspecOutputPath>$(IntermediateOutputPath)</NuspecOutputPath>
   </PropertyGroup>
+
+  <!--
+    The same contract, written into the workload's assembly as [assembly: AssemblyMetadata("<package type>", "<version>")], named
+    like the package type SetWorkloadPackageType picks, so the CLI can check the code it loads without loading it. Only kind
+    'workload' runs code in the CLI; content, meta and rid-pointer packages don't get it.
+  -->
+  <ItemGroup Condition="'$(WorkloadKind)' == 'workload'">
+    <AssemblyMetadata Include="FuncCliWorkloadRidPackage" Value="$(_FuncCliWorkloadContractVersion)" Condition="'$(RuntimeIdentifier)' != '' AND $(CreateRidSpecificWorkloadPackages)" />
+    <AssemblyMetadata Include="FuncCliWorkload" Value="$(_FuncCliWorkloadContractVersion)" Condition="!('$(RuntimeIdentifier)' != '' AND $(CreateRidSpecificWorkloadPackages))" />
+  </ItemGroup>
 
   <!--
   Set the package type for the workload based on its kind and runtime identifier.

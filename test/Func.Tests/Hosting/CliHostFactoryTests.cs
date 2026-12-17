@@ -187,7 +187,7 @@ public sealed class CliHostFactoryTests : IDisposable
             string asidePath = otherProcess.MoveAside(entry.PackageRoot)!;
 
             load = WorkloadRegistration.LoadAsync(
-                new WorkloadLoader(new WorkloadRuntimeIdentifierProvider()), startup, entry, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), [], token);
+                new WorkloadLoader(new WorkloadRuntimeIdentifierProvider()), startup, entry, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), [], token);
 
             load.IsCompleted.Should().BeFalse("the failed load waits for the replacement before retrying");
             Directory.Move(asidePath, entry.PackageRoot);
@@ -225,7 +225,7 @@ public sealed class CliHostFactoryTests : IDisposable
         });
 
         RuntimeWorkloadInfo? loaded = await WorkloadRegistration.LoadAsync(
-            loader, new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths)), entry, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), [], token);
+            loader, new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths)), entry, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), [], token);
 
         loaded.Should().NotBeNull();
         calls.Should().Be(2);
@@ -244,7 +244,7 @@ public sealed class CliHostFactoryTests : IDisposable
         loader.Load(Arg.Any<IReadOnlyList<WorkloadEntry>>()).Returns(_ => throw new InvalidOperationException("Broken workload."));
 
         RuntimeWorkloadInfo? loaded = await WorkloadRegistration.LoadAsync(
-            loader, new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths)), entry, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), [], token);
+            loader, new WorkloadDirectoryReplacer(paths, new FileWorkloadRegistryLock(paths)), entry, interaction, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance), new WorkloadCheckMarker(paths), [], token);
 
         loaded.Should().BeNull();
         loader.Received(1).Load(Arg.Any<IReadOnlyList<WorkloadEntry>>());
@@ -1275,18 +1275,104 @@ public sealed class CliHostFactoryTests : IDisposable
     [Theory]
     [InlineData("0.0")]
     [InlineData("")]
-    public async Task CreateHostAsync_WorkloadWithoutAContractVersion_Loads(string contract)
+    public async Task CreateHostAsync_WorkloadBuiltBeforeTheContract_IsSkippedAsBuiltForAnOlderCli(string contract)
     {
         StageFixtureWorkload("withcommand.fixture", "1.0.0-rc.2", CommandWorkloadType);
         WriteRegistry(("withcommand.fixture", "1.0.0-rc.2", CommandWorkloadType));
         WriteManifest("withcommand.fixture", "1.0.0-rc.2", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract);
+        WriteEntryAssembly("withcommand.fixture", "1.0.0-rc.2", contract: null);
         var interaction = new TestInteractionService();
 
         using IHost host = await StartHostAsync(interaction);
 
-        Parser.CreateCommand(host.Services).Subcommands.Should().Contain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Equal(
+            "WARNING: Version 1.0.0-rc.2 of the withcommand.fixture workload was built for an older version of the Azure Functions CLI, so it wasn't loaded. Run func workload update withcommand.fixture.");
+        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.Reason.Should().Be("was built for an older version of the Azure Functions CLI");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("1.1", "WARNING: Version 1.0.0 of the withcommand.fixture workload requires a newer version of the Azure Functions CLI, so it wasn't loaded. Update the CLI, or run func workload uninstall withcommand.fixture, then func workload install withcommand.fixture.")]
+    [InlineData(null, "WARNING: Version 1.0.0 of the withcommand.fixture workload was built for an older version of the Azure Functions CLI, so it wasn't loaded. Run func workload update withcommand.fixture.")]
+    public async Task CreateHostAsync_RecheckFindsAnAssemblyContractThisCliRefuses_SkipsItWithoutLoading(string? assemblyContract, string expectedWarning)
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteEntryAssembly("withcommand.fixture", "1.0.0", assemblyContract);
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Equal(expectedWarning);
+        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.PackageId.Should().Be("withcommand.fixture");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("a skipped workload is not a clean check");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_AssemblyContractDiffersFromThePackage_IsSkippedAsDamaged()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        WriteManifest("withcommand.fixture", "1.0.0", WorkloadManifestSchema.PackageManifestV1Schema, string.Empty, contract: string.Empty);
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Should().Contain("WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (its assembly declares workload contract 1.0, but its package declares 0.0), so it wasn't loaded. Reinstall it with the command below.");
+        ShouldPrintRepairCommand(interaction, "func workload install withcommand.fixture --version 1.0.0 --exact --force");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_EntryAssemblyMissing_IsSkippedAsDamaged()
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        string packageRoot = new WorkloadPathsOptions(_home).GetInstallDirectory("withcommand.fixture", "1.0.0");
+        File.Delete(Path.Combine(packageRoot, "tools", "any", FixtureAssembly));
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        interaction.Lines.Should().Contain($"WARNING: Version 1.0.0 of the withcommand.fixture workload can't be read (No entry assembly '{FixtureAssembly}' found in '{packageRoot}'), so it wasn't loaded. Reinstall it with the command below.");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("1.1", "WARNING: Version 1.0.0 of the withcommand.fixture workload requires a newer version of the Azure Functions CLI, so it wasn't loaded. Update the CLI, or run func workload uninstall withcommand.fixture, then func workload install withcommand.fixture.")]
+    [InlineData(null, "WARNING: Version 1.0.0 of the withcommand.fixture workload was built for an older version of the Azure Functions CLI, so it wasn't loaded. Run func workload update withcommand.fixture.")]
+    public async Task CreateHostAsync_AssemblyChangedAfterACleanCheck_IsRefusedAtLoadAndTheMarkerDeleted(string? assemblyContract, string expectedWarning)
+    {
+        StageFixtureWorkload("withcommand.fixture", "1.0.0", CommandWorkloadType);
+        WriteRegistry(("withcommand.fixture", "1.0.0", CommandWorkloadType));
+        File.WriteAllText(Path.Combine(_home, WorkloadCheckMarker.FileName), CurrentMarkerContent());
+        WriteEntryAssembly("withcommand.fixture", "1.0.0", assemblyContract);
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        Parser.CreateCommand(host.Services).Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
+        interaction.Lines.Where(l => l.StartsWith("WARNING:", StringComparison.Ordinal)).Should().Equal(expectedWarning);
+        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().ContainSingle().Which.PackageId.Should().Be("withcommand.fixture");
+        File.Exists(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().BeFalse("the next command rechecks every package");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_ContentPackageWithAnAssemblyWithoutAContract_LoadsWithACleanCheck()
+    {
+        StageContentPackage("content.fixture", "1.0.0");
+        TestWorkloadAssembly.Write(Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory("content.fixture", "1.0.0"), "tools", "any", "Host.dll"), contract: null);
+        WriteRegistry(("content.fixture", "1.0.0", null, WorkloadKind.Content));
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        host.Services.GetServices<WorkloadInfo>().Should().ContainSingle(w => w.PackageId == "content.fixture");
         interaction.Lines.Should().NotContain(l => l.StartsWith("WARNING:", StringComparison.Ordinal));
-        host.Services.GetRequiredService<IncompatibleWorkloads>().Workloads.Should().BeEmpty();
+        File.ReadAllText(Path.Combine(_home, WorkloadCheckMarker.FileName)).Should().Be(CurrentMarkerContent());
     }
 
     [Fact]
@@ -1495,6 +1581,10 @@ public sealed class CliHostFactoryTests : IDisposable
         WriteManifest(packageId, version, WorkloadManifestSchema.PackageManifestV1Schema, string.Empty);
         File.WriteAllText(Path.Combine(directory, WorkloadMetadataReader.MetadataFileName), $$"""{ "$schema": "{{WorkloadManifestSchema.PackageManifestV1Schema}}", "kind": "content" }""");
     }
+
+    // Replaces a staged fixture's entry assembly with one that declares contract, or none when it's null; nothing loads it.
+    private void WriteEntryAssembly(string packageId, string version, string? contract)
+        => TestWorkloadAssembly.Write(Path.Combine(new WorkloadPathsOptions(_home).GetInstallDirectory(packageId, version), "tools", "any", FixtureAssembly), contract);
 
     // contract: the package type version; empty writes the type without a version, as RC1 and RC2 packages do; null removes the .nuspec.
     private void WriteManifest(string packageId, string version, string schema, string extraProperties, string? contract = "1.0", string packageType = WorkloadPackageTypes.Workload)

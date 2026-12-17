@@ -52,15 +52,74 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     }
 
     [Fact]
-    public async Task InstallFromPackage_WorkloadWithoutAContractVersion_Installs()
+    public async Task InstallFromPackage_WorkloadWithoutAContractVersion_IsRefusedAsBuiltForAnOlderCli()
     {
         string nupkg = BuildManifestNupkg("1.0.0", NoContract);
         WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
 
-        WorkloadInstallResult result = await installer.InstallFromPackageAsync(nupkg, cancellationToken: TestContext.Current.CancellationToken);
+        Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, cancellationToken: TestContext.Current.CancellationToken);
 
-        result.Entry.Kind.Should().Be(WorkloadKind.Workload);
-        new WorkloadMetadataReader().Read(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).ContractVersion.Should().Be(new Version(0, 0));
+        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Message.Should().Be(
+            "Version 1.0.0 of the Test.Workload workload was built for an older version of the Azure Functions CLI. Install a newer version of the workload and try again.");
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallFromPackage_AssemblyWithoutAContract_IsRefusedAsBuiltForAnOlderCli()
+    {
+        string nupkg = BuildManifestNupkg("1.0.0", Supported, stampAssembly: false);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, cancellationToken: TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Incompatibility.Kind.Should().Be(WorkloadIncompatibilityKind.NeedsNewerWorkload);
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
+        await Store.DidNotReceive().AddOwnershipAsync(Arg.Any<WorkloadEntry>(), Arg.Any<WorkloadOwnershipKind>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task InstallFromPackage_AssemblyDeclaresANewerContract_IsRefusedAsNeedingANewerCli()
+    {
+        string nupkg = BuildManifestNupkg("1.0.0", Supported, assemblyContract: NewerContract);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, cancellationToken: TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<IncompatibleWorkloadException>()).Which.Message.Should().Be(
+            "Version 1.0.0 of the Test.Workload workload requires a newer version of the Azure Functions CLI. Update the CLI and try again.");
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallFromPackage_AssemblyContractDiffersFromThePackage_IsRefusedAsDamaged()
+    {
+        string nupkg = BuildManifestNupkg("1.0.0", Supported, assemblyContract: NewerContract);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader(), compatibility: new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance, new Version(1, 0), new Version(1, 1)));
+
+        Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, cancellationToken: TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<InvalidWorkloadException>()).Which.Message.Should().Be(
+            "Version 1.0.0 of the Test.Workload workload can't be installed: its assembly declares workload contract 1.1, but its package declares 1.0. Pack it again with the Workload SDK, or install another version of the workload.");
+        Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "1.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task InstallFromPackage_EntryAssemblyIsNotAnAssembly_IsRefused()
+    {
+        string manifest = $$"""
+            {
+              "$schema": "{{WorkloadManifestSchema.PackageManifestV1Schema}}",
+              "kind": "workload",
+              "entryPoint": { "assemblyPath": "Other.dll", "type": "Test.Type" }
+            }
+            """;
+        string nupkg = BuildNupkg(extraFiles: [(WriteTempFile("workload.json", manifest), "workload.json"), (WriteTempFile("Other.dll", "MZ"), "tools/any/Other.dll")]);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        Func<Task> act = () => installer.InstallFromPackageAsync(nupkg, cancellationToken: TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<InvalidWorkloadException>()).Which.Message.Should().StartWith(
+            "Version 1.0.0 of the Test.Workload workload can't be installed: 'tools/any/Other.dll' isn't a .NET assembly");
     }
 
     [Fact]
@@ -94,7 +153,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
     }
 
     [Fact]
-    public async Task InstallFromCatalog_UnpinnedNewestHasNoContractVersion_InstallsIt()
+    public async Task InstallFromCatalog_UnpinnedNewestHasNoContractVersion_InstallsTheNewestCompatibleVersion()
     {
         ResolvedPackage v1 = Publish("1.0.0", Supported);
         ResolvedPackage v2 = Publish("2.0.0", NoContract);
@@ -106,8 +165,9 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
             "test.workload", version: null, source: null, includePrerelease: false, exact: true, force: false,
             cancellationToken: TestContext.Current.CancellationToken);
 
-        result.Entry.PackageVersion.Should().Be("2.0.0");
-        result.SkippedIncompatibleVersion.Should().BeNull();
+        result.Entry.PackageVersion.Should().Be("1.0.0");
+        result.SkippedIncompatibleVersion.Should().Be(
+            "Installed Test.Workload 1.0.0. The latest version of the Test.Workload workload (2.0.0) was built for an older version of the Azure Functions CLI.");
     }
 
     [Fact]
@@ -326,6 +386,35 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
         await Store.DidNotReceive().SaveWorkloadAsync(Arg.Any<WorkloadEntry>(), Arg.Any<CancellationToken>());
         Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "3.0.0")).Should().BeFalse();
         Directory.Exists(Paths.GetInstallDirectory("Test.Workload", "2.0.0")).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(Supported, false)]
+    public async Task InstallFromCatalog_InstalledCopyOfThePinnedVersion_IsReusedOnlyWhenItsAssemblyCarriesTheContract(string? installedAssemblyContract, bool downloads)
+    {
+        WorkloadEntry installed = ExistingEntry("Test.Workload", "1.0.0");
+        Directory.CreateDirectory(Path.Combine(installed.PackageRoot, "tools", "any"));
+        File.WriteAllText(Path.Combine(installed.PackageRoot, WorkloadMetadataReader.MetadataFileName), $$"""
+            {
+              "$schema": "{{WorkloadManifestSchema.PackageManifestV1Schema}}",
+              "kind": "workload",
+              "entryPoint": { "assemblyPath": "Test.dll", "type": "Test.Type" }
+            }
+            """);
+        WriteNuspec(installed.PackageRoot, "Test.Workload", "1.0.0", Supported);
+        string installedAssembly = TestWorkloadAssembly.Write(Path.Combine(installed.PackageRoot, "tools", "any", "Test.dll"), installedAssemblyContract);
+        Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([installed]);
+        ResolvedPackage v1 = Publish("1.0.0", Supported);
+        WorkloadInstaller installer = NewInstaller(metadataReader: new WorkloadMetadataReader());
+
+        WorkloadInstallResult result = await installer.InstallFromCatalogAsync(
+            "test.workload", v1.Version, source: null, includePrerelease: false, exact: true, force: false,
+            cancellationToken: TestContext.Current.CancellationToken);
+
+        result.Entry.PackageVersion.Should().Be("1.0.0");
+        await Catalog.Received(downloads ? 1 : 0).DownloadAsync(v1, Arg.Any<CancellationToken>());
+        WorkloadAssemblyContract.Read(installedAssembly, WorkloadPackageTypes.Workload).Should().Be(new Version(1, 0), "the copy left installed carries the contract");
     }
 
     [Fact]
@@ -548,10 +637,11 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
         return resolved;
     }
 
-    private string BuildManifestNupkg(string version, string contract)
-        => BuildRawManifestNupkg(version, WorkloadManifestSchema.PackageManifestV1Schema, contract);
+    private string BuildManifestNupkg(string version, string contract, bool stampAssembly = true, string? assemblyContract = null)
+        => BuildRawManifestNupkg(version, WorkloadManifestSchema.PackageManifestV1Schema, contract, stampAssembly, assemblyContract);
 
-    private string BuildRawManifestNupkg(string version, string schema, string contract)
+    // A package without a contract version (NoContract) was packed before the SDK wrote one, so its assembly has none either.
+    private string BuildRawManifestNupkg(string version, string schema, string contract, bool stampAssembly = true, string? assemblyContract = null)
     {
         string manifest = $$"""
             {
@@ -560,9 +650,11 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
               "entryPoint": { "assemblyPath": "Test.dll", "type": "Test.Type" }
             }
             """;
-        return BuildNupkg(version: version, extraFiles: [(WriteTempFile("workload.json", manifest), "workload.json")], contractVersion: contract);
+        return BuildNupkg(version: version, extraFiles: [(WriteTempFile("workload.json", manifest), "workload.json")], contractVersion: contract,
+            stampAssembly: stampAssembly && contract != NoContract, assemblyContract: assemblyContract);
     }
 
+    // Content packages (host, workers, bundles) carry no contract in their assemblies; the CLI doesn't load their code.
     private string BuildContentNupkg(string contract)
     {
         string manifest = $$"""
@@ -571,7 +663,7 @@ public sealed class WorkloadInstallerCompatibilityTests : WorkloadInstallerTestB
               "kind": "content"
             }
             """;
-        return BuildNupkg(version: "1.0.0", tags: "kind:content", extraFiles: [(WriteTempFile("workload.json", manifest), "workload.json")], contractVersion: contract);
+        return BuildNupkg(version: "1.0.0", tags: "kind:content", extraFiles: [(WriteTempFile("workload.json", manifest), "workload.json")], contractVersion: contract, stampAssembly: false);
     }
 
     private static void WriteNuspec(string directory, string id, string version, string contract)

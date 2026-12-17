@@ -13,18 +13,29 @@ namespace Azure.Functions.Cli.Workloads.Loading;
 /// <summary>
 /// Default <see cref="IWorkloadLoader"/>. Loads each entry into its own
 /// collectible <see cref="WorkloadLoadContext"/> so dependency versions
-/// don't collide across workloads.
+/// don't collide across workloads. Right before it loads an entry
+/// assembly, it reads the contract the Workload SDK wrote into it, without
+/// loading it, and refuses one this CLI can't run.
 /// </summary>
-internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider) : IWorkloadLoader
+internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider, WorkloadCompatibilityChecker compatibility) : IWorkloadLoader
 {
     private readonly IWorkloadRuntimeIdentifierProvider _runtimeIdentifierProvider = runtimeIdentifierProvider
         ?? throw new ArgumentNullException(nameof(runtimeIdentifierProvider));
+
+    private readonly WorkloadCompatibilityChecker _compatibility = compatibility ?? throw new ArgumentNullException(nameof(compatibility));
 
     public WorkloadLoader() : this(new WorkloadRuntimeIdentifierProvider())
     {
     }
 
+    public WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider)
+        : this(runtimeIdentifierProvider, new WorkloadCompatibilityChecker(AssemblyCliVersionProvider.Instance))
+    {
+    }
+
     /// <inheritdoc />
+    /// <exception cref="IncompatibleWorkloadException">An entry assembly has no contract (it was built before the Workload SDK
+    /// wrote one), or one this CLI doesn't accept. Nothing from it was loaded.</exception>
     public IReadOnlyList<RuntimeWorkloadInfo> Load(IReadOnlyList<WorkloadEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
@@ -36,7 +47,7 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
             {
                 results.Add(LoadEntry(entry));
             }
-            catch (InvalidWorkloadException ex) when (HasRuntimeIdentifierMismatch(entry))
+            catch (InvalidWorkloadException ex) when (ex is not IncompatibleWorkloadException && HasRuntimeIdentifierMismatch(entry))
             {
                 string logicalPackageId = entry.LogicalPackage?.PackageId ?? entry.PackageId;
                 throw new InvalidWorkloadException(
@@ -86,6 +97,12 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
         {
             throw new InvalidWorkloadException(
                 $"[{entry.PackageId}] Could not load workload: assembly '{entryPoint.AssemblyPath}' was not found at '{installPath}'.");
+        }
+
+        // The contract in the assembly decides whether its code may run here; the .nuspec isn't read on this path.
+        if (_compatibility.GetAssemblyIncompatibility(WorkloadAssemblyContract.Read(assemblyPath, WorkloadAssemblyContract.GetName(entry.RuntimeIdentifier is not null))) is { } incompatibility)
+        {
+            throw new IncompatibleWorkloadException(entry.PackageId, entry.PackageVersion, entry.DisplayName, incompatibility);
         }
 
         WorkloadLoadContext loadContext = new(entry.PackageId, WorkloadReference.From(entry), assemblyPath);
@@ -151,8 +168,9 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
     /// <summary>
     /// Resolves the entry-point assembly path, first relative to the install directory
     /// (where workload.json lives), then falling back to the legacy tools/any/ subdirectory.
+    /// Startup's recheck reads the contract from the same file this loader loads.
     /// </summary>
-    private static string ResolveAssemblyPath(string installPath, string relativeAssemblyPath, string packageId)
+    internal static string ResolveAssemblyPath(string installPath, string relativeAssemblyPath, string packageId)
     {
         // Try resolving directly relative to the install root (workload.json location).
         string candidate = ResolvePackagePath(installPath, relativeAssemblyPath, packageId, "assembly path");

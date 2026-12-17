@@ -295,6 +295,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         using X509Certificate2 root = CreateRoot();
         using X509Certificate2 author = CreateAuthor(root, MicrosoftSubject);
         string signed = await SignAsync(BuildNupkg(id: OfficialId), root, author);
+        byte[] packagedPayload = ReadPackagedFile(signed, "tools/any/Test.dll");
         WorkloadInstaller installer = NewInstaller(packageTrust: new TestRootTrust(root,
             () => File.WriteAllText(signed, "replaced after snapshot was created")));
 
@@ -303,7 +304,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
             cancellationToken: TestContext.Current.CancellationToken);
 
         string payload = Path.Combine(Paths.GetInstallDirectory(result.Entry.PackageId, result.Entry.PackageVersion), "tools", "any", "Test.dll");
-        File.ReadAllBytes(payload).Should().Equal([0x4D, 0x5A]);
+        File.ReadAllBytes(payload).Should().Equal(packagedPayload);
         File.ReadAllText(signed).Should().Be("replaced after snapshot was created");
     }
 
@@ -331,6 +332,7 @@ public sealed partial class WorkloadPackageTrustTests(ITestOutputHelper output) 
         var current = ExistingEntry("legacy.unsigned.workload", "1.0.0");
         Store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns([current]);
         Directory.CreateDirectory(Paths.GetInstallDirectory(current.PackageId, current.PackageVersion));
+        TestWorkloadAssembly.Write(Path.Combine(Paths.GetInstallDirectory(current.PackageId, current.PackageVersion), "Test.dll"));
         var resolved = NewResolved(current.PackageId, current.PackageVersion);
         Catalog.ResolveLatestVersionAsync(current.PackageId, Arg.Any<bool?>(), null, true, null,
             Arg.Any<CancellationToken>()).Returns(resolved);

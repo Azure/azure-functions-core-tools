@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using Azure.Functions.Cli.Workloads;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using Azure.Functions.Cli.Workloads.Discovery;
 using Azure.Functions.Cli.Workloads.Loading;
 using Azure.Functions.Cli.Workloads.Storage;
@@ -311,6 +312,30 @@ public class WorkloadLoaderTests
     public void Ctor_NullRuntimeIdentifierProvider_Throws()
     {
         FluentActions.Invoking(() => new WorkloadLoader(null!)).Should().ThrowExactly<ArgumentNullException>();
+    }
+
+    [Theory]
+    [InlineData("1.1", nameof(WorkloadIncompatibilityKind.NeedsNewerCli))]
+    [InlineData(null, nameof(WorkloadIncompatibilityKind.NeedsNewerWorkload))]
+    public void Load_AssemblyContractThisCliRefuses_ThrowsBeforeLoadingIt(string? contract, string expected)
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"wl-loader-test-{Guid.NewGuid():N}");
+        try
+        {
+            Directory.CreateDirectory(tempDir);
+            TestWorkloadAssembly.Write(Path.Combine(tempDir, FixtureAssemblyFile), contract);
+            WorkloadEntry entry = FixtureEntry(FixturePackageId);
+            entry.PackageRoot = tempDir;
+
+            var ex = FluentActions.Invoking(() => new WorkloadLoader().Load([entry])).Should().ThrowExactly<IncompatibleWorkloadException>().Which;
+
+            ex.Incompatibility.Kind.ToString().Should().Be(expected);
+            ex.PackageId.Should().Be(FixturePackageId);
+        }
+        finally
+        {
+            TryDeleteDirectory(tempDir);
+        }
     }
 
     [Fact]
