@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const packageRoot = path.resolve(__dirname, '..');
-const executable = path.join(packageRoot, 'bin', process.platform === 'win32' ? 'func.exe' : 'func');
+const executable = path.join(packageRoot, 'bin', process.platform === 'win32' ? 'azfunc.exe' : 'azfunc');
 
 if (!fs.existsSync(executable)) {
     console.log('Azure Functions CLI binary not found. Running first-time setup...');
