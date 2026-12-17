@@ -143,6 +143,7 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
             interaction.WriteHint(ex.VerboseMessage);
         }
 
+        PauseOnErrorIfRequested(args, interaction);
         exitCode = 1;
     }
     catch (Exception ex)
@@ -150,6 +151,7 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
         activity?.Fail(ex);
         jsonError = unexpectedErrors.Report(
             ex, rootCommand is not null && commandParseResult?.GetValue(rootCommand.VerboseOption) is true);
+        PauseOnErrorIfRequested(args, interaction);
         exitCode = 1;
     }
     finally
@@ -181,6 +183,14 @@ if (allowAdvisories && exitCode != 130)
 // disposes the OTel providers, which flushes pending telemetry. No explicit
 // flush needed here.
 return exitCode;
+
+static void PauseOnErrorIfRequested(string[] args, IInteractionService interaction)
+{
+    if (StartCommand.IsPauseOnErrorRequested(args))
+    {
+        interaction.WaitForKey();
+    }
+}
 
 /// <summary>
 /// Prints a version update notice if a newer version is available.
