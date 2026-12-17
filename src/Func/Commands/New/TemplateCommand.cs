@@ -166,28 +166,26 @@ internal abstract class TemplateCommand : FuncCliCommand
         }
 
         Command command = parseResult.CommandResult.Command;
-        string commandPath = GetCommandPath(command);
         int commandTokenIndex = -1;
         for (int index = 0; index < parseResult.Tokens.Count; index++)
         {
             Token token = parseResult.Tokens[index];
-            if (token.Type == TokenType.Command && token.Value.Equals(command.Name, StringComparison.OrdinalIgnoreCase))
+            if (token == parseResult.CommandResult.IdentifierToken)
             {
                 commandTokenIndex = index;
+                break;
             }
         }
 
-        if (commandTokenIndex >= 0 && commandTokenIndex + 1 < parseResult.Tokens.Count)
+        // Parsing a command directly omits its identifier from the token list.
+        int firstArgumentIndex = commandTokenIndex + 1;
+        if (firstArgumentIndex < parseResult.Tokens.Count
+            && parseResult.Tokens[firstArgumentIndex] == argumentResult.Tokens[0])
         {
-            Token immediateToken = parseResult.Tokens[commandTokenIndex + 1];
-            if (immediateToken.Type == TokenType.Argument
-                && immediateToken.Value.Equals(argumentResult.Tokens[0].Value, StringComparison.Ordinal))
-            {
-                return null;
-            }
+            return null;
         }
 
-        return $"The subcommand or template name must immediately follow '{commandPath}'.";
+        return GetMisplacedInputError(GetCommandPath(command));
     }
 
     protected string? GetMisplacedParentInputError(ParseResult parseResult)
@@ -213,16 +211,9 @@ internal abstract class TemplateCommand : FuncCliCommand
     private static string GetCommandPath(Command command)
     {
         List<string> names = [];
-        for (Command? current = command; current is not null;)
+        for (Command? current = command; current is TemplateCommand; current = current.Parents.OfType<Command>().FirstOrDefault())
         {
-            Command? parent = current.Parents.OfType<Command>().FirstOrDefault();
-            if (parent is null)
-            {
-                break;
-            }
-
             names.Insert(0, current.Name);
-            current = parent;
         }
 
         return $"func {string.Join(' ', names)}";

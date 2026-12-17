@@ -649,7 +649,7 @@ public class NewAppCommandTests : IAsyncLifetime
             RootCommand rootCommand = [CreateCommand([selectedStack], TemplateFixtures.CreateTemplaterFactory(home))];
 
             int exitCode = await rootCommand
-                .Parse(["new", "--output", output, TemplateFixtures.InitProjectTemplateShortName, .. options,
+                .Parse(["new", TemplateFixtures.InitProjectTemplateShortName, "--output", output, .. options,
                     "--stack", "python", "--language", "python"])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
@@ -3680,7 +3680,7 @@ public class NewAppCommandTests : IAsyncLifetime
     [InlineData("--output", false, "func-python", false)]
     [InlineData("-o", true, "func-python", false)]
     [InlineData("--output", false, "app", true)]
-    public async Task Init_NamedTemplateInfersStackAndUsesFinalContext(string outputOption, bool optionsFirst, string shortName, bool literal)
+    public async Task Init_NamedTemplateInfersStackAndUsesFinalContext(string outputOption, bool relativeOutput, string shortName, bool literal)
     {
         using TempDirectory directory = new PhysicalFileSystem().CreateTempDirectory();
         string packages = Path.Combine(directory.Path, "packages");
@@ -3700,12 +3700,10 @@ public class NewAppCommandTests : IAsyncLifetime
             return actual.Create(context);
         });
         RootCommand root = [CreateCommand([python, node], templaterFactory: factory)];
-        string outputArgument = optionsFirst ? Path.GetRelativePath(Environment.CurrentDirectory, output) : output;
+        string outputArgument = relativeOutput ? Path.GetRelativePath(Environment.CurrentDirectory, output) : output;
         string[] prefix = literal ? ["new", "create"] : ["new"];
         string nameToken = literal ? shortName : "FuNc-PyThOn";
-        string[] args = optionsFirst
-            ? [.. prefix, "--name", "NamedApp", outputOption, outputArgument, nameToken, "--target-framework", "net11.0"]
-            : [.. prefix, nameToken, "--target-framework", "net11.0", outputOption, outputArgument, "--name", "NamedApp"];
+        string[] args = [.. prefix, nameToken, "--target-framework", "net11.0", outputOption, outputArgument, "--name", "NamedApp"];
 
         int exitCode = await root.Parse(args).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 

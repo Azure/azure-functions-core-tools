@@ -148,16 +148,16 @@ public sealed class NewCommandTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, "--output")]
-    [InlineData(false, "-o")]
-    [InlineData(true, "--output")]
-    public async Task Output_SelectsProjectDirectory(bool beforeTemplate, string option)
+    [InlineData("--output", false)]
+    [InlineData("-o", false)]
+    [InlineData("--output", true)]
+    public async Task Output_SelectsProjectDirectory(string option, bool afterName)
     {
         TemplateFixtures.WriteFunctionTemplate(_packages, CSharpHttp, "C#");
         await InstallAsync();
         ResolveProject();
-        string[] args = beforeTemplate
-            ? [option, _project, "http", "--name", "Orders"]
+        string[] args = afterName
+            ? ["http", "--name", "Orders", option, _project]
             : ["http", option, _project, "--name", "Orders"];
 
         int exitCode = await InvokeAsync(CreateCommand(), args);
@@ -249,7 +249,7 @@ public sealed class NewCommandTests : IDisposable
             .Returns(callInfo => actualFactory.Create(callInfo.Arg<TemplateEngineContext>()));
         NewCommand command = CreateCommand(templaterFactory: templaterFactory);
 
-        int exitCode = await InvokeAsync(command, ["--output", suppliedPath, "http", "--name", "Orders"]);
+        int exitCode = await InvokeAsync(command, ["http", "--output", suppliedPath, "--name", "Orders"]);
 
         exitCode.Should().Be(0, _interaction.AllOutput);
         TemplateEngineContext context = capturedContext!;
@@ -536,7 +536,7 @@ public sealed class NewCommandTests : IDisposable
         ScriptedInteractionService interaction = new();
         string[] args = interactive ? [option, "http", "--name", "Orders"] : [option, "http", "--name", "Orders", "--non-interactive"];
 
-        int exitCode = await RunAsync(CreateCommand(interaction), args);
+        int exitCode = await InvokeAsync(CreateCommand(interaction), [.. args, "--output", _project]);
 
         exitCode.Should().Be(1);
         interaction.Lines.Should().Equal($"ERROR: Unrecognized option '{option}'. Specify the template before template options, "
@@ -717,7 +717,7 @@ public sealed class NewCommandTests : IDisposable
         ScriptedInteractionService interaction = new(selections: [$"C#  HTTP trigger (item) ({CSharpHttp})"]);
         string[] args = interactive ? ["http", "--name", "Orders"] : ["http", "--name", "Orders", "--non-interactive"];
 
-        int exitCode = await RunAsync(CreateCommand(interaction), args);
+        int exitCode = await InvokeAsync(CreateCommand(interaction), [.. args, "--output", _project]);
 
         exitCode.Should().Be(expected, interaction.AllOutput);
         if (interactive)
@@ -1562,9 +1562,6 @@ public sealed class NewCommandTests : IDisposable
     private void AssertOnlyProjectConfig()
         => Directory.EnumerateFiles(_project, "*", SearchOption.AllDirectories)
             .Should().Equal(Path.Combine(_project, ".func", "config.json"));
-
-    private Task<int> RunAsync(NewCommand command, params string[] args)
-        => InvokeAsync(command, ["--output", _project, .. args]);
 
     private Task<int> RunTemplateAsync(NewCommand command, string template, params string[] args)
         => InvokeAsync(command, [template, "--output", _project, .. args]);
