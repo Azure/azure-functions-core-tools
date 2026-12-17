@@ -25,67 +25,52 @@ public class ParserTests
     }
 
     [Theory]
-    [InlineData("Activate", "start", "--port", "7072")]
-    [InlineData("Activate", "workload", "uninstall", "sample", "--all-versions")]
-    [InlineData("Activate", "workload", "uninstall", "sample", "--version", "1.0.0")]
-    [InlineData("Activate", "workload", "install", "sample", "--version", "1.0.0")]
-    [InlineData("Activate", "workload", "install", "list")]
-    [InlineData("Activate", "workload", "install", "uninstall", "--all")]
-    [InlineData("Activate", "custom-workload-command", "--version", "1.0.0")]
-    [InlineData("BulkUninstall", "--verbose", "workload", "uninstall", "--all", "--yes")]
-    [InlineData("BulkUninstall", "--verbose", "true", "workload", "uninstall", "--all")]
-    [InlineData("BulkUninstall", "workload", "uninstall", "--all=false")]
-    [InlineData("WorkloadList", "workload", "list", "--all-versions", "--format=json")]
-    [InlineData("Version", "--version")]
-    [InlineData("Version", "version")]
-    [InlineData("Help")]
-    [InlineData("Help", "--help")]
-    [InlineData("Help", "-h")]
-    [InlineData("Help", "help")]
-    [InlineData("Help", "help", "workload")]
-    [InlineData("Help", "--verbose")]
-    [InlineData("Activate", "start", "--help")]
-    [InlineData("Activate", "new", "--help")]
-    [InlineData("Activate", "--bogus")]
-    [InlineData("Activate", "new", "http", "--name", "handler")]
-    [InlineData("Activate", "new", "list", "--format", "json")]
-    [InlineData("Activate", "new", "http", "--auth-level", "list")]
-    [InlineData("Activate", "new", "--", "workload", "uninstall", "--all")]
-    public void ParseStartup_MatchesExecutionParser(string mode, params string[] args)
+    [InlineData("Required", "start", "--port", "7072")]
+    [InlineData("Required", "workload", "uninstall", "sample", "--all-versions")]
+    [InlineData("Required", "workload", "uninstall", "sample", "--version", "1.0.0")]
+    [InlineData("Required", "workload", "install", "uninstall", "--all")]
+    [InlineData("Required", "workload", "uninstall", "--all", "--exact")]
+    [InlineData("Required", "custom-workload-command", "--version", "1.0.0")]
+    [InlineData("Required", "external", "workload", "uninstall", "--all")]
+    [InlineData("Required", "--verbose", "true", "external", "workload", "uninstall", "--all")]
+    [InlineData("Required", "true", "workload", "uninstall", "--all")]
+    [InlineData("Required", "external", "--help")]
+    [InlineData("Required", "start", "--help")]
+    [InlineData("Required", "new", "list", "--format", "json")]
+    [InlineData("Required", "new", "--", "workload", "uninstall", "--all")]
+    [InlineData("Required", "--bogus")]
+    [InlineData("None", "--version")]
+    [InlineData("None", "version")]
+    [InlineData("None", "workload", "uninstall", "--all", "--yes")]
+    [InlineData("None", "--verbose", "true", "workload", "uninstall", "--all")]
+    [InlineData("IfInstalled")]
+    [InlineData("IfInstalled", "--help")]
+    [InlineData("IfInstalled", "help", "workload")]
+    [InlineData("IfInstalled", "--verbose")]
+    [InlineData("IfInstalled", "workload", "list", "--all-versions", "--format=json")]
+    public void GetWorkloadRequirement_ClassifiesBuiltInParse(string expected, params string[] args)
     {
-        Parser.StartupMode startup = Parser.ParseStartup(args, Parser.CreateStartupConfiguration());
-        ParseResult execution = Parser.Parse(TestParser.CreateRoot(_interaction), args);
+        ParseResult result = Parser.Parse(TestParser.CreateRoot(_interaction), args);
 
-        startup.ToString().Should().Be(mode);
-        startup.Should().Be(Parser.GetStartupMode(execution));
+        Parser.GetWorkloadRequirement(result).ToString().Should().Be(expected);
     }
 
-    [Theory]
-    [InlineData("external", "--version", "1.0.0")]
-    [InlineData("external", "help")]
-    [InlineData("external", "--help")]
-    [InlineData("--verbose", "true", "external", "workload", "uninstall", "--all")]
-    [InlineData("--verbose", "true", "true", "workload", "uninstall", "--all")]
-    [InlineData("true", "workload", "uninstall", "--all", "--verbose", "true")]
-    [InlineData("external", "workload", "uninstall", "--all")]
-    public void ParseStartup_LeavesExternalCommandsOnActivationPath(params string[] args)
-        => Parser.ParseStartup(args, Parser.CreateStartupConfiguration()).Should().Be(Parser.StartupMode.Activate);
-
     [Fact]
-    public void ParseStartup_ExecutionUsesTheSameResponseFileTokens()
+    public void CreateInvocationConfiguration_ReusesResponseFileTokensAcrossParses()
     {
         string responseFile = Path.GetTempFileName();
         try
         {
             File.WriteAllText(responseFile, "workload uninstall --all --yes");
             string[] args = ["@" + responseFile];
+            ParserConfiguration configuration = Parser.CreateInvocationConfiguration();
+            Parser.GetWorkloadRequirement(Parser.Parse(TestParser.CreateRoot(_interaction), args, configuration))
+                .Should().Be(WorkloadRequirement.None);
 
-            ParserConfiguration configuration = Parser.CreateStartupConfiguration();
-            Parser.ParseStartup(args, configuration).Should().Be(Parser.StartupMode.BulkUninstall);
             File.WriteAllText(responseFile, "new list --format json");
 
-            ParseResult execution = Parser.Parse(TestParser.CreateRoot(_interaction), args, configuration);
-            Parser.GetStartupMode(execution).Should().Be(Parser.StartupMode.BulkUninstall);
+            ParseResult second = Parser.Parse(TestParser.CreateRoot(_interaction), args, configuration);
+            Parser.GetWorkloadRequirement(second).Should().Be(WorkloadRequirement.None);
         }
         finally
         {

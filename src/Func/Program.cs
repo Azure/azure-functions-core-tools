@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using Azure.Functions.Cli;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start;
+using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
@@ -69,50 +70,25 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     try
     {
         string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
-        ParserConfiguration parserConfiguration = Parser.CreateStartupConfiguration();
-        Parser.StartupMode startupMode = Parser.ParseStartup(normalizedArgs, parserConfiguration);
-
-        var paths = new WorkloadPathsOptions();
-        bool builtInOnly = startupMode is Parser.StartupMode.BulkUninstall or Parser.StartupMode.Version
-            || (startupMode is Parser.StartupMode.WorkloadList or Parser.StartupMode.Help
-                && (await new WorkloadStore(paths).GetWorkloadsAsync(cts.Token)).Count == 0);
-
-        IDisposable? admittedUsage = null;
-        if (!builtInOnly)
-        {
-            try
+        using CliInvocationHost invocation = await CliInvocationHost.CreateAsync(interaction, interrupts, new WorkloadPathsOptions(),
+            normalizedArgs, (builtInRoot, builtInParse) =>
             {
-                admittedUsage = AcquireWorkloadUsage(new WorkloadUsageLock(paths));
-            }
-            catch (GracefulException)
-            {
-                // No host exists yet, so the built-in tree can supply the output contract for this error.
-                if (ReservesStandardOutputWithoutWorkloads(interaction, interrupts, paths, normalizedArgs, parserConfiguration))
+                // Keep a failure before activation, such as a busy workload home, in this command's output contract.
+                rootCommand = builtInRoot;
+                commandParseResult = builtInParse;
+                if (builtInParse.CommandResult.Command is FuncCliCommand command && command.ReservesStandardOutput(builtInParse))
                 {
                     reservesStandardOutput = true;
                     interaction.RedirectTextToStandardError();
                 }
-
-                throw;
-            }
-        }
-
-        using IDisposable? workloadUsage = admittedUsage;
-        HostApplicationBuilder builder = CliHostFactory.CreateBuilder(interaction, interrupts);
-        builder.Services.AddSingleton(paths);
-        using IHost host = builtInOnly
-            ? CliHostFactory.BuildWithoutWorkloadActivation(builder)
-            : await CliHostFactory.CreateHostAsync(builder, cts.Token);
+            }, cts.Token);
+        IHost host = invocation.Host;
         await host.StartAsync(cts.Token);
 
-        rootCommand = Parser.CreateCommand(host.Services);
-        commandParseResult = Parser.Parse(rootCommand, normalizedArgs, parserConfiguration);
-        Parser.StartupMode commandMode = Parser.GetStartupMode(commandParseResult);
-        bool bulkUninstall = commandMode == Parser.StartupMode.BulkUninstall;
-        if ((builtInOnly && commandMode != startupMode) || (bulkUninstall && !builtInOnly))
-        {
-            throw new CommandParsingException("The command changed during startup. Check the arguments and any response files, then try again.");
-        }
+        rootCommand = invocation.RootCommand;
+        commandParseResult = invocation.ParseResult;
+        bool bulkUninstall = commandParseResult.CommandResult.Command is WorkloadUninstallCommand uninstall
+            && uninstall.IsPurge(commandParseResult);
 
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
         var selectedCommand = commandParseResult.CommandResult.Command as FuncCliCommand;
@@ -222,36 +198,6 @@ if (allowAdvisories && exitCode != 130)
 // disposes the OTel providers, which flushes pending telemetry. No explicit
 // flush needed here.
 return exitCode;
-
-static IDisposable AcquireWorkloadUsage(WorkloadUsageLock usageLock)
-{
-    try
-    {
-        return usageLock.Acquire(exclusive: false);
-    }
-    catch (WorkloadBusyException ex)
-    {
-        throw new GracefulException(ex.Message, ex, isUserError: true);
-    }
-    catch (IOException ex)
-    {
-        throw new GracefulException($"Could not open the workload usage lock: {ex.Message}", ex, isUserError: true);
-    }
-    catch (UnauthorizedAccessException ex)
-    {
-        throw new GracefulException($"Could not open the workload usage lock: {ex.Message}", ex, isUserError: true);
-    }
-}
-
-static bool ReservesStandardOutputWithoutWorkloads(IInteractionService interaction, ConsoleInterruptCoordinator interrupts,
-    WorkloadPathsOptions paths, string[] args, ParserConfiguration configuration)
-{
-    HostApplicationBuilder builder = CliHostFactory.CreateBuilder(interaction, interrupts);
-    builder.Services.AddSingleton(paths);
-    using IHost host = CliHostFactory.BuildWithoutWorkloadActivation(builder);
-    ParseResult result = Parser.Parse(Parser.CreateCommand(host.Services), args, configuration);
-    return result.CommandResult.Command is FuncCliCommand command && command.ReservesStandardOutput(result);
-}
 
 /// <summary>
 /// Prints a version update notice if a newer version is available.

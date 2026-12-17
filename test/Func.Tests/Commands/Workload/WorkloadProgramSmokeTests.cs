@@ -618,6 +618,54 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
         }
     }
 
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task WorkloadHome_ReadOnlyPopulatedWithoutLease_ActivatedCommandSucceeds()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("This scenario requires Unix directory permissions.");
+            return;
+        }
+
+        using CancellationTokenSource cancellation = new(CliProcessTestRunner.ExecutionTimeout);
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("func-readonly-populated-");
+        string home = Directory.CreateDirectory(Path.Combine(directory.FullName, "home")).FullName;
+        string project = Directory.CreateDirectory(Path.Combine(directory.FullName, "project")).FullName;
+        WorkloadPathsOptions workloads = new(Path.Combine(directory.FullName, "workloads"));
+        WorkloadEntry workload = new() { PackageId = "Test.Content.ReadOnly", PackageVersion = "1.0.0", Kind = WorkloadKind.Content };
+        string contentRoot = WorkloadPackageLayout.GetContentRoot(
+            workloads.GetInstallDirectory(workload.PackageId, workload.PackageVersion), workload.RuntimeIdentifier);
+        Directory.CreateDirectory(contentRoot);
+        WorkloadMetadata metadata = new() { Schema = WorkloadManifestSchema.CurrentPackageManifestSchema, Kind = workload.Kind };
+        await File.WriteAllTextAsync(
+            Path.Combine(workloads.GetInstallDirectory(workload.PackageId, workload.PackageVersion), WorkloadMetadataReader.MetadataFileName),
+            JsonSerializer.Serialize(metadata, WorkloadJsonContext.Default.WorkloadMetadata), cancellation.Token);
+        await new WorkloadStore(workloads).SaveWorkloadAsync(workload, cancellation.Token);
+        string[] before = Directory.GetFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories);
+        before.Should().NotContain(workloads.WorkloadRegistryPath + ".usage");
+        UnixFileMode original = File.GetUnixFileMode(workloads.Home);
+        File.SetUnixFileMode(workloads.Home, original & ~(UnixFileMode.UserWrite | UnixFileMode.GroupWrite | UnixFileMode.OtherWrite));
+
+        try
+        {
+            CliProcessTestRunner.CliResult list = await new CliProcessTestRunner(output).RunAsync(
+                directory.FullName, home, workloads.Home, project, ["workload", "list", "--format", "json"], cancellation.Token);
+
+            list.ExitCode.Should().Be(0);
+            list.StandardError.Should().BeEmpty();
+            using var json = JsonDocument.Parse(list.StandardOutput);
+            json.RootElement.EnumerateArray().Should().ContainSingle()
+                .Which.GetProperty("packageId").GetString().Should().Be(workload.PackageId);
+            Directory.GetFileSystemEntries(workloads.Home, "*", SearchOption.AllDirectories).Should().BeEquivalentTo(before);
+        }
+        finally
+        {
+            File.SetUnixFileMode(workloads.Home, original);
+            directory.Delete(recursive: true);
+        }
+    }
+
     private async Task<string> PreparePreview3Async(
         string archivePath, string directory, ITestOutputHelper diagnostics, CancellationToken cancellationToken)
     {

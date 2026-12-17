@@ -25,8 +25,8 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
         ArgumentNullException.ThrowIfNull(confirm);
         ArgumentNullException.ThrowIfNull(report);
 
-        // Only a no-op can be decided without admission. Read the registry first because retirement
-        // publishes its marker before removing the row.
+        // Ask before admission so an unanswered prompt never blocks other CLI processes. The prompt covers every
+        // installed workload rather than a listed inventory, so the locked pass purges whatever is present then.
         cancellationToken.ThrowIfCancellationRequested();
         if ((await _store.GetWorkloadsAsync(cancellationToken)).Count == 0)
         {
@@ -40,6 +40,12 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+        if (!await confirm(cancellationToken))
+        {
+            return WorkloadPurgeStatus.Declined;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
         using IDisposable admission = _usageLock.Acquire(exclusive: true);
         return await _registryLock.RunAsync(async () =>
         {
@@ -50,12 +56,6 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
             if (entries.Count == 0 && pending.Count == 0 && leftovers.Count == 0 && discoveryFailures.Count == 0)
             {
                 return WorkloadPurgeStatus.Empty;
-            }
-
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!await confirm(cancellationToken))
-            {
-                return WorkloadPurgeStatus.Declined;
             }
 
             foreach ((string path, Exception failure) in discoveryFailures)

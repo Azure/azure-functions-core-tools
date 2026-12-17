@@ -6,8 +6,8 @@ namespace Azure.Functions.Cli.Workloads.Install;
 internal interface IWorkloadPurgeService
 {
     /// <summary>
-    /// Requests consent for a nonempty inventory, purges registered and previously retired payloads,
-    /// and reports each physical package version's result.
+    /// Requests consent for a nonempty inventory before taking any lock, then purges registered and previously
+    /// retired payloads present once admitted, and reports each physical package version's result.
     /// </summary>
     /// <exception cref="WorkloadBusyException">A workload reader or writer prevents admission.</exception>
     /// <exception cref="IOException">The inventory or coordination files could not be accessed safely.</exception>

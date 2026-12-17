@@ -26,14 +26,20 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
         Description = "Workload package id or alias to uninstall, omitted with --all.",
     };
 
-    public Option<bool> AllOption { get; } = CreateAllOption();
+    public Option<bool> AllOption { get; } = new("--all")
+    {
+        Description = "Permanently remove every installed workload and version.",
+    };
 
     public Option<bool> YesOption { get; } = new("--yes")
     {
         Description = "Confirm --all without prompting.",
     };
 
-    public Option<string?> VersionOption { get; } = CreateVersionOption();
+    public Option<string?> VersionOption { get; } = new("--version", "-v")
+    {
+        Description = "Specific version to uninstall. Default: the only installed version.",
+    };
 
     public Option<bool> AllVersionsOption { get; } = new("--all-versions", "-a")
     {
@@ -43,25 +49,6 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
     public Option<bool> ExactOption { get; } = new("--exact", "-e")
     {
         Description = "Disable alias matching. <id> must be the literal package id.",
-    };
-
-    internal static (Command Command, Option<bool> AllOption) CreateStartupSyntax()
-    {
-        Command command = new("uninstall");
-        Option<bool> all = CreateAllOption();
-        command.Options.Add(all);
-        command.Options.Add(CreateVersionOption());
-        return (command, all);
-    }
-
-    private static Option<bool> CreateAllOption() => new("--all")
-    {
-        Description = "Permanently remove every installed workload and version.",
-    };
-
-    private static Option<string?> CreateVersionOption() => new("--version", "-v")
-    {
-        Description = "Specific version to uninstall. Default: the only installed version.",
     };
 
     public WorkloadUninstallCommand(IInteractionService interaction, IWorkloadInstaller installer, IWorkloadStore store, IWorkloadPurgeService purge)
@@ -124,6 +111,12 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
 
     internal override bool SuppressAdvisories(ParseResult parseResult)
         => parseResult.GetResult(AllOption) is not null;
+
+    // Purge must never run with workloads loaded: their assemblies would hold the payloads it deletes.
+    internal override WorkloadRequirement GetWorkloadRequirement(ParseResult parseResult)
+        => IsPurge(parseResult) ? WorkloadRequirement.None : WorkloadRequirement.Required;
+
+    internal bool IsPurge(ParseResult parseResult) => parseResult.GetResult(AllOption) is { Implicit: false };
 
     protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
         => parseResult.GetValue(AllOption)

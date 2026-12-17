@@ -6,26 +6,26 @@ This document explains the runtime architecture of the Azure Functions Core Tool
 
 ## Startup Flow
 
-Startup parses the routes needed to select a host without loading installed workloads. Bulk uninstall, version, and help or `workload list` with an empty registry use a built-in-only host. Other commands acquire a shared usage lease before activating workloads. If the lease is unavailable, the built-in command tree determines whether the error is reported as JSON. Only the selected host is built; its command tree still handles validation and execution. Both parses use the same response-file contents.
+Each invocation first builds a host without installed workloads and parses the arguments with that built-in command tree. `CliInvocationHost` then asks the selected command whether it needs workloads (`FuncCliCommand.GetWorkloadRequirement`). Version and bulk uninstall never do; help and `workload list` do only when workloads are registered. An unmatched token or parse error always activates workloads, because it may name a workload command. When workloads are needed, the built-in host is disposed, a shared workload usage lease is acquired, and an activated host is built and reparsed. Both parses use the same response-file contents. If admission fails, the built-in parse still determines whether the error is reported as JSON. A home that cannot be written and has no lease file proceeds without a lease.
 
 ```
 Program.cs
   ├── Build IInteractionService (Spectre + DefaultTheme)
   │
-  ├── Parse the built-in startup routes without constructing a host
-  │   └── Take a shared workload usage lease only on the activation path
+  ├── CliInvocationHost.CreateAsync
+  │   ├── Build a host without workloads and parse with the built-in tree
+  │   ├── Built-in route: keep this host and parse result
+  │   └── Otherwise: dispose it, take a shared workload usage lease, then:
   │
   ├── HostApplicationBuilder
   │   ├── Register IInteractionService
-  │   └── WorkloadRegistration.RegisterWorkloads(FunctionsCliBuilder), unless built-in only
+  │   └── WorkloadRegistration.RegisterWorkloads(FunctionsCliBuilder)
   │       └── For each installed workload: workload.Configure(workloadBuilder)
   │           (workloadBuilder is scoped to the WorkloadInfo so RegisterCommand
   │            calls tag commands with the owning workload; the builder also
   │            registers IProjectStack and any supporting services)
   │
-  ├── host.StartAsync()    ← OTel listeners subscribed before any tracing
-  │
-  ├── Parser.CreateCommand(host.Services)
+  ├── Parser.CreateCommand(host.Services), then Parser.Parse
   │   ├── Build root command
   │   ├── Resolve every FuncCliCommand from DI:
   │   │     ├── Built-in commands (IBuiltInCommand): init, new, start, update, pack, publish, version, help, profile, workload
@@ -35,12 +35,14 @@ Program.cs
   │   │   other; emit a warning to stderr that names the offending workload(s)
   │   └── Replace help rendering with Spectre on all commands
   │
+  ├── host.StartAsync()    ← OTel listeners subscribed before any tracing
+  │
   ├── Wire cancellation (Ctrl+C / SIGTERM via CancellationTokenSource)
   ├── Fire background CLI version check (non-blocking)
   │
   ├── Start root command activity (telemetry wraps the entire invocation)
   │
-  ├── Parse the full command tree, verify the startup route, then invoke
+  ├── Invoke the parse result from the selected host
   │
   ├── Print CLI version upgrade notice (if newer v5 release available)
   │

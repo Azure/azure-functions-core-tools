@@ -172,8 +172,9 @@ Removes an installed workload. By default removes only the active version.
 payload cleanup left by an earlier bulk uninstall. It cannot be combined with
 a package id or any single-workload option. Close other CLI sessions and
 processes using workload files before purging, including older CLI versions.
-When there is work, the CLI asks for confirmation; pass `--yes` when input is
-unavailable. With nothing to uninstall, it succeeds without prompting or
+When there is work, the CLI asks for confirmation before taking any workload
+lock, then removes whatever is installed once admitted; pass `--yes` when input
+is unavailable. With nothing to uninstall, it succeeds without prompting or
 creating workload lock files.
 
 The CLI reports removals per package version and continues after an individual
@@ -188,6 +189,11 @@ Successful removal includes any obsolete payload still recorded by an
 interrupted replacement for that version. If anything could not be removed,
 it exits nonzero. Fix the reported error and rerun the same bulk command to
 finish cleanup.
+
+Commands that load workloads hold a shared lease on `workloads.json.usage`
+while they run, so bulk uninstall cannot remove payloads in use. A workload
+home that cannot be written and has no lease file, such as a read-only image
+created by an older CLI, still runs those commands without a lease.
 
 ##### Arguments
 

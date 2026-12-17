@@ -154,6 +154,91 @@ public sealed class CliHostFactoryTests : IDisposable
     }
 
     [Fact]
+    public async Task BulkUninstall_ConfirmationRunsWithoutLocksAndPurgesWorkloadsAddedMeanwhile()
+    {
+        const string First = "first.fixture";
+        const string Late = "late.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(First, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+        var registryLock = new FileWorkloadRegistryLock(paths, TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(20));
+        var store = new WorkloadStore(paths);
+        var service = new WorkloadPurgeService(store, paths, registryLock, new WorkloadUsageLock(paths),
+            new WorkloadDirectoryReplacer(paths, registryLock));
+
+        WorkloadPurgeStatus status = await service.PurgeAsync(async confirmToken =>
+        {
+            using (new WorkloadUsageLock(paths).Acquire(exclusive: false))
+            {
+                await registryLock.RunAsync(async () =>
+                {
+                    StageFixtureWorkload(Late, "1.0.0", CommandWorkloadType);
+                    await store.SaveWorkloadAsync(new WorkloadEntry { PackageId = Late, PackageVersion = "1.0.0" }, confirmToken);
+                    return true;
+                }, confirmToken);
+            }
+
+            return true;
+        }, (_, _, error) => error.Should().BeNull(), token);
+
+        status.Should().Be(WorkloadPurgeStatus.Complete);
+        (await store.GetWorkloadsAsync(token)).Should().BeEmpty();
+        Directory.Exists(paths.GetInstallDirectory(First, "1.0.0")).Should().BeFalse();
+        Directory.Exists(paths.GetInstallDirectory(Late, "1.0.0")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task CliInvocationHost_PurgeWithInstalledWorkloads_RunsWithoutActivationOrLease()
+    {
+        const string PackageId = "withcommand.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(PackageId, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+
+        using CliInvocationHost invocation = await CliInvocationHost.CreateAsync(new TestInteractionService(), interrupts: null, paths,
+            ["workload", "uninstall", "--all", "--yes"], (_, _) => { }, token);
+
+        invocation.Host.Services.GetServices<WorkloadInfo>().Should().BeEmpty("purge must never load the payloads it deletes");
+        invocation.ParseResult.CommandResult.Command.Should().BeOfType<WorkloadUninstallCommand>();
+        using IDisposable purge = new WorkloadUsageLock(paths).Acquire(exclusive: true);
+    }
+
+    [Fact]
+    public async Task CliInvocationHost_WorkloadCommand_ActivatesUnderSharedLease()
+    {
+        const string PackageId = "withcommand.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(PackageId, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+        List<Type> builtInCommands = [];
+
+        using CliInvocationHost invocation = await CliInvocationHost.CreateAsync(new TestInteractionService(), interrupts: null, paths,
+            ["hello-from-workload"], (_, parse) => builtInCommands.Add(parse.CommandResult.Command.GetType()), token);
+
+        builtInCommands.Should().Equal(typeof(FuncRootCommand));
+        invocation.ParseResult.CommandResult.Command.Name.Should().Be("hello-from-workload");
+        invocation.ParseResult.Errors.Should().BeEmpty();
+        Action purge = () => new WorkloadUsageLock(paths).Acquire(exclusive: true);
+        purge.Should().Throw<WorkloadBusyException>();
+    }
+
+    [Fact]
+    public async Task CliInvocationHost_LeaseBusy_ReportsBuiltInParseBeforeFailing()
+    {
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var paths = new WorkloadPathsOptions(_home);
+        using IDisposable purge = new WorkloadUsageLock(paths).Acquire(exclusive: true);
+        bool reservesStandardOutput = false;
+
+        Func<Task> create = () => CliInvocationHost.CreateAsync(new TestInteractionService(), interrupts: null, paths,
+            ["new", "list", "--format", "json"], (_, parse) => reservesStandardOutput =
+                parse.CommandResult.Command is FuncCliCommand command && command.ReservesStandardOutput(parse), token);
+
+        await create.Should().ThrowAsync<GracefulException>().WithMessage("*purging workloads*");
+        reservesStandardOutput.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task BulkUninstall_DeclinedConfirmationDoesNotStartRetirement()
     {
         const string PackageId = "withcommand.fixture";

@@ -6,7 +6,6 @@ using System.CommandLine.Help;
 using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.New;
-using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
@@ -32,85 +31,40 @@ namespace Azure.Functions.Cli;
 /// </summary>
 internal static class Parser
 {
-    internal enum StartupMode
+    /// <summary>
+    /// Returns whether a parse of the built-in command tree needs installed workloads loaded.
+    /// </summary>
+    /// <remarks>
+    /// Without workloads, a workload command parses as an unmatched token or as a built-in command after one, so any
+    /// unmatched token or parse error requires activation and a reparse with the complete tree.
+    /// </remarks>
+    internal static WorkloadRequirement GetWorkloadRequirement(ParseResult result)
     {
-        Activate,
-        BulkUninstall,
-        Version,
-        WorkloadList,
-        Help,
+        ArgumentNullException.ThrowIfNull(result);
+        if (result.Errors.Count > 0 || result.UnmatchedTokens.Count > 0)
+        {
+            return WorkloadRequirement.Required;
+        }
+
+        return result.CommandResult.Command switch
+        {
+            FuncCliCommand command => command.GetWorkloadRequirement(result),
+            FuncRootCommand when result.Action is VersionOptionAction => WorkloadRequirement.None,
+            FuncRootCommand => WorkloadRequirement.IfInstalled,
+            _ => WorkloadRequirement.Required,
+        };
     }
 
     /// <summary>
-    /// Recognizes only the built-in routes that affect host selection.
+    /// Creates a parser configuration that reuses each response file's expansion, so every parse in one invocation
+    /// sees the same tokens even if the file changes in between.
     /// </summary>
-    internal static StartupMode ParseStartup(string[] arguments, ParserConfiguration configuration)
-    {
-        var root = new FuncRootCommand();
-        VersionOption rootVersion = root.Options.OfType<VersionOption>().Single();
-        HelpOption rootHelp = root.Options.OfType<HelpOption>().Single();
-        root.SetAction(_ => 0);
-        Command version = new("version");
-        Command help = new("help") { Arguments = { new Argument<string[]>("command") { Arity = ArgumentArity.ZeroOrMore } } };
-        Command workload = new("workload");
-        Command list = new("list");
-        (Command uninstall, Option<bool> all) = WorkloadUninstallCommand.CreateStartupSyntax();
-        root.Subcommands.Add(version);
-        root.Subcommands.Add(help);
-        root.Subcommands.Add(workload);
-        workload.Subcommands.Add(list);
-        workload.Subcommands.Add(uninstall);
-        workload.Subcommands.Add(new Command("install"));
-        workload.Subcommands.Add(new Command("update"));
-        workload.Subcommands.Add(new Command("search"));
-        workload.Subcommands.Add(new Command("prune"));
-
-        ParseResult result = root.Parse(arguments, configuration);
-        Command command = result.CommandResult.Command;
-        if (command != root && !StartsWithBuiltInCommand(result, root.VerboseOption))
-        {
-            return StartupMode.Activate;
-        }
-
-        if (command == uninstall && result.GetResult(all) is { Implicit: false })
-        {
-            return StartupMode.BulkUninstall;
-        }
-
-        if (command == version || (command == root && result.UnmatchedTokens.Count == 0 && ReferenceEquals(result.Action, rootVersion.Action)))
-        {
-            return StartupMode.Version;
-        }
-
-        if (command == help || (command == root && result.Errors.Count == 0 && result.UnmatchedTokens.Count == 0
-            && (ReferenceEquals(result.Action, rootHelp.Action) || ReferenceEquals(result.Action, root.Action))))
-        {
-            return StartupMode.Help;
-        }
-
-        return command == list ? StartupMode.WorkloadList : StartupMode.Activate;
-    }
-
-    internal static StartupMode GetStartupMode(ParseResult result)
-        => result.CommandResult.Command switch
-        {
-            WorkloadUninstallCommand uninstall when result.GetResult(uninstall.AllOption) is { Implicit: false } => StartupMode.BulkUninstall,
-            VersionCommand => StartupMode.Version,
-            FuncRootCommand when result.UnmatchedTokens.Count == 0 && result.Action is VersionOptionAction => StartupMode.Version,
-            HelpCommand => StartupMode.Help,
-            FuncRootCommand root when result.Errors.Count == 0 && result.UnmatchedTokens.Count == 0
-                && (result.Action is SpectreHelpAction || ReferenceEquals(result.Action, root.Action)) => StartupMode.Help,
-            WorkloadListCommand => StartupMode.WorkloadList,
-            _ => StartupMode.Activate,
-        };
-
-    internal static ParserConfiguration CreateStartupConfiguration()
+    internal static ParserConfiguration CreateInvocationConfiguration()
     {
         ParserConfiguration configuration = new() { EnablePosixBundling = false };
         TryReplaceToken replaceToken = configuration.ResponseFileTokenReplacer!;
         var replacements = new Dictionary<string, (bool Success, IReadOnlyList<string>? Tokens, string? Error)>(StringComparer.Ordinal);
 
-        // Use the same response-file contents and errors for admission and execution.
         configuration.ResponseFileTokenReplacer = (string token, out IReadOnlyList<string>? tokens, out string? error) =>
         {
             if (!replacements.TryGetValue(token, out (bool Success, IReadOnlyList<string>? Tokens, string? Error) replacement))
@@ -312,36 +266,6 @@ internal static class Parser
         ConfigureRootAction(rootCommand, helpCommand, versionCommand);
 
         return rootCommand;
-    }
-
-    private static bool StartsWithBuiltInCommand(ParseResult result, Option<bool> verbose)
-    {
-        // The parser can match a built-in name after an unknown token that is
-        // actually a workload command. Only the first command can route startup.
-        Token? verboseValue = result.GetResult(verbose)?.Tokens.FirstOrDefault();
-        bool afterVerbose = false;
-        foreach (Token token in result.Tokens)
-        {
-            if (token.Type == TokenType.Command)
-            {
-                return true;
-            }
-
-            if (token.Type is TokenType.Directive or TokenType.Option)
-            {
-                afterVerbose = token.Type == TokenType.Option && token.Value == verbose.Name;
-                continue;
-            }
-
-            if (!afterVerbose || !token.Equals(verboseValue))
-            {
-                return false;
-            }
-
-            afterVerbose = false;
-        }
-
-        return false;
     }
 
     private static void ReplaceHelpAction(FuncRootCommand rootCommand, HelpCommand helpCommand)
