@@ -39,10 +39,15 @@ internal static class CliHostFactory
     /// Creates the builder, registers installed workloads, and builds the
     /// host. Caller is responsible for <see cref="IHost.StartAsync"/>.
     /// </summary>
-    public static async Task<IHost> CreateHostAsync(IInteractionService interaction, CancellationToken cancellationToken = default,
+    public static Task<IHost> CreateHostAsync(IInteractionService interaction, CancellationToken cancellationToken = default,
         ConsoleInterruptCoordinator? interrupts = null)
+        => CreateHostAsync(CreateBuilder(interaction, interrupts), cancellationToken);
+
+    /// <summary>
+    /// Registers installed workloads before building the invocation host.
+    /// </summary>
+    public static async Task<IHost> CreateHostAsync(HostApplicationBuilder builder, CancellationToken cancellationToken)
     {
-        HostApplicationBuilder builder = CreateBuilder(interaction, interrupts);
         await builder.RegisterWorkloadsAsync(cancellationToken);
         return builder.Build();
     }

@@ -3,8 +3,10 @@
 
 using System.CommandLine;
 using System.CommandLine.Help;
+using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Templating;
+using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
@@ -30,10 +32,95 @@ namespace Azure.Functions.Cli;
 /// </summary>
 internal static class Parser
 {
+    internal enum StartupMode
+    {
+        Activate,
+        BulkUninstall,
+        Version,
+        WorkloadList,
+    }
+
+    /// <summary>
+    /// Recognizes only the built-in routes that affect host selection or early JSON errors.
+    /// </summary>
+    internal static (StartupMode Mode, bool NewJson) ParseStartup(string[] arguments, ParserConfiguration configuration)
+    {
+        var root = new FuncRootCommand();
+        VersionOption rootVersion = root.Options.OfType<VersionOption>().Single();
+        Command version = new("version");
+        Command workload = new("workload");
+        Command list = new("list");
+        (Command uninstall, Option<bool> all) = WorkloadUninstallCommand.CreateStartupSyntax();
+        (Command create, Option<string?> format) = NewCommand.CreateStartupSyntax();
+        root.Subcommands.Add(version);
+        root.Subcommands.Add(workload);
+        root.Subcommands.Add(create);
+        workload.Subcommands.Add(list);
+        workload.Subcommands.Add(uninstall);
+        workload.Subcommands.Add(new Command("install"));
+        workload.Subcommands.Add(new Command("update"));
+        workload.Subcommands.Add(new Command("search"));
+        workload.Subcommands.Add(new Command("prune"));
+
+        ParseResult result = root.Parse(arguments, configuration);
+        Command command = result.CommandResult.Command;
+        if (command != root && !StartsWithBuiltInCommand(result, root.VerboseOption))
+        {
+            return (StartupMode.Activate, false);
+        }
+
+        if (command == uninstall && result.GetResult(all) is { Implicit: false })
+        {
+            return (StartupMode.BulkUninstall, false);
+        }
+
+        if (command == version || (command == root && result.UnmatchedTokens.Count == 0 && ReferenceEquals(result.Action, rootVersion.Action)))
+        {
+            return (StartupMode.Version, false);
+        }
+
+        return command == list
+            ? (StartupMode.WorkloadList, false)
+            : (StartupMode.Activate, command == create && FuncCliCommand.UsesJsonFormat(result, format));
+    }
+
+    internal static StartupMode GetStartupMode(ParseResult result)
+        => result.CommandResult.Command switch
+        {
+            WorkloadUninstallCommand uninstall when result.GetResult(uninstall.AllOption) is { Implicit: false } => StartupMode.BulkUninstall,
+            VersionCommand => StartupMode.Version,
+            FuncRootCommand when result.UnmatchedTokens.Count == 0 && result.Action is VersionOptionAction => StartupMode.Version,
+            WorkloadListCommand => StartupMode.WorkloadList,
+            _ => StartupMode.Activate,
+        };
+
+    internal static ParserConfiguration CreateStartupConfiguration()
+    {
+        ParserConfiguration configuration = new() { EnablePosixBundling = false };
+        TryReplaceToken replaceToken = configuration.ResponseFileTokenReplacer!;
+        var replacements = new Dictionary<string, (bool Success, IReadOnlyList<string>? Tokens, string? Error)>(StringComparer.Ordinal);
+
+        // Use the same response-file contents and errors for admission and execution.
+        configuration.ResponseFileTokenReplacer = (string token, out IReadOnlyList<string>? tokens, out string? error) =>
+        {
+            if (!replacements.TryGetValue(token, out (bool Success, IReadOnlyList<string>? Tokens, string? Error) replacement))
+            {
+                bool success = replaceToken(token, out tokens, out error);
+                replacements.Add(token, (success, tokens, error));
+                return success;
+            }
+
+            (bool replaced, tokens, error) = replacement;
+            return replaced;
+        };
+
+        return configuration;
+    }
+
     /// <summary>
     /// Parses CLI arguments and validates command-specific parse details.
     /// </summary>
-    public static ParseResult Parse(RootCommand rootCommand, string[] arguments)
+    public static ParseResult Parse(RootCommand rootCommand, string[] arguments, ParserConfiguration? configuration = null)
     {
         ArgumentNullException.ThrowIfNull(rootCommand);
         ArgumentNullException.ThrowIfNull(arguments);
@@ -41,7 +128,7 @@ internal static class Parser
         // Preserve inline values before System.CommandLine splits them.
         List<string> originalTokens = [.. arguments];
         // TODO: Validate inline Boolean options originating in response files.
-        ParserConfiguration configuration = new() { EnablePosixBundling = false };
+        configuration ??= new() { EnablePosixBundling = false };
 
         ParseResult result = rootCommand.Parse(arguments, configuration);
         if (result.CommandResult.Command is FuncCliCommand command && ReferenceEquals(result.Action, command.Action))
@@ -144,6 +231,36 @@ internal static class Parser
         ConfigureRootAction(rootCommand, helpCommand, versionCommand);
 
         return rootCommand;
+    }
+
+    private static bool StartsWithBuiltInCommand(ParseResult result, Option<bool> verbose)
+    {
+        // The parser can match a built-in name after an unknown token that is
+        // actually a workload command. Only the first command can route startup.
+        Token? verboseValue = result.GetResult(verbose)?.Tokens.FirstOrDefault();
+        bool afterVerbose = false;
+        foreach (Token token in result.Tokens)
+        {
+            if (token.Type == TokenType.Command)
+            {
+                return true;
+            }
+
+            if (token.Type is TokenType.Directive or TokenType.Option)
+            {
+                afterVerbose = token.Type == TokenType.Option && token.Value == verbose.Name;
+                continue;
+            }
+
+            if (!afterVerbose || !token.Equals(verboseValue))
+            {
+                return false;
+            }
+
+            afterVerbose = false;
+        }
+
+        return false;
     }
 
     private static void ReplaceHelpAction(FuncRootCommand rootCommand, HelpCommand helpCommand)

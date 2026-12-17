@@ -31,42 +31,65 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         "Template listing is temporarily unavailable while the Azure Functions CLI migrates to the new "
             + "templating engine.";
 
-    // As with func init's template name, a '-'-prefixed token, which may be a template option, is never the template.
-    // The argument accepts the whole run of argument tokens and passes the rest on in their original order.
-    public new Argument<string?> TemplateArgument { get; } = new("template")
-    {
-        Description = "Template identity or short name, such as httptrigger.",
-        Arity = ArgumentArity.ZeroOrMore,
-        CustomParser = result => IsMissingTemplateToken(result) ? null : result.Tokens[0].Value,
-        Validators = { result => result.OnlyTake(IsMissingTemplateToken(result) ? 0 : 1) },
-    };
+    private readonly Syntax _syntax = new();
 
-    public Option<string?> NameOption { get; } = new("--name", "-n")
-    {
-        Description = "Function name.",
-    };
+    public new Argument<string?> TemplateArgument => _syntax.TemplateArgument;
 
-    public Option<bool> ForceOption { get; } = new("--force")
-    {
-        Description = "Overwrite files the template creates.",
-    };
+    public Option<string?> NameOption => _syntax.NameOption;
 
-    public Option<bool> NonInteractiveOption { get; } = new("--non-interactive")
-    {
-        Description = "Refuse to prompt.",
-    };
+    public Option<bool> ForceOption => _syntax.ForceOption;
 
-    public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
+    public Option<bool> NonInteractiveOption => _syntax.NonInteractiveOption;
 
-    public Option<bool> ListOption { get; } = new("--list", "-l")
-    {
-        Description = "List available templates (temporarily unavailable).",
-    };
+    public Option<AllowRunScripts?> AllowScriptsOption => _syntax.AllowScriptsOption;
 
-    public Option<string?> FormatOption { get; } = new("--format")
+    public Option<bool> ListOption => _syntax.ListOption;
+
+    public Option<string?> FormatOption => _syntax.FormatOption;
+
+    internal static (Command Command, Option<string?> FormatOption) CreateStartupSyntax()
     {
-        Description = "Output mode (plain | json). Defaults to plain.",
-    };
+        Command command = new("new") { TreatUnmatchedTokensAsErrors = false };
+        Syntax syntax = new();
+        syntax.AddTo(command);
+        command.Options.Add(new OutputOption());
+        return (command, syntax.FormatOption);
+    }
+
+    private sealed class Syntax
+    {
+        // Leave template-authored options and their values for the selected template.
+        public Argument<string?> TemplateArgument { get; } = new("template")
+        {
+            Description = "Template identity or short name, such as httptrigger.",
+            Arity = ArgumentArity.ZeroOrMore,
+            CustomParser = result => IsMissingTemplateToken(result) ? null : result.Tokens[0].Value,
+            Validators = { result => result.OnlyTake(IsMissingTemplateToken(result) ? 0 : 1) },
+        };
+
+        public Option<string?> NameOption { get; } = new("--name", "-n") { Description = "Function name." };
+
+        public Option<bool> ForceOption { get; } = new("--force") { Description = "Overwrite files the template creates." };
+
+        public Option<bool> NonInteractiveOption { get; } = new("--non-interactive") { Description = "Refuse to prompt." };
+
+        public Option<AllowRunScripts?> AllowScriptsOption { get; } = CreateAllowScriptsOption();
+
+        public Option<bool> ListOption { get; } = new("--list", "-l") { Description = "List available templates (temporarily unavailable)." };
+
+        public Option<string?> FormatOption { get; } = new("--format") { Description = "Output mode (plain | json). Defaults to plain." };
+
+        public void AddTo(Command command)
+        {
+            command.Arguments.Add(TemplateArgument);
+            command.Options.Add(NameOption);
+            command.Options.Add(ForceOption);
+            command.Options.Add(NonInteractiveOption);
+            command.Options.Add(AllowScriptsOption);
+            command.Options.Add(ListOption);
+            command.Options.Add(FormatOption);
+        }
+    }
 
     private readonly IInteractionService _interaction;
     private readonly IFunctionsProjectResolver _projectResolver;
@@ -91,13 +114,7 @@ internal sealed class NewCommand : TemplateCommand, IBuiltInCommand
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
 
-        Arguments.Add(TemplateArgument);
-        Options.Add(NameOption);
-        Options.Add(ForceOption);
-        Options.Add(NonInteractiveOption);
-        Options.Add(AllowScriptsOption);
-        Options.Add(ListOption);
-        Options.Add(FormatOption);
+        _syntax.AddTo(this);
     }
 
     // Built-in Boolean values are validated when the command runs, after --format, so JSON output reports them.

@@ -23,6 +23,72 @@ public class ParserTests
         _interaction = new TestInteractionService();
     }
 
+    [Theory]
+    [InlineData("Activate", false, "start", "--port", "7072")]
+    [InlineData("Activate", false, "workload", "uninstall", "sample", "--all-versions")]
+    [InlineData("Activate", false, "workload", "uninstall", "sample", "--version", "1.0.0")]
+    [InlineData("Activate", false, "workload", "install", "sample", "--version", "1.0.0")]
+    [InlineData("Activate", false, "workload", "install", "list")]
+    [InlineData("Activate", false, "workload", "install", "uninstall", "--all")]
+    [InlineData("Activate", false, "custom-workload-command", "--version", "1.0.0")]
+    [InlineData("BulkUninstall", false, "--verbose", "workload", "uninstall", "--all", "--yes")]
+    [InlineData("BulkUninstall", false, "--verbose", "true", "workload", "uninstall", "--all")]
+    [InlineData("BulkUninstall", false, "workload", "uninstall", "--all=false")]
+    [InlineData("WorkloadList", false, "workload", "list", "--all-versions", "--format=json")]
+    [InlineData("Version", false, "--version")]
+    [InlineData("Version", false, "version")]
+    [InlineData("Activate", true, "new", "http", "--name", "handler", "--format", "JSON")]
+    [InlineData("Activate", true, "new", "--output", "project", "--dynamic-option", "value", "--format=json")]
+    [InlineData("Activate", false, "new", "--format")]
+    [InlineData("Activate", false, "new", "--", "--format", "json")]
+    public void ParseStartup_MatchesExecutionParser(string mode, bool newJson, params string[] args)
+    {
+        (Parser.StartupMode Mode, bool NewJson) startup = Parser.ParseStartup(args, Parser.CreateStartupConfiguration());
+        ParseResult execution = Parser.Parse(TestParser.CreateRoot(_interaction), args);
+
+        startup.Mode.ToString().Should().Be(mode);
+        startup.Mode.Should().Be(Parser.GetStartupMode(execution));
+        startup.NewJson.Should().Be(newJson);
+        startup.NewJson.Should().Be(execution.CommandResult.Command is NewCommand command && command.ReservesStandardOutput(execution));
+    }
+
+    [Theory]
+    [InlineData("external", "--version", "1.0.0")]
+    [InlineData("--verbose", "true", "external", "workload", "uninstall", "--all")]
+    [InlineData("--verbose", "true", "true", "workload", "uninstall", "--all")]
+    [InlineData("true", "workload", "uninstall", "--all", "--verbose", "true")]
+    [InlineData("external", "workload", "uninstall", "--all")]
+    [InlineData("external", "new", "--format", "json")]
+    public void ParseStartup_LeavesExternalCommandsOnActivationPath(params string[] args)
+    {
+        (Parser.StartupMode Mode, bool NewJson) startup = Parser.ParseStartup(args, Parser.CreateStartupConfiguration());
+
+        startup.Mode.Should().Be(Parser.StartupMode.Activate);
+        startup.NewJson.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ParseStartup_ExecutionUsesTheSameResponseFileTokens()
+    {
+        string responseFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(responseFile, "workload uninstall --all --yes");
+            string[] args = ["@" + responseFile];
+
+            ParserConfiguration configuration = Parser.CreateStartupConfiguration();
+            Parser.ParseStartup(args, configuration).Mode.Should().Be(Parser.StartupMode.BulkUninstall);
+            File.WriteAllText(responseFile, "new --format json");
+
+            ParseResult execution = Parser.Parse(TestParser.CreateRoot(_interaction), args, configuration);
+            Parser.GetStartupMode(execution).Should().Be(Parser.StartupMode.BulkUninstall);
+        }
+        finally
+        {
+            File.Delete(responseFile);
+        }
+    }
+
     [Fact]
     public void CreateCommand_ReturnsRootCommand()
     {

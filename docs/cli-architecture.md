@@ -6,13 +6,19 @@ This document explains the runtime architecture of the Azure Functions Core Tool
 
 ## Startup Flow
 
+Startup parses the routes needed to select a host without loading installed workloads. Bulk uninstall, version, and an empty workload list use a built-in-only host. Other commands acquire a shared usage lease before activating workloads. Only the selected host is built; its command tree still handles validation and execution. Both parses use the same response-file contents.
+
 ```
 Program.cs
   ├── Build IInteractionService (Spectre + DefaultTheme)
   │
+  ├── Parse the built-in startup routes without constructing a host
+  │   ├── Reserve JSON stdout for func new before workload admission
+  │   └── Take a shared workload usage lease only on the activation path
+  │
   ├── HostApplicationBuilder
   │   ├── Register IInteractionService
-  │   └── WorkloadRegistration.RegisterWorkloads(FunctionsCliBuilder)
+  │   └── WorkloadRegistration.RegisterWorkloads(FunctionsCliBuilder), unless built-in only
   │       └── For each installed workload: workload.Configure(workloadBuilder)
   │           (workloadBuilder is scoped to the WorkloadInfo so RegisterCommand
   │            calls tag commands with the owning workload; the builder also
@@ -35,7 +41,7 @@ Program.cs
   │
   ├── Start root command activity (telemetry wraps the entire invocation)
   │
-  ├── rootCommand.Parse(args).InvokeAsync()
+  ├── Parse the full command tree, verify the startup route, then invoke
   │
   ├── Print CLI version upgrade notice (if newer v5 release available)
   │

@@ -7,7 +7,6 @@ using System.Runtime.InteropServices;
 using Azure.Functions.Cli;
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Start;
-using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
@@ -72,37 +71,33 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
     try
     {
         string[] normalizedArgs = LegacyStartArgumentNormalizer.Normalize(args);
-        using IHost maintenanceHost = CliHostFactory.BuildWithoutWorkloadActivation(CliHostFactory.CreateBuilder(interaction, interrupts));
-        rootCommand = Parser.CreateCommand(maintenanceHost.Services);
-        commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
-        newJson = commandParseResult.CommandResult.Command is NewCommand preliminaryNew
-            && preliminaryNew.ReservesStandardOutput(commandParseResult);
+        ParserConfiguration parserConfiguration = Parser.CreateStartupConfiguration();
+        (Parser.StartupMode startupMode, newJson) = Parser.ParseStartup(normalizedArgs, parserConfiguration);
         if (newJson)
         {
             reservesStandardOutput = true;
             interaction.RedirectTextToStandardError();
         }
 
-        bool bulkUninstall = commandParseResult.CommandResult.Command is WorkloadUninstallCommand uninstall
-            && commandParseResult.GetResult(uninstall.AllOption) is not null;
-        bool builtInOnly = bulkUninstall || commandParseResult.Action is VersionOptionAction
-            || commandParseResult.CommandResult.Command is VersionCommand;
-        if (!builtInOnly && commandParseResult.CommandResult.Command is WorkloadListCommand)
-        {
-            IReadOnlyList<WorkloadEntry> entries =
-                await maintenanceHost.Services.GetRequiredService<IWorkloadStore>().GetWorkloadsAsync(cts.Token);
-            builtInOnly = entries.Count == 0;
-        }
+        var paths = new WorkloadPathsOptions();
+        bool builtInOnly = startupMode is Parser.StartupMode.BulkUninstall or Parser.StartupMode.Version
+            || (startupMode == Parser.StartupMode.WorkloadList && (await new WorkloadStore(paths).GetWorkloadsAsync(cts.Token)).Count == 0);
 
-        using IDisposable? workloadUsage = builtInOnly ? null : AcquireWorkloadUsage(maintenanceHost.Services);
-        using IHost? activatedHost = builtInOnly ? null : await CliHostFactory.CreateHostAsync(interaction, cts.Token, interrupts);
-        IHost host = activatedHost ?? maintenanceHost;
+        using IDisposable? workloadUsage = builtInOnly ? null : AcquireWorkloadUsage(new WorkloadUsageLock(paths));
+        HostApplicationBuilder builder = CliHostFactory.CreateBuilder(interaction, interrupts);
+        builder.Services.AddSingleton(paths);
+        using IHost host = builtInOnly
+            ? CliHostFactory.BuildWithoutWorkloadActivation(builder)
+            : await CliHostFactory.CreateHostAsync(builder, cts.Token);
         await host.StartAsync(cts.Token);
 
-        if (!builtInOnly)
+        rootCommand = Parser.CreateCommand(host.Services);
+        commandParseResult = Parser.Parse(rootCommand, normalizedArgs, parserConfiguration);
+        Parser.StartupMode commandMode = Parser.GetStartupMode(commandParseResult);
+        bool bulkUninstall = commandMode == Parser.StartupMode.BulkUninstall;
+        if ((builtInOnly && commandMode != startupMode) || (bulkUninstall && !builtInOnly))
         {
-            rootCommand = Parser.CreateCommand(host.Services);
-            commandParseResult = Parser.Parse(rootCommand, normalizedArgs);
+            throw new CommandParsingException("The command changed during startup. Check the arguments and any response files, then try again.");
         }
 
         commandName = CommandNameResolver.ResolveCommandName(commandParseResult, rootCommand);
@@ -221,11 +216,11 @@ if (allowAdvisories && exitCode != 130)
 // flush needed here.
 return exitCode;
 
-static IDisposable AcquireWorkloadUsage(IServiceProvider services)
+static IDisposable AcquireWorkloadUsage(WorkloadUsageLock usageLock)
 {
     try
     {
-        return services.GetRequiredService<WorkloadUsageLock>().Acquire(exclusive: false);
+        return usageLock.Acquire(exclusive: false);
     }
     catch (WorkloadBusyException ex)
     {
