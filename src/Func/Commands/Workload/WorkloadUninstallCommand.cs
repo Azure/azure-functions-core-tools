@@ -18,10 +18,22 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
     private readonly IInteractionService _interaction;
     private readonly IWorkloadInstaller _installer;
     private readonly IWorkloadStore _store;
+    private readonly IWorkloadPurgeService _purge;
 
-    public Argument<string> WorkloadArgument { get; } = new("id")
+    public Argument<string?> WorkloadArgument { get; } = new("id")
     {
-        Description = "Workload package id or alias to uninstall.",
+        Arity = ArgumentArity.ZeroOrOne,
+        Description = "Workload package id or alias to uninstall, omitted with --all.",
+    };
+
+    public Option<bool> AllOption { get; } = new("--all")
+    {
+        Description = "Permanently remove every installed workload and version.",
+    };
+
+    public Option<bool> YesOption { get; } = new("--yes")
+    {
+        Description = "Confirm --all without prompting.",
     };
 
     public Option<string?> VersionOption { get; } = new("--version", "-v")
@@ -39,16 +51,19 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
         Description = "Disable alias matching. <id> must be the literal package id.",
     };
 
-    public WorkloadUninstallCommand(IInteractionService interaction, IWorkloadInstaller installer, IWorkloadStore store)
+    public WorkloadUninstallCommand(IInteractionService interaction, IWorkloadInstaller installer, IWorkloadStore store, IWorkloadPurgeService purge)
         : base("uninstall", "Uninstall a workload.")
     {
         _interaction = interaction ?? throw new ArgumentNullException(nameof(interaction));
         _installer = installer ?? throw new ArgumentNullException(nameof(installer));
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _purge = purge ?? throw new ArgumentNullException(nameof(purge));
 
-        WorkloadArgument.AddRequiredIdValidator();
+        WorkloadArgument.AddOptionalIdValidator();
 
         Arguments.Add(WorkloadArgument);
+        Options.Add(AllOption);
+        Options.Add(YesOption);
         Options.Add(VersionOption);
         Options.Add(AllVersionsOption);
         Options.Add(ExactOption);
@@ -60,6 +75,32 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
             // at parse time rather than picking a precedence at runtime.
             bool versionSpecified = result.GetResult(VersionOption) is not null;
             bool allSpecified = result.GetResult(AllVersionsOption) is not null;
+            bool idSpecified = result.GetResult(WorkloadArgument)?.Tokens.Count > 0;
+
+            if (result.GetResult(AllOption) is { } allResult)
+            {
+                if (idSpecified || versionSpecified || allSpecified || result.GetResult(ExactOption) is not null)
+                {
+                    result.AddError("--all cannot be combined with a workload id, --version, --all-versions, or --exact.");
+                }
+
+                if (CanReadValue(allResult) && !allResult.GetValueOrDefault<bool>())
+                {
+                    result.AddError("--all must be enabled to uninstall all workloads.");
+                }
+            }
+            else
+            {
+                if (!idSpecified)
+                {
+                    result.AddError("A workload id is required unless --all is specified.");
+                }
+
+                if (result.GetResult(YesOption) is not null)
+                {
+                    result.AddError("--yes requires --all.");
+                }
+            }
 
             if (versionSpecified && allSpecified)
             {
@@ -68,7 +109,85 @@ internal sealed class WorkloadUninstallCommand : FuncCliCommand
         });
     }
 
-    protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
+    internal override bool SuppressAdvisories(ParseResult parseResult)
+        => parseResult.GetResult(AllOption) is not null;
+
+    // Purge must never run with workloads loaded: their assemblies would hold the payloads it deletes.
+    internal override WorkloadRequirement GetWorkloadRequirement(ParseResult parseResult)
+        => IsPurge(parseResult) ? WorkloadRequirement.None : WorkloadRequirement.Required;
+
+    internal bool IsPurge(ParseResult parseResult) => parseResult.GetResult(AllOption) is { Implicit: false };
+
+    protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
+        => parseResult.GetValue(AllOption)
+            ? PurgeAsync(parseResult.GetValue(YesOption), cancellationToken)
+            : UninstallSingleAsync(parseResult, cancellationToken);
+
+    private async Task<int> PurgeAsync(bool yes, CancellationToken cancellationToken)
+    {
+        WorkloadPurgeStatus status;
+        try
+        {
+            status = await _purge.PurgeAsync(
+                token =>
+                {
+                    if (yes)
+                    {
+                        return Task.FromResult(true);
+                    }
+
+                    if (!_interaction.CanConfirm)
+                    {
+                        throw new GracefulException("Confirmation is unavailable. Pass --yes to uninstall all workloads.", isUserError: true);
+                    }
+
+                    return _interaction.ConfirmAsync("Permanently uninstall all workloads and versions?", defaultValue: false, token);
+                },
+                (package, version, failure) =>
+                {
+                    if (failure is null)
+                    {
+                        _interaction.WriteSuccess($"Uninstalled workload '{package}' version '{version}'.");
+                    }
+                    else
+                    {
+                        string target = version.Length == 0 ? $"'{package}'" : $"'{package}' version '{version}'";
+                        _interaction.WriteError($"Could not fully uninstall workload {target}: {failure.Message}");
+                    }
+                },
+                cancellationToken);
+        }
+        catch (WorkloadBusyException ex)
+        {
+            throw new GracefulException(ex.Message, ex, isUserError: true);
+        }
+        catch (IOException ex)
+        {
+            throw new GracefulException($"Could not purge workloads: {ex.Message}", ex, isUserError: true);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            throw new GracefulException($"Could not purge workloads: {ex.Message}", ex, isUserError: true);
+        }
+
+        if (status == WorkloadPurgeStatus.Empty)
+        {
+            _interaction.WriteLine("Nothing to uninstall.");
+        }
+        else if (status == WorkloadPurgeStatus.Declined)
+        {
+            _interaction.WriteLine("Uninstall cancelled. No workloads were removed.");
+        }
+        else if (status == WorkloadPurgeStatus.Incomplete)
+        {
+            _interaction.WriteError("Close processes using workloads or resolve the errors above, then retry 'func workload uninstall --all'.");
+            return 1;
+        }
+
+        return 0;
+    }
+
+    private async Task<int> UninstallSingleAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
         string identifier = parseResult.GetValue(WorkloadArgument)!;
         string? version = parseResult.GetValue(VersionOption);

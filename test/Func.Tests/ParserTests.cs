@@ -24,6 +24,60 @@ public class ParserTests
         _interaction = new TestInteractionService();
     }
 
+    [Theory]
+    [InlineData("Required", "start", "--port", "7072")]
+    [InlineData("Required", "workload", "uninstall", "sample", "--all-versions")]
+    [InlineData("Required", "workload", "uninstall", "sample", "--version", "1.0.0")]
+    [InlineData("Required", "workload", "install", "uninstall", "--all")]
+    [InlineData("Required", "workload", "uninstall", "--all", "--exact")]
+    [InlineData("Required", "custom-workload-command", "--version", "1.0.0")]
+    [InlineData("Required", "external", "workload", "uninstall", "--all")]
+    [InlineData("Required", "--verbose", "true", "external", "workload", "uninstall", "--all")]
+    [InlineData("Required", "true", "workload", "uninstall", "--all")]
+    [InlineData("Required", "external", "--help")]
+    [InlineData("Required", "start", "--help")]
+    [InlineData("Required", "new", "list", "--format", "json")]
+    [InlineData("Required", "new", "--", "workload", "uninstall", "--all")]
+    [InlineData("Required", "--bogus")]
+    [InlineData("None", "--version")]
+    [InlineData("None", "version")]
+    [InlineData("None", "workload", "uninstall", "--all", "--yes")]
+    [InlineData("None", "--verbose", "true", "workload", "uninstall", "--all")]
+    [InlineData("IfInstalled")]
+    [InlineData("IfInstalled", "--help")]
+    [InlineData("IfInstalled", "help", "workload")]
+    [InlineData("IfInstalled", "--verbose")]
+    [InlineData("IfInstalled", "workload", "list", "--all-versions", "--format=json")]
+    public void GetWorkloadRequirement_ClassifiesBuiltInParse(string expected, params string[] args)
+    {
+        ParseResult result = Parser.Parse(TestParser.CreateRoot(_interaction), args);
+
+        Parser.GetWorkloadRequirement(result).ToString().Should().Be(expected);
+    }
+
+    [Fact]
+    public void CreateInvocationConfiguration_ReusesResponseFileTokensAcrossParses()
+    {
+        string responseFile = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(responseFile, "workload uninstall --all --yes");
+            string[] args = ["@" + responseFile];
+            ParserConfiguration configuration = Parser.CreateInvocationConfiguration();
+            Parser.GetWorkloadRequirement(Parser.Parse(TestParser.CreateRoot(_interaction), args, configuration))
+                .Should().Be(WorkloadRequirement.None);
+
+            File.WriteAllText(responseFile, "new list --format json");
+
+            ParseResult second = Parser.Parse(TestParser.CreateRoot(_interaction), args, configuration);
+            Parser.GetWorkloadRequirement(second).Should().Be(WorkloadRequirement.None);
+        }
+        finally
+        {
+            File.Delete(responseFile);
+        }
+    }
+
     [Fact]
     public void CreateCommand_ReturnsRootCommand()
     {

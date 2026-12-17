@@ -62,6 +62,12 @@ internal abstract class FuncCliCommand : Command
     }
 
     /// <summary>
+    /// Returns whether this invocation needs installed workloads loaded. Commands that never use workload services
+    /// opt out so they avoid workload admission and run on a read-only or busy workload home.
+    /// </summary>
+    internal virtual WorkloadRequirement GetWorkloadRequirement(ParseResult parseResult) => WorkloadRequirement.Required;
+
+    /// <summary>
     /// Returns whether this invocation stops itself on Ctrl+C or SIGTERM through its cancellation token. When true, the
     /// CLI waits for the command's own cleanup instead of System.CommandLine forcing exit code 130 after two seconds,
     /// which ends the process before child processes are stopped. A second Ctrl+C still forces the exit; on Windows, the
