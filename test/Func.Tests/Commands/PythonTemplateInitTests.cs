@@ -56,7 +56,7 @@ public sealed class PythonTemplateInitTests
 
             string[] options = explicitUv ? ["--package-manager", "uv"] : [];
             int exit = await command.Parse([
-                "init", "--stack", "python", "--output", output, .. options, "--python-version", "3.15",
+                "new", "app", "--stack", "python", "--output", output, .. options, "--python-version", "3.15",
             ]).InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             exit.Should().NotBe(0, interaction.AllOutput);
@@ -97,7 +97,7 @@ public sealed class PythonTemplateInitTests
     [InlineData("uv", "uv", 2, true, false, null, "3.15")]
     [InlineData("invalid", "invalid", 0, true, false, null, "3.15")]
     [InlineData("uv", "conflict", 0, true, false, null, "3.15")]
-    [InlineData(null, "uv", 0, true, true, "uv.lock", "3.15")]
+    [InlineData(null, "uv", 0, true, false, "uv.lock", "3.15")]
     [InlineData(null, "conflict", 0, true, false, "pyproject.toml", "3.15")]
     [InlineData("pip", "pip", 0, true, false, "uv.lock", "3.15")]
     [InlineData(null, "pip", 0, true, false, "poetry.lock", "3.15")]
@@ -153,9 +153,9 @@ public sealed class PythonTemplateInitTests
             });
 
             string[] options = choice is null ? [] : ["--package-manager", choice];
-            string[] selection = named ? ["func-proj"] : ["--stack", "python"];
+            string[] selection = named ? ["func-proj"] : ["app", "--stack", "python"];
             string[] versionOption = pythonVersion is null ? [] : ["--python-version", pythonVersion];
-            int exit = await command.Parse(["init", .. selection, "--output", output, .. options, .. versionOption])
+            int exit = await command.Parse(["new", .. selection, "--output", output, .. options, .. versionOption])
                 .InvokeAsync(cancellationToken: TestContext.Current.CancellationToken);
 
             if (expected is "invalid" or "conflict")

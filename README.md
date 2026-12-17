@@ -76,19 +76,25 @@ func <command> [arguments] [options]
 
 | Command | Description |
 |---------|-------------|
-| `func init [template-name] [--output <path>]` | Initialize a new Azure Functions project |
-| `func new [template] [--output <path>]` | Add a function to an existing Functions project |
+| `func new app [--output <path>]` | Create, adopt, or repair a Functions project |
+| `func new [template] [--output <path>]` | Add a function or create a project from a named template |
+| `func new list` | List installed templates |
 | `func run [path]` | Start the Functions host locally (alias: `func start`) |
 | `func workload install <id>` | Install a language workload |
 | `func workload list` | List installed workloads |
 | `func version` | Display version information |
 | `func help [command]` | Display help for a command |
 
-`func init` uses the current directory unless `--output` (or `-o`) specifies a
-destination. A positional argument selects an installed template by short name,
-so replace the former `func init my-app` directory syntax with
-`func init --output my-app`. For a fresh scaffold, point `--output` at a new
-or empty directory.
+Use `func new app --output my-app` to scaffold with the default template for
+the selected language. `--language` (`-l`) selects an installed language;
+use `--stack` if more than one installed stack supports it. Without `--output`
+(`-o`), creation targets the current directory. Inside an initialized project,
+`func new <template>` creates an item. It finds the nearest `.func/config.json`
+at or above the output directory and can create a missing subdirectory after
+preflight succeeds. To use a named project template, target a new or empty
+directory outside an initialized project. Use `func new create <template>` if
+the name matches a subcommand such as `app` or `list`. Add `--help` after a
+template name to see its options and examples without creating files.
 
 `func run` uses a full-screen log dashboard in supported interactive terminals.
 Scroll with the mouse or keyboard, drag to select logs, and press Ctrl+C to copy
@@ -102,15 +108,12 @@ clipboard behavior, and terminal compatibility.
 The Template Engine infrastructure is implemented under `src/Func/Templates/Engine` using `Microsoft.TemplateEngine`.
 `func new` filters installed item templates by the project's effective language and checks the selected template's
 native constraints against attributes read from the current project files. Only `Allowed` proceeds to option binding
-and native preflight; a refused template writes no project files, including with `--force`.
+and native preflight; a refused template writes no project files. Creation does not support `--force`.
 `func new` reads these attributes once, before it selects a template. If the stack can't read them (for example, from a
 malformed `package.json`) or returns an invalid attribute, `func new` exits 1 before selecting any template, including
-templates without constraints, and writes nothing, as `func init` stops before it runs a template.
+templates without constraints, and writes nothing.
 
-`func new --list` remains unavailable. `func new` skips first-run setup and fails without modifying a directory that is
-not a recognized Functions project.
-
-`func init`, setup, and Functions runtime execution remain available.
+Item creation requires an initialized Functions project. Use `func new app` first to initialize or adopt a project.
 
 The v5 CLI is a ground-up rebuild using:
 
@@ -280,7 +283,7 @@ Common runtime identifiers: `osx-arm64`, `osx-x64`, `linux-x64`, `win-x64`
 
 ## Documentation
 
-- [Templates Architecture](docs/templates/README.md) — proposed design for `func init` and `func new`, document status and review gates; not implementation approval.
+- [Templates Architecture](docs/templates/README.md) — template design, document status, and review gates.
 - [Code and test Azure Functions locally](https://docs.microsoft.com/azure/azure-functions/functions-run-local)
 - [Contributing Guide](CONTRIBUTING.md)
 - [Design proposals](proposed/)

@@ -2,7 +2,6 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Text.Json;
-using Azure.Functions.Cli.Commands.Templating;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
@@ -12,33 +11,132 @@ using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
 
-namespace Azure.Functions.Cli.Commands.Init;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Executes selected templates for project creation and adoption.
 /// </summary>
 /// <remarks>
 /// Project content and template-specific options are owned by the template.
-/// The stack and language are validated by <see cref="InitWorkflow.ResolveAsync"/> before this handler runs.
+/// The stack and language are validated by <see cref="NewAppWorkflow.ResolveAsync"/> before this handler runs.
 /// </remarks>
-internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFactory templaterFactory, IFileSystem fileSystem)
+internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterFactory templaterFactory, IFileSystem fileSystem)
 {
-    private readonly InitWorkflow _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
+    private readonly NewAppWorkflow _workflow = workflow ?? throw new ArgumentNullException(nameof(workflow));
     private readonly ITemplaterFactory _templaterFactory = templaterFactory
         ?? throw new ArgumentNullException(nameof(templaterFactory));
     private readonly IFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
 
+    internal FuncTemplateInfo? GetNamedTemplateForHelp(NewAppRequest request, string name)
+    {
+        try
+        {
+            return _workflow.GetNamedTemplateForHelp(request, name);
+        }
+        catch (ProjectStackResolutionException ex)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Finds the template that creating a project with <paramref name="stackId"/> and <paramref name="language"/> would use.
+    /// </summary>
+    /// <returns>
+    /// <c>Selected</c> is <see langword="false"/> when the options don't identify a single language;
+    /// otherwise <c>Template</c> is <see langword="null"/> after an error is written.
+    /// </returns>
+    internal async Task<(bool Selected, FuncTemplateInfo? Template)> GetDefaultTemplateForHelpAsync(
+        Common.WorkingDirectory output, string? stackId, string? language, string? projectName, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+
+        (IProjectStack Stack, LanguageDescriptor Language)? selection;
+        try
+        {
+            selection = _workflow.SelectForHelp(stackId, language);
+        }
+        catch (ProjectStackResolutionException ex)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return (true, null);
+        }
+
+        if (selection is not { } selected)
+        {
+            return (false, null);
+        }
+
+        string stack = selected.Stack.Descriptor.Identifier;
+        IDirectory directory = _fileSystem.GetDirectory(output.Info.FullName);
+        string? identity = await selected.Stack.GetInitTemplateAsync(
+            new ProjectInitContext(ProjectInitOperation.Create, selected.Language, directory, projectName), cancellationToken);
+        if (string.IsNullOrWhiteSpace(identity))
+        {
+            _workflow.Interaction.WriteError($"Stack '{stack}' does not provide a project creation template.");
+            return (true, null);
+        }
+
+        string tag = TemplateLanguage.ToTemplateTag(selected.Language);
+        using Templater templater = _templaterFactory.Create(new TemplateEngineContext(
+            output, new TemplateEngineProjectContext(output, stack, tag, new Dictionary<string, string>())));
+        IReadOnlyList<FuncTemplateInfo> candidates;
+        try
+        {
+            candidates = (await templater.ListProjectTemplatesAsync(tag, cancellationToken)).Templates;
+        }
+        catch (Exception ex)
+            when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return (true, null);
+        }
+
+        if (candidates.Where(template => string.Equals(template.Identity, identity, StringComparison.Ordinal)).ToList() is not [var match])
+        {
+            _workflow.Interaction.WriteError(
+                $"Expected one installed project template with identity '{identity}' for stack '{stack}' and language '{tag}'. "
+                + "Install a compatible template package with 'func new install <package-id>'.");
+            return (true, null);
+        }
+
+        return (true, match);
+    }
+
     /// <summary>
     /// Selects and preflights a template before persisting CLI configuration and running template creation.
     /// </summary>
-    public async Task<int> ExecuteAsync(InitRequest request,
-        InitResolution resolution, CancellationToken cancellationToken)
+    public async Task<int> RunAsync(NewAppRequest request, CancellationToken cancellationToken)
+    {
+        NewAppResolution? resolution;
+        try
+        {
+            resolution = await _workflow.ResolveAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (ex is ProjectStackResolutionException or ProjectStackConfigurationException)
+        {
+            _workflow.Interaction.WriteError(ex.Message);
+            return 1;
+        }
+
+        return resolution is null ? 1 : await ExecuteAsync(request, resolution, cancellationToken);
+    }
+
+    private async Task<int> ExecuteAsync(NewAppRequest request, NewAppResolution resolution, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(resolution);
 
-        bool creating = resolution.Mode == InitMode.Create;
+        bool creating = resolution.Mode == NewAppMode.Create;
         IDirectory projectDirectory = _fileSystem.GetDirectory(request.WorkingDirectory.Info.FullName);
+        if (request.TemplateName is not null && projectDirectory.Exists && !projectDirectory.IsEmpty())
+        {
+            _workflow.Interaction.WriteError(
+                $"The destination '{projectDirectory.FullName}' is not empty. Use --output <empty-directory> to create a project from a named template.");
+            return 1;
+        }
+
         string? identity = resolution.TemplateIdentity ?? await resolution.Stack.GetInitTemplateAsync(
             new ProjectInitContext(creating ? ProjectInitOperation.Create : ProjectInitOperation.Adopt,
                 resolution.Language, projectDirectory, request.ProjectName), cancellationToken);
@@ -103,18 +201,18 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             _workflow.Interaction.WriteError(
                 $"Expected one installed project template with identity '{identity}' for stack '{stackId}' " +
                 $"and language '{language}', but found {matches.Length}. " +
-                $"Install a compatible template package with 'func templates install <package-id>'. Available templates: {identities}.");
+                $"Install a compatible template package with 'func new install <package-id>'. Available templates: {identities}.");
             return 1;
         }
 
         FuncTemplateInfo template = matches[0];
         if (request.TemplateName is { } templateName
-            && (!template.ShortNameList.Contains(templateName, StringComparer.OrdinalIgnoreCase)
+            && (!Templater.MatchesReference(template, templateName)
                 || (template.TagsCollection.TryGetValue("stack", out string? templateStack)
                     && !string.Equals(templateStack?.Trim(), stackId, StringComparison.OrdinalIgnoreCase))))
         {
             _workflow.Interaction.WriteError(
-                $"Project template '{templateName}' changed or is no longer compatible with stack '{stackId}'. Re-run 'func init'.");
+                $"Project template '{templateName}' changed or is no longer compatible with stack '{stackId}'. Re-run the same command.");
             return 1;
         }
 
@@ -205,8 +303,11 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
             return _workflow.ReportCreationFailed(request, resolution, DescribeCreationFailure(resolution, template, result, parameters));
         }
 
+        AllowRunScripts? allowScripts = request.NonInteractive && request.AllowScripts != AllowRunScripts.Yes
+            ? AllowRunScripts.No
+            : request.AllowScripts;
         PostActionExecutionStatus postActionStatus = await templater.ProcessPostActionsAsync(
-            template, result, isDryRun: false, request.AllowScripts, cancellationToken);
+            template, result, isDryRun: false, allowScripts, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if ((postActionStatus & PostActionExecutionStatus.Failure) != 0)
         {
@@ -219,21 +320,21 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
         return await ReportSuccessAsync(projectDirectory, resolution, cancellationToken);
     }
 
-    private async Task<int> ReportSuccessAsync(IDirectory projectDirectory, InitResolution resolution, CancellationToken cancellationToken)
+    private async Task<int> ReportSuccessAsync(IDirectory projectDirectory, NewAppResolution resolution, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (resolution.Mode == InitMode.Create)
+        if (resolution.Mode == NewAppMode.Create)
         {
             return await _workflow.ReportInitializedAsync(projectDirectory, resolution.Stack, cancellationToken);
         }
 
-        _workflow.WriteSuccess(resolution.Mode == InitMode.Complete
+        _workflow.WriteSuccess(resolution.Mode == NewAppMode.Complete
             ? "Existing project completed for " : "Existing project adopted for ", resolution.Stack);
         return 0;
     }
 
-    private static string DescribeCreationFailure(InitResolution resolution, FuncTemplateInfo template,
-        ITemplateCreationResult result, IReadOnlyDictionary<string, string> parameters)
+    private static string DescribeCreationFailure(
+        NewAppResolution resolution, FuncTemplateInfo template, ITemplateCreationResult result, IReadOnlyDictionary<string, string> parameters)
     {
         IProjectStack stack = resolution.Stack;
         if (IsConflict(result))
@@ -242,7 +343,7 @@ internal sealed class TemplatedInitHandler(InitWorkflow workflow, ITemplaterFact
                 .Where(change => change.ChangeKind != ChangeKind.Create)
                 .Select(change => change.TargetRelativePath) ?? []);
             return $"Cannot initialize the project because these files already exist: {files}. "
-                + (resolution.Mode == InitMode.Create
+                + (resolution.Mode == NewAppMode.Create
                     ? "Use --output <empty-directory> to create a fresh project."
                     : "Choose an adoption template that only adds new files; existing project files must be preserved.");
         }

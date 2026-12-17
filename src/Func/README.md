@@ -63,7 +63,7 @@ func <command> [options]
 
 ```bash
 # Initialize a new project
-func init --stack dotnet
+func new app --language csharp
 
 # Create a new function
 func new httptrigger --name MyFunction

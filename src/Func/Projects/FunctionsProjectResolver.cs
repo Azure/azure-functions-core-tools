@@ -78,7 +78,7 @@ internal sealed class FunctionsProjectResolver(
 
             if (match is not null)
             {
-                return ProjectResolutionResults.NotResolved($"The directory was recognized by both '{match.Project.Stack.Descriptor.Identifier}' and '{stack.Descriptor.Identifier}'. Specify the project's stack with 'func init --stack <id>'.");
+                return ProjectResolutionResults.NotResolved($"The directory was recognized by both '{match.Project.Stack.Descriptor.Identifier}' and '{stack.Descriptor.Identifier}'. Specify the project's stack with 'func new app --stack <id>'.");
             }
 
             if (created.Project.Language is { } detected)

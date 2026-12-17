@@ -2,7 +2,7 @@
 
 This document explains the runtime architecture of the Azure Functions Core Tools v5 CLI — how commands are composed, how telemetry is wired, and how the console layer works.
 
-> **Status**: v5 is in active development. As of this PR, the workload abstractions, the DI host that loads workloads, profile inspection, and the `func workload install` / `uninstall` commands are wired into the CLI. Workloads are installed from a local `.nupkg` on disk; NuGet feed acquisition lands in a follow-up. Built-in commands that depend on workload contributions (e.g. `func init`) report "no workloads installed" and exit cleanly until at least one workload is installed.
+> **Status**: v5 is in active development. As of this PR, the workload abstractions, the DI host that loads workloads, profile inspection, and the `func workload install` / `uninstall` commands are wired into the CLI. Workloads are installed from a local `.nupkg` on disk; NuGet feed acquisition lands in a follow-up. Built-in commands that depend on workload contributions (e.g. `func new app`) report "no workloads installed" and exit cleanly until at least one workload is installed.
 
 ## Startup Flow
 
@@ -53,17 +53,12 @@ Program.cs
 
 ```
 func
-├── init [template-name]  Initialize a new Functions project
-├── new [template]        Create a new function from a template
+├── init (hidden)          Migration guidance to func new app
+├── new <template>        Create a project or function from a template
+│   ├── app               Create a default project, adopt, or repair
+│   └── create <template> Create from an explicit template name or identity
 ├── run [path]            Start the Functions host (alias: start)
 ├── setup                 Prepare host, worker, stack, and extension bundle workloads
-├── templates
-│   ├── list              List installed templates
-│   ├── search            Search templates in the template index
-│   ├── details           Show template details, including the providing package
-│   ├── install           Install a template package
-│   ├── uninstall         Uninstall a managed template package
-│   └── update            Update managed template packages
 ├── update                Update in-place installations; show owner guidance for externally managed installations
 ├── profile
 │   ├── list [path]       List available profiles
@@ -91,10 +86,10 @@ Paths can include nested subcommands and aliases; an unknown path reports an err
 ### Template package commands
 
 [Template package management](templates/package-management.md)
-adds a top-level group separate from function generation:
+uses the same `new` command group:
 
 ```text
-func templates
+func new
 ├── search <name> [--force-refresh]  Search templates and show the package that provides each one
 ├── details <template> [--format <table|default|json>]  Show a template's details and providing package
 ├── install <package-id>  Install a template NuGet package
@@ -153,7 +148,7 @@ All commands extend `FuncCliCommand` → `System.CommandLine.Command`.
 
 Provides shared infrastructure:
 - **`SetAction`** wiring — connects `ExecuteAsync` to the command
-- **`[path]` argument** — available to commands that use `AddPathArgument()`. Read the resolved value with `parseResult.GetValue(PathArgument!)`, which returns a `WorkingDirectory` the command must thread through its work explicitly. `func init` and `func new` use `--output` instead. The CLI never mutates `Directory.SetCurrentDirectory`.
+- **`[path]` argument** — available to commands that use `AddPathArgument()`. Read the resolved value with `parseResult.GetValue(PathArgument!)`, which returns a `WorkingDirectory` the command must thread through its work explicitly. `func new app` and `func new` use `--output` instead. The CLI never mutates `Directory.SetCurrentDirectory`.
 - **Parse result access** — commands read option values via `parseResult.GetValue(MyOption)`
 
 ### Command Lifecycle
@@ -200,7 +195,7 @@ AddPathArgument(); // adds optional [path] argument
 
 A stack is a workload-owned project target. Its manifest supplies the descriptor's `Identifier`, `WorkerRuntime`, and `DisplayName`; its `IProjectStack` supplies the ordered language descriptors.
 
-- `--stack` / `-s` on `func init` selects a stack by CLI ID. `FUNCTIONS_WORKER_RUNTIME` in `local.settings.json` identifies a stack only by its host runtime.
+- `--stack` on `func new app` selects a stack by CLI ID. The `-s` shorthand is only available on `func new app`. `FUNCTIONS_WORKER_RUNTIME` in `local.settings.json` identifies a stack only by its host runtime.
 - Each workload's project factory recognizes its own project markers. The CLI project resolver applies the persisted stack choice, or the local host runtime when no CLI config exists, before probing the eligible factories.
 
 ## Console / UI Layer
@@ -326,12 +321,12 @@ Build commands (Parser.CreateCommand):
   ├── Built-in collisions throw (CLI bug); workload commands that collide with
   │   built-ins or with each other are skipped with a warning that names the
   │   workload(s)
-  ├── InitCommand uses installed IProjectStack registrations for stack/language selection
+  ├── NewAppWorkflow uses installed IProjectStack registrations for stack/language selection
   ├── WorkloadListCommand depends on IWorkloadProvider
   └── HelpCommand built last with a back-reference to the constructed root
 
 Invoke (when the user runs a command):
-  └── func init resolves a named project template or IProjectStack (by --stack / project signals /
+  └── func new app resolves a named project template or IProjectStack (by --stack / project signals /
       single-installed / prompt), then executes the exact installed template identity.
       Adoption may instead select no template and only persist CLI configuration.
 ```
@@ -341,8 +336,8 @@ Invoke (when the user runs a command):
 Until any workload SDK lands, no `workloads.json` exists in `~/.azure-functions/`, so `IWorkloadProvider.GetWorkloadsAsync` resolves to an empty list. With no workloads installed:
 
 - `func workload list` prints `No workloads installed.`
-- `func init` prints "No stacks installed." and a hint to install one (exit code 1).
-- In an uninitialized directory, `func new` exits 1 with `Missing '.func\config.json'. Run 'func init' in the project directory first.`
+- `func new app` prints "No stacks installed." and a hint to install one (exit code 1).
+- In an uninitialized directory, `func new` exits 1 with `Missing '.func\config.json'. Run 'func new app' in the project directory first.`
 
 ## Error Handling
 
@@ -402,19 +397,18 @@ If a newer version is found, a notice is printed after the command completes.
 
 `HttpClientDefaults.AddCliHttpDefaults()` applies a `User-Agent` header (`AzureFunctionsCli/{version} ({os})`) to every `IHttpClientFactory` client. Individual features configure their own timeouts per-client.
 
-## Init and New Command Flow
+## Project and Item Creation
 
-### `func init`
+### `func new app`
 
 ```
-1. Read project identity and an optional template short name.
-2. Resolve a stack ID and one of its declared languages using installed stack descriptors and template tags.
-   The picker lists installed stacks. Duplicate display labels do not merge choices.
+1. Read project identity. For explicitly named project templates, start at func new <template> instead.
+2. Resolve the language and stack. When needed, prompt once with eligible installed languages.
 3. If all selectors and project signals agree:
    ├── .func/config.json present → complete a missing language on a multi-language stack; otherwise refuse
    ├── host.json only            → adopt; optional adoption template
    └── new project              → require a creation template
-4. Without a template name, ask GetInitTemplateAsync before writes; completion maps to Adopt.
+4. Ask GetInitTemplateAsync for the default before writes; completion maps to Adopt.
 5. Resolve the exact template identity and preflight its arguments/effects, then persist CLI config and generate.
    A null adoption selection skips the engine and only creates/completes CLI config.
 ```
@@ -423,13 +417,13 @@ If a newer version is found, a notice is printed after the command completes.
 
 `--stack` accepts `StackDescriptor.Identifier`, never a display label or an alternate host spelling.
 `FUNCTIONS_WORKER_RUNTIME` in `local.settings.json`, on the other hand, matches only the descriptor's `WorkerRuntime`.
-For example `native` matches Go; the config stores `"runtime": "go"`. If several stacks share a worker runtime, specify the matching `--stack` ID. An unknown or conflicting value is an error, not a fallback. With no signal, select a stack interactively or supply `--stack`.
+For example `native` matches Go; the config stores `"runtime": "go"`. `--language` / `-l` narrows eligible stacks. If more than one still matches, use `--stack`. An unknown or conflicting value is an error, not a fallback.
 
 The CLI compares the selected stack and language with the detected project's descriptors before writing. Language inputs match a language ID or explicit alias in that stack; the file records the canonical `LanguageIdentifier` only for a multi-language stack. Once `.func/config.json` exists it is authoritative: project resolution does not reinterpret local settings as a CLI ID, implicitly adopt the directory, or rewrite its configuration.
 
 If a multi-language project has no language fingerprint, adoption prompts for the language before creating `.func/config.json`. In a noninteractive session, pass `--language <id>`; without it, init reports the supported IDs and leaves the project untouched. A single-language stack needs no prompt.
 
-Template metadata owns init parameters and aliases; there is no stack option registry or handwritten fallback. Use `func init [template-name] [--output <path>] [options]`; the name must precede template-specific options, while built-in options can appear on either side. An omitted output defaults to the current directory. A positional value selects a template rather than a directory; use `func init --output my-app` to scaffold into a new or empty `my-app` directory. Named templates bypass the stack's default selector and cannot be used for adoption or repair. Unnamed adoption templates can add files but cannot replace existing content. See [Templates Architecture](templates/architecture.md#func-init).
+Template metadata owns creation parameters and aliases. Use `func new app --output my-app` to scaffold with a default template; `app` accepts no positional template name. Use `func new <template> --output my-app` to name a project template explicitly. Named templates cannot adopt or repair existing projects. Adoption templates may add files but cannot replace existing content. See [Templates Architecture](templates/architecture.md#func-new-app).
 
 Init help lists CLI-owned options, not legacy stack options. `func run` (alias `start`) still groups its contributed options by the owning descriptor's `DisplayName`; built-in/shared options remain general. Stack IDs are matched case-insensitively.
 
@@ -462,6 +456,15 @@ selection is `--features go`, and the profile worker key remains `go`.
 
 ### `func new`
 
+An exact installed project-template short name can create a project in a new or empty destination. Inside an initialized project, `func new`
+creates items and validates that `--language`, when supplied, matches the project. `func new create <template>` follows
+the same routing but treats subcommand names as literal template names. Item requests outside initialized projects get
+`func new app` guidance without writes.
+
+For item creation, the nearest `.func/config.json` at or above `--output` identifies the project. Generated files still
+go to the requested directory, which the template engine creates if missing after successful preflight.
+`func new <template> --help` and `func new create <template> --help` show options and examples for the selected template.
+
 ```
 1. Resolve the existing Functions project and its effective language.
 2. Filter installed item templates by language and item type, then select the positional template reference by
@@ -469,12 +472,9 @@ selection is `--features go`, and the profile worker key remains `go`.
 3. Bind template-owned options and require a nonblank function name.
 4. Run native dry-run preflight, refuse planned output outside the project folder or under `.func/`, and create only
    the selected item's files.
-5. Dispatch merged post actions and report plain or JSON output, retaining created files if an action fails.
+5. Dispatch merged post actions and report generated files, retaining them if an action fails.
 ```
 
-`--list` reports unavailable before checking initialization. JSON writes one document with `success`, `exit_code`,
-`error` on failure, template/name/language/output-path metadata, `files`, and one overall `post_action_status`
-(`success`, `failure`, or `cancelled`; snake_case keys and lowercase status values, matching `func setup`). A failed or
-unsupported post action keeps the created files and exits 1; as in `func init`, a declined script does not fail the
-command, and a post action that throws surfaces as an unexpected error. In JSON mode, dispatcher diagnostics and
-workload reporter output go to stderr, leaving stdout for [the JSON result](templates/architecture.md#func-new-json).
+Creation rejects `--force` and does not offer a JSON format. Use `func new list` to browse templates. A failed or
+unsupported post action exits 1; a declined script does not fail the command. The old `func init` entry point only
+reports migration guidance, and `func templates` has been removed.

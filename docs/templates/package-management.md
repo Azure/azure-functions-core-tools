@@ -5,21 +5,19 @@ uses a temporary repository-hosted index until the Functions template index is
 published. Acceptance criteria describe behavior to validate, not a claim of
 release qualification on every platform.
 
-`func templates` searches a remote index, lists installed templates, and manages
-template NuGet packages independently of function generation. `func new`
-remains the command for adding a function, and `func init` remains the command
-for initializing a project. These commands do not require an initialized project,
-resolve project compatibility, or acquire workloads automatically.
+Management subcommands under `func new` search a remote index, list installed templates, and manage packages
+independently of creation. They don't require an initialized project or acquire workloads automatically. Use
+`func new app` for default project initialization and `func new <template>` to invoke a named project or item template.
 
 ## Command surface
 
 ```text
-func templates search <name> [--format <table|default|json>] [--force-refresh]
-func templates install <package-id> [--version <version>] [--source <feed>] [--prerelease]
-func templates uninstall <package-id>
-func templates list [filter] [--format <table|default|json>]
-func templates details <template> [--format <table|default|json>]
-func templates update [<package-id>] [--check-only|--dry-run]
+func new search <name> [--format <table|default|json>] [--force-refresh]
+func new install <package-id> [--version <version>] [--source <feed>] [--prerelease]
+func new uninstall <package-id>
+func new list [filter] [--format <table|default|json>]
+func new details <template> [--format <table|default|json>]
+func new update [<package-id>] [--check-only|--dry-run]
 ```
 
 The initial surface excludes folder and local archive installation, batch
@@ -56,7 +54,7 @@ contact or resolve a feed.
 
 ## Search
 
-`func templates search` reads a remotely hosted JSON index. A separate
+`func new search` reads a remotely hosted JSON index. A separate
 producer scans NuGet template packages and indexes the individual templates
 inside them. Users search individual templates; each result names the owning
 NuGet package ID and indexed version so users know what to install.
@@ -107,7 +105,7 @@ network failures do not silently fall back to stale results.
 To bypass the local cache and validators and request a full download, run:
 
 ```text
-func templates search timer --force-refresh
+func new search timer --force-refresh
 ```
 
 This sends `Cache-Control: no-cache` to require intermediary revalidation and
@@ -309,7 +307,7 @@ precedence policy.
 
 ## List
 
-`func templates list` shows non-hidden templates from managed
+`func new list` shows non-hidden templates from managed
 packages and active workload roots, including both project and item templates.
 It sorts by template name and identity. The optional `filter` matches a
 case-insensitive substring of the template name or any short name; it does not
@@ -322,11 +320,9 @@ updates. The normal CLI version advisory is separate: for table output it may
 contact GitHub when the cached check is absent or expired. `--format json`
 suppresses that advisory to keep standard output valid JSON.
 
-The default format shows separate tables by template type, with columns for
-template name, short names, and language. The project table shows how to use
-`func init <short-name>`, and the item table shows how to use
-`func new <short-name>` in an initialized Functions project. Within each table,
-templates that share an explicit `groupIdentity` collapse into one row named after the
+The default format shows one table with columns for template name, short names,
+language, and type. Templates of the same type that share an explicit
+`groupIdentity` collapse into one row named after the
 group's highest-`precedence` template (ties use the listing order), sorted by
 that name, and listing the deduplicated union of their short names and
 languages; templates without a
@@ -354,13 +350,13 @@ and `type` appear when present in the template metadata. An empty result is
 
 ## Details
 
-`func templates details <template>` shows the template metadata and which
+`func new details <template>` shows the template metadata and which
 package provides it.
 The reference matches a template identity first, case-insensitively, including
 hidden templates. Otherwise it matches the exact name or any short name of
 visible templates. When several templates match, each is shown and a hint
 suggests passing an identity. No match is a user error that points to
-`func templates list`. Details reads `func.host.json` only for templates that
+`func new list`. Details reads `func.host.json` only for templates that
 match the reference, so malformed host metadata on unrelated templates does not
 block lookup. Like list, details uses local discovery only and does not contact
 a template package feed.
@@ -422,7 +418,7 @@ Literal string defaults, including empty strings and whitespace, are preserved.
 
 ## Update
 
-`func templates update [<package-id>]` updates one installed managed NuGet
+`func new update [<package-id>]` updates one installed managed NuGet
 package. Omit the ID to update all managed template packages; workload-provided
 templates are not targets. IDs are matched case-insensitively. An unknown ID is
 a user error; an empty managed inventory reports that no packages are installed.

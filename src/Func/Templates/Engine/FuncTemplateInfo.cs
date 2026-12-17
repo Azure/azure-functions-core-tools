@@ -46,6 +46,8 @@ internal sealed class FuncTemplateInfo(ITemplateInfo template,
 
     public string Name => Template.Name;
 
+    public TemplateType Type => GetTemplateType(Template);
+
     public IReadOnlyDictionary<string, string> TagsCollection => Template.TagsCollection;
 
     public IParameterDefinitionSet ParameterDefinitions => Template.ParameterDefinitions;
@@ -103,6 +105,21 @@ internal sealed class FuncTemplateInfo(ITemplateInfo template,
         set => Template.HasScriptRunningPostActions = value;
     }
 #pragma warning restore CS0618
+
+    /// <summary>
+    /// Classifies a template from its engine metadata without loading its host configuration.
+    /// </summary>
+    internal static TemplateType GetTemplateType(ITemplateInfo template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        string? type = template.TagsCollection.GetValueOrDefault("type");
+        if (string.Equals(type, "item", StringComparison.OrdinalIgnoreCase))
+        {
+            return TemplateType.Item;
+        }
+
+        return string.Equals(type, "project", StringComparison.OrdinalIgnoreCase) ? TemplateType.Project : TemplateType.Unknown;
+    }
 
     /// <summary>
     /// Loads the selected func host configuration and wraps the template metadata.

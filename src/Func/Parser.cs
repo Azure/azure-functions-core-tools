@@ -3,8 +3,9 @@
 
 using System.CommandLine;
 using System.CommandLine.Help;
+using System.CommandLine.Parsing;
 using Azure.Functions.Cli.Commands;
-using Azure.Functions.Cli.Commands.Templating;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
@@ -44,12 +45,83 @@ internal static class Parser
         ParserConfiguration configuration = new() { EnablePosixBundling = false };
 
         ParseResult result = rootCommand.Parse(arguments, configuration);
+        result = ReparseNewTemplateRoute(rootCommand, result, originalTokens, configuration);
         if (result.CommandResult.Command is FuncCliCommand command && ReferenceEquals(result.Action, command.Action))
         {
             command.ValidateParseResult(result, originalTokens);
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Re-parses <c>func new</c> because System.CommandLine does not yet know per-template options and may mistake
+    /// <c>list</c> in <c>func new http --auth-level list</c> for the <c>list</c> subcommand.
+    /// </summary>
+    private static ParseResult ReparseNewTemplateRoute(
+        RootCommand rootCommand,
+        ParseResult parseResult,
+        IReadOnlyList<string> originalTokens,
+        ParserConfiguration configuration)
+    {
+        NewCommand? newCommand = FindNewCommand(parseResult);
+        // FindNewCommand walks the resolved command's parent chain. Reparse only when parsing selected a
+        // descendant of `new`; if `new` itself was selected, there is no subcommand dispatch to correct.
+        if (newCommand is null || ReferenceEquals(parseResult.CommandResult.Command, newCommand))
+        {
+            return parseResult;
+        }
+
+        int commandTokenIndex = -1;
+        for (int index = 0; index < parseResult.Tokens.Count; index++)
+        {
+            Token token = parseResult.Tokens[index];
+            if (token.Type == TokenType.Command && token.Value.Equals(newCommand.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                commandTokenIndex = index;
+                break;
+            }
+        }
+
+        int firstArgumentIndex = commandTokenIndex + 1;
+        // A child named by the first token is the intended route. A later child match may instead be a
+        // template option value, so retry without the child commands.
+        if (commandTokenIndex < 0 || firstArgumentIndex >= parseResult.Tokens.Count
+            || newCommand.Subcommands.Any(subcommand => subcommand.Name.Equals(
+                parseResult.Tokens[firstArgumentIndex].Value, StringComparison.OrdinalIgnoreCase)))
+        {
+            return parseResult;
+        }
+
+        // Revisit a FuncCliCommand reparse hook if more commands need bespoke parse handling.
+        // System.CommandLine can select a child command after a template-owned option it cannot parse.
+        Command[] subcommands = [.. newCommand.Subcommands];
+        newCommand.Subcommands.Clear();
+        try
+        {
+            return rootCommand.Parse([.. originalTokens], configuration);
+        }
+        finally
+        {
+            foreach (Command subcommand in subcommands)
+            {
+                newCommand.Subcommands.Add(subcommand);
+            }
+        }
+    }
+
+    private static NewCommand? FindNewCommand(ParseResult parseResult)
+    {
+        for (Command? command = parseResult.CommandResult.Command; command is not null;
+            command = command.Parents.OfType<Command>().FirstOrDefault())
+        {
+            if (command is NewCommand newCommand)
+            {
+                return newCommand;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

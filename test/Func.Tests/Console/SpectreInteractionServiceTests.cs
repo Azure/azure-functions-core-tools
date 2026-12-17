@@ -161,6 +161,51 @@ public class SpectreInteractionServiceTests
         AssertStderrPrompt(stdout, stderr, canSelect, 2);
     }
 
+    [Fact]
+    public async Task PromptForSelectionAsync_EscapesMarkupInTitle_AllowsTypedSearch()
+    {
+        using var stdout = new BufferedConsole(false, false);
+        using var stderr = new BufferedConsole(true, true);
+        stderr.Enqueue(ConsoleKey.Y, 'y');
+        stderr.Enqueue(ConsoleKey.Enter);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+
+        string selected = await service.PromptForSelectionAsync(
+            "Multiple templates match '[demo]'. Select one:", ["Python (project)", "JavaScript (item)"], CancellationToken.None);
+
+        selected.Should().Be("Python (project)");
+        stderr.Reads.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task PromptForSelectionWithStyleAsync_EscapesMarkupInTitleAndPreservesStyledChoices()
+    {
+        using var stdout = new BufferedConsole(false, false);
+        using var stderr = new BufferedConsole(true, true);
+        stderr.Enqueue(ConsoleKey.DownArrow);
+        stderr.Enqueue(ConsoleKey.Enter);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+
+        string selected = await service.PromptForSelectionWithStyleAsync(
+            "Multiple templates match '[demo]'. Select one:",
+            ["[demo] (project)", "other"],
+            choice => new InlineLine(service.Theme).Plain(choice),
+            CancellationToken.None);
+
+        selected.Should().Be("other");
+        stderr.Reads.Should().Be(2);
+    }
+
+    [Fact]
+    public void InlineLine_ToMarkupString_UsesThemeStylesAndEscapesText()
+    {
+        DefaultTheme theme = new();
+        InlineLine line = new(theme);
+        line.Plain("[template]").Muted("[identity]");
+
+        line.ToMarkupString().Should().Be($"[[template]][{theme.Muted.ToMarkup()}][[identity]][/]");
+    }
+
     [Theory]
     [MemberData(nameof(Capabilities))]
     public async Task PromptForMultiSelectionAsync_StringChoices_UsesStderrInputAndAnsi(bool input, bool stdoutAnsi, bool stderrAnsi, bool noColor)
@@ -177,6 +222,22 @@ public class SpectreInteractionServiceTests
         bool canSelect = input && stderrAnsi;
         result.Should().Equal(canSelect ? ["second"] : []);
         AssertStderrPrompt(stdout, stderr, canSelect, 3);
+    }
+
+    [Fact]
+    public async Task PromptForMultiSelectionAsync_EscapesMarkupInTitle()
+    {
+        using var stdout = new BufferedConsole(false, false);
+        using var stderr = new BufferedConsole(true, true);
+        stderr.Enqueue(ConsoleKey.Spacebar, ' ');
+        stderr.Enqueue(ConsoleKey.Enter);
+        var service = new SpectreInteractionService(new DefaultTheme(), stdout, stderr);
+
+        IReadOnlyList<string> selected = await service.PromptForMultiSelectionAsync(
+            "Select for '[demo]':", ["project", "item"], CancellationToken.None);
+
+        selected.Should().Equal("project");
+        stderr.Reads.Should().Be(2);
     }
 
     [Theory]
@@ -364,6 +425,7 @@ public class SpectreInteractionServiceTests
             Type t when t == typeof(CancellationToken) => CancellationToken.None,
             Type t when t == typeof(IEnumerable<string>) => new[] { "first", "second" },
             Type t when t == typeof(Func<string, string>) => (Func<string, string>)(value => value),
+            Type t when t == typeof(Func<string, InlineLine>) => (Func<string, InlineLine>)(value => new InlineLine(new DefaultTheme()).Plain(value)),
             Type t when t == typeof(IEnumerable<MultiSelectionChoice>) => new[] { new MultiSelectionChoice("first") },
             _ => throw new InvalidOperationException($"Uncovered prompt parameter: {parameter}"),
         })];
@@ -389,6 +451,7 @@ public class SpectreInteractionServiceTests
             Type t when t == typeof(CancellationToken) => cancellation.Token,
             Type t when t == typeof(IEnumerable<string>) => Array.Empty<string>(),
             Type t when t == typeof(Func<string, string>) => (Func<string, string>)(value => value),
+            Type t when t == typeof(Func<string, InlineLine>) => (Func<string, InlineLine>)(value => new InlineLine(new DefaultTheme()).Plain(value)),
             Type t when t == typeof(IEnumerable<MultiSelectionChoice>) => Array.Empty<MultiSelectionChoice>(),
             _ => throw new InvalidOperationException($"Uncovered prompt parameter: {parameter}"),
         })];

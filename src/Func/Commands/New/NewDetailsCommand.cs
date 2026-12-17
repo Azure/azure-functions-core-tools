@@ -9,12 +9,12 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 using Microsoft.TemplateEngine.Abstractions;
 
-namespace Azure.Functions.Cli.Commands.Templates;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Shows a template's metadata, options, and the package that provides it.
 /// </summary>
-internal sealed class TemplatesDetailsCommand : FuncCliCommand
+internal sealed class NewDetailsCommand : FuncCliCommand
 {
     private const string TemplatePackageKind = "templatePackage";
     private const string WorkloadKind = "workload";
@@ -32,7 +32,7 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
         Description = "Output format: default (table) or json.",
     };
 
-    public TemplatesDetailsCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public NewDetailsCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("details", "Show template details, including the package that provides it.")
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
@@ -56,7 +56,7 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
         bool json = UsesJsonFormat(parseResult, FormatOption);
         if (reference.Length == 0)
         {
-            throw new GracefulException("Specify a template identity, name, or short name. Run 'func templates list' to see installed templates.",
+            throw new GracefulException("Specify a template identity, name, or short name. Run 'func new list' to see installed templates.",
                 isUserError: true);
         }
 
@@ -84,7 +84,7 @@ internal sealed class TemplatesDetailsCommand : FuncCliCommand
         if (matches.Count == 0)
         {
             throw new GracefulException(
-                $"No template matches '{reference}'. Run 'func templates list' to see installed templates.", isUserError: true);
+                $"No template matches '{reference}'. Run 'func new list' to see installed templates.", isUserError: true);
         }
 
         TemplateDetailsItem[] items = [.. matches.Select(CreateItem)];

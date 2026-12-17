@@ -17,7 +17,7 @@ internal interface IFirstRunCoordinator
     /// has already opted out. Returns <c>null</c> when the caller should
     /// continue with the user's command, or an exit code when the
     /// coordinator handled the invocation itself (currently only used for
-    /// the post-setup "re-run `func init`" short-circuit).
+    /// the post-setup "re-run `func new app`" short-circuit).
     /// </summary>
     public Task<int?> EnsureFirstRunPromptedAsync(string commandName, ParseResult parseResult, CancellationToken cancellationToken);
 }

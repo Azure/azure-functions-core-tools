@@ -6,12 +6,12 @@ using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Packages;
 
-namespace Azure.Functions.Cli.Commands.Templates;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Searches individual templates in the template index and shows the package that provides each one.
 /// </summary>
-internal sealed class TemplatesSearchCommand : FuncCliCommand
+internal sealed class NewSearchCommand : FuncCliCommand
 {
     private readonly TemplateSearch _search;
     private readonly IInteractionService _interaction;
@@ -29,7 +29,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
         Description = "Download a fresh search index, bypassing cached content and validators.",
     };
 
-    public TemplatesSearchCommand(TemplateSearch search, IInteractionService interaction)
+    public NewSearchCommand(TemplateSearch search, IInteractionService interaction)
         : base("search", "Search templates in the template index.")
     {
         _search = search ?? throw new ArgumentNullException(nameof(search));
@@ -53,7 +53,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
     internal static bool ShouldSuppressAdvisories(ParseResult parseResult)
     {
         ArgumentNullException.ThrowIfNull(parseResult);
-        return parseResult.CommandResult.Command is TemplatesSearchCommand command && command.WritesJsonOutput(parseResult);
+        return parseResult.CommandResult.Command is NewSearchCommand command && command.WritesJsonOutput(parseResult);
     }
 
     protected override async Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
@@ -114,7 +114,7 @@ internal sealed class TemplatesSearchCommand : FuncCliCommand
             }));
         _interaction.WriteBlankLine();
         _interaction.WriteHint($"Showing {results.Count} {(results.Count == 1 ? "template" : "templates")}.");
-        _interaction.WriteHint("Run 'func templates install <package-id>' to install a package; add --version to pin the listed version.");
+        _interaction.WriteHint("Run 'func new install <package-id>' to install a package; add --version to pin the listed version.");
         return 0;
     }
 
