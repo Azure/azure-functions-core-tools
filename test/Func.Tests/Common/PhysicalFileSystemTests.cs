@@ -76,7 +76,7 @@ public sealed class PhysicalFileSystemTests : IDisposable
     public void ResolveFinalLinkTarget_ChainedSymlinks_ReturnsFinalTarget()
     {
         // Arrange
-        string targetPath = Path.Combine(_tempDirectory, "func.exe");
+        string targetPath = Path.Combine(_tempDirectory, "azfunc.exe");
         File.WriteAllText(targetPath, string.Empty);
         string intermediatePath = Path.Combine(_tempDirectory, "intermediate.exe");
         string linkPath = Path.Combine(_tempDirectory, "link.exe");
@@ -103,7 +103,7 @@ public sealed class PhysicalFileSystemTests : IDisposable
     public void ResolveFinalLinkTarget_RegularFile_ReturnsNull()
     {
         // Arrange
-        string path = Path.Combine(_tempDirectory, "func.exe");
+        string path = Path.Combine(_tempDirectory, "azfunc.exe");
         File.WriteAllText(path, string.Empty);
 
         // Act

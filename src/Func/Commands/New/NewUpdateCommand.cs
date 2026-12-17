@@ -55,7 +55,7 @@ internal sealed class NewUpdateCommand : FuncCliCommand
             {
                 anyResults = true;
                 string archiveNote = checkOnly && result.MissingArchive
-                    ? " The local package archive is missing; run 'func new update' to repair it."
+                    ? $" The local package archive is missing; run '{Constants.CliName} new update' to repair it."
                     : string.Empty;
                 if (result.ErrorMessage is not null)
                 {
@@ -99,7 +99,7 @@ internal sealed class NewUpdateCommand : FuncCliCommand
 
         if (!anyResults)
         {
-            _interaction.WriteHint("No managed template packages installed. Run 'func new install <package-id>' to install one.");
+            _interaction.WriteHint($"No managed template packages installed. Run '{Constants.CliName} new install <package-id>' to install one.");
         }
 
         return anyFailed ? 1 : 0;

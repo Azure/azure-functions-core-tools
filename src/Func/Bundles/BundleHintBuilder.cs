@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text;
+using Azure.Functions.Cli.Common;
 
 namespace Azure.Functions.Cli.Bundles;
 
@@ -12,7 +13,7 @@ namespace Azure.Functions.Cli.Bundles;
 internal static class BundleHintBuilder
 {
     private const string InstallCommandPrefix =
-        $"func workload install {IInstalledBundleWorkloads.BundleWorkloadPackageId}";
+        $"{Constants.CliName} workload install {IInstalledBundleWorkloads.BundleWorkloadPackageId}";
 
     public static string WorkloadMissing()
     {
@@ -77,14 +78,14 @@ internal static class BundleHintBuilder
         return sb.ToString();
     }
 
-    // EmptyIntersection is intentionally left without a `func setup` hint: it
+    // EmptyIntersection is intentionally left without an `azfunc setup` hint: it
     // signals a host.json/profile range mismatch, not a missing install, so the
     // remediation is to edit host.json or pick a different profile rather than
-    // run `func setup`.
+    // run `azfunc setup`.
     private static void AppendSetupHint(StringBuilder sb)
     {
         sb.AppendLine();
         sb.AppendLine();
-        sb.Append("Or run 'func setup --features runtime' to install the Functions host and extension bundle.");
+        sb.Append($"Or run '{Constants.CliName} setup --features runtime' to install the Functions host and extension bundle.");
     }
 }

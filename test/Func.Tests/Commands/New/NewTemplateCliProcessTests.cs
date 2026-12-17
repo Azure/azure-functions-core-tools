@@ -264,7 +264,7 @@ public sealed class NewTemplateCliProcessTests(ITestOutputHelper output) : IDisp
 
         failed.ExitCode.Should().Be(1, failed.StandardOutput + failed.StandardError);
         (failed.StandardOutput + failed.StandardError).Should().Contain("previous version may have been removed")
-            .And.Contain("func new install test.templates")
+            .And.Contain("azfunc new install test.templates")
             .And.Contain("--version 2.0.0")
             .And.Contain(feed.Source);
         using Templater templater = CreateFactory(home).Create(Context());

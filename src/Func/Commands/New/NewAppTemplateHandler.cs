@@ -10,6 +10,7 @@ using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 using Microsoft.TemplateEngine.Edge.Template;
+using Constants = Azure.Functions.Cli.Common.Constants;
 
 namespace Azure.Functions.Cli.Commands.New;
 
@@ -97,7 +98,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         {
             _workflow.Interaction.WriteError(
                 $"Expected one installed project template with identity '{identity}' for stack '{stack}' and language '{tag}'. "
-                + "Install a compatible template package with 'func new install <package-id>'.");
+                + $"Install a compatible template package with '{Constants.CliName} new install <package-id>'.");
             return (true, null);
         }
 
@@ -201,7 +202,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
             _workflow.Interaction.WriteError(
                 $"Expected one installed project template with identity '{identity}' for stack '{stackId}' " +
                 $"and language '{language}', but found {matches.Length}. " +
-                $"Install a compatible template package with 'func new install <package-id>'. Available templates: {identities}.");
+                $"Install a compatible template package with '{Constants.CliName} new install <package-id>'. Available templates: {identities}.");
             return 1;
         }
 

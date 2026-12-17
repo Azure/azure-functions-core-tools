@@ -216,7 +216,7 @@ internal abstract class TemplateCommand : FuncCliCommand
             names.Insert(0, current.Name);
         }
 
-        return $"func {string.Join(' ', names)}";
+        return $"{Constants.CliName} {string.Join(' ', names)}";
     }
 
     private static string GetMisplacedInputError(string commandPath)

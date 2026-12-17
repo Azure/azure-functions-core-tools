@@ -52,7 +52,7 @@ internal sealed class CliTestSession : ICliTestClient, IDisposable
         string workspace, IReadOnlyList<string> arguments, ITestOutputHelper? output, CancellationToken cancellationToken)
     {
         CliResult result = await InvokeAsync(workspace, arguments, cancellationToken);
-        string command = $"func {string.Join(' ', arguments)}";
+        string command = $"azfunc {string.Join(' ', arguments)}";
         output?.WriteLine($"{command}: {result.ExitCode}\nstdout:\n{result.StandardOutput}\nstderr:\n{result.StandardError}");
         result.ExitCode.Should().Be(0, "{0} must succeed.\nstdout:\n{1}\nstderr:\n{2}", command, result.StandardOutput, result.StandardError);
         return result.StandardOutput;
@@ -248,7 +248,7 @@ internal sealed class CliTestSession : ICliTestClient, IDisposable
             if (host.Completion.IsCompleted)
             {
                 CliResult result = await host.Completion;
-                throw new InvalidOperationException($"func run exited with code {result.ExitCode} before invoking the function.");
+                throw new InvalidOperationException($"azfunc run exited with code {result.ExitCode} before invoking the function.");
             }
 
             try

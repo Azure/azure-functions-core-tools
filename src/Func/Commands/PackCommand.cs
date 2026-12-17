@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting;
 
@@ -26,7 +27,7 @@ internal sealed class PackCommand : FuncCliCommand, IBuiltInCommand
 
     protected override Task<int> ExecuteAsync(ParseResult parseResult, CancellationToken cancellationToken)
     {
-        _interaction.WriteWarning("'func pack' is not supported yet in v5 of the Azure Functions CLI.");
+        _interaction.WriteWarning($"'{Constants.CliName} pack' is not supported yet in v5 of the Azure Functions CLI.");
         _interaction.WriteBlankLine();
         _interaction.WriteLine("In the meantime, to package a function app, use v4 of Core Tools:");
         _interaction.WriteLine(l => l.Muted("  ").Plain("https://learn.microsoft.com/azure/azure-functions/functions-run-local"));

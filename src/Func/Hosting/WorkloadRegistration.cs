@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Diagnostics;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Telemetry;
@@ -139,7 +140,7 @@ internal static class WorkloadRegistration
             catch (Exception ex)
             {
                 // A misbehaving workload must not brick the CLI: the user
-                // still needs `func workload uninstall` to remove it.
+                // still needs `azfunc workload uninstall` to remove it.
                 // Not transactional: services registered before the throw
                 // remain in the collection. Tracked in #4948.
                 interaction.WriteWarning(
@@ -224,7 +225,7 @@ internal static class WorkloadRegistration
             interaction.WriteWarning(
                 $"Workload '{logicalPackageId}@{entry.LogicalPackage?.PackageVersion ?? entry.PackageVersion}' targets runtime identifier " +
                 $"'{entry.RuntimeIdentifier}', but this machine uses '{currentRuntimeIdentifier}'. " +
-                $"Run 'func workload update {logicalPackageId}' to install the matching implementation.");
+                $"Run '{Constants.CliName} workload update {logicalPackageId}' to install the matching implementation.");
         }
 
         return compatible;
