@@ -134,7 +134,9 @@ Users install, update, uninstall, and list the pointer identity. The CLI records
 
 The Workload SDK packs every workload as package type `FuncCliWorkload` version 1.0, and every runtime-specific implementation as `FuncCliWorkloadRidPackage` version 1.0. That version is the workload contract: the CLI accepts a range of contract versions (GA accepts 0.0 to 1.0) and refuses a package with a newer one. Don't set the package type or its version yourself.
 
-A package with no contract version reads as 0.0, so packages built before the contract existed keep installing and running.
+The SDK also writes the same contract into the workload's assembly, from the same property, as `[assembly: AssemblyMetadata("FuncCliWorkload", "1.0")]` (or `FuncCliWorkloadRidPackage` in a runtime-specific implementation). For a workload that loads code into the CLI (`kind: workload`), the CLI reads it from the entry assembly without loading the assembly, at install and right before each load. A workload built before this SDK has no such attribute and is refused as built for an older CLI: rebuild and repack it with the current SDK. Don't edit the `.nuspec` or replace the assembly after packing; an assembly whose contract differs from its package's is treated as damaged.
+
+A package with no contract version reads as 0.0. That keeps host, worker, extension bundle and template packages, which don't load code into the CLI, installing and running.
 
 The SDK writes `workload.json` with the v1 schema for every kind. A CLI that doesn't support the contract version refuses an explicit install, picks the newest compatible version for unpinned installs, updates and `func setup` (asking first when a person is at the console), and skips an installed copy on its first start after a CLI update. Publish a workload that needs a new contract version only after a CLI that supports it is released. See [workload-coordination.md](../proposed/workload-coordination.md).
 
@@ -812,7 +814,7 @@ Use the Python pipelines (`eng/ci/workloads/python/{public,official}-build.yml`)
 - [ ] New project `src/Workloads/<kind>/<Name>/Workloads.<Name>.csproj`, packs as `PackageType=FuncCliWorkload`, references `Abstractions` with `PrivateAssets=all` / `ExcludeAssets=runtime`
 - [ ] `Directory.Version.props` and `release_notes.md` next to the csproj
 - [ ] `README.md` next to the csproj (auto-packed by `Release.props` as `<PackageReadmeFile>`)
-- [ ] Generated `workload.json` in the package, package type `FuncCliWorkload` version 1.0 in the `.nuspec`, and stack metadata declared in the project if it provides a stack
+- [ ] Generated `workload.json` in the package, package type `FuncCliWorkload` version 1.0 in the `.nuspec`, the same contract in the assembly (`AssemblyMetadata("FuncCliWorkload", "1.0")`, written by the SDK), and stack metadata declared in the project if it provides a stack
 - [ ] Subclass of `Workload` with a `CliWorkload` assembly attribute, a `Configure` implementation, and either a public parameterless constructor or a public `StackDescriptor` constructor for stack workloads
 - [ ] `Configure(FunctionsCliBuilder)` null-checks `builder` and registers an `IProjectStack` and/or top-level commands via `builder.RegisterCommand(...)`
 - [ ] `IProjectStack.GetInitTemplateAsync` selects an exact project template identity for creation and an optional identity for adoption, without mutating files

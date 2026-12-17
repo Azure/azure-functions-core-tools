@@ -579,13 +579,29 @@ The metadata the CLI needs is split between two sources:
    in its `.nuspec`. The Workload SDK writes version 1.0; authors don't
    set it. The CLI accepts a range of contract versions; the GA CLI
    accepts 0.0 to 1.0, inclusive, and refuses a newer version for
-   every kind. A package without a version (NuGet reads it as 0.0),
-   such as the RC1 and RC2 stacks, is in range: it installs and runs.
+   every kind. A package without a version (NuGet reads it as 0.0) is
+   in range, so host, worker, extension bundle and template packages
+   install and run.
+
+   **Runtime check.** The SDK also writes the same contract into the
+   workload's assembly, from the same property, as assembly metadata
+   named like the package type (`[assembly: AssemblyMetadata("FuncCliWorkload", "1.0")]`).
+   For a workload that loads code into the CLI (`kind: workload`), the
+   CLI reads it from the entry assembly with System.Reflection.Metadata,
+   without loading the assembly: at install, from the downloaded package
+   before it's registered; before reusing an installed copy; in the
+   recheck below; and right before each load. No attribute means the
+   workload was built before this SDK, such as the RC1 and RC2 stacks:
+   it's refused as built for an older CLI. A newer contract is refused as
+   needing a newer CLI. An attribute that differs from the `.nuspec`, or
+   a missing entry assembly, means the package changed after the build:
+   it's refused at install and skipped as damaged at startup.
 
    `workload.json` stays on the v1 schema for every kind; the CLI
    ignores properties it doesn't know.
 
-   - The CLI checks the contract version before
+   - The CLI checks the contract version, and for a workload the
+     contract in its assembly, before
      deploying a package at install and update, and before reusing an
      installed copy (unpinned requests fall back to the newest
      compatible version and say which newer version was skipped, and a
@@ -604,19 +620,21 @@ The metadata the CLI needs is split between two sources:
    The install pipeline reads `workload.json` once and stamps `kind`
    and `entryPoint` into the registry entry (§10.1) so the loader
    can decide whether to activate without re-reading `workload.json`
-   for every package on every CLI invocation. The one exception is the
+   for every package on every CLI invocation; before each load it reads
+   only the contract in the entry assembly. The one exception is the
    compatibility recheck: on the first start of a different CLI
    (another version or build) or of a CLI on another runtime
    identifier, or after `workloads.json` changes, the
    CLI re-reads the `.nuspec` and then the manifest of each registered
    package that can run on this machine, including a meta package and
-   the RID package a pointer selected, then reads the `.nuspec` once
+   the RID package a pointer selected, then, for a workload that loads
+   code, the contract in its entry assembly, then reads the `.nuspec` once
    more (no workload code runs). A package
    whose contract version is out of range is skipped, even when its
    manifest is missing, and so is one whose `.nuspec` can't be read right
    now, at either read; a contract that changed between the two reads
-   decides the package, and the recheck isn't clean. A package whose folder, `.nuspec` or manifest is missing or can't
-   be parsed is skipped as damaged with the command that reinstalls what
+   decides the package, and the recheck isn't clean. A package whose folder, `.nuspec`, manifest or entry assembly is missing or can't
+   be parsed, or whose assembly contract differs from its `.nuspec`, is skipped as damaged with the command that reinstalls what
    the user installed (the pointer, for a RID package) from the same
    source, printed alone on the next line. A package that another CLI
    is still replacing when startup's wait for that CLI ends is skipped
@@ -637,7 +655,9 @@ The metadata the CLI needs is split between two sources:
    `workloads.json` changed. A
    write that leaves those bytes unchanged, such as a same-version
    reinstall, and a package folder changed outside the CLI aren't
-   detected.
+   detected, except by the check before each load: an entry assembly
+   with no contract or a newer one isn't loaded, and `workloads.check`
+   is deleted so the next command rechecks.
 
    **Package layout.** A workload `.nupkg` follows this convention:
 

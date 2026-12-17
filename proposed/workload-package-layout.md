@@ -503,7 +503,10 @@ That's the entire v1 schema. The manifest is intentionally minimal:
   properties (spec §5.3) — no duplication.
 - **Compatibility.** The workload contract is the version of the
   `FuncCliWorkload` (or `FuncCliWorkloadRidPackage`) package type in
-  the `.nuspec`; the Workload SDK writes 1.0. `workload.json` stays
+  the `.nuspec`; the Workload SDK writes 1.0. The SDK writes the same
+  contract into the workload's assembly as `AssemblyMetadata` named
+  like the package type, and the CLI checks it in the entry assembly of
+  a `kind: workload` package without loading it. `workload.json` stays
   on the v1 schema. See spec §5.3 and
   [workload-coordination.md](workload-coordination.md#ga-scope).
 - **Transitive workload-on-workload dependencies are not supported

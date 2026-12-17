@@ -1,6 +1,6 @@
 ### Azure.Functions.Cli.Workloads.Python 1.0.0-rc.3
 
-- **Compatibility:** Packed with workload contract 1.0 (package type `FuncCliWorkload` version 1.0). RC1 and RC2 CLIs don't check the contract version and may fail to run this version; update the CLI first. (#6245)
+- **Compatibility:** Packed with workload contract 1.0 (package type `FuncCliWorkload` version 1.0, and the same contract in the assembly). RC1 and RC2 CLIs don't check the contract version and may fail to run this version; update the CLI first. (#6245)
 - `func run` no longer writes the project's absolute path into requirements.txt in uv projects, so the file stays the same on every machine. Existing projects get a one-time update to the header line. (#6207)
 
 ### Azure.Functions.Cli.Workloads.Python 1.0.0-rc.2
