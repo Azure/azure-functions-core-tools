@@ -456,7 +456,7 @@ public class StartCommandTests : IDisposable
             "RpcFunctionInvocationDispatcher",
             LogLevel.Error,
             default,
-            "Exceeded language worker restart retry count for runtime:node.",
+            "Exceeded language worker restart retry count for runtime:node. Host detail: https://feed.test/index?sig=host-log",
             Exception: null,
             new Dictionary<string, object?>
             {
@@ -467,7 +467,7 @@ public class StartCommandTests : IDisposable
             ExceptionDetails = new HostLogExceptionDetails(
                 "WorkerProcessExitException",
                 "node exited with code 1",
-                InnerException: new HostLogExceptionDetails("System.Exception", "boom,boom")),
+                InnerException: new HostLogExceptionDetails("System.Exception", "See https://user:password@feed.test/index?sig=secret")),
         });
         source.Complete();
         _initializationRunner.RunAsync(
@@ -484,10 +484,16 @@ public class StartCommandTests : IDisposable
         var root = Parser.CreateCommand(services);
 
         var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
-        var ex = (await FluentActions.Awaiting(() => root.Parse($"run \"{_tempDir}\" --format=plain").InvokeAsync(config))
+        string logPath = Path.Combine(_tempDir, "run.log");
+        var ex = (await FluentActions.Awaiting(() => root.Parse($"run \"{_tempDir}\" --format=plain --log-file \"{logPath}\"").InvokeAsync(config))
             .Should().ThrowAsync<GracefulException>()).Which;
         ex.Message.Should().Contain("node worker failed");
-        ex.Message.Should().Contain("Cause: WorkerProcessExitException: node exited with code 1 ---> System.Exception: boom,boom");
+        ex.Message.Should().Contain("Cause: WorkerProcessExitException: node exited with code 1 ---> System.Exception: See https://feed.test/index")
+            .And.NotContain("sig=secret").And.NotContain("password");
+        string log = await File.ReadAllTextAsync(logPath, TestContext.Current.CancellationToken);
+        log.Should().Contain("Host detail: https://feed.test/index?sig=host-log");
+        string diagnostic = log.Split('\n').Should().ContainSingle(line => line.Contains("[error] Azure Functions CLI:", StringComparison.Ordinal)).Subject;
+        diagnostic.Should().Contain(ex.Message).And.NotContain("sig=secret").And.NotContain("password");
     }
 
     [Fact]

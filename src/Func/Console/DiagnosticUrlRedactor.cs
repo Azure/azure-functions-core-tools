@@ -3,18 +3,21 @@
 
 using System.Text.RegularExpressions;
 
-namespace Azure.Functions.Cli.Templates.Packages;
+namespace Azure.Functions.Cli.Console;
 
 /// <summary>
-/// Removes user information, query strings, and fragments from URLs embedded in diagnostic text.
+/// Removes URL user information, queries, and fragments from diagnostics, replacing unparseable URLs entirely.
 /// </summary>
-internal static partial class UrlRedaction
+internal static partial class DiagnosticUrlRedactor
 {
     [GeneratedRegex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+""")]
     private static partial Regex UrlPattern();
 
-    public static string RedactUrls(string value)
-        => UrlPattern().Replace(value, match =>
+    public static string RedactText(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+
+        return UrlPattern().Replace(value, match =>
         {
             string candidate = match.Value;
             int end = candidate.Length;
@@ -32,27 +35,28 @@ internal static partial class UrlRedaction
 
             if (!Uri.TryCreate(url, UriKind.Absolute, out Uri? uri))
             {
-                return "[unparseable URL]";
+                return "[unparseable URL]" + candidate[end..];
             }
 
-            var builder = new UriBuilder(uri)
+            UriBuilder builder = new(uri)
             {
                 UserName = string.Empty,
                 Password = string.Empty,
                 Query = string.Empty,
                 Fragment = string.Empty,
             };
-            return builder.Uri.GetLeftPart(UriPartial.Path) + (queryOrFragment < 0 ? candidate[end..] : string.Empty);
+            return builder.Uri.GetLeftPart(UriPartial.Path) + candidate[end..];
         });
+    }
 
     /// <summary>
-    /// Returns the exception unchanged, or a replacement carrying the redacted <see cref="Exception.ToString"/> of the
-    /// whole inner chain when any URL in it needed redaction.
+    /// Returns the exception unchanged, or a replacement carrying the redacted full exception chain.
     /// </summary>
     public static Exception RedactException(Exception exception)
     {
+        ArgumentNullException.ThrowIfNull(exception);
         string details = exception.ToString();
-        string redacted = RedactUrls(details);
+        string redacted = RedactText(details);
         return redacted == details ? exception : new RedactedException(redacted);
     }
 

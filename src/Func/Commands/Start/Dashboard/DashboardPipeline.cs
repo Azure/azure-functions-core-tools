@@ -18,7 +18,7 @@ internal sealed class DashboardPipeline(
     private readonly DashboardState _state = state ?? throw new ArgumentNullException(nameof(state));
     private readonly IHostEventStream _source = source ?? throw new ArgumentNullException(nameof(source));
     private readonly IDashboardRenderer _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
-    private readonly IDashboardEventSink? _eventSink = eventSink;
+    private readonly IDashboardEventSink? _eventSink = eventSink; // The command owns the sink beyond pipeline shutdown.
     private readonly IInteractionService? _interaction = interaction;
 
     public async Task<int> RunAsync(CancellationToken cancellationToken)
@@ -113,17 +113,13 @@ internal sealed class DashboardPipeline(
             using CancellationTokenSource summaryCts = new(TimeSpan.FromSeconds(5));
             await AttemptCleanupAsync(() => _renderer.OnSummaryAsync(summary, summaryCts.Token), cleanupFailures);
             await AttemptCleanupAsync(() => _renderer.DisposeAsync().AsTask(), cleanupFailures);
-            if (_eventSink is not null)
-            {
-                await AttemptCleanupAsync(() => _eventSink.DisposeAsync().AsTask(), cleanupFailures);
-            }
         }
 
         if (failure is not null)
         {
             foreach (Exception cleanupFailure in cleanupFailures.Where(exception => !ReferenceEquals(exception, failure.SourceException)))
             {
-                _interaction?.WriteWarning($"Run cleanup failed: {cleanupFailure.Message}");
+                _interaction?.WriteWarning($"Run cleanup failed: {DiagnosticUrlRedactor.RedactText(cleanupFailure.Message)}");
             }
 
             failure.Throw();

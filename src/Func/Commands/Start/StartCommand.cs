@@ -233,8 +233,32 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         HostStartupOptions hostStartupOptions = GetHostStartupOptions(workingDirectory.Info);
         StartCommandOptions options = CreateStartOptions(parseResult, workingDirectory, mode, hostStartupOptions);
-        await using IDashboardEventSink? eventSink = CreateLogFileSink(options.LogFilePath);
+        await using DashboardLogFileSink? eventSink = CreateLogFileSink(options.LogFilePath);
+        try
+        {
+            return await RunHostAsync(options, mode, eventSink, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && eventSink is not null)
+        {
+            try
+            {
+                await eventSink.WriteFailureAsync(ex, cancellationToken);
+            }
+            catch (IOException writeFailure)
+            {
+                _interaction.WriteWarning($"Could not write the failure to the log file: {DiagnosticUrlRedactor.RedactText(writeFailure.Message)}");
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // Keep the original failure if cancellation interrupts diagnostic output.
+            }
 
+            throw;
+        }
+    }
+
+    private async Task<int> RunHostAsync(StartCommandOptions options, OutputMode mode, IDashboardEventSink? eventSink, CancellationToken cancellationToken)
+    {
         var initializationContext = new StartInitializationContext(
             options,
             _versionProvider.Version,
@@ -348,7 +372,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         {
             // Project cleanup runs after the host outcome is known, so keep the
             // original host result primary and surface cleanup as a warning.
-            _interaction.WriteWarning($"Project cleanup failed: {ex.Message}");
+            _interaction.WriteWarning($"Project cleanup failed: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
         }
     }
 
@@ -379,7 +403,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         string runtime = failure.GetAttribute<string>(HostLogAttributeKeys.WorkerRuntime) ?? "language";
         string message = $"The {runtime} worker failed and could not be restarted, so the host stopped.";
 
-        return failure.ExceptionDetails is { } cause ? $"{message} Cause: {cause.FormatSummary()}" : message;
+        return failure.ExceptionDetails is { } cause ? DiagnosticUrlRedactor.RedactText($"{message} Cause: {cause.FormatSummary()}") : message;
     }
 
     private HostStartupOptions GetHostStartupOptions(DirectoryInfo projectDirectory)
@@ -387,7 +411,7 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
             ? _hostStartupOptions.CurrentValue
             : _hostStartupOptions.Get(Path.GetFullPath(projectDirectory.FullName));
 
-    private static IDashboardEventSink? CreateLogFileSink(string? path)
+    private static DashboardLogFileSink? CreateLogFileSink(string? path)
     {
         if (string.IsNullOrWhiteSpace(path))
         {

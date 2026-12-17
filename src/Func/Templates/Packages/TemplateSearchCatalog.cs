@@ -6,7 +6,7 @@ using System.Net.Http.Headers;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using static Azure.Functions.Cli.Templates.Packages.UrlRedaction;
+using Azure.Functions.Cli.Console;
 
 namespace Azure.Functions.Cli.Templates.Packages;
 
@@ -114,15 +114,15 @@ internal sealed class TemplateSearchCatalog(
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
             throw new TemplateSearchException(
-                $"Could not download the template search index from '{displayUrl}'. Check your connection and retry.", RedactException(ex));
+                $"Could not download the template search index from '{displayUrl}'. Check your connection and retry.", DiagnosticUrlRedactor.RedactException(ex));
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new TemplateSearchException($"Timed out downloading the template search index from '{displayUrl}'. Retry later.", RedactException(ex));
+            throw new TemplateSearchException($"Timed out downloading the template search index from '{displayUrl}'. Retry later.", DiagnosticUrlRedactor.RedactException(ex));
         }
         catch (InvalidDataException ex)
         {
-            throw new TemplateSearchException($"The template search index at '{displayUrl}' is not supported: {RedactUrls(ex.Message)}", RedactException(ex));
+            throw new TemplateSearchException($"The template search index at '{displayUrl}' is not supported: {DiagnosticUrlRedactor.RedactText(ex.Message)}", DiagnosticUrlRedactor.RedactException(ex));
         }
     }
 
@@ -200,7 +200,7 @@ internal sealed class TemplateSearchCatalog(
         if (!response.IsSuccessStatusCode)
         {
             throw new TemplateSearchException(
-                $"Could not download the template search index from '{displayUrl}': HTTP {(int)response.StatusCode} ({RedactUrls(response.ReasonPhrase ?? string.Empty)}). " +
+                $"Could not download the template search index from '{displayUrl}': HTTP {(int)response.StatusCode} ({DiagnosticUrlRedactor.RedactText(response.ReasonPhrase ?? string.Empty)}). " +
                 "Check the index URL and retry.");
         }
 

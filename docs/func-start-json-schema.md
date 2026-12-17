@@ -1,5 +1,10 @@
 # `func run` JSON output schema
 
+Host and worker log records, including their exception fields, are passed through
+without CLI redaction. Manage sensitive data at the source before sharing these
+records or a `--log-file` capture. CLI-generated failure diagnostics redact URL
+userinfo, queries, and fragments, including when they summarize a host exception.
+
 `func run --format=json` (`start` remains a command alias) emits one self-contained
 JSON object per line on stdout (newline-delimited JSON, NDJSON / JSON Lines).
 Records are not wrapped in an array; there are no commas between them.

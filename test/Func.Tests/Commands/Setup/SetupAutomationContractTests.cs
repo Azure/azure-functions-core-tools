@@ -355,6 +355,23 @@ public sealed class SetupAutomationContractTests
         stderr.ToString().Should().BeEmpty();
     }
 
+    [Fact]
+    public void Renderer_JsonFailure_RedactsSensitiveUrlParts()
+    {
+        using StringWriter stdout = new();
+        using StringWriter stderr = new();
+        SpectreInteractionService interaction = new(new DefaultTheme(), CreateConsole(stdout), CreateConsole(stderr));
+        SetupRenderer renderer = new(interaction, SetupOutputMode.Json);
+
+        renderer.SetupFailed("Failed at https://user:secret@feed.test/index?token=private#fragment");
+
+        using var document = JsonDocument.Parse(stdout.ToString());
+        document.RootElement.GetProperty("message").GetString()
+            .Should().Be("Failed at https://feed.test/index");
+        stdout.ToString().Should().NotContain("secret").And.NotContain("private");
+        stderr.ToString().Should().BeEmpty();
+    }
+
     private static IAnsiConsole CreateConsole(StringWriter writer)
     {
         IAnsiConsole console = AnsiConsole.Create(new AnsiConsoleSettings

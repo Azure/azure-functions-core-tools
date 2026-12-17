@@ -233,7 +233,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         {
             foreach (string failure in failures)
             {
-                _interaction.WriteError(failure);
+                _interaction.WriteError(DiagnosticUrlRedactor.RedactText(failure));
             }
 
             return 1;
@@ -254,7 +254,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         }
         catch (InvalidOperationException ex)
         {
-            WriteError(ex.Message);
+            WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return 1;
         }
 
@@ -466,7 +466,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         }
         catch (Exception ex) when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
         {
-            WriteError(ex.Message);
+            WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return null;
         }
     }
@@ -543,7 +543,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         }
         catch (InvalidOperationException ex)
         {
-            WriteError(ex.Message);
+            WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return 1;
         }
 

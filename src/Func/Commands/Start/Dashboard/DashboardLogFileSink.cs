@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text;
+using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.Events;
 using Microsoft.Extensions.Logging;
 
@@ -49,6 +50,14 @@ internal sealed class DashboardLogFileSink(TextWriter writer) : IDashboardEventS
         {
             await _writer.DisposeAsync();
         }
+    }
+
+    public async Task WriteFailureAsync(Exception exception, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        string message = DiagnosticUrlRedactor.RedactText(exception.Message);
+        await _writer.WriteLineAsync($"[error] Azure Functions CLI: {message}".AsMemory(), cancellationToken);
+        await _writer.FlushAsync(cancellationToken);
     }
 
     private static string FormatEntry(HostLogEntry entry)
