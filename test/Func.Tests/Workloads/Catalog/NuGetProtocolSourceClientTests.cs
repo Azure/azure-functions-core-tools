@@ -1,10 +1,13 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using System.Net;
+using Azure.Functions.Cli.Tests.Update;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Newtonsoft.Json.Linq;
 using NSubstitute;
 using NuGet.Common;
+using NuGet.Protocol;
 using NuGet.Protocol.Core.Types;
 using NuGet.Versioning;
 using PackageSource = NuGet.Configuration.PackageSource;
@@ -16,6 +19,34 @@ public sealed class NuGetProtocolSourceClientTests
     private static readonly PackageSource _source = new(
         "https://feed.test/v3/index.json",
         "test");
+
+    [Theory]
+    [InlineData("FuncCliWorkload", " version=\"1.0\"", "1.0")]
+    [InlineData("FuncCliWorkloadRidPackage", " version=\"1.1\"", "1.1")]
+    [InlineData("FuncCliWorkload", "", "0.0")]
+    public async Task ReadContractVersionAsync_RequestsOnlyNuspec(string packageType, string versionAttribute, string expectedVersion)
+    {
+        var requests = new List<string>();
+        using var clientHandler = new HttpClientHandler();
+        using var handler = new StubHttpMessageHandler((request, _) =>
+        {
+            requests.Add(request.RequestUri!.AbsolutePath);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($"<package><metadata><packageTypes><packageType name=\"{packageType}\"{versionAttribute}/></packageTypes></metadata></package>"),
+            };
+        });
+        var index = new ServiceIndexResourceV3(JObject.Parse("""
+            {"version":"3.0.0","resources":[{"@type":"PackageBaseAddress/3.0.0","@id":"https://feed.test/flat/"}]}
+            """), DateTime.UtcNow);
+        var http = new HttpSource(_source, () => Task.FromResult<HttpHandlerResource>(new HttpHandlerResourceV3(clientHandler, handler)), NullThrottle.Instance);
+        var client = new NuGetProtocolSourceClient(TestRepository.Build(_source, index, new HttpSourceResource(http)));
+
+        Version version = await client.ReadContractVersionAsync("Workloads.Python", NuGetVersion.Parse("2.0.0-RC.1+build"), CancellationToken.None);
+
+        version.Should().Be(Version.Parse(expectedVersion));
+        requests.Should().Equal("/flat/workloads.python/2.0.0-rc.1/workloads.python.nuspec");
+    }
 
     [Fact]
     public void ParseV3Hits_ParsesIdVersionAndAliasesFromTagsString()

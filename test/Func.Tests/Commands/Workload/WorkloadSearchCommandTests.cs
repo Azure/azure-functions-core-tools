@@ -5,6 +5,7 @@ using System.CommandLine;
 using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Workloads.Catalog;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using NuGet.Versioning;
@@ -342,6 +343,47 @@ public class WorkloadSearchCommandTests
         _interaction.Lines.Should().Contain(l => l.StartsWith("Version:") && l.EndsWith("2.0.0"));
         _interaction.Lines.Should().NotContain(l => l.StartsWith("Version:") && l.EndsWith("2.0.0-preview.5"));
         _interaction.Lines.Should().NotContain(l => l.StartsWith("Version:") && l.EndsWith("1.5.0"));
+        await _catalog.Received(2).ReadContractVersionAsync(Arg.Any<CatalogSearchResult>(), Arg.Any<CancellationToken>());
+        await _catalog.DidNotReceive().ReadContractVersionAsync(
+            Arg.Is<CatalogSearchResult>(r => r.LatestVersion != NuGetVersion.Parse("2.0.0") && r.LatestVersion != NuGetVersion.Parse("2.1.0-preview.2")),
+            Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData("1.0", false)]
+    [InlineData("1.0.0", false)]
+    [InlineData("1.1", true)]
+    [InlineData("0.0", false)]
+    public async Task Search_MarksOnlyContractsAboveCliMaximum(string contract, bool requiresNewerCli)
+    {
+        StubSearch(Row("pkg", "1.0.0"));
+        _catalog.ReadContractVersionAsync(Arg.Any<CatalogSearchResult>(), Arg.Any<CancellationToken>()).Returns(Version.Parse(contract));
+        var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
+
+        (await InvokeAsync(cmd)).Should().Be(0);
+        _interaction.Lines.Any(line => line.Contains(WorkloadCompatibilityMessages.NeedsNewerCliReason)).Should().Be(requiresNewerCli);
+
+        (await InvokeAsync(cmd, "--format", "json")).Should().Be(0);
+        string json = _interaction.Lines.Single(line => line.StartsWith("JSON:"));
+        json.Should().Contain($"\"contractVersion\":\"{contract}\"").And.Contain($"\"requiresNewerCli\":{(requiresNewerCli ? "true" : "false")}");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Search_ContractReadFailure_KeepsResultAndReportsOnlyInVerboseMode(bool verbose)
+    {
+        StubSearch(Row("pkg", "1.0.0"));
+        _catalog.ReadContractVersionAsync(Arg.Any<CatalogSearchResult>(), Arg.Any<CancellationToken>())
+            .ThrowsAsync(new WorkloadCatalogException("package metadata not found"));
+        var cmd = new WorkloadSearchCommand(_interaction, _catalog, _testCatalogOptions);
+        string[] args = verbose ? ["--format", "json", "--verbose"] : ["--format", "json"];
+
+        (await InvokeAsync(cmd, args)).Should().Be(0);
+
+        string json = _interaction.Lines.Single(line => line.StartsWith("JSON:"));
+        json.Should().Contain("\"packageId\":\"pkg\"").And.Contain("\"contractVersion\":null").And.Contain("\"requiresNewerCli\":false");
+        _interaction.Lines.Any(line => line.Contains("package metadata not found")).Should().Be(verbose);
     }
 
     [Fact]
@@ -398,6 +440,7 @@ public class WorkloadSearchCommandTests
     private static Task<int> InvokeAsync(WorkloadSearchCommand cmd, params string[] args)
     {
         var root = new RootCommand();
+        root.Options.Add(new Option<bool>("--verbose") { Recursive = true });
         root.Subcommands.Add(cmd);
         var config = new InvocationConfiguration { EnableDefaultExceptionHandler = false };
         return root.Parse(new[] { cmd.Name }.Concat(args).ToArray()).InvokeAsync(config);

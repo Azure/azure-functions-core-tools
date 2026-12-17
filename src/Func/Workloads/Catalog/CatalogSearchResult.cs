@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using Azure.Functions.Cli.Projects;
+using Azure.Functions.Cli.Workloads.Compatibility;
 using NuGet.Versioning;
 using PackageSource = NuGet.Configuration.PackageSource;
 
@@ -49,6 +50,11 @@ internal sealed record CatalogSearchResult(
     /// not requested.
     /// </summary>
     public string? Channel { get; init; }
+
+    public Version? ContractVersion { get; init; }
+
+    public bool RequiresNewerCli => ContractVersion is { } version
+        && WorkloadContract.Normalize(version) > WorkloadContract.Normalize(WorkloadContract.Maximum);
 }
 
 /// <summary>

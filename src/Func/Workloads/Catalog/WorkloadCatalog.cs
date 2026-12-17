@@ -1,6 +1,7 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
+using Azure.Functions.Cli.Workloads.Discovery;
 using Microsoft.Extensions.Options;
 using NuGet.Protocol.Core.Types;
 using NuGet.Versioning;
@@ -27,6 +28,22 @@ internal sealed class WorkloadCatalog(IOptions<WorkloadCatalogOptions> options, 
     /// <inheritdoc />
     public Task<IReadOnlyList<CatalogSearchResult>> SearchVersionsAsync(CatalogSearchQuery query, CancellationToken cancellationToken = default)
         => SearchCoreAsync(query, allVersions: true, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<Version> ReadContractVersionAsync(CatalogSearchResult result, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _clientFactory(result.Source).ReadContractVersionAsync(result.PackageId, result.LatestVersion, cancellationToken);
+        }
+        catch (Exception ex) when (ex is InvalidWorkloadException or NuGetProtocolException or NuGetResourceUnavailableException
+            or HttpRequestException or IOException or Newtonsoft.Json.JsonException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new WorkloadCatalogException($"Could not read contract metadata for '{result.PackageId}' {result.LatestVersion}: {ex.Message}", ex);
+        }
+    }
 
     private async Task<IReadOnlyList<CatalogSearchResult>> SearchCoreAsync(CatalogSearchQuery query, bool allVersions, CancellationToken cancellationToken)
     {

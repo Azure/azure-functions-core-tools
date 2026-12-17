@@ -41,7 +41,7 @@ internal class WorkloadMetadataReader : IWorkloadMetadataReader
 
     /// <summary>
     /// Reads and validates <c>workload.json</c> from <paramref name="packageDirectory"/> without opening the <c>.nuspec</c>,
-    /// recording <paramref name="contractVersion"/>, which the caller read with <see cref="ReadContractVersion"/>.
+    /// recording <paramref name="contractVersion"/>, which the caller read with <see cref="ReadContractVersion(string)"/>.
     /// </summary>
     /// <exception cref="DirectoryNotFoundException">The package directory doesn't exist.</exception>
     /// <exception cref="InvalidWorkloadException"><c>workload.json</c> is missing, malformed, or omits a required property.</exception>
@@ -168,9 +168,15 @@ internal class WorkloadMetadataReader : IWorkloadMetadataReader
             throw new InvalidWorkloadException($"No .nuspec found in '{packageDirectory}'.");
         }
 
+        using FileStream nuspec = File.OpenRead(nuspecPath);
+        return ReadContractVersion(nuspec, nuspecPath);
+    }
+
+    internal static Version ReadContractVersion(Stream nuspec, string nuspecPath)
+    {
         try
         {
-            using var xml = XmlReader.Create(nuspecPath, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, IgnoreComments = true });
+            using var xml = XmlReader.Create(nuspec, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, IgnoreComments = true });
             string?[] ancestors = new string?[3];
             bool hasMetadata = false;
             Version? contract = null;
