@@ -368,6 +368,7 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
         string nupkg = BuildNupkg(
             id: "Azure.Functions.Cli.Workloads.Host.osx-arm64",
             payloadFileName: "Azure.Functions.Cli.Workloads.Host");
+        UseContentManifest();
 
         WorkloadInstaller installer = NewInstaller();
         WorkloadInstallResult result = await installer.InstallFromPackageAsync(
@@ -395,6 +396,7 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
         string nupkg = BuildNupkg(
             id: "Some.Other.Workload",
             payloadFileName: "Azure.Functions.Cli.Workloads.Host");
+        UseContentManifest();
 
         WorkloadInstaller installer = NewInstaller();
         WorkloadInstallResult result = await installer.InstallFromPackageAsync(
@@ -407,5 +409,16 @@ public sealed class WorkloadInstallerPackageTests : WorkloadInstallerTestBase
         File.Exists(payload).Should().BeTrue();
         UnixFileMode mode = File.GetUnixFileMode(payload);
         mode.HasFlag(UnixFileMode.UserExecute).Should().BeFalse();
+    }
+
+    // Host packages are content packages: the CLI runs their binary and loads no assembly from them.
+    private void UseContentManifest()
+    {
+        _metadataReader.Read(Arg.Any<string>())
+            .Returns(new WorkloadMetadata
+            {
+                Schema = "https://example/workload.schema.json",
+                Kind = WorkloadKind.Content,
+            });
     }
 }
