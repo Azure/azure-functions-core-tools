@@ -7,7 +7,7 @@ namespace Azure.Functions.Cli.Projects;
 
 /// <summary>
 /// Coordinates the options that <see cref="IStartHostOptionContributor"/> implementations
-/// contribute to <c>func start</c>/<c>func run</c>. Adds each unique option to the supplied
+/// contribute to <c>azfunc start</c>/<c>azfunc run</c>. Adds each unique option to the supplied
 /// <see cref="Command"/> exactly once and returns a shared canonical instance across workloads
 /// that contribute the same name, so a shared option shows once in <c>--help</c> and every
 /// contributor reads the same parsed value.

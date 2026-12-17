@@ -9,7 +9,7 @@ using Azure.Functions.Cli.Templates.PostActions;
 namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
-/// The template argument and options shared by <c>func new</c> and <c>func new create</c>.
+/// The template argument and options shared by <c>azfunc new</c> and <c>azfunc new create</c>.
 /// </summary>
 /// <remarks>
 /// Each command owns its own instances so parse results stay unambiguous; both bind them into the same

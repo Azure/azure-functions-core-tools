@@ -70,7 +70,7 @@ internal sealed class WorkloadEntry
     public StackDescriptor? Stack { get; init; }
 
     /// <summary>
-    /// Short aliases accepted by <c>func workload install/uninstall</c>
+    /// Short aliases accepted by <c>azfunc workload install/uninstall</c>
     /// (e.g. <c>"dotnet"</c>), captured from the package's <c>.nuspec</c>
     /// <c>alias:&lt;name&gt;</c> tags.
     /// </summary>

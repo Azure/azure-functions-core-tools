@@ -10,10 +10,10 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload list [--all-versions|-a] [--format default|json] [--verbose]</c>.
+/// <c>azfunc workload list [--all-versions|-a] [--format default|json] [--verbose]</c>.
 /// Default view is a compact 3-column table (Alias, Display Name, Version)
 /// showing only the loaded version per workload. <c>--verbose</c> switches
-/// to the same definition-list "card" layout as <c>func workload search</c>
+/// to the same definition-list "card" layout as <c>azfunc workload search</c>
 /// so package id and full description get their own lines. <c>--all-versions</c>
 /// switches to a grouped layout that lists every installed side-by-side
 /// version and marks the loaded one.

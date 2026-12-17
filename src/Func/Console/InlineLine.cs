@@ -14,7 +14,7 @@ namespace Azure.Functions.Cli.Console;
 /// Literal text is escaped automatically — callers never write Spectre markup.
 /// </summary>
 /// <remarks>
-/// Typical use via <c>IInteractionService.WriteLine(l =&gt; l.Muted("Run ").Command("func new"))</c>.
+/// Typical use via <c>IInteractionService.WriteLine(l =&gt; l.Muted("Run ").Command($"{Constants.CliName} new app"))</c>.
 /// The builder itself is just a segment accumulator; rendering is performed by the interaction service.
 /// </remarks>
 internal sealed class InlineLine

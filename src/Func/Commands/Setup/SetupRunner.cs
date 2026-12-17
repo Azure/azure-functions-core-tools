@@ -12,7 +12,7 @@ using Azure.Functions.Cli.Workloads.Catalog;
 namespace Azure.Functions.Cli.Commands.Setup;
 
 /// <summary>
-/// Orchestrates <c>func setup</c>: resolve features, resolve profile scopes, then
+/// Orchestrates <c>azfunc setup</c>: resolve features, resolve profile scopes, then
 /// plan and install dependencies for each scope through focused setup services.
 /// </summary>
 internal sealed class SetupRunner(

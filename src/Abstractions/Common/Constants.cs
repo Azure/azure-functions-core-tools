@@ -9,13 +9,13 @@ namespace Azure.Functions.Cli.Abstractions.Common;
 public static class Constants
 {
     /// <summary>
-    /// Directory name (under the user profile) the func CLI persists state in.
+    /// Directory name (under the user profile) the Azure Functions CLI persists state in.
     /// </summary>
     public const string FuncHomeDirectoryName = ".azure-functions";
 
     /// <summary>
     /// Environment variable that, when explicitly set to a non-empty value,
-    /// overrides the default func CLI home directory (the on-disk root the
+    /// overrides the default Azure Functions CLI home directory (the on-disk root the
     /// CLI persists configuration, profiles, caches, workloads, etc. under).
     /// When unset, the home defaults to
     /// <c>~/<see cref="FuncHomeDirectoryName"/></c>. Read directly (not
