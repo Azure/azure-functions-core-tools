@@ -170,6 +170,16 @@ internal interface IInteractionService
     public Task<T> PromptForSelectionAsync<T>(string title, IEnumerable<T> choices, Func<T, string> display, CancellationToken cancellationToken = default) where T : notnull;
 
     /// <summary>
+    /// Selects one of the supplied values using a theme-aware, styled presentation label.
+    /// </summary>
+    public Task<T> PromptForSelectionWithStyleAsync<T>(
+        string title, IEnumerable<T> choices, Func<T, InlineLine> display, CancellationToken cancellationToken = default) where T : notnull
+    {
+        ArgumentNullException.ThrowIfNull(display);
+        return PromptForSelectionAsync(title, choices, value => display(value).ToPlainString(), cancellationToken);
+    }
+
+    /// <summary>
     /// Prompts on stderr to select one or more values, using SPACE to toggle and ENTER
     /// to confirm. Requires a selection. Returns an empty list for no choices or when
     /// stderr lacks input or ANSI support. Throws <see cref="OperationCanceledException"/> on cancellation.

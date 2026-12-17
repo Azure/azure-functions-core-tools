@@ -1,7 +1,7 @@
 # Azure Functions CLI – Node workload
 
 This workload extends the Azure Functions CLI (`func`) with Node.js project
-support (JavaScript and TypeScript): `func init --stack node` scaffolding,
+support (JavaScript and TypeScript): `func new app --stack node` scaffolding,
 language-specific options, and (via the workload model) any future Node-only
 commands.
 
@@ -15,16 +15,17 @@ func workload install node
 
 ## Bundled templates
 
-The workload package includes JavaScript and TypeScript project, HTTP trigger,
-and timer trigger templates under `content/templates`. The template engine can
-discover them through the workload's `templateRoot`. Migrating `func init` and
-`func new` to these templates is separate work. HTTP triggers support function,
-anonymous, and admin authorization levels, defaulting to function; their
-templates declare `--auth-level` and `-a` aliases for future CLI integration.
+The workload package includes JavaScript and TypeScript project templates and
+item templates for HTTP, timer, queue, blob, Event Grid, Event Grid blob, Event
+Hubs, Cosmos DB, and Service Bus queue and topic triggers under
+`content/templates`. `func new app --stack node` creates a project from them,
+and `func new` adds functions. HTTP triggers support function, anonymous, and
+admin authorization levels, defaulting to function; pass `--auth-level` (or
+`-a`) to `func new` to choose one.
 Project settings use Azurite for local storage so timer triggers can start locally.
-The project templates declare an npm restore post-action for the func host; a
-Node restore processor is not yet implemented. The action is skipped by
-`dotnet new`, which uses the same action ID for NuGet restore.
+The project templates include a restore post-action that runs `npm install` in
+the generated project. It runs only under `func`; `dotnet new` skips it because
+it uses the same action ID for NuGet restore.
 
 ## Template testing
 

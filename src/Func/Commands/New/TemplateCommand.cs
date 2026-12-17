@@ -11,7 +11,7 @@ using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
 
-namespace Azure.Functions.Cli.Commands.Templating;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Base class for commands that accept options authored by an installed template.
@@ -155,6 +155,73 @@ internal abstract class TemplateCommand : FuncCliCommand
         return null;
     }
 
+    protected static bool HasReservedForceOption(ParseResult parseResult)
+        => parseResult.Tokens.Any(token => token.Type == TokenType.Option && token.Value == "--force");
+
+    protected static string? GetMisplacedTemplateNameError(ParseResult parseResult, Argument<string?> templateArgument)
+    {
+        if (parseResult.GetResult(templateArgument) is not { Tokens.Count: > 0 } argumentResult)
+        {
+            return null;
+        }
+
+        Command command = parseResult.CommandResult.Command;
+        int commandTokenIndex = -1;
+        for (int index = 0; index < parseResult.Tokens.Count; index++)
+        {
+            Token token = parseResult.Tokens[index];
+            if (token == parseResult.CommandResult.IdentifierToken)
+            {
+                commandTokenIndex = index;
+                break;
+            }
+        }
+
+        // Parsing a command directly omits its identifier from the token list.
+        int firstArgumentIndex = commandTokenIndex + 1;
+        if (firstArgumentIndex < parseResult.Tokens.Count
+            && parseResult.Tokens[firstArgumentIndex] == argumentResult.Tokens[0])
+        {
+            return null;
+        }
+
+        return GetMisplacedInputError(GetCommandPath(command));
+    }
+
+    protected string? GetMisplacedParentInputError(ParseResult parseResult)
+    {
+        if (Parents.OfType<TemplateCommand>().FirstOrDefault() is not { } parent)
+        {
+            return null;
+        }
+
+        foreach (Option option in parent.Options.Where(option => !option.Recursive))
+        {
+            if (parseResult.GetResult(option) is { Implicit: false })
+            {
+                return GetMisplacedInputError(GetCommandPath(parent));
+            }
+        }
+
+        return parent.Arguments.Any(argument => parseResult.GetResult(argument) is { Tokens.Count: > 0 })
+            ? GetMisplacedInputError(GetCommandPath(parent))
+            : null;
+    }
+
+    private static string GetCommandPath(Command command)
+    {
+        List<string> names = [];
+        for (Command? current = command; current is TemplateCommand; current = current.Parents.OfType<Command>().FirstOrDefault())
+        {
+            names.Insert(0, current.Name);
+        }
+
+        return $"func {string.Join(' ', names)}";
+    }
+
+    private static string GetMisplacedInputError(string commandPath)
+        => $"The subcommand or template name must immediately follow '{commandPath}'.";
+
     internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
     {
         IReadOnlyList<Option> options = GetReservedOptions([]);
@@ -253,7 +320,7 @@ internal abstract class TemplateCommand : FuncCliCommand
     /// <summary>
     /// Creates the <c>--allow-scripts</c> option that sets the consent policy for template 'Run script' post actions.
     /// </summary>
-    protected static Option<AllowRunScripts?> CreateAllowScriptsOption()
+    internal static Option<AllowRunScripts?> CreateAllowScriptsOption()
     {
         Option<AllowRunScripts?> option = new("--allow-scripts")
         {

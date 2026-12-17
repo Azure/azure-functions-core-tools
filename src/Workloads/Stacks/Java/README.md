@@ -1,7 +1,7 @@
 # Azure Functions CLI – Java workload
 
 This workload extends the Azure Functions CLI (`func`) with Java project
-support: `func init --stack java` scaffolding (a Maven project), `func new`
+support: `func new app --stack java` scaffolding (a Maven project), `func new`
 trigger templates, language detection for existing projects, and a `func run`
 flow that builds the project with Maven before launching the host.
 
@@ -42,11 +42,11 @@ bundle and selecting the bundle channel. HTTP items default to function-key
 authorization and also support anonymous and admin authorization. Generated
 projects use Azurite for local storage.
 
-`func init` creates the project, and `func new` adds a function; its first
+`func new app` creates the project, and `func new` adds a function; its first
 argument is the item template's short name:
 
 ```shell
-func init --output MyApp --stack java
+func new app --output MyApp --stack java
 cd MyApp
 func new httptrigger --name Hello
 func new timertrigger --name Tick

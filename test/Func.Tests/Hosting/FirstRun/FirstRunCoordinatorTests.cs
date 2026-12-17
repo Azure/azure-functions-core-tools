@@ -96,11 +96,13 @@ public sealed class FirstRunCoordinatorTests
     }
 
     [Theory]
-    [InlineData("templates install test.templates", false)]
-    [InlineData("templates uninstall test.templates", false)]
-    [InlineData("templates install test.templates", true)]
-    [InlineData("templates uninstall test.templates", true)]
-    public async Task Templates_SkipFirstRunStateSetupAndPrompts(string invocation, bool markerPresent)
+    [InlineData("new install test.templates", false)]
+    [InlineData("new uninstall test.templates", false)]
+    [InlineData("new install test.templates", true)]
+    [InlineData("new uninstall test.templates", true)]
+    [InlineData("new app unexpected-template", false)]
+    [InlineData("init", false)]
+    public async Task IneligibleNewAndLegacyInitInvocations_SkipFirstRunSetup(string invocation, bool markerPresent)
     {
         _stateStore.GetStateAsync(Arg.Any<CancellationToken>())
             .Returns(markerPresent ? FirstRunState.MarkerWithoutWorkloads : FirstRunState.NeverPrompted);
@@ -108,7 +110,6 @@ public sealed class FirstRunCoordinatorTests
         ParseResult parseResult = root.Parse(invocation);
         parseResult.Errors.Should().BeEmpty();
         string commandName = CommandNameResolver.ResolveCommandName(parseResult, root);
-        commandName.Should().StartWith("templates ");
         FirstRunCoordinator coordinator = CreateCoordinator();
 
         int? result = await coordinator.EnsureFirstRunPromptedAsync(commandName, parseResult, TestContext.Current.CancellationToken);
@@ -123,24 +124,15 @@ public sealed class FirstRunCoordinatorTests
 
     [Theory]
     [InlineData(false)]
-    [InlineData(false, "--list")]
     [InlineData(false, "--force")]
-    [InlineData(false, "--list", "--force")]
     [InlineData(true)]
-    [InlineData(true, "--list")]
     public async Task New_UninitializedProject_FailsWithoutSetupOrWrites(bool markerPresent, params string[] args)
     {
         _stateStore.GetStateAsync(Arg.Any<CancellationToken>())
             .Returns(markerPresent ? FirstRunState.MarkerWithoutWorkloads : FirstRunState.NeverPrompted);
         _setupRunner.RunAsync(Arg.Any<SetupCommandOptions>(), Arg.Any<CancellationToken>())
             .Returns(new SetupRunResult(0));
-        IFunctionsProjectResolver projectResolver = Substitute.For<IFunctionsProjectResolver>();
-        var root = new FuncRootCommand();
-        root.Subcommands.Add(new NewCommand(
-            _interaction,
-            projectResolver,
-            TemplateFixtures.CreateEmptyTemplaterFactory(),
-            Substitute.For<IProjectStackConfiguration>()));
+        var root = TestParser.CreateRoot(_interaction);
         DirectoryInfo directory = Directory.CreateTempSubdirectory("func-new-uninitialized-");
         try
         {
@@ -159,12 +151,10 @@ public sealed class FirstRunCoordinatorTests
 
             exitCode.Should().Be(1);
             _interaction.Lines.Should().ContainSingle().Which.Should().StartWith("ERROR:")
-                .And.Contain(args.Contains("--list") ? "temporarily unavailable" : "Run 'func init'");
+                .And.Contain(args.Contains("--force") ? "reserved for future use" : "Specify a template name after 'func new'");
             Directory.GetFileSystemEntries(directory.FullName).Should().Equal(file);
             File.ReadAllText(file).Should().Be("<Project />");
             _interaction.ConfirmCalls.Should().Be(0);
-            await projectResolver.DidNotReceiveWithAnyArgs()
-                .ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
             await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
             await _stateStore.DidNotReceiveWithAnyArgs().GetStateAsync(TestContext.Current.CancellationToken);
             await _stateStore.DidNotReceiveWithAnyArgs().MarkCompleteAsync(TestContext.Current.CancellationToken);
@@ -285,7 +275,7 @@ public sealed class FirstRunCoordinatorTests
     }
 
     [Theory]
-    [InlineData("init")]
+    [InlineData("new app")]
     [InlineData("start")]
     [InlineData("run")]
     public async Task ShortCircuitsWithReRunHint_AfterSuccessfulSetup(string commandName)
@@ -328,7 +318,7 @@ public sealed class FirstRunCoordinatorTests
         _interaction.ConfirmResponse = false;
         FirstRunCoordinator coordinator = CreateCoordinator();
 
-        int? result = await coordinator.EnsureFirstRunPromptedAsync("init", Parse("init"), CancellationToken.None);
+        int? result = await coordinator.EnsureFirstRunPromptedAsync("new app", Parse("new app"), CancellationToken.None);
 
         result.Should().BeNull();
         await _setupRunner.DidNotReceiveWithAnyArgs().RunAsync(default!, TestContext.Current.CancellationToken);
@@ -343,7 +333,7 @@ public sealed class FirstRunCoordinatorTests
             .Returns(new SetupRunResult(1));
         FirstRunCoordinator coordinator = CreateCoordinator();
 
-        int? result = await coordinator.EnsureFirstRunPromptedAsync("init", Parse("init"), CancellationToken.None);
+        int? result = await coordinator.EnsureFirstRunPromptedAsync("new app", Parse("new app"), CancellationToken.None);
 
         result.Should().BeNull();
         await _stateStore.Received(1).MarkCompleteAsync(Arg.Any<CancellationToken>());
@@ -390,8 +380,13 @@ public sealed class FirstRunCoordinatorTests
 
     private FirstRunCoordinator CreateCoordinator() => new(_interaction, _stateStore, _setupRunner, Options.Create(new WorkloadCatalogOptions()));
 
-    private static ParseResult Parse(string args)
+    private ParseResult Parse(string args)
     {
+        if (args.StartsWith("new app", StringComparison.Ordinal))
+        {
+            return TestParser.CreateRoot(_interaction).Parse(args);
+        }
+
         var root = new FuncRootCommand();
 
         // Minimal subcommands so Parse can resolve common test cases without errors.

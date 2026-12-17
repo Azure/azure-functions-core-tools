@@ -7,12 +7,12 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 
-namespace Azure.Functions.Cli.Commands.Templates;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Installs one remote template package into the func hive.
 /// </summary>
-internal sealed class TemplatesInstallCommand : FuncCliCommand
+internal sealed class NewInstallCommand : FuncCliCommand
 {
     private readonly TemplateCatalog _catalog;
     private readonly ITemplaterFactory _templaterFactory;
@@ -29,7 +29,7 @@ internal sealed class TemplatesInstallCommand : FuncCliCommand
 
     private Option<bool> PrereleaseOption { get; } = new("--prerelease") { Description = "Resolve the latest version including prereleases." };
 
-    public TemplatesInstallCommand(TemplateCatalog catalog, ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public NewInstallCommand(TemplateCatalog catalog, ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("install", "Install a FuncTemplate package (latest stable by default).")
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));

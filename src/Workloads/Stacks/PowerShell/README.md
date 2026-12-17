@@ -1,7 +1,7 @@
 # Azure Functions CLI – PowerShell workload
 
 This workload extends the Azure Functions CLI (`func`) with PowerShell project
-support: `func init --stack powershell` and `func new` template selection,
+support: `func new app --stack powershell` and `func new` template selection,
 template-owned options, and (via the workload model) any future PowerShell-only
 commands.
 
@@ -18,11 +18,11 @@ func workload install powershell
 The workload includes TemplateEngine templates for a PowerShell project
 (`func-proj` or `powershell`), HTTP trigger (`httptrigger`), timer trigger
 (`timertrigger`), queue trigger (`queuetrigger`), and blob trigger
-(`blobtrigger`). `func init` creates the project, and `func new` adds a
+(`blobtrigger`). `func new app` creates the project, and `func new` adds a
 function; its first argument is the item template's short name:
 
 ```shell
-func init --output MyApp --stack powershell
+func new app --output MyApp --stack powershell
 cd MyApp
 func new httptrigger --name Hello
 func new timertrigger --name Tick

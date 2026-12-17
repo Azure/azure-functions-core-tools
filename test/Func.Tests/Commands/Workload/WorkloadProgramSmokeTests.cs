@@ -536,9 +536,8 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
 
     [Theory]
     [Trait("Category", "Integration")]
-    [InlineData("new", "--format", "json")]
-    [InlineData("templates", "list", "--format", "json")]
-    [InlineData("templates", "search", "timer", "--format", "json")]
+    [InlineData("new", "list", "--format", "json")]
+    [InlineData("new", "search", "timer", "--format", "json")]
     public async Task JsonCommand_WorkloadUsageLockHeld_ReportsMachineReadableFailure(params string[] args)
     {
         CancellationToken token = TestContext.Current.CancellationToken;

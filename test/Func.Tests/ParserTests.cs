@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using Azure.Functions.Cli.Commands;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Console.Theme;
@@ -24,40 +25,39 @@ public class ParserTests
     }
 
     [Theory]
-    [InlineData("Activate", false, "start", "--port", "7072")]
-    [InlineData("Activate", false, "workload", "uninstall", "sample", "--all-versions")]
-    [InlineData("Activate", false, "workload", "uninstall", "sample", "--version", "1.0.0")]
-    [InlineData("Activate", false, "workload", "install", "sample", "--version", "1.0.0")]
-    [InlineData("Activate", false, "workload", "install", "list")]
-    [InlineData("Activate", false, "workload", "install", "uninstall", "--all")]
-    [InlineData("Activate", false, "custom-workload-command", "--version", "1.0.0")]
-    [InlineData("BulkUninstall", false, "--verbose", "workload", "uninstall", "--all", "--yes")]
-    [InlineData("BulkUninstall", false, "--verbose", "true", "workload", "uninstall", "--all")]
-    [InlineData("BulkUninstall", false, "workload", "uninstall", "--all=false")]
-    [InlineData("WorkloadList", false, "workload", "list", "--all-versions", "--format=json")]
-    [InlineData("Version", false, "--version")]
-    [InlineData("Version", false, "version")]
-    [InlineData("Help", false)]
-    [InlineData("Help", false, "--help")]
-    [InlineData("Help", false, "-h")]
-    [InlineData("Help", false, "help")]
-    [InlineData("Help", false, "help", "workload")]
-    [InlineData("Help", false, "--verbose")]
-    [InlineData("Activate", false, "start", "--help")]
-    [InlineData("Activate", false, "--bogus")]
-    [InlineData("Activate", true, "new", "http", "--name", "handler", "--format", "JSON")]
-    [InlineData("Activate", true, "new", "--output", "project", "--dynamic-option", "value", "--format=json")]
-    [InlineData("Activate", false, "new", "--format")]
-    [InlineData("Activate", false, "new", "--", "--format", "json")]
-    public void ParseStartup_MatchesExecutionParser(string mode, bool newJson, params string[] args)
+    [InlineData("Activate", "start", "--port", "7072")]
+    [InlineData("Activate", "workload", "uninstall", "sample", "--all-versions")]
+    [InlineData("Activate", "workload", "uninstall", "sample", "--version", "1.0.0")]
+    [InlineData("Activate", "workload", "install", "sample", "--version", "1.0.0")]
+    [InlineData("Activate", "workload", "install", "list")]
+    [InlineData("Activate", "workload", "install", "uninstall", "--all")]
+    [InlineData("Activate", "custom-workload-command", "--version", "1.0.0")]
+    [InlineData("BulkUninstall", "--verbose", "workload", "uninstall", "--all", "--yes")]
+    [InlineData("BulkUninstall", "--verbose", "true", "workload", "uninstall", "--all")]
+    [InlineData("BulkUninstall", "workload", "uninstall", "--all=false")]
+    [InlineData("WorkloadList", "workload", "list", "--all-versions", "--format=json")]
+    [InlineData("Version", "--version")]
+    [InlineData("Version", "version")]
+    [InlineData("Help")]
+    [InlineData("Help", "--help")]
+    [InlineData("Help", "-h")]
+    [InlineData("Help", "help")]
+    [InlineData("Help", "help", "workload")]
+    [InlineData("Help", "--verbose")]
+    [InlineData("Activate", "start", "--help")]
+    [InlineData("Activate", "new", "--help")]
+    [InlineData("Activate", "--bogus")]
+    [InlineData("Activate", "new", "http", "--name", "handler")]
+    [InlineData("Activate", "new", "list", "--format", "json")]
+    [InlineData("Activate", "new", "http", "--auth-level", "list")]
+    [InlineData("Activate", "new", "--", "workload", "uninstall", "--all")]
+    public void ParseStartup_MatchesExecutionParser(string mode, params string[] args)
     {
-        (Parser.StartupMode Mode, bool NewJson) startup = Parser.ParseStartup(args, Parser.CreateStartupConfiguration());
+        Parser.StartupMode startup = Parser.ParseStartup(args, Parser.CreateStartupConfiguration());
         ParseResult execution = Parser.Parse(TestParser.CreateRoot(_interaction), args);
 
-        startup.Mode.ToString().Should().Be(mode);
-        startup.Mode.Should().Be(Parser.GetStartupMode(execution));
-        startup.NewJson.Should().Be(newJson);
-        startup.NewJson.Should().Be(execution.CommandResult.Command is NewCommand command && command.ReservesStandardOutput(execution));
+        startup.ToString().Should().Be(mode);
+        startup.Should().Be(Parser.GetStartupMode(execution));
     }
 
     [Theory]
@@ -68,14 +68,8 @@ public class ParserTests
     [InlineData("--verbose", "true", "true", "workload", "uninstall", "--all")]
     [InlineData("true", "workload", "uninstall", "--all", "--verbose", "true")]
     [InlineData("external", "workload", "uninstall", "--all")]
-    [InlineData("external", "new", "--format", "json")]
     public void ParseStartup_LeavesExternalCommandsOnActivationPath(params string[] args)
-    {
-        (Parser.StartupMode Mode, bool NewJson) startup = Parser.ParseStartup(args, Parser.CreateStartupConfiguration());
-
-        startup.Mode.Should().Be(Parser.StartupMode.Activate);
-        startup.NewJson.Should().BeFalse();
-    }
+        => Parser.ParseStartup(args, Parser.CreateStartupConfiguration()).Should().Be(Parser.StartupMode.Activate);
 
     [Fact]
     public void ParseStartup_ExecutionUsesTheSameResponseFileTokens()
@@ -87,8 +81,8 @@ public class ParserTests
             string[] args = ["@" + responseFile];
 
             ParserConfiguration configuration = Parser.CreateStartupConfiguration();
-            Parser.ParseStartup(args, configuration).Mode.Should().Be(Parser.StartupMode.BulkUninstall);
-            File.WriteAllText(responseFile, "new --format json");
+            Parser.ParseStartup(args, configuration).Should().Be(Parser.StartupMode.BulkUninstall);
+            File.WriteAllText(responseFile, "new list --format json");
 
             ParseResult execution = Parser.Parse(TestParser.CreateRoot(_interaction), args, configuration);
             Parser.GetStartupMode(execution).Should().Be(Parser.StartupMode.BulkUninstall);
@@ -156,7 +150,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        Action parse = () => Parser.Parse(root, ["init", argument, "--output", "target"]);
+        Action parse = () => Parser.Parse(root, ["new", "app", argument, "--output", "target"]);
 
         parse.Should().ThrowExactly<CommandParsingException>()
             .WithMessage("Invalid value '*' for option '--verbose'. Expected 'true' or 'false'.");
@@ -169,12 +163,12 @@ public class ParserTests
     public void Parse_InitAllowsVerboseBeforeTemplateName(string argument, bool verbose)
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
-        InitCommand init = root.Subcommands.OfType<InitCommand>().Single();
+        NewCommand command = root.Subcommands.OfType<NewCommand>().Single();
 
-        ParseResult result = Parser.Parse(root, ["init", argument, "custom"]);
+        ParseResult result = Parser.Parse(root, ["new", argument, "custom"]);
 
         result.Errors.Should().BeEmpty();
-        result.GetValue(init.TemplateArgument).Should().Be("custom");
+        result.GetValue(command.TemplateArgument).Should().Be("custom");
         result.GetValue(root.VerboseOption).Should().Be(verbose);
     }
 
@@ -183,7 +177,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        ParseResult result = Parser.Parse(root, ["init", "--verbose=invalid", "--help"]);
+        ParseResult result = Parser.Parse(root, ["new", "app", "--verbose=invalid", "--help"]);
 
         result.Errors.Should().BeEmpty();
     }
@@ -193,7 +187,7 @@ public class ParserTests
     {
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
 
-        ParseResult result = Parser.Parse(root, ["init", "--verbose", "custom", "--", "--verbose=invalid"]);
+        ParseResult result = Parser.Parse(root, ["new", "--verbose", "custom", "--", "--verbose=invalid"]);
 
         result.Errors.Should().BeEmpty();
     }

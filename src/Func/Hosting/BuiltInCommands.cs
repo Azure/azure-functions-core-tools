@@ -4,7 +4,6 @@
 using Azure.Functions.Cli.Commands;
 using Azure.Functions.Cli.Commands.Profile;
 using Azure.Functions.Cli.Commands.Setup;
-using Azure.Functions.Cli.Commands.Templates;
 using Azure.Functions.Cli.Commands.Update;
 using Azure.Functions.Cli.Commands.Workload;
 using Azure.Functions.Cli.Common;
@@ -36,15 +35,8 @@ internal static class BuiltInCommands
         services.AddSingleton<VersionCommand>();
         services.AddSingleton<FuncCliCommand>(sp => sp.GetRequiredService<VersionCommand>());
 
-        services.AddSingleton<FuncCliCommand, InitCommand>();
-        services.AddSingleton<FuncCliCommand, NewCommand>();
-        services.AddSingleton<TemplatesSearchCommand>();
-        services.AddSingleton<TemplatesInstallCommand>();
-        services.AddSingleton<TemplatesUninstallCommand>();
-        services.AddSingleton<TemplatesListCommand>();
-        services.AddSingleton<TemplatesDetailsCommand>();
-        services.AddSingleton<TemplatesUpdateCommand>();
-        services.AddSingleton<FuncCliCommand, TemplatesCommand>();
+        services.AddSingleton<FuncCliCommand, LegacyInitCommand>();
+        services.AddNewCommand();
         services.AddSingleton<FuncCliCommand, StartCommand>();
         services.AddSingleton<FuncCliCommand, PackCommand>();
         services.AddSingleton<FuncCliCommand, PublishCommand>();

@@ -1,6 +1,6 @@
 # Azure Functions CLI
 
-The func CLI is used to create, develop, test, and deploy Azure Functions locally.
+The func CLI is used to create, develop, test, run, and debug Azure Functions locally.
 
 ## Usage
 
@@ -24,9 +24,21 @@ func <command> [options]
 |---------|-------------|
 | `init` | Initialize a new Azure Functions project. |
 | `new` | Create a new function from a template. |
-| `run` | Launch the Azure Functions host runtime. |
+| `run` | Launch the Azure Functions host runtime (alias: `start`). |
 | `setup` | Prepare local CLI dependencies (host, worker, stack, templates, extension bundle). |
+| `update` | Update the Azure Functions CLI. |
 | `version` | Display the current CLI version. |
+
+### Template Management
+
+| Command | Description |
+|---------|-------------|
+| `templates list` | List installed templates. |
+| `templates search` | Search templates in the template index. |
+| `templates details` | Show template details, including the package that provides it. |
+| `templates install` | Install a template package. |
+| `templates uninstall` | Uninstall a managed template package. |
+| `templates update` | Update managed template packages. |
 
 ### Workload Management
 
@@ -51,7 +63,7 @@ func <command> [options]
 
 ```bash
 # Initialize a new project
-func init --stack dotnet
+func new app --language csharp
 
 # Create a new function
 func new httptrigger --name MyFunction
@@ -87,7 +99,7 @@ workload-specific preparation options.
 ## Additional documentation
 
 - [Azure Functions documentation](https://learn.microsoft.com/azure/azure-functions)
-- [Azure Functions Core Tools on GitHub](https://github.com/Azure/azure-functions-core-tools)
+- [Azure Functions CLI on GitHub](https://github.com/Azure/azure-functions-core-tools)
 
 ## Feedback & contributing
 

@@ -49,11 +49,11 @@ workloads use `/src/Workloads/` and `/test/Workloads/`.
 
 ### Templates documentation and source
 
-Start with [Templates Architecture](templates/README.md) for the proposed `func init` and `func new` design, historical document status and approval gates.
+Start with [Templates Architecture](templates/README.md) for the proposed `func new app` and `func new` design, historical document status and approval gates.
 
-The Microsoft.TemplateEngine-based `Templater` and its factory live in `src/Func/Templates/Engine/`; `test/Func.Tests/Templates/Engine/` contains their tests. `src/Func/Commands/NewCommand.cs` is not connected to generation or listing. `src/Func/Commands/Init/` uses exact identities selected by stacks in `src/Workloads/Stacks/`, with no handwritten initialization fallback.
+The Microsoft.TemplateEngine-based `Templater` and its factory live in `src/Func/Templates/Engine/`; `test/Func.Tests/Templates/Engine/` contains their tests. The `func new` command family lives in `src/Func/Commands/New/`. For `func new app`, stacks in `src/Workloads/Stacks/` select exact project template identities, with no handwritten initialization fallback.
 
-Workload roots feed the engine through a read-only provider. Engine settings and the persistent template cache still use the CLI-home `templates` hive. Standalone `func templates` management uses that same hive, not a second catalog.
+Workload roots feed the engine through a read-only provider. Engine settings and the persistent template cache still use the CLI-home `templates` hive. Standalone `func new` management uses that same hive, not a second catalog.
 
 Stack metadata and template selection live in `src/Abstractions/Projects/IProjectStack.cs`; installed metadata is validated by `src/Func/Projects/InstalledProjectStackCatalog.cs`. These source locations do not establish Functions Host Runtime qualification.
 

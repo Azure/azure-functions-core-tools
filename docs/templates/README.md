@@ -1,21 +1,20 @@
 # Templates Architecture
 
-CLI v5 Templates Architecture describes the Template Engine for creating Functions projects with `func init` and adding functions with `func new`.
+CLI v5 Templates Architecture describes the Template Engine for creating Functions projects with `func new app` and adding functions with `func new`.
 
-`func init [template-name] [--output <path>]` uses an installed project template's short name, or asks the selected `IProjectStack` for its default identity when no name is supplied. The output defaults to the current directory. For a fresh scaffold, use `func init --output my-app` with a new or empty directory. Dry runs validate parameters and conflicts before writes. Adoption and missing-language completion preserve existing files and use the stack's optional template; omit the template name for either operation. PowerShell creation requires a compatible template that is not yet shipped.
+Use `func new app --language <language> --output my-app` for a default project template, adoption, or missing-language repair. `app` takes no template name. To choose a named project template, use `func new <template> --output my-app`. In an initialized project, `func new <template>` creates an item instead; it does not initialize a project for an item request. Use `func new create <template>` when the template name collides with a subcommand. Dry runs validate parameters and conflicts before writes.
 
-To find a template for `func init`, run `func templates list`, look for entries with Type `project`, and pass a value from the **Short names** column as `template-name`.
+Template-driven project initialization and function generation are implemented but not release-qualified.
+Use `func new list` to browse templates. For a named project template, look for rows with Type `project` and pass a value
+from the **Short names** column to `func new`. Creation reserves `--force` and does not offer a JSON format.
 
-Template-driven project initialization and `func new` function generation are implemented but not release-qualified.
-`func new --list` remains temporarily unavailable.
+Use `--allow-scripts yes|no|prompt` to control template script post-actions. `yes` runs them without confirmation, `no` skips them and shows manual instructions, and `prompt` asks before each script. When omitted, the CLI prompts on interactive consoles and skips otherwise. `--non-interactive` prevents prompting. Allowed scripts run with your full permissions; this is consent, not a sandbox. Skipping a script does not fail creation or delete generated files.
 
-Use `--allow-scripts yes|no|prompt` with `func init` or `func new` to control template script post-actions. `yes` runs them without confirmation, `no` skips them and shows manual instructions, and `prompt` asks before each script (skipping when confirmation is unavailable). When omitted, the CLI prompts on interactive consoles and skips otherwise. Allowed scripts run with your full permissions; this is consent, not a sandbox. Skipping a script fails neither `func init` nor `func new`; both keep the files they created. `func new` never prompts with `--non-interactive` or `--format json`, so `prompt` skips there. This option does not control Stack scaffolding or setup.
-
-The first generation command slice targets .NET 10 isolated/C# with the workload-provided project, HTTP trigger, and Timer trigger templates. Microsoft.TemplateEngine owns discovery and the persistent cache in the CLI hive. `func templates` lists installed templates and manages standalone packages independently of generation. Search uses a separate index and requires an explicitly configured URL until the Functions index is published.
+The .NET, Go, Java, Node.js, PowerShell, and Python workloads provide project and item templates. Microsoft.TemplateEngine owns discovery and the persistent cache in the CLI hive. `func new` lists installed templates and manages standalone packages independently of generation. Search uses a separate index; until the Functions index is published to the CDN, it defaults to a temporary index checked into this repository, and `FUNC_CLI_TEMPLATES_SEARCH_INDEX_URL` overrides it.
 
 - [Architecture](architecture.md) — current foundation, proposed design, and component responsibilities.
 - [Implementation](implementation.md) — existing infrastructure, remaining work, and validation.
-- [Template package management](package-management.md) — `func templates`
+- [Template package management](package-management.md) — `func new`
   search, list, install, update, and uninstall behavior, including the dedicated template
   feed and the search index format.
 

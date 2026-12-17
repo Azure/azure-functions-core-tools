@@ -95,7 +95,7 @@ internal static class TestParser
         services.AddSingleton(Substitute.For<Cli.Bundles.IExtensionBundleResolver>());
         services.AddSingleton(Substitute.For<IStartInitializationRunner>());
 
-        // InitCommand reads local.settings.json to drive adoption decisions.
+        // NewAppCommand reads local.settings.json to drive adoption decisions.
         // Default to "nothing set" so tests that don't care behave as if there's
         // no project signal.
         ILocalSettingsProvider emptyLocalSettings = Substitute.For<ILocalSettingsProvider>();

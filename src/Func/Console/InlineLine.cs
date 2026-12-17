@@ -83,6 +83,11 @@ internal sealed class InlineLine
     public string ToPlainString()
         => string.Concat(_segments.Select(s => s.Text));
 
+    internal string ToMarkupString()
+        => string.Concat(_segments.Select(segment => segment.Style is null
+            ? Markup.Escape(segment.Text)
+            : $"[{segment.Style.ToMarkup()}]{Markup.Escape(segment.Text)}[/]"));
+
     private InlineLine Add(string text, Style? style)
     {
         if (!string.IsNullOrEmpty(text))

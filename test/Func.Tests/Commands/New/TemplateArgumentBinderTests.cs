@@ -1,14 +1,14 @@
 // Copyright (c) .NET Foundation. All rights reserved.
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
-using Azure.Functions.Cli.Commands.Templating;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Tests.Templates;
 using NSubstitute;
 
-namespace Azure.Functions.Cli.Tests.Commands.Templating;
+namespace Azure.Functions.Cli.Tests.Commands.New;
 
 public sealed class TemplateArgumentBinderTests : IDisposable
 {

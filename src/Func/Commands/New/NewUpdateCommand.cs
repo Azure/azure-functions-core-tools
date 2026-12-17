@@ -7,12 +7,12 @@ using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.Packages;
 
-namespace Azure.Functions.Cli.Commands.Templates;
+namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
 /// Updates one or all managed template packages using their recorded feeds.
 /// </summary>
-internal sealed class TemplatesUpdateCommand : FuncCliCommand
+internal sealed class NewUpdateCommand : FuncCliCommand
 {
     private readonly ITemplaterFactory _templaterFactory;
     private readonly IInteractionService _interaction;
@@ -28,7 +28,7 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
         Description = "Check for updates without changing installed packages.",
     };
 
-    public TemplatesUpdateCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
+    public NewUpdateCommand(ITemplaterFactory templaterFactory, IInteractionService interaction)
         : base("update", "Update one or all managed template packages from their recorded feeds.")
     {
         _templaterFactory = templaterFactory ?? throw new ArgumentNullException(nameof(templaterFactory));
@@ -55,7 +55,7 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
             {
                 anyResults = true;
                 string archiveNote = checkOnly && result.MissingArchive
-                    ? " The local package archive is missing; run 'func templates update' to repair it."
+                    ? " The local package archive is missing; run 'func new update' to repair it."
                     : string.Empty;
                 if (result.ErrorMessage is not null)
                 {
@@ -99,7 +99,7 @@ internal sealed class TemplatesUpdateCommand : FuncCliCommand
 
         if (!anyResults)
         {
-            _interaction.WriteHint("No managed template packages installed. Run 'func templates install <package-id>' to install one.");
+            _interaction.WriteHint("No managed template packages installed. Run 'func new install <package-id>' to install one.");
         }
 
         return anyFailed ? 1 : 0;

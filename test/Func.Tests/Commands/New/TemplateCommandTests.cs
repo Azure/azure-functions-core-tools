@@ -2,10 +2,10 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
-using Azure.Functions.Cli.Commands.Templating;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Common;
 
-namespace Azure.Functions.Cli.Tests.Commands.Templating;
+namespace Azure.Functions.Cli.Tests.Commands.New;
 
 public sealed class TemplateCommandTests
 {

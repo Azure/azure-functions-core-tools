@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -46,12 +47,10 @@ internal sealed class FirstRunCoordinator(
     // inspection gesture, not a real first command. "update" must inspect its
     // installation metadata before any setup activity. "workload" covers every
     // `func workload ...` subcommand: a user reaching for those is already
-    // managing their setup directly. `init` still prompts, but `new` targets
-    // an existing project, so its own errors explain what to do instead of
-    // running setup first. Template package management is independent of
-    // workload setup.
+    // managing their setup directly. Only the default `new app` flow can
+    // prompt for setup; other template commands provide their own guidance.
     private static readonly HashSet<string> _skippedRootCommands =
-        [with(StringComparer.OrdinalIgnoreCase), "new", "setup", "templates", "update", "version", "workload"];
+        [with(StringComparer.OrdinalIgnoreCase), "init", "new", "setup", "update", "version", "workload"];
 
     private static readonly HashSet<string> _skippedTokens =
         [with(StringComparer.OrdinalIgnoreCase), "--help", "-h", "-?", "/?", "--version", "-v"];
@@ -117,7 +116,10 @@ internal sealed class FirstRunCoordinator(
         {
             int spaceIndex = commandName.IndexOf(' ');
             string rootSegment = spaceIndex < 0 ? commandName : commandName[..spaceIndex];
-            if (_skippedRootCommands.Contains(rootSegment))
+            bool skips = parseResult.CommandResult.Command is NewAppCommand app
+                ? app.SkipsFirstRun(parseResult)
+                : _skippedRootCommands.Contains(rootSegment);
+            if (skips)
             {
                 return true;
             }
