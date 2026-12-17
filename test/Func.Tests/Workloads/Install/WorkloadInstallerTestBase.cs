@@ -96,7 +96,8 @@ public abstract class WorkloadInstallerTestBase : IDisposable
         WorkloadPackageInspector inspector = new(reader, selector);
         WorkloadPackageSource packageSource =
             new(_catalog, inspector, Options.Create(new WorkloadCatalogOptions { IncludePrerelease = includePrerelease }));
-        WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader);
+        FileWorkloadRegistryLock registryLock = new(_paths);
+        WorkloadDeploymentService deploymentService = new(_paths, store ?? _store, reader, registryLock, new WorkloadDirectoryReplacer(_paths, registryLock));
         IWorkloadPackageTrust trust = packageTrust ?? Substitute.For<IWorkloadPackageTrust>();
         if (packageTrust is null)
         {

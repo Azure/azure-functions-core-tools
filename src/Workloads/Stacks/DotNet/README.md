@@ -85,7 +85,3 @@ with the installed `dotnet` SDK when running `func start` or `func run`;
 target to locate that output without compiling. Successful lookups are silent;
 failed lookups include the captured diagnostics. The CLI and workload binaries
 target .NET 11.
-
-## 1.0.0-preview.1
-
-- Initial scaffold of the .NET workload (entry point + stub project initializer).

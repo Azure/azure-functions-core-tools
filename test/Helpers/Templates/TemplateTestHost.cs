@@ -47,6 +47,7 @@ public sealed class TemplateTestHost : IAsyncDisposable
             .AddSingleton(new CliConfigurationPathsOptions(Path.Combine(Root, "home")))
             .AddSingleton<IInteractionService>(new SpectreInteractionService(new DefaultTheme()))
             .AddSingleton<IWorkloadTemplateSource>(new FixedTemplateSource(root))
+            .AddSingleton<Cli.IO.IFileSystem, Cli.IO.SystemFileSystem>()
             .AddTemplating()
             .BuildServiceProvider();
 

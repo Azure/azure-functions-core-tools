@@ -77,20 +77,22 @@ internal sealed class WorkloadPruneCommand : FuncCliCommand
                 continue;
             }
 
-            // Skip ordered[0] (the highest version), uninstall the rest.
+            // Skip ordered[0] (the highest version), uninstall the rest. Each removal rechecks under the registry lock that
+            // a newer version still exists, because another process may have removed it since this list was read.
             for (int i = 1; i < ordered.Count; i++)
             {
                 PruneCandidate candidate = ordered[i];
-                bool removed = candidate.Ownership == WorkloadOwnershipKind.Logical
-                    ? await _installer.UninstallAsync(
-                        candidate.PackageId,
-                        candidate.PackageVersion,
-                        WorkloadOwnershipKind.Logical,
-                        cancellationToken)
-                    : await _installer.UninstallAsync(
-                        candidate.PackageId,
-                        candidate.PackageVersion,
-                        cancellationToken);
+                bool removed;
+                try
+                {
+                    removed = await _installer.UninstallIfSupersededAsync(
+                        candidate.PackageId, candidate.PackageVersion, candidate.Ownership, cancellationToken);
+                }
+                catch (WorkloadBusyException ex)
+                {
+                    throw new GracefulException(ex.Message, ex, isUserError: true);
+                }
+
                 if (removed)
                 {
                     removedCount++;

@@ -25,9 +25,9 @@ irm https://aka.ms/func-cli/install.ps1 | iex
 curl -sSL https://aka.ms/func-cli/install.sh | bash
 ```
 
-Both scripts auto-detect your OS and architecture, download the latest 5.x release from GitHub, and install to `~/.azure-functions`.
+Both scripts auto-detect your OS and architecture, download the latest 5.x release from the Azure Functions CDN, and install to `~/.azure-functions`.
 
-> v5 is currently pre-release only. Add `--prerelease` / `-Prerelease` (see below) until the first stable 5.x ships.
+> By default the installers resolve the latest stable 5.x release. Add `-Prerelease` / `--prerelease` (see below) to include pre-releases.
 
 If a v4 `func` is already on PATH (e.g., from npm), the installer leaves it as the default and installs a `func5` wrapper alongside so you can run v5 side-by-side without breaking v4.
 

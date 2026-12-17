@@ -11,9 +11,9 @@ namespace Azure.Functions.Cli.Templates.Engine;
 /// </summary>
 /// <param name="configurationPaths">The service to resolve configuration paths from.</param>
 /// <param name="componentProvider">The provider that builds template engine components.</param>
+/// <param name="fileSystem">The file system the template engine and post actions operate on.</param>
 internal sealed class TemplaterFactory(
-    CliConfigurationPathsOptions configurationPaths, IFuncTemplateComponentProvider componentProvider,
-    IPhysicalFileSystem fileSystem)
+    CliConfigurationPathsOptions configurationPaths, IFuncTemplateComponentProvider componentProvider, IO.IFileSystem fileSystem)
     : ITemplaterFactory
 {
     /// <summary>
@@ -26,7 +26,7 @@ internal sealed class TemplaterFactory(
         ?? throw new ArgumentNullException(nameof(configurationPaths));
     private readonly IFuncTemplateComponentProvider _componentProvider = componentProvider
         ?? throw new ArgumentNullException(nameof(componentProvider));
-    private readonly IPhysicalFileSystem _fileSystem = fileSystem ?? throw new ArgumentNullException(nameof(fileSystem));
+    private readonly TemplateEngineFileSystem _fileSystem = new(fileSystem ?? throw new ArgumentNullException(nameof(fileSystem)));
 
     public Templater Create(TemplateEngineContext context)
         => Create(context, checkOnly: false);

@@ -223,9 +223,10 @@ the download without being reported as an index failure.
 ## Install
 
 Without `--version`, resolve the latest listed stable version by default;
-`--prerelease` permits listed prerelease versions. An explicit `--version` pins
-an exact NuGet version, including unlisted or prerelease versions and
-four-component versions such as `1.2.3.4`. Version ranges are not accepted.
+`--prerelease` resolves the latest listed version across stable and prerelease
+versions. An explicit `--version` pins an exact NuGet version, including
+unlisted or prerelease versions and four-component versions such as
+`1.2.3.4`. Version ranges are not accepted.
 Reject invalid package IDs and versions before changing installed state.
 `--version` and `--prerelease` are mutually exclusive: choose either an exact
 version or prerelease-inclusive latest-version resolution.
@@ -238,9 +239,8 @@ archive in-process before writing its managed package file. NuGet verifies the c
 integrity of a signed archive. Unsigned template packages are accepted, and
 publisher trust is not evaluated. This requires no .NET SDK. If a package has
 no stable release, install fails with an error suggesting
-`--prerelease`; there is no warning followed by an implicit preview install. Use
-`--prerelease` to select the latest preview, or `--version` to request a
-specific preview.
+`--prerelease`; there is no warning followed by an implicit preview install.
+Use `--version` to request a specific prerelease.
 
 If the download fails, including a stream that breaks partway through, install
 reports a download error naming the package, version, and feed. The CLI adds no
@@ -429,8 +429,8 @@ Each package is checked against its recorded `NuGetSource`, not the current
 stable version for an installed stable package, and includes prereleases when
 the installed version is a prerelease. It never downgrades a newer installed
 version. There is no `--prerelease` override or `--source` option.
-Use `install --prerelease` to opt a stable package into previews, or
-`install --version` for an exact version.
+Use `install --prerelease` to resolve the latest listed version including
+prereleases, or `install --version` for an exact version.
 
 With `--check-only` (or `--dry-run`), report available updates without changing
 the template hive or repairing missing archives. The check reads existing
