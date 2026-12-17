@@ -2,7 +2,7 @@
 
 > **Status:** Draft v0.9. Companion to [`workload-spec.md`](./workload-spec.md).
 > This document defines the on-disk and on-feed layout of the NuGet package
-> that ships a Func CLI workload. The spec defines *what* a workload is and
+> that ships an Azure Functions CLI workload. The spec defines *what* a workload is and
 > *how* the CLI loads it; this document defines *how the bytes are arranged*
 > inside the `.nupkg`.
 >>
@@ -45,7 +45,7 @@
 
 NuGet has a handful of well-defined "this folder means X" conventions.
 We evaluated each against the workload use case — *a portable .NET
-assembly, plus its dependencies and static assets, that the Func CLI
+assembly, plus its dependencies and static assets, that the Azure Functions CLI
 extracts and loads at runtime*.
 
 | Convention                           | What it means                                                      | Fits workloads? |
@@ -57,7 +57,7 @@ extracts and loads at runtime*.
 | `content/`, `contentFiles/<lang>/<tfm>/` | Files copied into the consuming project's source tree.         | No. There is no consuming project. |
 | `build/<tfm>/<id>.{props,targets}`   | MSBuild logic auto-imported into the consuming project.            | No. |
 | `analyzers/dotnet/{cs,vb}/`          | Roslyn analyzers loaded by the C#/VB compiler.                     | No. |
-| `tools/<tfm>/<rid>/`                 | A self-contained .NET payload that an external runner extracts and invokes. The package declares `<PackageType>DotnetTool</PackageType>` and the runner (`dotnet tool`) reads `DotnetToolSettings.xml` to discover the entry point. | **Yes — this is the closest match.** The Func CLI plays the same role for `FuncCliWorkload` packages that `dotnet tool` plays for `DotnetTool` packages. |
+| `tools/<tfm>/<rid>/`                 | A self-contained .NET payload that an external runner extracts and invokes. The package declares `<PackageType>DotnetTool</PackageType>` and the runner (`dotnet tool`) reads `DotnetToolSettings.xml` to discover the entry point. | **Yes — this is the closest match.** The Azure Functions CLI plays the same role for `FuncCliWorkload` packages that `dotnet tool` plays for `DotnetTool` packages. |
 | `Sdk/Sdk.{props,targets}`            | An MSBuild project SDK loaded by MSBuild's SDK resolver.           | No. Different host. |
 
 The closest pre-existing pattern is **`DotnetTool`**, and the closest
@@ -67,7 +67,7 @@ features are NuGet-distributed CLI extensions, and both make the same
 shape of choices we make here:
 
 - The package contains a portable .NET payload.
-- The runner (`dotnet tool` / `dotnet new` / `func`) extracts the
+- The runner (`dotnet tool` / `dotnet new` / `azfunc`) extracts the
   package and loads the payload, rather than the .NET SDK linking it
   into another project.
 - A package-type marker (`DotnetTool` / `Template` / `FuncCliWorkload`)
@@ -147,7 +147,7 @@ In layout terms:
 - A workload **may** include `runtimes/<rid>/...` assets *inside*
   `tools/any/runtimes/`, exactly as `dotnet publish` arranges them,
   so the .NET runtime resolves RID-specific transitive dependencies
-  (managed or native) without the Func CLI having to know about
+  (managed or native) without the Azure Functions CLI having to know about
   them.
 
 > *"Instead of scanning, we expect to have a workloads.json file that
@@ -194,7 +194,7 @@ In layout terms:
 │
 │       # Authors may include other workload-internal asset directories
 │       # under tools/any/ (e.g., embedded resources). The CLI does not
-│       # enumerate them. Whether `func init`/`func new` templates ship
+│       # enumerate them. Whether `azfunc new app`/`azfunc new` templates ship
 │       # in-package or as a separate `Template`-typed package is open
 │       # (§11).
 │
@@ -205,7 +205,7 @@ In layout terms:
 │                                                       # pipeline; the CLI does not load any
 │                                                       # workload assembly during install. See §5.4.
 │
-├── README.md                                           # Surfaced by NuGet feeds and `func workload list`'s
+├── README.md                                           # Surfaced by NuGet feeds and `azfunc workload list`'s
 │                                                       # verbose output. Set via <PackageReadmeFile>.
 │
 ├── icon.png                                            # Set via <PackageIcon>.
@@ -309,7 +309,7 @@ abandoned scripting one.
 |-------------------------------------------|-----------------------------------------------------|--------------------|
 | Layout `dotnet publish` produces          | 1:1 — publish output drops straight in.             | Requires custom `<PackagePath>` plumbing for the runtime asset graph. |
 | Matches `<PackageType>` semantics         | Mirrors `DotnetTool`'s "runner-consumed payload" intent. | `lib/` packages are normally type=`Dependency`, which contradicts `FuncCliWorkload`. |
-| Discoverability for non-Func tooling      | Generic feeds render the package as "a NuGet" with no special UI. `func workload search` filters by the `FuncCliWorkload` package type; the `func-workload` tag is a recommended hint for feed UIs. | Same. |
+| Discoverability for non-Func tooling      | Generic feeds render the package as "a NuGet" with no special UI. `azfunc workload search` filters by the `FuncCliWorkload` package type; the `func-workload` tag is a recommended hint for feed UIs. | Same. |
 
 #### Note on custom package types and standard clients
 
@@ -317,7 +317,7 @@ NuGet's docs note that arbitrary custom `<packageType>` values are
 not installable by some general-purpose clients (e.g. older
 `nuget.exe`, certain Visual Studio flows). This is acceptable here
 because workload packages are not meant to be installed by those
-clients — only by `func workload install`. We rely on
+clients — only by `azfunc workload install`. We rely on
 `FuncCliWorkload` purely as a filter / classifier, not as an
 instruction to those clients.
 
@@ -369,11 +369,11 @@ to learn what to load — it does **not** scan the package's assemblies.
    — for `kind: workload` — `entryPoint.assemblyPath` and
    `entryPoint.type` copied verbatim from `workload.json`. New rows
    carry `installedExplicitly: true` when the user invoked
-   `func workload install <id>` directly, or `installedExplicitly:
+   `azfunc workload install <id>` directly, or `installedExplicitly:
    false` when this row is being created as a member of a meta
    install (§5.5). The registry write is atomic (temp file +
    rename) so a crashed install either leaves the row absent
-   (orphan dir, cleaned by `func workload prune`) or fully present.
+   (orphan dir, cleaned by `azfunc workload prune`) or fully present.
 
 The full eight-step install pipeline (download, signature
 verification, extract, atomic move, registry update, post-install
@@ -445,7 +445,7 @@ that know about `tools/<tfm>/<rid>/`.
 
 A single JSON file at the **package root** declares the workload's
 entry point. Modeled on `DotnetToolSettings.xml` for `DotnetTool`
-packages, but in JSON because every other Func CLI manifest in this
+packages, but in JSON because every other Azure Functions CLI manifest in this
 design is JSON.
 
 #### Schema (v1)
@@ -524,7 +524,7 @@ fields that could be ignored. This is a deliberate trade-off:
 interpreting a future schema risks loading a workload whose contract
 the CLI doesn't fully understand (e.g., a v2 field marks the
 workload as requiring a CLI capability that's missing). Strict
-rejection forces an explicit opt-in (`func upgrade` or installing a
+rejection forces an explicit opt-in (`azfunc update` or installing a
 newer CLI) before such workloads are honoured.
 
 #### Why a manifest instead of attribute scanning
@@ -618,7 +618,7 @@ lowercased `packageId` (NuGet's normalization) and ordinal-matched
 
 The global registry (spec §10.1) records each install as a separate
 `(packageId, packageVersion)` row in its `workloads[]` array. SxS is
-triggered by `func workload install --force` (or by the user
+triggered by `azfunc workload install --force` (or by the user
 answering "yes" to the SxS prompt) when a different version is
 already installed (spec §6.1 step 1).
 
@@ -629,11 +629,11 @@ per CLI invocation: the highest installed semver. Older installed
 versions sit on disk but are not loaded into the running process.
 They exist on disk so:
 
-- `func workload list --all-versions` can show them.
-- `func workload uninstall <id> <version>` can revert by removing
+- `azfunc workload list --all-versions` can show them.
+- `azfunc workload uninstall <id> <version>` can revert by removing
   the newer install — the loader then picks the next-highest
   remaining version on the next CLI invocation.
-- `func workload prune` (spec §6.7) can clean them up later.
+- `azfunc workload prune` (spec §6.7) can clean them up later.
 
 There is **no project-level pinning, no `activeVersions` pointer,
 no per-profile selection** in v1. "Latest installed wins" is the
@@ -647,7 +647,7 @@ There is no SxS for metas. Reasons:
 - Metas don't run anything — there's no "live version" to pick.
 - Their only purpose is to record "user asked for bundle X" so
   uninstall can offer cascade. Two rows would make
-  `func workload uninstall <metaId>` ambiguous.
+  `azfunc workload uninstall <metaId>` ambiguous.
 - Member SxS is already first-class at the workload/content level;
   the meta layer doesn't need its own SxS to enable that.
 
@@ -686,14 +686,14 @@ and free:
 
 - **`kind:*` tags** in the `.nuspec`. Authors **should** set one of
   `kind:workload` / `kind:content` / `kind:meta` in `<tags>`. Feed
-  UIs and `func workload search --kind <kind>` use this for cheap
+  UIs and `azfunc workload search --kind <kind>` use this for cheap
   filtering. The tag is convention only — `workload.json` remains
   authoritative — but it covers the common search path without
   per-package downloads.
 
 ##### Meta install flow
 
-`func workload install <metaId>` runs spec §6.1's eight-step flow
+`azfunc workload install <metaId>` runs spec §6.1's eight-step flow
 once for the meta itself, then expands its members:
 
 1. **Resolve and download the meta package.** Standard
@@ -719,7 +719,7 @@ once for the meta itself, then expands its members:
    staging dir from pre-flight).
 5. **Record each member's registry row** in `workloads[]`. New rows
    carry `installedExplicitly: false` (members brought in by the
-   meta, not by an explicit `func workload install <id>`). If a
+   meta, not by an explicit `azfunc workload install <id>`). If a
    row for the same `(packageId, packageVersion)` already exists,
    skip; if it exists with `installedExplicitly: true`, the row's
    `installedExplicitly` stays `true` (the user installed it
@@ -729,23 +729,23 @@ once for the meta itself, then expands its members:
    `(metaPackageId, metaPackageVersion)` and a frozen `members[]`
    snapshot of the resolved `(packageId, packageVersion)` pairs.
    Writing `metas[]` last means a crash mid-install never leaves a
-   half-finished meta row — the user runs `func workload list`
+   half-finished meta row — the user runs `azfunc workload list`
    and sees the partially-installed members as standalone, with
    no broken meta state to recover from.
 
 The `.nupkg` of the meta itself is **discarded** after step 6 (and
 after each member's extraction). v1 does not cache it. If a future
-`func workload repair` needs to re-resolve a meta's members, it
+`azfunc workload repair` needs to re-resolve a meta's members, it
 re-downloads the `(metaPackageId, metaPackageVersion)` from the
 configured feeds.
 
-If `func workload install <metaId>` is run when the meta is already
+If `azfunc workload install <metaId>` is run when the meta is already
 recorded in `metas[]`, the request becomes a **meta-package update**
 — see below.
 
 ##### Meta-package update
 
-`func workload install <metaId> --force` (or accepting the
+`azfunc workload install <metaId> --force` (or accepting the
 "different version detected" prompt) on an installed meta:
 
 1. Resolve and download the new meta version; pre-flight all of its
@@ -759,7 +759,7 @@ recorded in `metas[]`, the request becomes a **meta-package update**
    `members[]` is gone.
 5. Members that the new meta version no longer references are
    **left on disk and in `workloads[]`** unchanged. The user can
-   remove them explicitly with `func workload uninstall <id>` if
+   remove them explicitly with `azfunc workload uninstall <id>` if
    they want.
 
 Update is non-destructive of pre-existing members. The meta layer
@@ -767,7 +767,7 @@ only ever adds rows or rewrites its own row.
 
 ##### Meta uninstall flow
 
-`func workload uninstall <metaId>` runs:
+`azfunc workload uninstall <metaId>` runs:
 
 1. Look up the meta's `metas[]` row. Snapshot its `members[]` list.
 2. **Default (interactive):** print
@@ -798,7 +798,7 @@ only ever adds rows or rewrites its own row.
    footprint" escape hatch.
 6. Member uninstall uses **id-only lookup** (fuzzy): if the
    snapshot's `(memberId, memberVersion)` no longer matches a row
-   in `workloads[]` (e.g., the user ran `func workload update
+   in `workloads[]` (e.g., the user ran `azfunc workload update
    <memberId>` since the meta was installed and the version in the
    snapshot is gone), the cascade still finds the current row by
    id and removes it. This matches the `--with-dependencies`
@@ -809,19 +809,19 @@ only ever adds rows or rewrites its own row.
 
 A member listed in two metas (rare) is removed by the first
 `--with-dependencies` cascade that hits it; the second meta's
-`metas[]` row then references a missing member. `func workload
+`metas[]` row then references a missing member. `azfunc workload
 list` surfaces this as a `[broken meta]` warning; remediation is
-deferred to a future `func workload repair` (§11).
+deferred to a future `azfunc workload repair` (§11).
 
 ##### `installedExplicitly` lifecycle
 
 The flag is per-row in `workloads[]`. Transitions:
 
-- `func workload install <id>` → row created with
+- `azfunc workload install <id>` → row created with
   `installedExplicitly: true`.
 - Meta install brings in a new member → row created with
   `installedExplicitly: false`.
-- `func workload install <id>` on a row that already exists with
+- `azfunc workload install <id>` on a row that already exists with
   `installedExplicitly: false` → flag flips to `true`. (The user
   is now claiming it.)
 - The flag never flips back to `false`. Once explicit, always
@@ -902,20 +902,20 @@ shape possible:
 
 - **Orphan install dir** (move-into-place succeeded, registry
   write failed): there's an extracted `(packageId, packageVersion)`
-  directory the CLI doesn't know about. `func workload prune`
+  directory the CLI doesn't know about. `azfunc workload prune`
   (spec §6.7) cleans these up.
 - **Missing install dir** (registry has a row whose install dir is
   missing): the loader surfaces this as a `[<packageId>]`-prefixed
   warning and continues (spec §6.2 "Failure isolation"). A future
-  `func workload repair` re-extracts from a fresh download.
+  `azfunc workload repair` re-extracts from a fresh download.
 - **Broken meta** (a `metas[].members[]` entry references a
   `(packageId, packageVersion)` not present in `workloads[]`):
-  `func workload list` shows `[broken meta]` next to the meta's
-  row. Remediation deferred to `func workload repair` (§11).
+  `azfunc workload list` shows `[broken meta]` next to the meta's
+  row. Remediation deferred to `azfunc workload repair` (§11).
 - **Crashed meta install** (some members extracted, no `metas[]`
   row): the partially-installed members appear in `workloads[]`
   with `installedExplicitly: false`. The user re-runs
-  `func workload install <metaId>`; idempotency skips already-
+  `azfunc workload install <metaId>`; idempotency skips already-
   installed members, fills in any missing ones, and writes the
   `metas[]` row. The previously-failed member rows are absorbed
   into the meta's `members[]` snapshot — they were intended as
@@ -1000,10 +1000,10 @@ layout is self-contained. The in-package `workload.json` (§5.4) is
 |----------------|-------------------------------------------------------|
 | `id`           | `Azure.Functions.Cli.Workload.<Name>` for first-party workloads. Third-party authors choose any NuGet-legal id. |
 | `version`      | SemVer 2.0.                                           |
-| `title`        | Display name shown in `func workload list`.           |
-| `description`  | One-line summary shown in `func workload list`.       |
-| `packageTypes` | **Must** include a `FuncCliWorkload` entry. Packages without this type are rejected by `func workload install`. |
-| `tags`         | **Should** include exactly one `kind:<workload\|content\|meta>` tag matching `workload.json`'s `kind` field (§5.5; convention only — `workload.json` remains authoritative). **Should** also include one or more `alias:<name>` tags so users can install by short name. The `func-workload` tag is **recommended** (improves discoverability in NuGet feed UIs and `nuget search`-style tooling that does not filter by package type) but **not required** — the `FuncCliWorkload` package type already self-identifies the package, and `func workload search` filters by that plus optionally by `kind:`. |
+| `title`        | Display name shown in `azfunc workload list`.           |
+| `description`  | One-line summary shown in `azfunc workload list`.       |
+| `packageTypes` | **Must** include a `FuncCliWorkload` entry. Packages without this type are rejected by `azfunc workload install`. |
+| `tags`         | **Should** include exactly one `kind:<workload\|content\|meta>` tag matching `workload.json`'s `kind` field (§5.5; convention only — `workload.json` remains authoritative). **Should** also include one or more `alias:<name>` tags so users can install by short name. The `func-workload` tag is **recommended** (improves discoverability in NuGet feed UIs and `nuget search`-style tooling that does not filter by package type) but **not required** — the `FuncCliWorkload` package type already self-identifies the package, and `azfunc workload search` filters by that plus optionally by `kind:`. |
 | `dependencies` | **Branches on `workload.json`'s `kind` field** (§5.4): for `kind: workload` and `kind: content`, **must be empty** — every `<PackageReference>` must carry `<PrivateAssets>all</PrivateAssets>` so its runtime is vendored into `tools/any/`. For `kind: meta`, **must be non-empty** and list each bundled member as a `<dependency>` resolving to a `FuncCliWorkload`-typed package on the configured feeds (the pack target validates the package type cheaply via `PackageMetadataResource`; the deeper `kind ∈ {workload, content}` check on members is deferred to install time). See §5.5, §9.3. |
 | `readme`       | Path to `README.md` packed at the root.               |
 | `icon`         | Path to `icon.png` packed at the root.                |
@@ -1032,7 +1032,7 @@ Azure.Functions.Cli.Workload.Node.1.0.0.nupkg
 > transitionally — `System.CommandLine.dll`) are **not** in the
 > package — see §6 (2) and §9.2.
 >
-> Templates for `func init` / `func new` are **not** in the worked
+> Templates for `azfunc new app` / `azfunc new` are **not** in the worked
 > example: whether they ship inside the workload package or as a
 > separate `Template`-typed package is open (§11). Authors who do
 > ship templates in-package would place them under
@@ -1061,7 +1061,7 @@ content-root directory itself (§5.4).
   <id>Azure.Functions.Cli.Workload.Node</id>
   <version>1.0.0</version>
   <title>Node.js</title>
-  <description>func init / func new support for Node.js and TypeScript.</description>
+  <description>azfunc new app / azfunc new support for Node.js and TypeScript.</description>
   <authors>Microsoft</authors>
   <packageTypes>
     <packageType name="FuncCliWorkload" />
@@ -1077,7 +1077,7 @@ content-root directory itself (§5.4).
 
 The Func host (`Microsoft.Azure.WebJobs.Script.WebHost`) ships as a
 `kind: content` package (§5.5; spec §4.6). The package contributes
-no `Workload` class and no DI services; `func start` resolves the
+no `Workload` class and no DI services; `azfunc start` resolves the
 install directory by package id and launches the host binaries
 directly.
 
@@ -1113,7 +1113,7 @@ Azure.Functions.Cli.Workload.Host.4.0.0.nupkg
   <id>Azure.Functions.Cli.Workload.Host</id>
   <version>4.0.0</version>
   <title>Functions host runtime</title>
-  <description>The Microsoft.Azure.WebJobs.Script host process that func start launches.</description>
+  <description>The Microsoft.Azure.WebJobs.Script host process that azfunc start launches.</description>
   <authors>Microsoft</authors>
   <packageTypes>
     <packageType name="FuncCliWorkload" />
@@ -1126,7 +1126,7 @@ Azure.Functions.Cli.Workload.Host.4.0.0.nupkg
 
 The loader (spec §6.2 step 3) skips this entry — no
 `AssemblyLoadContext` spin-up, no `Workload.Configure` call, no DI
-contribution. `func start` queries the workload-registry service
+contribution. `azfunc start` queries the workload-registry service
 for the `WorkloadEntry` instances it exposes, locates the host
 workload purely by its package id
 (`Azure.Functions.Cli.Workload.Host`), picks the right version
@@ -1134,9 +1134,9 @@ workload purely by its package id
 active profile's requirement — and launches the host binary by
 path out of
 `<workload-home>/workloads/azure.functions.cli.workload.host/<resolved-version>/tools/any/`.
-This resolution is owned by `func start` and is fully isolated
+This resolution is owned by `azfunc start` and is fully isolated
 from the core CLI loading logic; the loader never sees this
-package, and `func start` never re-reads `workload.json` or the
+package, and `azfunc start` never re-reads `workload.json` or the
 registry file directly — it goes through the service.
 
 ### 8.3 Meta package: `Azure.Functions.Cli.Meta.WorkerFamily`
@@ -1198,7 +1198,7 @@ reference from `<dependencies>`):
 </ItemGroup>
 ```
 
-`func workload install Azure.Functions.Cli.Meta.WorkerFamily`
+`azfunc workload install Azure.Functions.Cli.Meta.WorkerFamily`
 pre-flights all three members, resolves each to a concrete
 `(packageId, packageVersion)`, downloads them into a staging area,
 extracts each into its own
@@ -1363,7 +1363,7 @@ the install pipeline, with rules that **branch on the package's
 6. **The `kind:workload` tag should be present** in `<tags>`.
    Recommendation, not a hard failure (the tag is convention only —
    `workload.json` remains authoritative). Missing-tag emits a
-   warning fixit so the package shows up under `func workload
+   warning fixit so the package shows up under `azfunc workload
    search --kind workload` without a package download.
 
 #### For `kind: content` packages
@@ -1384,7 +1384,7 @@ the install pipeline, with rules that **branch on the package's
 3. **`tools/any/` must be non-empty.** The pack target does not
    validate its internal layout — that's between the package and
    whatever built-in command consumes it (e.g., the host workload
-   ships a host runtime; `func start` knows that layout).
+   ships a host runtime; `azfunc start` knows that layout).
 
 4. **The `kind:content` tag should be present** in `<tags>`.
    Same severity as for `workload`: warning fixit.
@@ -1478,7 +1478,7 @@ the package's top-level assemblies for the marker attribute. Replaced
 by `workload.json` (§5.4) in this iteration. Reasons:
 
 - Requires loading (or at least metadata-only inspecting) assemblies
-  during `func workload install`, which is more code and more failure
+  during `azfunc workload install`, which is more code and more failure
   modes than reading a JSON file.
 - Diagnostics are worse: "no assembly with the marker attribute" or
   "multiple matches" surface only after the assemblies are inspected.
@@ -1492,7 +1492,7 @@ check (§5.4, §9.1).
 
 ### 10.5 Use NuGet's `RestoreCommand` / `RestoreRunner` to drive install end-to-end
 
-The most natural-looking alternative: model `func workload install`
+The most natural-looking alternative: model `azfunc workload install`
 as a project-restore operation. Synthesise a project file that
 references the requested workload as a `<PackageReference>`, hand it
 to `NuGet.Commands.RestoreCommand` (or `RestoreRunner`), and let
@@ -1605,11 +1605,11 @@ would have to be written either way. §5.5 and `workload-spec.md`
    box; sidecar shrinks the install footprint.
 
 5. **Package signing & trust** (deferred from `workload-spec.md`
-   §9 / §12 q2) — what does `func workload install` verify before
+   §9 / §12 q2) — what does `azfunc workload install` verify before
    activating a package? Author-signed only, repository-signed
    only, either, or neither for v1? Does `--source <local-path>`
    bypass signature checks (typical dev-loop expectation), and if
-   so how is that surfaced in `func workload list`? Does the
+   so how is that surfaced in `azfunc workload list`? Does the
    package layout need to reserve a slot for signature metadata,
    or is the standard NuGet `.signature.p7s` envelope sufficient?
 
@@ -1618,7 +1618,7 @@ would have to be written either way. §5.5 and `workload-spec.md`
    Third-party authors will pack a `LICENSE` file; do we want to
    mandate either form?
 
-7. **`func workload prune` / `repair` commands** — operational
+7. **`azfunc workload prune` / `repair` commands** — operational
    follow-on to §5.5's recovery cases. `prune` removes orphaned
    install dirs not referenced in the global registry (and is
    already speced as a real command in workload-spec §6.7);
@@ -1634,7 +1634,7 @@ would have to be written either way. §5.5 and `workload-spec.md`
    designed before v1.
 
 8. **Lock files / reproducibility** — should the global registry
-   be reproducible across machines via a `func workload restore`
+   be reproducible across machines via an `azfunc workload restore`
    verb that replays a recorded install set? With SxS first-class
    (§5.5) and metas tracking their resolved `members[]`, the
    registry already carries enough to reconstruct
@@ -1645,19 +1645,19 @@ would have to be written either way. §5.5 and `workload-spec.md`
 
 9. **NuGet audit / vulnerability scanning** — `NuGet.Protocol`
    does not surface vulnerability metadata as a side-effect of
-   `PackageMetadataResource` queries. If `func workload install`
+   `PackageMetadataResource` queries. If `azfunc workload install`
    should warn on known-vulnerable packages, we own that
    integration (likely against the GHSA-backed audit feed).
    Defer to v1.x.
 
 10. **Templates: in-package or separate `Template`-typed package?**
-    — A workload that contributes `func init` / `func new`
+    — A workload that contributes `azfunc new app` / `azfunc new`
     templates can either embed them under `tools/any/<dir>/`
     (single package, single install) or publish them as a separate
     `<PackageType>Template</PackageType>` package consumed via the
     dotnet templating engine (independent versioning, reusable
     across workloads, but two installs and two-way version
-    coordination). The trade-off depends on how `func` integrates
+    coordination). The trade-off depends on how `azfunc` integrates
     with the templating engine — open until that integration is
     designed. The package-layout doc accommodates both: in-package
     templates sit under `tools/any/`; a separate package is just
@@ -1674,7 +1674,7 @@ would have to be written either way. §5.5 and `workload-spec.md`
 
 12. **Strict vs. fuzzy member-version lookup at meta uninstall**
     (§5.5 "Meta uninstall flow") — when
-    `func workload uninstall <metaId> --with-dependencies` runs and
+    `azfunc workload uninstall <metaId> --with-dependencies` runs and
     a member's installed version on disk no longer matches the
     `members[]` snapshot (because the user updated the member
     independently), the v1 design uses **id-only (fuzzy)** lookup
@@ -1686,7 +1686,7 @@ would have to be written either way. §5.5 and `workload-spec.md`
 
 13. **Generalized content-only consumption** (spec §12.8) — built-
     in commands hard-code knowledge of the host workload's package
-    id (`func start` knows the host's id and resolves its install
+    id (`azfunc start` knows the host's id and resolves its install
     directory). If a second `kind: content` workload appears, the
     CLI needs a non-hard-coded contribution mechanism (e.g.
     registering a content consumer with the loader) rather than
