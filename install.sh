@@ -373,7 +373,7 @@ resolve_version() {
     fi
 
     if [[ "$PRERELEASE" == true ]]; then
-        say_info "Resolving latest 5.x pre-release..."
+        say_info "Resolving latest 5.x release, including pre-releases..."
     else
         say_info "Resolving latest stable 5.x release..."
     fi

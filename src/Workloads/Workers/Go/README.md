@@ -12,9 +12,10 @@ func workload install Azure.Functions.Cli.Workloads.Workers.Go
 func workload install go-worker
 ```
 
-Ships as a NuGet prerelease while the Go worker integration stabilises.
-`func workload install` won't pick it up without an explicit version pin or
-`--prerelease`.
+Prerelease CLI builds resolve prerelease workload versions automatically. On a
+stable CLI build, `func workload install` resolves only stable versions by
+default; if the version you need is a prerelease, pass `--prerelease`, pin the
+version, or set `FUNC_CLI_WORKLOADS_PRERELEASE=true`.
 
 ## Status
 
