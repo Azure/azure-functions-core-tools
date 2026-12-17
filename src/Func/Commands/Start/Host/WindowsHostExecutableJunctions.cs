@@ -36,6 +36,7 @@ internal sealed partial class WindowsHostExecutableJunctions(ILogger<WindowsHost
     private const uint BackupSemantics = 0x02000000;
     private const int ErrorFileNotFound = 2;
     private const int ErrorPathNotFound = 3;
+    private const int ErrorAccessDenied = 5;
     private const int ErrorSharingViolation = 32;
     private const int MaxReparseBufferSize = 16 * 1024;
     private readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -56,9 +57,17 @@ internal sealed partial class WindowsHostExecutableJunctions(ILogger<WindowsHost
         IOException? lastError = null;
         for (int attempt = 0; attempt < MaxAttempts; attempt++)
         {
-            if (TryPin(junctionPath, target) is { } pin)
+            try
             {
-                return new Lease(junctionPath, pin);
+                if (TryPin(junctionPath, target) is { } pin)
+                {
+                    return new Lease(junctionPath, pin);
+                }
+            }
+            catch (IOException ex) when (IsRetryableJunctionRace(ex))
+            {
+                // Another run may have removed or pinned the stale junction while it was being replaced.
+                lastError = ex;
             }
 
             try
@@ -73,6 +82,19 @@ internal sealed partial class WindowsHostExecutableJunctions(ILogger<WindowsHost
         }
 
         throw new IOException($"Could not create the host junction '{junctionPath}'.", lastError);
+    }
+
+    private static bool IsRetryableJunctionRace(IOException exception)
+    {
+        if (exception is DirectoryNotFoundException)
+        {
+            return true;
+        }
+
+        int error = exception.InnerException is Win32Exception win32Exception
+            ? win32Exception.NativeErrorCode
+            : exception.HResult & 0xFFFF;
+        return error is ErrorFileNotFound or ErrorPathNotFound or ErrorAccessDenied or ErrorSharingViolation;
     }
 
     [SupportedOSPlatform("windows")]
@@ -171,7 +193,11 @@ internal sealed partial class WindowsHostExecutableJunctions(ILogger<WindowsHost
         }
 
         LogJunctionReplaced(_logger, junctionPath, junction.LinkTarget);
-        Directory.Delete(junctionPath, recursive: false);
+        if (!RemoveDirectory(junctionPath))
+        {
+            throw CreateIOException($"Could not remove stale host junction '{junctionPath}'.");
+        }
+
         return null;
     }
 
@@ -318,6 +344,10 @@ internal sealed partial class WindowsHostExecutableJunctions(ILogger<WindowsHost
     [LibraryImport("kernel32.dll", EntryPoint = "CreateDirectoryW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CreateDirectory(string path, ref SecurityAttributes attributes);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "RemoveDirectoryW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool RemoveDirectory(string path);
 
     [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     private static partial SafeFileHandle CreateFile(

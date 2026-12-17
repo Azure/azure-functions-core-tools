@@ -4,6 +4,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
 using Azure.Functions.Cli.Commands.Start.Host;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Azure.Functions.Cli.Tests.Commands;
@@ -147,6 +148,39 @@ public sealed class HostProcessJunctionTests : IDisposable
         File.Exists(Path.Combine(otherDirectory, ExecutableName)).Should().BeTrue();
     }
 
+    [Fact]
+    public async Task Acquire_ConcurrentStaleJunctions_RetriesReplacementRace()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Host junctions are Windows only.");
+        string executablePath = CreateExecutable(278, "a");
+        string otherDirectory = Path.GetDirectoryName(CreateExecutable(278, "b"))!;
+        string junctionPath;
+        using (_junctions.Acquire(executablePath, out string launchPath))
+        {
+            junctionPath = Path.GetDirectoryName(launchPath)!;
+        }
+
+        CreateJunctionWithMklink(junctionPath, otherDirectory);
+        using var barrier = new Barrier(2);
+        var junctions = new WindowsHostExecutableJunctions(new JunctionReplacementLogger(barrier), _junctionRoot);
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        IDisposable? first = null;
+        IDisposable? second = null;
+        Task firstTask = Task.Run(() => first = junctions.Acquire(executablePath, out _), cancellationToken);
+        Task secondTask = Task.Run(() => second = junctions.Acquire(executablePath, out _), cancellationToken);
+        try
+        {
+            await Task.WhenAll(firstTask, secondTask).WaitAsync(cancellationToken);
+            new DirectoryInfo(junctionPath).LinkTarget.Should().Be(Path.GetDirectoryName(executablePath));
+            File.Exists(Path.Combine(junctionPath, ExecutableName)).Should().BeTrue();
+        }
+        finally
+        {
+            first?.Dispose();
+            second?.Dispose();
+        }
+    }
+
     public void Dispose()
     {
         // Windows can keep a just-exited executable locked briefly, so retry before failing the test.
@@ -211,5 +245,25 @@ public sealed class HostProcessJunctionTests : IDisposable
         using Process process = Process.Start(startInfo)!;
         process.WaitForExit();
         process.ExitCode.Should().Be(0);
+    }
+
+    private sealed class JunctionReplacementLogger(Barrier barrier) : ILogger<WindowsHostExecutableJunctions>
+    {
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel == LogLevel.Debug;
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (formatter(state, exception).StartsWith("Replacing host junction", StringComparison.Ordinal))
+            {
+                barrier.SignalAndWait(TimeSpan.FromSeconds(10)).Should().BeTrue();
+            }
+        }
     }
 }
