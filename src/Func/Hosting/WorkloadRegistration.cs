@@ -99,26 +99,48 @@ internal static class WorkloadRegistration
         IReadOnlyList<WorkloadEntry> allEntries = await store.GetWorkloadsAsync(cancellationToken);
         if (allEntries.Any(entry => HasLivePurgeRecord(replacer, entry)))
         {
-            allEntries = await registryLock.RunAsync(async () =>
+            HashSet<string> unrecovered = [with(StringComparer.Ordinal)];
+            try
             {
-                IReadOnlyList<WorkloadEntry> registered = await store.GetWorkloadsAsync(cancellationToken);
-                foreach (WorkloadEntry entry in registered)
+                allEntries = await registryLock.RunAsync(async () =>
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!HasLivePurgeRecord(replacer, entry))
+                    IReadOnlyList<WorkloadEntry> registered = await store.GetWorkloadsAsync(cancellationToken);
+                    foreach (WorkloadEntry entry in registered)
                     {
-                        continue;
+                        cancellationToken.ThrowIfCancellationRequested();
+                        if (!HasLivePurgeRecord(replacer, entry))
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            if (replacer.GetLivePurgeRetirement(entry.PackageRoot) is { } retired)
+                            {
+                                replacer.RestoreLivePurgeRetirement(entry.PackageRoot, retired);
+                            }
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            // The retry markers stay, so a later run or purge can finish what this one couldn't.
+                            unrecovered.Add(entry.PackageRoot);
+                            WarnUnrecovered(interaction, entry, ex.Message);
+                        }
                     }
 
-                    string installPath = entry.PackageRoot;
-                    if (replacer.GetLivePurgeRetirement(installPath) is { } retired)
-                    {
-                        replacer.RestoreLivePurgeRetirement(installPath, retired);
-                    }
+                    return registered;
+                }, cancellationToken);
+            }
+            catch (WorkloadBusyException)
+            {
+                foreach (WorkloadEntry entry in allEntries.Where(entry => HasLivePurgeRecord(replacer, entry)))
+                {
+                    unrecovered.Add(entry.PackageRoot);
+                    WarnUnrecovered(interaction, entry, "Another Azure Functions CLI process is changing workloads.");
                 }
+            }
 
-                return registered;
-            }, cancellationToken);
+            allEntries = [.. allEntries.Where(entry => !unrecovered.Contains(entry.PackageRoot))];
         }
 
         IReadOnlyList<WorkloadEntry> compatibleEntries = SelectRuntimeCompatibleEntries(
@@ -191,6 +213,11 @@ internal static class WorkloadRegistration
             && PackageIdValidator.IsValidPackageId(entry.PackageId)
             && NuGetVersion.TryParse(entry.PackageVersion, out _)
             && replacer.HasLivePurgeRecord(entry.PackageRoot);
+
+    private static void WarnUnrecovered(IInteractionService interaction, WorkloadEntry entry, string reason)
+        => interaction.WriteWarning(
+            $"Workload '{entry.PackageId}@{entry.PackageVersion}' was not loaded because an interrupted uninstall could not be undone: "
+            + $"{reason} Close any process that may be using its files, then retry.");
 
     /// <summary>
     /// Loads one workload, retrying once after another process finishes replacing its directory.

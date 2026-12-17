@@ -357,6 +357,109 @@ public sealed class CliHostFactoryTests : IDisposable
         interaction.Lines.Should().Contain("Nothing to uninstall.");
     }
 
+    [Fact]
+    public async Task BulkUninstall_ObsoleteRetirementFailsThenStartupRecovers_RetryDeletesObsoletePayload()
+    {
+        const string PackageId = "withcommand.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(PackageId, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+        var registryLock = new FileWorkloadRegistryLock(paths);
+        var replacer = new WorkloadDirectoryReplacer(paths, registryLock);
+        var store = new WorkloadStore(paths);
+        string install = paths.GetInstallDirectory(PackageId, "1.0.0");
+        string aside = replacer.MoveAside(install)!;
+        Directory.CreateDirectory(install);
+        File.WriteAllText(Path.Combine(install, "payload.txt"), "new");
+        string lookAlike = Directory.CreateDirectory(install + WorkloadDirectoryReplacer.AsideSeparator + "user-backup").FullName;
+        var failing = new WorkloadPurgeService(store, paths, registryLock, new WorkloadUsageLock(paths), new AsideRetirementFailsReplacer(paths, registryLock));
+        List<Exception?> firstRun = [];
+
+        (await failing.PurgeAsync(_ => Task.FromResult(true), (_, _, error) => firstRun.Add(error), token))
+            .Should().Be(WorkloadPurgeStatus.Incomplete);
+        firstRun.Should().ContainSingle().Which.Should().BeOfType<IOException>().Which.Message.Should().Be("Aside rename failed.");
+        Directory.Exists(aside).Should().BeTrue();
+
+        // Ordinary startup recovery keeps the new payload and forgets the obsolete aside.
+        await replacer.RecoverInterruptedAsync(token);
+        var service = new WorkloadPurgeService(store, paths, registryLock, new WorkloadUsageLock(paths), replacer);
+        (await service.PurgeAsync(_ => Task.FromResult(true), (_, _, error) => error.Should().BeNull(), token))
+            .Should().Be(WorkloadPurgeStatus.Complete);
+
+        Directory.Exists(aside).Should().BeFalse();
+        Directory.Exists(install).Should().BeFalse();
+        Directory.Exists(lookAlike).Should().BeTrue("only generated aside names prove the CLI owns a directory");
+        replacer.GetPendingPurges().Should().BeEmpty();
+        (await store.GetWorkloadsAsync(token)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task BulkUninstall_LeftoverDeletionFails_RetryAfterRegistryIsEmptyDeletesIt()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Open file handles can block deletion on Windows.");
+        const string PackageId = "leftover.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        var paths = new WorkloadPathsOptions(_home);
+        string aside = paths.GetInstallDirectory(PackageId, "1.0.0") + WorkloadDirectoryReplacer.AsideSeparator + Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(aside);
+        string payload = Path.Combine(aside, "payload.txt");
+        File.WriteAllText(payload, "obsolete");
+        var interaction = new TestInteractionService();
+        using IHost host = CliHostFactory.BuildWithoutWorkloadActivation(CreateBuilderWithHome(interaction, _home));
+
+        using (FileStream holder = File.Open(payload, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            (await InvokeBulkUninstallAsync(host, token, "--yes")).Should().Be(1);
+            interaction.Lines.Should().Contain(l => l.Contains($"Could not fully uninstall workload '{PackageId}'") && l.Contains("leftover directory"));
+        }
+
+        (await InvokeBulkUninstallAsync(host, token, "--yes")).Should().Be(0);
+        Directory.Exists(aside).Should().BeFalse();
+        (await InvokeBulkUninstallAsync(host, token)).Should().Be(0);
+        interaction.Lines.Should().Contain("Nothing to uninstall.");
+    }
+
+    [Fact]
+    public async Task CreateHostAsync_LivePurgeCannotBeRestored_SkipsOnlyThatWorkload()
+    {
+        const string Broken = "broken.fixture";
+        const string Healthy = "healthy.fixture";
+        CancellationToken token = TestContext.Current.CancellationToken;
+        await StageWorkloadAsync(Broken, CommandWorkloadType, stack: null, token);
+        await StageWorkloadAsync(Healthy, CommandWorkloadType, stack: null, token);
+        var paths = new WorkloadPathsOptions(_home);
+        var registryLock = new FileWorkloadRegistryLock(paths);
+        var replacer = new WorkloadDirectoryReplacer(paths, registryLock);
+        string brokenInstall = paths.GetInstallDirectory(Broken, "1.0.0");
+        string retired = (await registryLock.RunAsync(() => Task.FromResult(replacer.RetireForPurge(brokenInstall)), token))!;
+        string marker = Directory.EnumerateFiles(Path.GetDirectoryName(brokenInstall)!, ".purging-live-*").Single();
+        File.WriteAllText(marker, "not-a-retirement");
+        var interaction = new TestInteractionService();
+
+        using IHost host = await StartHostAsync(interaction);
+
+        Parser.CreateCommand(host.Services).Subcommands.Should().ContainSingle(command => command.Name == "hello-from-workload");
+        host.Services.GetServices<WorkloadInfo>().Select(workload => workload.PackageId).Should().Equal(Healthy);
+        interaction.Lines.Should().Contain(l => l.StartsWith("WARNING:", StringComparison.Ordinal)
+            && l.Contains($"'{Broken}@1.0.0' was not loaded because an interrupted uninstall could not be undone"));
+        File.Exists(marker).Should().BeTrue("the retry marker must survive for a later run");
+        Directory.Exists(retired).Should().BeTrue();
+    }
+
+    private sealed class AsideRetirementFailsReplacer(IWorkloadPaths paths, IWorkloadRegistryLock registryLock)
+        : WorkloadDirectoryReplacer(paths, registryLock)
+    {
+        internal override void MoveDirectory(string source, string destination)
+        {
+            if (IsAsideName(Path.GetFileName(source)))
+            {
+                throw new IOException("Aside rename failed.");
+            }
+
+            base.MoveDirectory(source, destination);
+        }
+    }
+
     private static Task<int> InvokeBulkUninstallAsync(IHost host, CancellationToken cancellationToken, params string[] options)
         => Parser.Parse(Parser.CreateCommand(host.Services), ["workload", "uninstall", "--all", .. options])
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, cancellationToken);

@@ -336,6 +336,86 @@ internal class WorkloadDirectoryReplacer(IWorkloadPaths paths, IWorkloadRegistry
     }
 
     /// <summary>
+    /// Returns generated aside and stale staging directories that no replacement marker still needs.
+    /// </summary>
+    /// <remarks>
+    /// Startup recovery can drop a replacement marker while leaving its obsolete aside behind, so purge reads leftovers from
+    /// disk rather than relying on markers.
+    /// </remarks>
+    /// <param name="reportFailure">Reports a package whose directories could not be inspected.</param>
+    /// <exception cref="IOException">The workloads root could not be inspected.</exception>
+    /// <exception cref="UnauthorizedAccessException">Access to the workloads root was denied.</exception>
+    public IReadOnlyList<string> GetPurgeLeftovers(Action<string, Exception> reportFailure)
+    {
+        ArgumentNullException.ThrowIfNull(reportFailure);
+        if (GetAttributesIfPresent(_paths.WorkloadsRoot) is null)
+        {
+            return [];
+        }
+
+        EnsureRegularDirectory(_paths.WorkloadsRoot);
+        List<string> leftovers = [];
+        foreach (string packageDirectory in Directory.EnumerateDirectories(_paths.WorkloadsRoot))
+        {
+            try
+            {
+                if ((File.GetAttributes(packageDirectory) & FileAttributes.ReparsePoint) != 0)
+                {
+                    continue;
+                }
+
+                string[] directories = [.. Directory.EnumerateDirectories(packageDirectory)];
+                HashSet<string> referenced = [with(StringComparer.OrdinalIgnoreCase)];
+                foreach (string markerPath in Directory.EnumerateFiles(packageDirectory, ReplacingMarkerPrefix + "*"))
+                {
+                    string version = Path.GetFileName(markerPath)[ReplacingMarkerPrefix.Length..];
+                    if (!TryReadMarker(markerPath, out string? asideName, out _))
+                    {
+                        // An unreadable marker may name any aside of its version, which may be the only registered copy.
+                        referenced.UnionWith(directories
+                            .Where(directory => Path.GetFileName(directory).StartsWith(version + AsideSeparator, StringComparison.Ordinal))
+                            .Select(Path.GetFullPath));
+                    }
+                    else if (asideName is not null)
+                    {
+                        referenced.Add(Path.GetFullPath(Path.Combine(packageDirectory, asideName)));
+                    }
+                }
+
+                leftovers.AddRange(directories.Where(directory => !referenced.Contains(Path.GetFullPath(directory)) && IsLeftover(directory)));
+            }
+            catch (IOException ex)
+            {
+                reportFailure(packageDirectory, ex);
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                reportFailure(packageDirectory, ex);
+            }
+        }
+
+        return leftovers;
+    }
+
+    /// <summary>
+    /// Deletes a directory returned by <see cref="GetPurgeLeftovers"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The path is not a generated aside or staging directory in a package directory.</exception>
+    /// <exception cref="IOException">The directory is not a regular directory, or deletion failed.</exception>
+    /// <exception cref="UnauthorizedAccessException">Deletion was denied.</exception>
+    public void DeleteLeftover(string path)
+    {
+        string fullPath = NormalizePayloadPath(path);
+        string name = Path.GetFileName(fullPath);
+        if (!IsAsideName(name) && !IsStagingName(name))
+        {
+            throw new ArgumentException("The path must be a generated aside or staging directory.", nameof(path));
+        }
+
+        DeletePayloadIfPresent(fullPath);
+    }
+
+    /// <summary>
     /// Deletes a recorded retirement after the caller reconciles its registry entry, then removes the retry marker.
     /// </summary>
     /// <exception cref="IOException">The marker is missing or invalid, or filesystem cleanup failed.</exception>

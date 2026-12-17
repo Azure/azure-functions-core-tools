@@ -6,7 +6,7 @@ This document explains the runtime architecture of the Azure Functions Core Tool
 
 ## Startup Flow
 
-Startup parses the routes needed to select a host without loading installed workloads. Bulk uninstall, version, and an empty workload list use a built-in-only host. Other commands acquire a shared usage lease before activating workloads. Only the selected host is built; its command tree still handles validation and execution. Both parses use the same response-file contents.
+Startup parses the routes needed to select a host without loading installed workloads. Bulk uninstall, version, and help or `workload list` with an empty registry use a built-in-only host. Other commands acquire a shared usage lease before activating workloads. If the lease is unavailable, the built-in command tree determines whether the error is reported as JSON. Only the selected host is built; its command tree still handles validation and execution. Both parses use the same response-file contents.
 
 ```
 Program.cs

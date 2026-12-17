@@ -81,9 +81,30 @@ using (Activity? activity = CliTelemetry.Trace.StartCommandActivity())
 
         var paths = new WorkloadPathsOptions();
         bool builtInOnly = startupMode is Parser.StartupMode.BulkUninstall or Parser.StartupMode.Version
-            || (startupMode == Parser.StartupMode.WorkloadList && (await new WorkloadStore(paths).GetWorkloadsAsync(cts.Token)).Count == 0);
+            || (startupMode is Parser.StartupMode.WorkloadList or Parser.StartupMode.Help
+                && (await new WorkloadStore(paths).GetWorkloadsAsync(cts.Token)).Count == 0);
 
-        using IDisposable? workloadUsage = builtInOnly ? null : AcquireWorkloadUsage(new WorkloadUsageLock(paths));
+        IDisposable? admittedUsage = null;
+        if (!builtInOnly)
+        {
+            try
+            {
+                admittedUsage = AcquireWorkloadUsage(new WorkloadUsageLock(paths));
+            }
+            catch (GracefulException) when (!reservesStandardOutput)
+            {
+                // No host exists yet, so the built-in tree can supply the output contract for this error.
+                if (ReservesStandardOutputWithoutWorkloads(interaction, interrupts, paths, normalizedArgs, parserConfiguration))
+                {
+                    reservesStandardOutput = true;
+                    interaction.RedirectTextToStandardError();
+                }
+
+                throw;
+            }
+        }
+
+        using IDisposable? workloadUsage = admittedUsage;
         HostApplicationBuilder builder = CliHostFactory.CreateBuilder(interaction, interrupts);
         builder.Services.AddSingleton(paths);
         using IHost host = builtInOnly
@@ -234,6 +255,16 @@ static IDisposable AcquireWorkloadUsage(WorkloadUsageLock usageLock)
     {
         throw new GracefulException($"Could not open the workload usage lock: {ex.Message}", ex, isUserError: true);
     }
+}
+
+static bool ReservesStandardOutputWithoutWorkloads(IInteractionService interaction, ConsoleInterruptCoordinator interrupts,
+    WorkloadPathsOptions paths, string[] args, ParserConfiguration configuration)
+{
+    HostApplicationBuilder builder = CliHostFactory.CreateBuilder(interaction, interrupts);
+    builder.Services.AddSingleton(paths);
+    using IHost host = CliHostFactory.BuildWithoutWorkloadActivation(builder);
+    ParseResult result = Parser.Parse(Parser.CreateCommand(host.Services), args, configuration);
+    return result.CommandResult.Command is FuncCliCommand command && command.ReservesStandardOutput(result);
 }
 
 /// <summary>

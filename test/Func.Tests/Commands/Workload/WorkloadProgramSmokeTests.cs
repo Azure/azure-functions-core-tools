@@ -534,12 +534,15 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
         }
     }
 
-    [Fact]
+    [Theory]
     [Trait("Category", "Integration")]
-    public async Task NewJson_WorkloadUsageLockHeld_ReportsMachineReadableFailure()
+    [InlineData("new", "--format", "json")]
+    [InlineData("templates", "list", "--format", "json")]
+    [InlineData("templates", "search", "timer", "--format", "json")]
+    public async Task JsonCommand_WorkloadUsageLockHeld_ReportsMachineReadableFailure(params string[] args)
     {
         CancellationToken token = TestContext.Current.CancellationToken;
-        DirectoryInfo directory = Directory.CreateTempSubdirectory("func-new-usage-lock-");
+        DirectoryInfo directory = Directory.CreateTempSubdirectory("func-json-usage-lock-");
         string home = directory.CreateSubdirectory("home").FullName;
         string project = directory.CreateSubdirectory("project").FullName;
         var workloads = new WorkloadPathsOptions(Path.Combine(directory.FullName, "workload-home"));
@@ -547,7 +550,7 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
         {
             using IDisposable admission = new WorkloadUsageLock(workloads).Acquire(exclusive: true);
             CliProcessTestRunner.CliResult result = await new CliProcessTestRunner(output).RunAsync(
-                directory.FullName, home, workloads.Home, project, ["new", "--format", "json"], token);
+                directory.FullName, home, workloads.Home, project, args, token);
 
             result.ExitCode.Should().Be(1);
             using var json = JsonDocument.Parse(result.StandardOutput);
@@ -598,6 +601,15 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
             purge.ExitCode.Should().Be(0);
             purge.StandardOutput.Trim().Should().Be("Nothing to uninstall.");
             purge.StandardError.Should().BeEmpty();
+            foreach (string[] help in new[] { ["--help"], ["help"], Array.Empty<string>() })
+            {
+                CliProcessTestRunner.CliResult result = await runner.RunAsync(
+                    directory.FullName, home, workloads, project, help, cancellation.Token);
+                result.ExitCode.Should().Be(0, "help for '{0}' must not need the workload home", string.Join(' ', help));
+                result.StandardOutput.Should().Contain("workload");
+                result.StandardError.Should().BeEmpty();
+            }
+
             Directory.EnumerateFileSystemEntries(workloads).Should().BeEmpty();
         }
         finally

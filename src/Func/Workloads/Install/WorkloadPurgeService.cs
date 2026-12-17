@@ -31,7 +31,8 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
         if ((await _store.GetWorkloadsAsync(cancellationToken)).Count == 0)
         {
             bool discoveryFailed = false;
-            if (_replacer.GetPendingPurges((_, _) => discoveryFailed = true).Count == 0 && !discoveryFailed)
+            if (_replacer.GetPendingPurges((_, _) => discoveryFailed = true).Count == 0
+                && _replacer.GetPurgeLeftovers((_, _) => discoveryFailed = true).Count == 0 && !discoveryFailed)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 return WorkloadPurgeStatus.Empty;
@@ -45,7 +46,8 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
             IReadOnlyList<WorkloadEntry> entries = await _store.GetWorkloadsAsync(cancellationToken);
             Dictionary<string, Exception> discoveryFailures = [with(_pathComparer)];
             IReadOnlyList<(string InstallPath, string RetiredPath)> pending = _replacer.GetPendingPurges(discoveryFailures.Add);
-            if (entries.Count == 0 && pending.Count == 0 && discoveryFailures.Count == 0)
+            IReadOnlyList<string> leftovers = _replacer.GetPurgeLeftovers((path, failure) => discoveryFailures.TryAdd(path, failure));
+            if (entries.Count == 0 && pending.Count == 0 && leftovers.Count == 0 && discoveryFailures.Count == 0)
             {
                 return WorkloadPurgeStatus.Empty;
             }
@@ -62,8 +64,39 @@ internal sealed class WorkloadPurgeService(IWorkloadStore store, IWorkloadPaths 
                 report(Path.GetFileName(path), string.Empty, failure);
             }
 
-            return await PurgeTargetsAsync(entries, pending, discoveryFailures, report, cancellationToken);
+            bool leftoversFailed = DeleteLeftovers(leftovers, discoveryFailures, report, cancellationToken);
+            WorkloadPurgeStatus status = await PurgeTargetsAsync(entries, pending, discoveryFailures, report, cancellationToken);
+            return leftoversFailed ? WorkloadPurgeStatus.Incomplete : status;
         }, cancellationToken);
+    }
+
+    // Exclusive admission keeps active sessions from reading these payloads, and generated names prove CLI ownership.
+    private bool DeleteLeftovers(IReadOnlyList<string> leftovers, IReadOnlyDictionary<string, Exception> discoveryFailures,
+        Action<string, string, Exception?> report, CancellationToken cancellationToken)
+    {
+        bool failed = false;
+        foreach (string leftover in leftovers)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string packageDirectory = Path.GetDirectoryName(leftover)!;
+            if (discoveryFailures.ContainsKey(packageDirectory))
+            {
+                continue;
+            }
+
+            try
+            {
+                _replacer.DeleteLeftover(leftover);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed = true;
+                report(Path.GetFileName(packageDirectory), string.Empty,
+                    new IOException($"Could not delete the leftover directory '{leftover}': {ex.Message}", ex));
+            }
+        }
+
+        return failed;
     }
 
     private async Task<WorkloadPurgeStatus> PurgeTargetsAsync(IReadOnlyList<WorkloadEntry> entries,

@@ -38,6 +38,7 @@ internal static class Parser
         BulkUninstall,
         Version,
         WorkloadList,
+        Help,
     }
 
     /// <summary>
@@ -47,12 +48,16 @@ internal static class Parser
     {
         var root = new FuncRootCommand();
         VersionOption rootVersion = root.Options.OfType<VersionOption>().Single();
+        HelpOption rootHelp = root.Options.OfType<HelpOption>().Single();
+        root.SetAction(_ => 0);
         Command version = new("version");
+        Command help = new("help") { Arguments = { new Argument<string[]>("command") { Arity = ArgumentArity.ZeroOrMore } } };
         Command workload = new("workload");
         Command list = new("list");
         (Command uninstall, Option<bool> all) = WorkloadUninstallCommand.CreateStartupSyntax();
         (Command create, Option<string?> format) = NewCommand.CreateStartupSyntax();
         root.Subcommands.Add(version);
+        root.Subcommands.Add(help);
         root.Subcommands.Add(workload);
         root.Subcommands.Add(create);
         workload.Subcommands.Add(list);
@@ -79,6 +84,12 @@ internal static class Parser
             return (StartupMode.Version, false);
         }
 
+        if (command == help || (command == root && result.Errors.Count == 0 && result.UnmatchedTokens.Count == 0
+            && (ReferenceEquals(result.Action, rootHelp.Action) || ReferenceEquals(result.Action, root.Action))))
+        {
+            return (StartupMode.Help, false);
+        }
+
         return command == list
             ? (StartupMode.WorkloadList, false)
             : (StartupMode.Activate, command == create && FuncCliCommand.UsesJsonFormat(result, format));
@@ -90,6 +101,9 @@ internal static class Parser
             WorkloadUninstallCommand uninstall when result.GetResult(uninstall.AllOption) is { Implicit: false } => StartupMode.BulkUninstall,
             VersionCommand => StartupMode.Version,
             FuncRootCommand when result.UnmatchedTokens.Count == 0 && result.Action is VersionOptionAction => StartupMode.Version,
+            HelpCommand => StartupMode.Help,
+            FuncRootCommand root when result.Errors.Count == 0 && result.UnmatchedTokens.Count == 0
+                && (result.Action is SpectreHelpAction || ReferenceEquals(result.Action, root.Action)) => StartupMode.Help,
             WorkloadListCommand => StartupMode.WorkloadList,
             _ => StartupMode.Activate,
         };
