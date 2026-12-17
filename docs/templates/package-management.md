@@ -5,19 +5,19 @@ uses a temporary repository-hosted index until the Functions template index is
 published. Acceptance criteria describe behavior to validate, not a claim of
 release qualification on every platform.
 
-Management subcommands under `func new` search a remote index, list installed templates, and manage packages
+Management subcommands under `azfunc new` search a remote index, list installed templates, and manage packages
 independently of creation. They don't require an initialized project or acquire workloads automatically. Use
-`func new app` for default project initialization and `func new <template>` to invoke a named project or item template.
+`azfunc new app` for default project initialization and `azfunc new <template>` to invoke a named project or item template.
 
 ## Command surface
 
 ```text
-func new search <name> [--format <table|default|json>] [--force-refresh]
-func new install <package-id> [--version <version>] [--source <feed>] [--prerelease]
-func new uninstall <package-id>
-func new list [filter] [--format <table|default|json>]
-func new details <template> [--format <table|default|json>]
-func new update [<package-id>] [--check-only|--dry-run]
+azfunc new search <name> [--format <table|default|json>] [--force-refresh]
+azfunc new install <package-id> [--version <version>] [--source <feed>] [--prerelease]
+azfunc new uninstall <package-id>
+azfunc new list [filter] [--format <table|default|json>]
+azfunc new details <template> [--format <table|default|json>]
+azfunc new update [<package-id>] [--check-only|--dry-run]
 ```
 
 The initial surface excludes folder and local archive installation, batch
@@ -35,7 +35,7 @@ The first configured value wins:
 
 Version resolution and download use that single feed. They do not read
 `NuGet.Config`, apply package source mappings, or aggregate several feeds.
-A broader func CLI configuration story, including whether to honor user or machine NuGet
+A broader Azure Functions CLI configuration story, including whether to honor user or machine NuGet
 configuration, is out of scope for this feature and would apply to workloads and
 templates together. Credentials stored only in `NuGet.Config` are not loaded.
 
@@ -54,7 +54,7 @@ contact or resolve a feed.
 
 ## Search
 
-`func new search` reads a remotely hosted JSON index. A separate
+`azfunc new search` reads a remotely hosted JSON index. A separate
 producer scans NuGet template packages and indexes the individual templates
 inside them. Users search individual templates; each result names the owning
 NuGet package ID and indexed version so users know what to install.
@@ -105,7 +105,7 @@ network failures do not silently fall back to stale results.
 To bypass the local cache and validators and request a full download, run:
 
 ```text
-func new search timer --force-refresh
+azfunc new search timer --force-refresh
 ```
 
 This sends `Cache-Control: no-cache` to require intermediary revalidation and
@@ -307,7 +307,7 @@ precedence policy.
 
 ## List
 
-`func new list` shows non-hidden templates from managed
+`azfunc new list` shows non-hidden templates from managed
 packages and active workload roots, including both project and item templates.
 It sorts by template name and identity. The optional `filter` matches a
 case-insensitive substring of the template name or any short name; it does not
@@ -350,20 +350,20 @@ and `type` appear when present in the template metadata. An empty result is
 
 ## Details
 
-`func new details <template>` shows the template metadata and which
+`azfunc new details <template>` shows the template metadata and which
 package provides it.
 The reference matches a template identity first, case-insensitively, including
 hidden templates. Otherwise it matches the exact name or any short name of
 visible templates. When several templates match, each is shown and a hint
 suggests passing an identity. No match is a user error that points to
-`func new list`. Details reads `func.host.json` only for templates that
+`azfunc new list`. Details reads `func.host.json` only for templates that
 match the reference, so malformed host metadata on unrelated templates does not
 block lookup. Like list, details uses local discovery only and does not contact
 a template package feed.
 
 The default output is a definition list (name, identity, short names,
 description, author, language, stack, type, group identity, precedence, hidden
-state, and provider) followed by a table of the template's visible `func new`
+state, and provider) followed by a table of the template's visible `azfunc new`
 options with type, choices, defaults, and requirements. The table shows the
 conditions for required or enabled options without evaluating them and marks
 options that are always disabled. Defaults distinguish an omitted option from
@@ -418,7 +418,7 @@ Literal string defaults, including empty strings and whitespace, are preserved.
 
 ## Update
 
-`func new update [<package-id>]` updates one installed managed NuGet
+`azfunc new update [<package-id>]` updates one installed managed NuGet
 package. Omit the ID to update all managed template packages; workload-provided
 templates are not targets. IDs are matched case-insensitively. An unknown ID is
 a user error; an empty managed inventory reports that no packages are installed.
@@ -452,7 +452,7 @@ resolve the same invalid replacement again.
 
 ## Engine boundary and failure safety
 
-Use the same func hive and DI-registered engine components as installed-template
+Use the same CLI hive and DI-registered engine components as installed-template
 discovery. `TemplateCatalog.ResolvePackageAsync` validates the package ID and
 feed and resolves an exact version. The command-scoped `Templater` then handles
 same-version no-ops and delegates to the managed provider. The installer owns
@@ -464,7 +464,7 @@ Qualify the pinned engine's install, replacement, uninstall, and cache behavior
 with focused integration tests. Replacement removes the prior package before
 acquisition and verification, matching the engine's managed-provider semantics.
 Feed and version-resolution failures occur before replacement. Template
-operations do not coordinate concurrent CLI processes that share a func home,
+operations do not coordinate concurrent CLI processes that share a CLI home,
 matching workload package operations. Avoid running template installs,
 uninstalls, or updates concurrently against the same home.
 

@@ -1,20 +1,20 @@
 # Azure Functions CLI – Java workload
 
-This workload extends the Azure Functions CLI (`func`) with Java project
-support: `func new app --stack java` scaffolding (a Maven project), `func new`
-trigger templates, language detection for existing projects, and a `func run`
+This workload extends the Azure Functions CLI (`azfunc`) with Java project
+support: `azfunc new app --stack java` scaffolding (a Maven project), `azfunc new`
+trigger templates, language detection for existing projects, and an `azfunc run`
 flow that builds the project with Maven before launching the host.
 
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.Java
+azfunc workload install Azure.Functions.Cli.Workloads.Java
 # or by alias
-func workload install java
+azfunc workload install java
 ```
 
 The Java worker payload ships separately in the `java-worker` workload and is
-acquired automatically the first time you run `func run`.
+acquired automatically the first time you run `azfunc run`.
 
 ## Prerequisites
 
@@ -42,14 +42,14 @@ bundle and selecting the bundle channel. HTTP items default to function-key
 authorization and also support anonymous and admin authorization. Generated
 projects use Azurite for local storage.
 
-`func new app` creates the project, and `func new` adds a function; its first
+`azfunc new app` creates the project, and `azfunc new` adds a function; its first
 argument is the item template's short name:
 
 ```shell
-func new app --output MyApp --stack java
+azfunc new app --output MyApp --stack java
 cd MyApp
-func new httptrigger --name Hello
-func new timertrigger --name Tick
+azfunc new httptrigger --name Hello
+azfunc new timertrigger --name Tick
 ```
 
 ## Build and deploy

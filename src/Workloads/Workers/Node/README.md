@@ -6,9 +6,9 @@ Azure Functions CLI host.
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.Workers.Node
+azfunc workload install Azure.Functions.Cli.Workloads.Workers.Node
 # or by alias
-func workload install node-worker
+azfunc workload install node-worker
 ```
 
 ## Status
