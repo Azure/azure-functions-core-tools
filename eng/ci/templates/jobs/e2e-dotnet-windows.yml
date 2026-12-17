@@ -38,6 +38,7 @@ jobs:
           'CLI version' = 'VersionSmokeTests.Version_FromReferencedCliBuild_PrintsExpectedVersion'
           '.NET' = 'DotNetJourneyTests.DotNet_InstalledWorkloads_InitAndRunHelloWorld'
           'Workload package contract' = 'WorkloadPackageContractTests.Pack_WritesTheWorkloadContractVersionAndAV1Manifest'
+          'Workload assembly contract' = 'WorkloadPackageContractTests.Pack_WritesTheSameContractIntoTheAssemblyOfEveryWorkloadThatRunsCode'
       }
       dotnet test @testArgs
       $testExitCode = $LASTEXITCODE
@@ -74,6 +75,9 @@ jobs:
           }
           elseif ($scenario -eq 'Workload package contract') {
               '`dotnet pack` of the workload packages, `FuncCliWorkload` package type version 1.0 and a v1 `workload.json`'
+          }
+          elseif ($scenario -eq 'Workload assembly contract') {
+              '`dotnet pack` of the workload packages, the same contract as `AssemblyMetadata` in the entry assembly of each `kind: workload` package'
           }
           else {
               '`dotnet pack`, `func workload install`, `func workload list --format json`, `func init`, `func run`, HTTP response and listener shutdown'
