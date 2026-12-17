@@ -23,25 +23,37 @@ The last column is the scope of the implementation,
 | D3 | Which errors after load become compatibility errors? | Missing-member and type-load errors raised from workload code (`MissingMethodException`, `MissingFieldException`, `TypeLoadException`). Other errors keep today's behavior. | The RC1 Node failure happens after load, and a workload whose contract fits (D1, D10) can still call an API the running CLI lacks, for example one built from a branch between contract changes. Unrelated failures must keep their meaning. | Reclassify every error after load. Change nothing, which keeps the RC1 crash. | Matches the wider family (`MissingMemberException`, `TypeLoadException`, `ReflectionTypeLoadException`), and reports a compatibility error when registration knows which workload failed (while loading or in `Configure`) or a workload assembly is on the stack. Otherwise it keeps the unexpected-error message and adds a hint. |
 | D4 | What does startup check? | Only what the recheck marker (D8) asks for. When the marker matches the running CLI and the installed workloads, startup reads no `.nuspec` or `workload.json`; it reads only the contract in each assembly it loads (D10). When it doesn't, startup checks every registered package that can run on this machine, including a meta package and the RID package a pointer selected, before it picks the live version. It reads the installed `.nuspec` first, even when `workload.json` is missing, and reads `workload.json` only when the contract version fits, then, for a workload the CLI loads code from, the contract in its assembly (D10), then reads the contract once more; if that read fails or finds another contract, the CLI decides on it and the check isn't clean. A contract outside the range is skipped with the newer-CLI message. An assembly with no contract is skipped with the older-CLI message, one with a newer contract with the newer-CLI message, and one whose contract differs from its `.nuspec` is damage. A `.nuspec` that can't be read right now (locked, or no read access) is skipped for that command, with a message to release the file or restore access. With a contract in range, a missing package folder, or a missing or damaged `.nuspec` or `workload.json`, is damage: that version is skipped with the command that reinstalls what the user installed (the pointer, for a RID package) from the same source. A package found missing or damaged while another CLI replaces it (`func workload install --force`) is read once more after that replacement finishes; one still being replaced when the wait ends is skipped for that command as being updated by another command, without the reinstall command. Before it warns about damage, the CLI reads `workloads.json` again and, if another CLI changed it during the check, checks once more. None of these writes the marker, but that one extra check can: when it finds the new registry clean and the registry doesn't change again, the CLI writes the marker. No marker is written while a replacement is pending or after one ran in a checked package's folder during the check, and putting a package back after a failed or interrupted replacement deletes it. No package scan, no network. Only the workload that fails is skipped. Warnings go to stderr. See [Startup states](#startup-states). | Install, update and setup already check every package. A store can still outlive the CLI that checked it, and CLIs that predate the marker can change it, so the CLI rechecks once after either change. A package the CLI can't read can't be part of a clean check, and one whose contract can't be read can't be shown to fit, so it doesn't run. | Recheck on every startup (costs every command). Trust the install-time check only (a downgraded CLI would load workloads it can't run). Treat a package without `workload.json` as declaring nothing (an earlier build): it loaded a `1.1` package whose manifest was removed and recorded a deleted package as checked. Load a package whose `.nuspec` can't be read, or skip meta packages (an earlier build): a locked `1.1` package ran while the lock lasted, and a `1.1` meta package was recorded as checked. Read the `.nuspec` twice and keep only the first result (an earlier build): a lock or a `1.1` contract written between the two reads loaded the package, and the `1.1` package was recorded as checked. Write the marker while another CLI's replacement is pending (an earlier build): its rollback put back a copy without `workload.json`, `workloads.json` didn't change, and the marker hid the damage. | Same. Only payload-free records (`metas` entries, which have no package folder) aren't read. Startup cost is measured against vnext with 20-run medians of `func --version`, `func --help`, `func workload list` and the first run after a change. |
 | D5 | When do required capabilities ship? | After GA. They're added with a new contract version (`1.1`), so a GA CLI refuses those workloads from the `.nuspec`, before it reads `workload.json`, at install and in the startup recheck, even when `workload.json` is missing. One whose `.nuspec` can't be read doesn't run either. | No GA workload needs one, and the open questions in [Required capabilities (after GA)](#required-capabilities-after-ga) don't need answers for GA. Because the GA CLI accepts only up to `1.0`, adding them later stays safe. | Ship `requiredCapabilities` at GA in a new manifest schema (an earlier draft). | Not included. Removed in a dedicated commit so it can be restored after GA. Every install path and the startup recheck (D4) read the `.nuspec` first. |
-| D6 | What happens to packages with no contract version? | They read as `0.0`, which is in range. Host, worker, extension bundle and template packages, which the CLI doesn't load code from, install and run. A workload the CLI loads code from also needs the contract in its assembly (D10): the RC1 and RC2 stacks have none, so they're refused at install with the older-CLI message and skipped at startup with the message to run `func workload update`. A registered package whose `.nuspec` is missing is damaged, not a package with no version: it's skipped with the reinstall command. | Today's host and worker packages have no contract version and work with the GA CLI; refusing them would strand every current user. The release candidates were internal only, so the GA CLI can refuse the RC1 and RC2 stacks and point to updated stacks, instead of loading code that may call an API it changed. | Treat every package without a version as a preview package: refuse it and skip it at startup until updated (an earlier draft); that also refuses the host and worker packages. Accept the RC1 and RC2 stacks and rely on D3 (an earlier draft of this design): a stack that calls a changed API fails in the middle of a command. | Accepts them on every path, except a workload whose assembly has no contract (D10). |
+| D6 | What happens to packages with no contract version? | They read as `0.0`, which is in range. Host, worker, extension bundle and template packages, which the CLI doesn't load code from, install and run. A workload the CLI loads code from also needs the contract in its assembly (D10): the RC1 and RC2 stacks have none, so they're refused at install with the older-CLI message and skipped at startup with the message to run `func workload update`. A registered package whose `.nuspec` is missing is damaged, not a package with no version: it's skipped with the reinstall command. | Today's host and worker packages have no contract version and work with the GA CLI; refusing them would strand every current user. The GA CLI refuses the RC1 and RC2 stacks and points to updated stacks, instead of loading code that may call an API it changed. Workloads packed with an older SDK are refused, including the previews on the public pre-release source (for example Python 1.0.0-rc.1). They must be rebuilt with this SDK. | Treat every package without a version as a preview package: refuse it and skip it at startup until updated (an earlier draft); that also refuses the host and worker packages. Accept the RC1 and RC2 stacks and rely on D3 (an earlier draft of this design): a stack that calls a changed API fails in the middle of a command. | Accepts them on every path, except a workload whose assembly has no contract (D10). |
 | D7 | What are the rules for changing the contract? | Contract `1.0` freezes at GA. After GA, an additive change raises the maximum the CLI accepts (`1.1`), and workloads that need the addition are stamped `1.1`. A breaking change raises the minimum or adds `2.0`. Raising the minimum is itself breaking for users: it needs a new CLI major version or a published deprecation window. The CLI ships before the workloads that need it. | Each version the CLI accepts is a promise that workloads built for it keep working. Older CLIs refuse a workload that needs a newer contract before they load it. | Exact matching with an explicit list (an earlier draft). Capabilities for additive changes, which moves to after GA (D5). | Accepts `0.0`-`1.0`. The rules are a release and review process, not code. |
 | D8 | When does the CLI recheck installed workloads? | When the CLI version or the installed workloads change. A marker file in the workload store, `workloads.check`, holds the full version (including build metadata) of the last CLI whose recheck was clean, the runtime identifier whose packages it checked, and a fingerprint of the registry it checked (the SHA-256 of `workloads.json`). The next command rechecks if the full CLI version, the runtime identifier or the bytes of `workloads.json` changed. The recheck skips any workload outside its range, or damaged, with a message, and the CLI writes the marker only when nothing was skipped, the registry still matches what it read, and no replacement is pending or ran in a checked package's folder during the recheck, so the message repeats until it's fixed. Putting a package back after a failed or interrupted replacement deletes the marker, because `workloads.json` doesn't change. | Users update and downgrade CLIs, and several CLIs share one store. Every CLI that adds, removes or updates a workload rewrites `workloads.json`, including RC1 and RC2, which don't know about the marker, so the fingerprint catches their changes unless a write leaves the bytes unchanged. The recheck reads only the packages for the CLI's runtime identifier, so a CLI of the same build on another one (an x64 and an Arm64 CLI sharing a store) checks its own. A command with a current marker compares it with the registry it already reads, so startup cost stays near zero. | Recheck on every startup. Never recheck. The CLI version only (an earlier draft): misses a package that RC1 or RC2 adds after the marker is written. A registry revision number: RC1 and RC2 don't write one. A marker without the runtime identifier (an earlier build): an x64 CLI's clean check vouched for an Arm64-only package it never read. Check every runtime identifier before writing the marker: reads packages this CLI never loads. | Writes and reads the marker as recommended. A write that leaves `workloads.json` byte-identical, or a package folder changed outside the CLI, isn't rechecked (see [Known limitations](#known-limitations)). |
 | D9 | Which manifest format do workloads use? | `workload.json` stays v1, and the SDK writes v1 for every kind. v1 can still change before GA. The CLI ignores fields it doesn't know, so a later field that a CLI must understand comes with a contract version (D7). | Released RC1 and RC2 read v1. Nothing at GA needs a new manifest field; the package type version does the refusing. | A new manifest schema for every CLI-loaded workload (an earlier draft): released RC1 and RC2 would refuse the newest stacks with an unsupported-schema error. | The SDK writes v1 for every kind. The CLI reads only v1 and ignores unknown fields; a test keeps it that way. |
 
+**Versioning after GA** (Jacob, 12/16): from GA, `Azure.Functions.Cli.Abstractions` follows strict semver. New APIs raise the minor version (5.1.0.0), and a breaking change raises the major (6.0.0.0). The API is frozen at GA (PublicAPI.Unshipped.txt moved to PublicAPI.Shipped.txt), so the build flags any change. The contract version moves with it: new APIs make it 1.1, and a breaking change makes it 2.0.
+
 **D10. Runtime check** (requested by Jacob and Fabio, 12/16)
 
-Recommendation: add it for GA, in #6245. The release candidates were internal only, so it can be strict.
+Recommendation: add it for GA, in #6245, and make it strict. Workloads packed with an older SDK are refused, including the previews on the public pre-release source (for example Python 1.0.0-rc.1). They must be rebuilt with this SDK.
 
 - The package type version (D1) stays the contract for everything that can't open the payload: listing, search and picking the newest compatible version read it from the `.nuspec`.
 - The SDK also writes the same contract into the workload's assembly, from the same property, as assembly metadata named like the package type (for example `[assembly: AssemblyMetadata("FuncCliWorkload", "1.0")]`).
 - For every assembly the CLI loads from a workload, the CLI reads that attribute with System.Reflection.Metadata, without loading the assembly: at install, from the downloaded package before it's registered, and right before each load. A newer contract gets the newer-CLI message. No attribute means the workload was built before this SDK: it's refused with the older-CLI message (`func workload update`). An attribute that differs from the package's contract means the package changed after the build: it's treated as damaged, with the reinstall command.
 - Packages the CLI doesn't load code from (host, workers, extension bundles, templates) aren't checked; with no package type version they still read as `0.0` (D6).
-- Why not the `Azure.Functions.Cli.Abstractions` reference: its assembly version is the CLI's Major.Minor (`5.0.0.0` for every 5.0.x build), so it doesn't change when the contract does. Its full package version would be stricter than the package type, so the CLI could install a version it then refuses to load.
+- Why not the `Azure.Functions.Cli.Abstractions` reference: every build so far references 5.0.0.0, so it can't tell a workload packed with an older SDK from a new one; the stamp can, and it's the same number as the package.
 - Cost: one metadata read per workload load. The warm `func workload list` must not get slower.
 
 How #6245 does it is in [Runtime check](#runtime-check).
 
-**Implementation:** #6245 implements these decisions. This design and #6245 are both ready for review.
+**D11. Search shows which results need a newer CLI** (requested by Fabio, 12/16)
+
+Recommendation: add it for GA, in its own PR on top of #6245.
+
+- NuGet search returns only the package type name, not its version, so `func workload search` can't see the contract today.
+- After search picks the rows to show (the newest version in each channel), it reads each row's `.nuspec` from the flat container (`{id}/{version}/{id}.nuspec`). That's one small request per row and no package download.
+- A row whose contract is newer than this CLI supports is marked on the card with the newer-CLI wording, and the JSON output says so for each row.
+- If a `.nuspec` can't be read, the row shows as it does today, and search doesn't fail.
+- Limit: this catches a newer contract, not a newer `workload.json` schema. Install still checks both (D2).
+
+**Implementation:** #6245 implements D1 to D10. D11 comes in its own PR on top of #6245. This design and #6245 are both ready for review.
 
 ### Startup states
 
@@ -127,6 +139,8 @@ the contract in each workload's assembly on every command, recheck or not
   them once and skips the ones it can't run.
 - **Binary mismatches.** A missing-member or type-load error from workload
   code gets a compatibility message instead of a crash.
+- **Search marks results that need a newer CLI** (D11), in its own PR on top
+  of #6245.
 - **`workload.json` stays v1.**
 
 There is no minimum CLI version, and no required capabilities at GA.
@@ -319,11 +333,12 @@ template packages don't load code into the CLI and aren't checked.
 **Cost.** One metadata read per workload load, of the file the CLI loads
 next. A warm `func workload list` must not get slower; #6245 measures it.
 
-**Why not the Abstractions reference.** The `Azure.Functions.Cli.Abstractions`
-assembly version is the CLI's Major.Minor (`5.0.0.0` for every 5.0.x build),
-so it doesn't change when the contract does, and its full package version
-would be stricter than the package type, so the CLI could install a version it
-then refuses to load.
+**Why not the Abstractions reference.** Every build so far references
+`Azure.Functions.Cli.Abstractions` 5.0.0.0, so the reference can't tell a
+workload packed with an older SDK from a new one. The stamp can, and it's the
+same number as the package. From GA, the contract version moves with the
+Abstractions version (see Versioning after GA under
+[Decisions for review](#decisions-for-review)).
 
 ## Manifest
 
@@ -536,6 +551,9 @@ after GA the workload release pipeline can check it.
   itself a breaking change for users: it needs a new CLI major version or a
   published deprecation window.
 - The CLI ships before the workloads that need it (publishing rule).
+- From GA, `Azure.Functions.Cli.Abstractions` follows strict semver, and the
+  contract version moves with it (see Versioning after GA under
+  [Decisions for review](#decisions-for-review)).
 
 Packages packed for RC3 already declare `1.0`, in the package and in the
 assembly, so a change between RC3 and GA that breaks them must be avoided, or
@@ -694,13 +712,16 @@ merging.
 6. **Binary mismatches get a compatibility message** (D3).
 7. **`func workload list` shows why** a workload was skipped, in text and
    JSON.
-8. **Messages** as in [Messages](#messages), including the prerelease and
+8. **`func workload search` marks rows that need a newer CLI,** on the card
+   and in JSON, from each shown row's `.nuspec` (D11, in its own PR on top of
+   #6245).
+9. **Messages** as in [Messages](#messages), including the prerelease and
    unreachable-source messages.
-9. **`workload.json` stays v1**, and the CLI ignores fields it doesn't know
-   (D9).
-10. **Release steps:** the publishing rule in each workload's release
+10. **`workload.json` stays v1**, and the CLI ignores fields it doesn't know
+    (D9).
+11. **Release steps:** the publishing rule in each workload's release
     checklist, the RC3 release order, and the release notes.
-11. **Docs:** [workload-spec.md](workload-spec.md),
+12. **Docs:** [workload-spec.md](workload-spec.md),
     [workload-package-layout.md](workload-package-layout.md) and the
     workload authoring guide describe the package type with its version and
     the contract in the assembly.
@@ -791,6 +812,7 @@ Open questions:
 | An installed newer version is incompatible beside an older compatible one | Load the compatible version; `workload list` explains the skipped one | GA | `CliHostFactoryTests`, `WorkloadListCommandTests` |
 | Workload code throws a missing-member or type-load error while loading, during `Configure`, or later (the RC1 + #6224 case) | Report the workload, its version, the running CLI version and how to recover | GA | `UnexpectedErrorReporterTests`, `CliHostFactoryTests` |
 | A workload command fails after loading for another reason | Keep existing error behavior | GA | `UnexpectedErrorReporterTests` |
+| `func workload search` shows a version whose contract is newer than this CLI accepts (D11) | Mark the row on the card with the newer-CLI wording, and say so for that row in JSON; a `.nuspec` that can't be read leaves the row as today, and search doesn't fail | GA | Tests in the D11 PR on top of #6245 |
 | No version is found, or only prereleases exist | Suggest `--prerelease` only when a prerelease exists | GA | `WorkloadPackageSourceTests` |
 | The package source can't be reached during install | Say what to check and to retry | GA | `WorkloadInstallCommandTests` |
 | `func run --offline` and no compatible host or worker is installed | Download nothing; say `--offline` prevented the install | GA | `HostWorkloadResolverTests` |
