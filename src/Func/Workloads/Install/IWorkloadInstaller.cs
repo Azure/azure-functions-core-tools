@@ -145,7 +145,7 @@ internal interface IWorkloadInstaller
         WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Removes an older side-by-side version for <c>func workload prune</c>, only if a newer version with the same
+    /// Removes an older side-by-side version for <c>azfunc workload prune</c>, only if a newer version with the same
     /// ownership is still installed when the registry lock is held.
     /// </summary>
     /// <returns><c>true</c> when the version was removed; <c>false</c> when no newer version remains or none existed.</returns>

@@ -7,7 +7,7 @@ namespace Azure.Functions.Cli.Hosting.FirstRun;
 
 /// <summary>
 /// Orchestrates the one-time first-run prompt that offers to run
-/// <c>func setup</c> before the user's command executes.
+/// <c>azfunc setup</c> before the user's command executes.
 /// </summary>
 internal interface IFirstRunCoordinator
 {
@@ -17,7 +17,7 @@ internal interface IFirstRunCoordinator
     /// has already opted out. Returns <c>null</c> when the caller should
     /// continue with the user's command, or an exit code when the
     /// coordinator handled the invocation itself (currently only used for
-    /// the post-setup "re-run `func new app`" short-circuit).
+    /// the post-setup "re-run `azfunc new app`" short-circuit).
     /// </summary>
     public Task<int?> EnsureFirstRunPromptedAsync(string commandName, ParseResult parseResult, CancellationToken cancellationToken);
 }

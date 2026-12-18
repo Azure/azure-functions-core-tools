@@ -4,7 +4,7 @@
 namespace Azure.Functions.Cli.Hosting.Dashboard.Rendering;
 
 /// <summary>
-/// Output mode for <c>func start</c>. Selected explicitly via
+/// Output mode for <c>azfunc start</c>. Selected explicitly via
 /// <c>--format</c>, implicitly via <c>--no-tui</c>, or resolved
 /// automatically from terminal capabilities.
 /// </summary>

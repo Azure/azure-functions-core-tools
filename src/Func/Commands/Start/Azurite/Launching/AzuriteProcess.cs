@@ -34,8 +34,8 @@ internal sealed class AzuriteProcess : IAzuriteProcess
         _process = process ?? throw new ArgumentNullException(nameof(process));
         _mode = mode;
 
-        // Like the host, native Azurite runs in a kill-on-close job on Windows, so it stops even when func exits
-        // without disposing it (a second Ctrl+C, a crash or a killed func). It runs in its own hidden console, so
+        // Like the host, native Azurite runs in a kill-on-close job on Windows, so it stops even when azfunc exits
+        // without disposing it (a second Ctrl+C, a crash or a killed azfunc). It runs in its own hidden console, so
         // console Ctrl+C never reaches it.
         if (mode == AzuriteLaunchMode.Native)
         {

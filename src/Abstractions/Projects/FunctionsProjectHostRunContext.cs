@@ -59,7 +59,7 @@ public sealed class FunctionsProjectHostRunContext
     /// When <c>true</c>, project pre-run hooks should skip optional build steps
     /// (e.g. <c>npm run build</c>, <c>go build</c>) but still perform dependency
     /// installs required for the host to start. Matches the contract of the
-    /// <c>func start --no-build</c> flag.
+    /// <c>azfunc start --no-build</c> flag.
     /// </summary>
     public bool SkipBuild { get; }
 

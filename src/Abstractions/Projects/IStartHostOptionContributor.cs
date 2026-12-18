@@ -6,7 +6,7 @@ using System.CommandLine;
 namespace Azure.Functions.Cli.Projects;
 
 /// <summary>
-/// Contributes stack-specific options to <c>func start</c>/<c>func run</c> and translates the
+/// Contributes stack-specific options to <c>azfunc start</c>/<c>azfunc run</c> and translates the
 /// parsed values into project preparation options and host run adjustments.
 /// Implementations are registered via DI and consumed by the start command.
 ///

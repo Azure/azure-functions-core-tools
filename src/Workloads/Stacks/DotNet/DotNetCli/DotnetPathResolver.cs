@@ -47,7 +47,7 @@ internal class DotnetPathResolver : IDotnetPathResolver
             return hostPath;
         }
 
-        // 2. Current process – if this tool is launched via `dotnet func`, the process is the muxer.
+        // 2. Current process: when launched via `dotnet azfunc.dll`, the process is the muxer.
         string? processPath = GetProcessPath();
         if (processPath is not null
             && Path.GetFileName(processPath).Equals(_dotnetExeName, StringComparison.OrdinalIgnoreCase)

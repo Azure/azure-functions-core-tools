@@ -29,7 +29,7 @@ public class CommandNameResolverTests
     [Fact]
     public void ResolveCommandName_NoArgs_ReturnsHelp()
     {
-        // `func` alone → root action shows help.
+        // `azfunc` alone → root action shows help.
         var rootCommand = new FuncRootCommand();
         ParseResult parseResult = rootCommand.Parse([]);
 
@@ -41,7 +41,7 @@ public class CommandNameResolverTests
     [Fact]
     public void ResolveCommandName_VerboseFlagOnly_ReturnsVersion()
     {
-        // `func --verbose` → root action runs detailed version output.
+        // `azfunc --verbose` → root action runs detailed version output.
         var rootCommand = new FuncRootCommand();
         ParseResult parseResult = rootCommand.Parse(["--verbose"]);
 
@@ -99,7 +99,7 @@ public class CommandNameResolverTests
     [Fact]
     public void ResolveCommandName_VerboseAfterSubcommand_ReturnsSubcommandName()
     {
-        // `func init --verbose` is still an `init` invocation; the recursive
+        // `azfunc init --verbose` is still an `init` invocation; the recursive
         // verbose flag must not promote the activity to "version".
         var rootCommand = new FuncRootCommand();
         var initCommand = new Command("init", "init description");
@@ -114,7 +114,7 @@ public class CommandNameResolverTests
     [Fact]
     public void ResolveCommandName_UnknownToken_ReturnsUnknown()
     {
-        // `func badcommand` produces a parse error and stays at root —
+        // `azfunc badcommand` produces a parse error and stays at root —
         // we should not telemeter typos as "help".
         var rootCommand = new FuncRootCommand();
         ParseResult parseResult = rootCommand.Parse(["badcommand"]);

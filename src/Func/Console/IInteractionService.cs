@@ -61,7 +61,7 @@ internal interface IInteractionService
 
     /// <summary>
     /// Writes a styled line built via a fluent <see cref="InlineLine"/>. Example:
-    /// <code>WriteLine(l =&gt; l.Muted("Run ").Command("func new").Muted(" to begin."));</code>
+    /// <code>WriteLine(l =&gt; l.Muted("Run ").Command($"{Constants.CliName} new app").Muted(" to begin."));</code>
     /// </summary>
     public void WriteLine(Action<InlineLine> build);
 

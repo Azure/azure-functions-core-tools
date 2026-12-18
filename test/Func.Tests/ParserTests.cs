@@ -262,7 +262,7 @@ public class ParserTests
     public async Task Parse_BuiltInWorkloadParentCommand_NoSubcommand_RendersHelp()
     {
         // After switching to FuncCliCommand with the virtual default ExecuteAsync,
-        // `func workload` (no subcommand) should print help and exit 0. The
+        // `azfunc workload` (no subcommand) should print help and exit 0. The
         // default impl walks parent commands to find the root's HelpOption and
         // invokes its (Spectre-wired) action.
         FuncRootCommand root = TestParser.CreateRoot(_interaction);
