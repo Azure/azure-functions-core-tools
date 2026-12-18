@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Net.Http.Headers;
+using Azure.Functions.Cli.Common;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -133,7 +134,7 @@ internal sealed class TemplateSearchCatalog(
         {
             throw new TemplateSearchException(
                 $"Template search is not configured. Set {indexUrlEnvironmentVariable} to the URL of a template search index, " +
-                "or install a known package with 'func new install <package-id>'.");
+                $"or install a known package with '{Constants.CliName} new install <package-id>'.");
         }
 
         // The configured value is not echoed because it may contain credentials.

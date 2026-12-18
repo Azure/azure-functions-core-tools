@@ -1,7 +1,7 @@
 #!/usr/bin/env pwsh
 <#
 .SYNOPSIS
-    Build and publish func for the current OS/arch, stand up the local
+    Build and publish azfunc for the current OS/arch, stand up the local
     workloads feed, and print paste-ready shell snippets that alias f5 to
     the built binary and export the workloads feed env var.
 
@@ -73,17 +73,17 @@ if (-not $SkipCli) {
     if (Test-Path $cliOutDir) { Remove-Item -Recurse -Force $cliOutDir }
     New-Item -ItemType Directory -Path $cliOutDir | Out-Null
 
-    Write-Host "Publishing func ($Rid, $Configuration, CI=true) to $cliOutDir ..." -ForegroundColor Cyan
+    Write-Host "Publishing azfunc ($Rid, $Configuration, CI=true) to $cliOutDir ..." -ForegroundColor Cyan
     & dotnet publish $cliProject -c $Configuration -r $Rid -o $cliOutDir --nologo
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 }
 
-$funcBinaryName = if ($Rid.StartsWith('win-')) { 'func.exe' } else { 'func' }
-$funcPath = Join-Path $cliOutDir $funcBinaryName
-if (-not (Test-Path $funcPath)) { throw "Expected published binary at $funcPath but it does not exist." }
+$cliBinaryName = if ($Rid.StartsWith('win-')) { 'azfunc.exe' } else { 'azfunc' }
+$cliPath = Join-Path $cliOutDir $cliBinaryName
+if (-not (Test-Path $cliPath)) { throw "Expected published binary at $cliPath but it does not exist." }
 
 if (-not $IsWindows) {
-    & chmod +x $funcPath
+    & chmod +x $cliPath
 }
 
 if (-not $SkipWorkloads) {
@@ -104,11 +104,11 @@ if (-not $SkipWorkloads) {
 }
 
 $feedUrl = "http://localhost:$Port/v3/index.json"
-$bashSnippet = "alias f5=`"$funcPath`" && export FUNC_CLI_WORKLOADS_SOURCE=`"$feedUrl`""
-$pwshSnippet = "function f5 { & `"$funcPath`" @args }; `$env:FUNC_CLI_WORKLOADS_SOURCE = `"$feedUrl`""
+$bashSnippet = "alias f5=`"$cliPath`" && export FUNC_CLI_WORKLOADS_SOURCE=`"$feedUrl`""
+$pwshSnippet = "function f5 { & `"$cliPath`" @args }; `$env:FUNC_CLI_WORKLOADS_SOURCE = `"$feedUrl`""
 
 Write-Host ""
-Write-Host "func binary:    $funcPath" -ForegroundColor Green
+Write-Host "azfunc binary:  $cliPath" -ForegroundColor Green
 Write-Host "Workloads feed: $feedUrl" -ForegroundColor Green
 Write-Host ""
 Write-Host "Paste the snippet for your shell to use the CLI as 'f5':" -ForegroundColor Yellow

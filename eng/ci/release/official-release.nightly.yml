@@ -1,4 +1,4 @@
-# Nightly build of main: packs the func .NET tool, Abstractions, every workload, and each
+# Nightly build of main: packs the azfunc .NET tool, Abstractions, every workload, and each
 # extension bundle channel, then publishes them to the public nightly feed.
 # For a publish failure, rerun Publish without rebuilding. Signed packages are retained
 # separately in drop_nightly_workloads and drop_nightly_cli.
@@ -53,7 +53,7 @@ extends:
       # Use the same MSBuild build date and counter even if agents start on different days.
       - name: build_date_override
         value: $[format('{0:yyyyMMdd}', pipeline.startTime)]
-      # Nightly func builds resolve workloads and templates from this feed by default.
+      # Nightly azfunc builds resolve workloads and templates from this feed by default.
       - name: nightly_feed_url
         readonly: true
         value: https://pkgs.dev.azure.com/azfunc/public/_packaging/nightly/nuget/v3/index.json
@@ -169,7 +169,7 @@ extends:
         - script: >-
             dotnet build src/Func/Func.csproj -c release -v:m
             -t:PublishAllRids -p:PackFuncAsTool=true $(build_args)
-          displayName: Publish func for all runtimes
+          displayName: Publish azfunc for all runtimes
 
         # Sign the single-file executables in place. The bundle step is incremental, so the
         # tool pack below re-uses these signed files rather than re-bundling them.
@@ -177,7 +177,7 @@ extends:
           parameters:
             platform: windows
             folderPath: $(func_publish_dir)
-            signPatterns: '**/release_win-*/func.exe'
+            signPatterns: '**/release_win-*/azfunc.exe'
 
         # ESRP's MacAppDeveloperSign requires a .zip or .dmg payload.
         - pwsh: |
@@ -186,10 +186,10 @@ extends:
             New-Item -ItemType Directory -Force -Path $stage | Out-Null
             Get-ChildItem -Path '$(func_publish_dir)' -Directory -Filter 'release_osx-*' | ForEach-Object {
               $zip = Join-Path $stage "$($_.Name).zip"
-              Compress-Archive -Path (Join-Path $_.FullName 'func') -DestinationPath $zip -Force
+              Compress-Archive -Path (Join-Path $_.FullName 'azfunc') -DestinationPath $zip -Force
               Write-Host "Zipped $($_.Name) -> $zip"
             }
-          displayName: Package macOS func for signing
+          displayName: Package macOS azfunc for signing
 
         - template: /eng/ci/templates/steps/sign-app.yml@self
           parameters:
@@ -209,14 +209,14 @@ extends:
             }
             Remove-Item -Recurse -Force -Path $stage
             $now = Get-Date
-            Get-ChildItem -Path '$(func_publish_dir)' -Recurse -File -Include 'func','func.exe' |
+            Get-ChildItem -Path '$(func_publish_dir)' -Recurse -File -Include 'azfunc','azfunc.exe' |
               ForEach-Object { $_.LastWriteTime = $now }
-          displayName: Restore signed macOS func
+          displayName: Restore signed macOS azfunc
 
         - script: >-
             dotnet pack src/Func/Func.csproj -c release -v m --no-build
             -p:PackFuncAsTool=true -o "$(pack_dir)" $(build_args)
-          displayName: Pack func .NET tool
+          displayName: Pack azfunc .NET tool
 
         - template: ci/sign-files.yml@eng
           parameters:

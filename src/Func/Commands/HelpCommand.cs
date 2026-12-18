@@ -75,7 +75,7 @@ internal class HelpCommand : FuncCliCommand
         _interaction.WriteBlankLine();
         _interaction.WriteLine(l => l
             .Plain("  ")
-            .Command("func ")
+            .Command($"{Constants.CliName} ")
             .Placeholder("<command> ")
             .OptionalArg("[path] ")
             .OptionsPlaceholder("[options]"));
@@ -129,7 +129,7 @@ internal class HelpCommand : FuncCliCommand
                 c.Aliases.Contains(segment, StringComparer.OrdinalIgnoreCase));
             if (subcommand is null)
             {
-                _interaction.WriteError($"Unknown command: '{string.Join(' ', commandPath)}'. Run 'func help' for available commands.");
+                _interaction.WriteError($"Unknown command: '{string.Join(' ', commandPath)}'. Run '{Constants.CliName} help' for available commands.");
                 return 1;
             }
 
@@ -141,7 +141,7 @@ internal class HelpCommand : FuncCliCommand
     }
 
     /// <summary>
-    /// Renders help for any <see cref="Command"/>. Used by both <c>func help &lt;command&gt; [&lt;subcommand&gt;...]</c>
+    /// Renders help for any <see cref="Command"/>. Used by both <c>azfunc help &lt;command&gt; [&lt;subcommand&gt;...]</c>
     /// and the global <c>--help</c> / <c>-h</c> handler.
     /// </summary>
     internal void RenderCommandHelp(Command command)
@@ -348,15 +348,15 @@ internal class HelpCommand : FuncCliCommand
         => (command as FuncCliCommand)?.GetHelpOptions() ?? command.Options;
 
     /// <summary>
-    /// Builds the full command path from the root, e.g. <c>func workload install</c>
-    /// for a nested subcommand. Falls back to <c>func</c> for the root command.
+    /// Builds the full command path from the root, e.g. <c>azfunc workload install</c>
+    /// for a nested subcommand. Falls back to <c>azfunc</c> for the root command.
     /// Exposed for reuse by custom help actions.
     /// </summary>
     internal static string BuildCommandPath(Command command)
     {
         if (command is RootCommand)
         {
-            return "func";
+            return Constants.CliName;
         }
 
         var names = new List<string>();
@@ -368,7 +368,7 @@ internal class HelpCommand : FuncCliCommand
         }
 
         names.Reverse();
-        return "func " + string.Join(' ', names);
+        return $"{Constants.CliName} {string.Join(' ', names)}";
     }
 
     private string FormatOptionName(Option option)

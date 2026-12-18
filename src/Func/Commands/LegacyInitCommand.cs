@@ -9,12 +9,12 @@ namespace Azure.Functions.Cli.Commands;
 internal sealed class LegacyInitCommand : FuncCliCommand, IBuiltInCommand
 {
     public LegacyInitCommand()
-        : base("init", "Use func new app to initialize a project.")
+        : base("init", $"Use {Constants.CliName} new app to initialize a project.")
     {
         Hidden = true;
         TreatUnmatchedTokensAsErrors = false;
         SetAction(int (_) => throw new GracefulException(
-            "'func init' has moved. Run 'func new app' for the default project template (or to adopt an existing project) or 'func new <template>' for a named template.",
+            $"'{Constants.CliName} init' has moved. Run '{Constants.CliName} new app' for the default project template (or to adopt an existing project) or '{Constants.CliName} new <template>' for a named template.",
             isUserError: true));
     }
 }

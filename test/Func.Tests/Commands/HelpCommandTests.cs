@@ -31,7 +31,7 @@ public class HelpCommandTests
 
         exitCode.Should().Be(0);
         _interaction.AllOutput.Should().Contain("Azure Functions CLI");
-        _interaction.AllOutput.Should().Contain("Usage");
+        _interaction.AllOutput.Should().Contain("Usage").And.Contain("azfunc <command> [path] [options]");
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public class HelpCommandTests
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().ContainSingle()
-            .Which.Should().Be($"ERROR: Unknown command: '{commandPath}'. Run 'func help' for available commands.");
+            .Which.Should().Be($"ERROR: Unknown command: '{commandPath}'. Run 'azfunc help' for available commands.");
     }
 
     [Theory]
@@ -164,7 +164,7 @@ public class HelpCommandTests
         exitCode.Should().Be(1);
         result.Errors.Should().Contain(parseError => parseError.Message.Contains("Unrecognized option", StringComparison.Ordinal));
         error.ToString().Should().Contain($"Unrecognized option '{option.Split(' ')[0]}'").And.NotContain("Unknown command");
-        _interaction.AllOutput.Should().NotContain($"TITLE: func {commandPath}").And.NotContain("Unknown command");
+        _interaction.AllOutput.Should().NotContain($"TITLE: azfunc {commandPath}").And.NotContain("Unknown command");
         targetExecuted.Should().BeFalse();
     }
 
@@ -181,7 +181,7 @@ public class HelpCommandTests
         result.Errors.Should().BeEmpty();
         result.GetValue(_rootCommand.VerboseOption).Should().BeTrue();
         exitCode.Should().Be(0);
-        _interaction.AllOutput.Should().Contain("TITLE: func workload install");
+        _interaction.AllOutput.Should().Contain("TITLE: azfunc workload install");
     }
 
     [Theory]
@@ -211,7 +211,7 @@ public class HelpCommandTests
 
         exitCode.Should().Be(0);
         executed.Should().BeFalse();
-        _interaction.AllOutput.Should().Contain("TITLE: func cloud deployment create")
+        _interaction.AllOutput.Should().Contain("TITLE: azfunc cloud deployment create")
             .And.Contain("Create a deployment.").And.Contain("<name>");
     }
 
@@ -226,8 +226,8 @@ public class HelpCommandTests
         _helpCommand.RenderCommandHelp(installCommand);
 
         var output = _interaction.AllOutput;
-        output.Should().Contain("func workload install");
-        output.Should().NotContain("func install ");
+        output.Should().Contain("azfunc workload install");
+        output.Should().NotContain("azfunc install ");
     }
 
     [Theory]
@@ -250,10 +250,10 @@ public class HelpCommandTests
         GetHelpSection("Options").Should().Contain("--stack").And.Contain("first, second")
             .And.Contain("--output").And.Contain("-o")
             .And.NotContain("--no-bundles").And.NotContain("--bundles-channel");
-        _interaction.AllOutput.Should().Contain("func new app")
-            .And.Contain("func new <template>").And.NotContain("[template-name]");
-        _interaction.AllOutput.Should().Contain("func new list").And.Contain("Short names")
-            .And.Contain("func workload search --stack");
+        _interaction.AllOutput.Should().Contain("azfunc new app")
+            .And.Contain("azfunc new <template>").And.NotContain("[template-name]");
+        _interaction.AllOutput.Should().Contain("azfunc new list").And.Contain("Short names")
+            .And.Contain("azfunc workload search --stack");
         _interaction.AllOutput.Should().NotContain("RULE: First stack").And.NotContain("RULE: Second stack");
     }
 
@@ -397,7 +397,7 @@ public class HelpCommandTests
 
         IReadOnlyList<string> violations = validator.FindViolations(root);
 
-        violations.Should().ContainSingle().Subject.Should().Be("func internal: command");
+        violations.Should().ContainSingle().Subject.Should().Be("azfunc internal: command");
     }
 
     [Fact]
@@ -411,7 +411,7 @@ public class HelpCommandTests
 
         IReadOnlyList<string> violations = validator.FindViolations(root);
 
-        violations.Should().ContainSingle().Subject.Should().Be("func deploy --force: option");
+        violations.Should().ContainSingle().Subject.Should().Be("azfunc deploy --force: option");
     }
 
     [Fact]
@@ -425,7 +425,7 @@ public class HelpCommandTests
 
         IReadOnlyList<string> violations = validator.FindViolations(root);
 
-        violations.Should().ContainSingle().Subject.Should().Be("func deploy <target>: argument");
+        violations.Should().ContainSingle().Subject.Should().Be("azfunc deploy <target>: argument");
     }
 
     [Fact]
@@ -439,6 +439,6 @@ public class HelpCommandTests
 
         IReadOnlyList<string> violations = validator.FindViolations(root);
 
-        violations.Should().ContainSingle().Subject.Should().Be("func deploy --force: option");
+        violations.Should().ContainSingle().Subject.Should().Be("azfunc deploy --force: option");
     }
 }

@@ -16,7 +16,7 @@ namespace Azure.Functions.Cli.Tests.Commands.Setup;
 public sealed class SetupDefaultHintTests
 {
     private const string ExpectedHint = "No language stack was selected. Setup targets only the host and extension bundle. "
-        + "For language-specific setup, run `func setup --yes --features <stack>`.";
+        + "For language-specific setup, run `azfunc setup --yes --features <stack>`.";
 
     [Theory]
     [InlineData(false, false)]

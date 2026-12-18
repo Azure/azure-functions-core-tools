@@ -54,7 +54,7 @@ public sealed class NodeTimerTemplateTests : IAsyncDisposable
 
         var constraint = result.Should().ContainSingle().Subject;
         constraint.EvaluationStatus.Should().Be(expected);
-        $"{constraint.LocalizedErrorMessage} {constraint.CallToAction}".Should().NotContainEquivalentOf("func init");
+        $"{constraint.LocalizedErrorMessage} {constraint.CallToAction}".Should().NotContainEquivalentOf("azfunc init");
     }
 
     [Theory]

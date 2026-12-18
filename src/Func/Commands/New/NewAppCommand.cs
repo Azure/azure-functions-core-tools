@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.CommandLine;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
 using Azure.Functions.Cli.Templates.PostActions;
@@ -62,10 +63,10 @@ internal sealed class NewAppCommand : TemplateCommand
     }
 
     protected override string HelpFooterHint =>
-        "Run `func new app --language <language> --help` to see the default project template's options. " +
-        "To use a named project template, run `func new <template>`. " +
-        "Run `func new list` to find installed templates of type 'project' and use a value from the Short names column. " +
-        "Looking for more stacks? Run `func workload search --stack` to list installable stack workloads.";
+        $"Run `{Constants.CliName} new app --language <language> --help` to see the default project template's options. "
+        + $"To use a named project template, run `{Constants.CliName} new <template>`. "
+        + $"Run `{Constants.CliName} new list` to find installed templates of type 'project' and use a value from the Short names column. "
+        + $"Looking for more stacks? Run `{Constants.CliName} workload search --stack` to list installable stack workloads.";
 
     internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
     {
@@ -120,7 +121,7 @@ internal sealed class NewAppCommand : TemplateCommand
     {
         if (HasReservedForceOption(parseResult))
         {
-            throw new Common.GracefulException("The '--force' option of 'func new app' is reserved for future use.", isUserError: true);
+            throw new Common.GracefulException($"The '--force' option of '{Constants.CliName} new app' is reserved for future use.", isUserError: true);
         }
 
         if (GetMisplacedParentInputError(parseResult) is { } misplacedInput)
@@ -137,7 +138,7 @@ internal sealed class NewAppCommand : TemplateCommand
         if (tokens is [var first, ..] && !first.StartsWith('-'))
         {
             throw new Common.GracefulException(
-                $"'func new app' does not take a template name. Run 'func new create {first}' to use a named template.", isUserError: true);
+                $"'{Constants.CliName} new app' does not take a template name. Run '{Constants.CliName} new create {first}' to use a named template.", isUserError: true);
         }
 
         return _appTemplateHandler.RunAsync(new NewAppRequest(
@@ -157,7 +158,7 @@ internal sealed class NewAppCommand : TemplateCommand
         string supported = string.Join(", ",
             values.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase));
         return supported.Length == 0
-            ? $"{description}. Set up a stack (`func setup --features <id>`) to see supported values."
+            ? $"{description}. Set up a stack (`{Constants.CliName} setup --features <id>`) to see supported values."
             : $"{description}. Supported values: {supported}.";
     }
 }

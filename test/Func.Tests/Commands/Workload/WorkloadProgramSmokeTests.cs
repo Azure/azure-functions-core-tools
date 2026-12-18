@@ -121,9 +121,9 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
 
                 diagnostics.Lines.Should().Contain($"CLI explicit executable: {executable}");
                 diagnostics.Lines.Should().Contain($"CLI executable SHA-256: {Convert.ToHexString(SHA256.HashData(targetSnapshots[0].Bytes))}");
-                string expectedCommand = preview3Executable is not null ? "workload list --json" : "workload list --format json";
+                string expectedCommand = preview3Executable is not null ? "func workload list --json" : "azfunc workload list --format json";
                 diagnostics.Lines.Should().Contain(
-                    $"Command: func {expectedCommand}; host: {executable}; working directory: {project}");
+                    $"Command: {expectedCommand}; host: {executable}; working directory: {project}");
                 diagnostics.Lines.Should().Contain(
                     $"CLI bundle extraction root: {Path.Combine(directory, CliProcessTestRunner.StateDirectoryName, "dotnet-bundle")}");
                 diagnostics.Lines.Should().ContainSingle(line => line.StartsWith("CLI artifact directory: ", StringComparison.Ordinal))
@@ -183,7 +183,7 @@ public sealed class WorkloadProgramSmokeTests(ITestOutputHelper output)
     public async Task RunExecutableAsync_InvalidTarget_FailsBeforeCreatingProcessState(bool absolutePath)
     {
         string directory = Path.Combine(Path.GetTempPath(), $"func-invalid-target-{Guid.NewGuid():N}");
-        string executable = absolutePath ? Path.Combine(directory, "missing-func.exe") : "missing-func.exe";
+        string executable = absolutePath ? Path.Combine(directory, "missing-azfunc.exe") : "missing-azfunc.exe";
         CliProcessTestRunner runner = new(output);
 
         try

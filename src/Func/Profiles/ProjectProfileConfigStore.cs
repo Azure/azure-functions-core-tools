@@ -59,7 +59,7 @@ internal sealed class ProjectProfileConfigStore(IFileSystem fileSystem) : IProje
         if (json is null)
         {
             throw new ProfileConfigurationException(
-                $"Project not initialized. Run 'func new app' to create a Functions project before setting a profile.");
+                $"Project not initialized. Run '{Constants.CliName} new app' to create a Functions project before setting a profile.");
         }
 
         try
