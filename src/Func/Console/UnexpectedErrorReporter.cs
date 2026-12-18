@@ -11,12 +11,14 @@ internal sealed class UnexpectedErrorReporter(IInteractionService interaction)
     public string Report(Exception exception, bool verbose)
     {
         ArgumentNullException.ThrowIfNull(exception);
-        string detail = string.IsNullOrWhiteSpace(exception.Message) ? exception.GetType().Name : exception.Message;
+        string detail = string.IsNullOrWhiteSpace(exception.Message)
+            ? exception.GetType().Name
+            : DiagnosticUrlRedactor.RedactText(exception.Message);
         string message = $"An unexpected error occurred: {detail}";
         _interaction.WriteError(message);
         if (verbose)
         {
-            _interaction.WriteError(exception.ToString());
+            _interaction.WriteError(DiagnosticUrlRedactor.RedactText(exception.ToString()));
         }
 
         return message;

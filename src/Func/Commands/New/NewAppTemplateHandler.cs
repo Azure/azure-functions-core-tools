@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using Azure.Functions.Cli.Configuration;
+using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
@@ -36,7 +37,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         }
         catch (ProjectStackResolutionException ex)
         {
-            _workflow.Interaction.WriteError(ex.Message);
+            _workflow.Interaction.WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return null;
         }
     }
@@ -60,7 +61,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         }
         catch (ProjectStackResolutionException ex)
         {
-            _workflow.Interaction.WriteError(ex.Message);
+            _workflow.Interaction.WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return (true, null);
         }
 
@@ -90,7 +91,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         catch (Exception ex)
             when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
         {
-            _workflow.Interaction.WriteError(ex.Message);
+            _workflow.Interaction.WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return (true, null);
         }
 
@@ -117,7 +118,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         }
         catch (Exception ex) when (ex is ProjectStackResolutionException or ProjectStackConfigurationException)
         {
-            _workflow.Interaction.WriteError(ex.Message);
+            _workflow.Interaction.WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return 1;
         }
 
@@ -175,7 +176,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         }
         catch (ProjectAttributeResolutionException ex)
         {
-            _workflow.Interaction.WriteError(ex.Message);
+            _workflow.Interaction.WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return 1;
         }
 
@@ -190,7 +191,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         catch (Exception ex)
             when (ex is InvalidOperationException or JsonException or IOException or UnauthorizedAccessException)
         {
-            _workflow.Interaction.WriteError(ex.Message);
+            _workflow.Interaction.WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return 1;
         }
 
@@ -245,7 +246,7 @@ internal sealed class NewAppTemplateHandler(NewAppWorkflow workflow, ITemplaterF
         }
         catch (InvalidOperationException ex)
         {
-            _workflow.Interaction.WriteError(ex.Message);
+            _workflow.Interaction.WriteError(DiagnosticUrlRedactor.RedactText(ex.Message));
             return 1;
         }
 
