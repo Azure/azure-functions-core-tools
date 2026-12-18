@@ -314,6 +314,29 @@ public class WorkloadLoaderTests
     }
 
     [Fact]
+    public void Ctor_NullCompatibilityChecker_Throws()
+    {
+        FluentActions.Invoking(() => new WorkloadLoader(new WorkloadRuntimeIdentifierProvider(), null!))
+            .Should().ThrowExactly<ArgumentNullException>();
+    }
+
+    [Fact]
+    public void Load_IncompatibleAbstractionsReference_ThrowsBeforeCreatingLoadContext()
+    {
+        Version hostVersion = typeof(Workload).Assembly.GetName().Version!;
+        var checker = new WorkloadAssemblyCompatibilityChecker(new Version(hostVersion.Major - 1, 0));
+        var loader = new WorkloadLoader(new WorkloadRuntimeIdentifierProvider(), checker);
+        string packageId = $"incompatible-{Guid.NewGuid():N}";
+
+        InvalidWorkloadException ex = FluentActions.Invoking(() => loader.Load([FixtureEntry(packageId)]))
+            .Should().ThrowExactly<InvalidWorkloadException>().Which;
+
+        ex.Message.Should().StartWith($"[{packageId}]");
+        ex.Message.Should().Contain("Azure.Functions.Cli.Abstractions");
+        AssemblyLoadContext.All.Should().NotContain(c => c.Name == packageId);
+    }
+
+    [Fact]
     public void Load_ResolvesAssembly_FromInstallRootDirectly()
     {
         // Simulates the new publish layout where the DLL lives directly relative
