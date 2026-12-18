@@ -18,7 +18,7 @@ internal sealed class DashboardPipeline(
     private readonly DashboardState _state = state ?? throw new ArgumentNullException(nameof(state));
     private readonly IHostEventStream _source = source ?? throw new ArgumentNullException(nameof(source));
     private readonly IDashboardRenderer _renderer = renderer ?? throw new ArgumentNullException(nameof(renderer));
-    private readonly IDashboardEventSink? _eventSink = eventSink; // The command owns the sink beyond pipeline shutdown.
+    private readonly IDashboardEventSink? _eventSink = eventSink;
     private readonly IInteractionService? _interaction = interaction;
 
     public async Task<int> RunAsync(CancellationToken cancellationToken)

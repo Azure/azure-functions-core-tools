@@ -490,7 +490,8 @@ public class StartCommandTests : IDisposable
         ex.Message.Should().Contain("node worker failed");
         ex.Message.Should().Contain("Cause: WorkerProcessExitException: node exited with code 1 ---> System.Exception: See https://feed.test/index")
             .And.NotContain("sig=secret").And.NotContain("password");
-        string log = await File.ReadAllTextAsync(logPath, TestContext.Current.CancellationToken);
+        using var reader = new StreamReader(File.Open(logPath, FileMode.Open, FileAccess.Read, FileShare.None));
+        string log = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
         log.Should().Contain("Host detail: https://feed.test/index?sig=host-log");
         string diagnostic = log.Split('\n').Should().ContainSingle(line => line.Contains("[error] Azure Functions CLI:", StringComparison.Ordinal)).Subject;
         diagnostic.Should().Contain(ex.Message).And.NotContain("sig=secret").And.NotContain("password");

@@ -12,7 +12,7 @@ namespace Azure.Functions.Cli.Hosting.Dashboard;
 /// <summary>
 /// Mirrors dashboard events to a plain text log file.
 /// </summary>
-internal sealed class DashboardLogFileSink(TextWriter writer) : IDashboardEventSink
+internal sealed class DashboardLogFileSink(TextWriter writer) : IDashboardEventSink, IAsyncDisposable
 {
     private readonly TextWriter _writer = writer ?? throw new ArgumentNullException(nameof(writer));
     private int _disposed;
