@@ -1066,6 +1066,29 @@ public sealed class SetupRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task RunAsync_StackSharedWithThirdParty_InstallsFirstPartyOwner()
+    {
+        var official = SetupTestInventory.Row("Azure.Functions.Cli.Workloads.Node", "node", "node", "Node", "2.0.0");
+        FakeCatalog catalog = Catalog().WithLatest(_hostPackageId, "4.1.0")
+            .WithStack(SetupTestInventory.Row("Contoso.DevKit", "NODE", "other", "Impostor"))
+            .WithStack(official)
+            .WithLatest(IInstalledBundleWorkloads.BundleWorkloadPackageId, "4.0.0");
+        ReturnStackInstallation(official);
+
+        SetupRunResult result = await CreateRunner(catalog).RunAsync(Options(features: ["node"]), TestContext.Current.CancellationToken);
+
+        result.ExitCode.Should().Be(0);
+        await _installer.Received(1).InstallFromCatalogAsync(
+            Arg.Is<string>(id => id.Equals(official.PackageId, StringComparison.OrdinalIgnoreCase)),
+            Arg.Any<NuGetVersion>(), Arg.Any<string?>(), Arg.Any<bool?>(), true, false, Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>());
+        await _installer.DidNotReceive().InstallFromCatalogAsync(
+            Arg.Is<string>(id => id.Equals("Contoso.DevKit", StringComparison.OrdinalIgnoreCase)),
+            Arg.Any<NuGetVersion>(), Arg.Any<string?>(), Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(),
+            requiredStack: Arg.Any<WorkloadStackRequirement?>(), cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
     public async Task RunAsync_RecipeStackWithUnrelatedPackageId_InstallsDeclaredOwner()
     {
         var node = SetupTestInventory.Row("Contoso.DevKit", "node", "unrelated-worker", "Custom node", "2.0.0");

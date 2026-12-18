@@ -4,6 +4,7 @@
 using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
+using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
 
 namespace Azure.Functions.Cli.Commands.Setup;
@@ -230,8 +231,8 @@ internal sealed class SetupFeatureResolver(
 
     private static StackPackage RequireSingleOwner(IEnumerable<StackPackage> packages, string value)
     {
-        StackPackage[] matches = [.. packages];
-        return matches.Length == 1 ? matches[0]
+        IReadOnlyList<StackPackage> matches = FirstPartyWorkloadPackage.PreferFirstParty([.. packages], p => p.PackageId);
+        return matches.Count == 1 ? matches[0]
             : throw new SetupConfigurationException($"'{value}' is ambiguous. Matching stack packages: {string.Join(", ", matches.Select(p => $"{p.PackageId} ({p.Stack.Identifier})"))}.");
     }
 
