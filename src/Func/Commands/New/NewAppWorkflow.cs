@@ -55,7 +55,7 @@ internal sealed class NewAppWorkflow(
 {
     internal const string ExistingProjectTemplateError =
         "A named template cannot be applied to an existing project. Use --output <empty-directory> to create a fresh project, "
-        + "or run 'func new app' to adopt or repair an eligible project.";
+        + $"or run '{Constants.CliName} new app' to adopt or repair an eligible project.";
 
     private readonly IInteractionService _interaction = interaction
         ?? throw new ArgumentNullException(nameof(interaction));
@@ -261,9 +261,9 @@ internal sealed class NewAppWorkflow(
         }
 
         _interaction.WriteError(
-            $"No project template named '{name}' is compatible with the installed stacks and the specified options. " +
-            $"Check the template's language and stack tags and --stack/--language, or run 'func workload search --stack'. " +
-            $"Matching template: {template.Identity} (stack: {stackTag ?? "unspecified"}, language: {languageTag ?? "missing"}).");
+            $"No project template named '{name}' is compatible with the installed stacks and the specified options. "
+            + $"Check the template's language and stack tags and --stack/--language, or run '{Constants.CliName} workload search --stack'. "
+            + $"Matching template: {template.Identity} (stack: {stackTag ?? "unspecified"}, language: {languageTag ?? "missing"}).");
         return null;
     }
 
@@ -283,7 +283,7 @@ internal sealed class NewAppWorkflow(
         if (stackId is not null)
         {
             stack = _catalog.FindStack(stackId) ?? throw new ProjectStackResolutionException(
-                $"--stack '{stackId}' does not identify an installed stack. Run 'func workload search --stack' to find stack workloads.");
+                $"--stack '{stackId}' does not identify an installed stack. Run '{Constants.CliName} workload search --stack' to find stack workloads.");
         }
 
         if (language is null)
@@ -300,7 +300,7 @@ internal sealed class NewAppWorkflow(
         {
             [var match] => match,
             [] => throw new ProjectStackResolutionException(
-                $"No installed stack supports language '{language}'. Check --language and --stack, or run 'func workload search --stack'."),
+                $"No installed stack supports language '{language}'. Check --language and --stack, or run '{Constants.CliName} workload search --stack'."),
             var matches => throw new ProjectStackResolutionException(
                 $"Language '{language}' is supported by multiple stacks: "
                 + $"{string.Join(", ", matches.Select(match => match.Stack.Descriptor.Identifier))}. Specify --stack."),
@@ -476,8 +476,8 @@ internal sealed class NewAppWorkflow(
         if (matches.Count == 0)
         {
             throw new ProjectStackResolutionException(
-                $"No eligible installed stack supports language '{request.Language ?? languageTag}'. " +
-                "Check --language and --stack, or run 'func workload search --stack'.");
+                $"No eligible installed stack supports language '{request.Language ?? languageTag}'. "
+                + $"Check --language and --stack, or run '{Constants.CliName} workload search --stack'.");
         }
 
         if (request.Language is not null && matches.Count > 1)
@@ -555,7 +555,7 @@ internal sealed class NewAppWorkflow(
 
     // A fresh scaffold may pin a preview/experimental bundle channel (via `-c`).
     // Warn when no bundle workload for that channel is installed, pointing at
-    // workload search so `func start` doesn't later fail to resolve the bundle.
+    // workload search so `azfunc start` doesn't later fail to resolve the bundle.
     private async Task WarnIfBundleChannelNotInstalledAsync(IDirectory projectDirectory,
         CancellationToken cancellationToken)
     {
@@ -576,6 +576,6 @@ internal sealed class NewAppWorkflow(
         _interaction.WriteWarning(
             $"This project targets the '{channel.ToDisplayString()}' extension bundle channel, "
             + "but no matching bundle workload is installed. "
-            + "Find one with: func workload search bundles --prerelease");
+            + $"Find one with: {Constants.CliName} workload search bundles --prerelease");
     }
 }

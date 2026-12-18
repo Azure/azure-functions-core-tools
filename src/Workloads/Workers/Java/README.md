@@ -6,9 +6,9 @@ Azure Functions CLI host.
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.Workers.Java
+azfunc workload install Azure.Functions.Cli.Workloads.Workers.Java
 # or by alias
-func workload install java-worker
+azfunc workload install java-worker
 ```
 
 ## Status

@@ -5,7 +5,7 @@ namespace Azure.Functions.Cli.Projects;
 
 /// <summary>
 /// Stack-specific host run adjustments a workload derives from the parsed
-/// <c>func start</c>/<c>func run</c> options (see <see cref="IStartHostOptionContributor.Configure"/>).
+/// <c>azfunc start</c>/<c>azfunc run</c> options (see <see cref="IStartHostOptionContributor.Configure"/>).
 /// Applied by the CLI only when the resolved project's stack matches the contributing workload.
 /// </summary>
 public sealed record StartHostConfiguration

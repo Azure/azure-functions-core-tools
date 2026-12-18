@@ -3,6 +3,7 @@
 
 using System.Collections.ObjectModel;
 using System.Text.Json;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Templates.Engine;
@@ -120,7 +121,7 @@ internal sealed class ProjectFuncStackConstraint(ITemplateEngineHost host) : Fun
             || string.IsNullOrEmpty(stack))
         {
             return TemplateConstraintResult.CreateEvaluationFailure(this,
-                $"The template requires a '{name}' project, but the project stack is unknown.", "Run 'func new app' first.");
+                $"The template requires a '{name}' project, but the project stack is unknown.", $"Run '{Constants.CliName} new app' first.");
         }
 
         if (!string.Equals(stack, name, StringComparison.OrdinalIgnoreCase))

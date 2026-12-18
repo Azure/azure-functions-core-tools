@@ -108,8 +108,8 @@ internal sealed class NewListCommand : FuncCliCommand
         else if (templates.Count == 0)
         {
             _interaction.WriteHint(string.IsNullOrEmpty(filter)
-                ? "No templates found. Run 'func workload install <id>' or 'func new install <package-id>'."
-                : $"No templates match '{filter}'. Run 'func new list' to see all installed templates.");
+                ? $"No templates found. Run '{Constants.CliName} workload install <id>' or '{Constants.CliName} new install <package-id>'."
+                : $"No templates match '{filter}'. Run '{Constants.CliName} new list' to see all installed templates.");
         }
         else
         {

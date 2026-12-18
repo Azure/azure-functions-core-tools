@@ -11,7 +11,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload search [&lt;query&gt;]</c>. Renders matching workload
+/// <c>azfunc workload search [&lt;query&gt;]</c>. Renders matching workload
 /// packages from the configured catalog as a stack of definition-list
 /// "cards", one per package, so that long descriptions and package ids
 /// flow naturally across the terminal width instead of wrapping inside
@@ -217,7 +217,7 @@ internal sealed class WorkloadSearchCommand : FuncCliCommand
     {
         _interaction.WriteBlankLine();
         _interaction.WriteHint($"Showing {count} {(count == 1 ? "result" : "results")}.");
-        _interaction.WriteHint("Run 'func workload install <package-id> --exact' to install a package by ID.");
+        _interaction.WriteHint($"Run '{Constants.CliName} workload install <package-id> --exact' to install a package by ID.");
         _interaction.WriteHint("When several versions or channels exist, pass --version (-v) to install a specific one.");
     }
 

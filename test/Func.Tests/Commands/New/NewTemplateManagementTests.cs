@@ -540,8 +540,8 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
 
         exitCode.Should().Be(1);
         _interaction.Lines.Should().Contain(l => l.Contains("Could not repair the missing package archive")
-            && l.Contains("Feed unavailable") && l.Contains("func new install a.templates --version 1.0.0") && l.Contains(Feed));
-        _interaction.Lines.Should().NotContain(l => l.Contains("run 'func new update' to repair it"));
+            && l.Contains("Feed unavailable") && l.Contains("azfunc new install a.templates --version 1.0.0") && l.Contains(Feed));
+        _interaction.Lines.Should().NotContain(l => l.Contains("run 'azfunc new update' to repair it"));
         _interaction.Lines.Should().Contain(l => l.Contains("'b.templates' 1.0.0 is up to date"));
         using Templater reopened = _factory.Create(new(WorkingDirectory.FromExplicit(_root)));
         (await reopened.GetManagedPackagesAsync(TestContext.Current.CancellationToken))
@@ -590,7 +590,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
         {
             packages.Should().NotContain(p => p.Identifier == "a.templates");
             _interaction.Lines.Should().Contain(l => l.Contains("previous version may have been removed")
-                && l.Contains("func new install a.templates") && l.Contains("--source"));
+                && l.Contains("azfunc new install a.templates") && l.Contains("--source"));
         }
     }
 
@@ -650,7 +650,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
         exitCode.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.Contains("Update available") && l.Contains("'test.templates'") && l.Contains("1.0.0 to 2.0.0"));
         _interaction.Lines.Should().Contain(l => l.Contains("local package archive is missing")
-            && l.Contains("run 'func new update' to repair it"));
+            && l.Contains("run 'azfunc new update' to repair it"));
         File.Exists(archive).Should().BeFalse();
         await _catalog.Received(1).ResolveVersionAsync("test.templates", null, otherFeed, false, Arg.Any<CancellationToken>());
         await _catalog.DidNotReceive().ResolveVersionAsync("other.templates", Arg.Any<string?>(), Arg.Any<string?>(),
@@ -736,7 +736,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
         else
         {
             _interaction.Lines.Single().Should().Contain("No templates found")
-                .And.Contain("func workload install <id>").And.Contain("func new install <package-id>");
+                .And.Contain("azfunc workload install <id>").And.Contain("azfunc new install <package-id>");
         }
     }
 
@@ -761,7 +761,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
         else
         {
             _interaction.Lines.Single().Should().Contain("No templates match 'missing'")
-                .And.Contain("func new list");
+                .And.Contain("azfunc new list");
         }
     }
 
@@ -882,7 +882,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
 
         await act.Should().ThrowAsync<OperationCanceledException>();
         _interaction.Lines.Should().Contain(l => l.Contains("previous version may have been removed")
-            && l.Contains("func new install a.templates --version 1.0.0") && l.Contains(Feed));
+            && l.Contains("azfunc new install a.templates --version 1.0.0") && l.Contains(Feed));
     }
 
     [Fact]
@@ -1117,7 +1117,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
         _interaction.Lines.Should().Contain("TABLE: [Template, Short names, Language, Stacks, Package ID, Version]")
             .And.Contain("  ROW: [Timer trigger, timer, C#, dotnet, python, Contoso.Functions.Templates, 1.2.0]")
             .And.Contain(l => l.Contains("Showing 1 template."))
-            .And.Contain(l => l.Contains("func new install <package-id>"));
+            .And.Contain(l => l.Contains("azfunc new install <package-id>"));
     }
 
     [Fact]
@@ -1391,7 +1391,7 @@ public sealed class NewTemplateManagementTests : IAsyncDisposable
         _interaction.Lines.Should().Contain("  Hidden    yes");
         var error = (await byShortName.Should().ThrowAsync<GracefulException>()).Which;
         error.IsUserError.Should().BeTrue();
-        error.Message.Should().Contain("No template matches").And.Contain("func new list");
+        error.Message.Should().Contain("No template matches").And.Contain("azfunc new list");
     }
 
     [Fact]

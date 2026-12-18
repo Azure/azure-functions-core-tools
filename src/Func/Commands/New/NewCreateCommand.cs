@@ -20,10 +20,10 @@ using IFileSystem = Azure.Functions.Cli.IO.IFileSystem;
 namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
-/// <c>func new create</c>: creates a project or a function from an explicitly named template.
+/// <c>azfunc new create</c>: creates a project or a function from an explicitly named template.
 /// </summary>
 /// <remarks>
-/// Also runs template creation for <c>func new &lt;template&gt;</c>, which binds its own copy of the same options.
+/// Also runs template creation for <c>azfunc new &lt;template&gt;</c>, which binds its own copy of the same options.
 /// Options this command does not own belong to the selected template and are bound once it is selected.
 /// </remarks>
 internal sealed class NewCreateCommand : TemplateCommand
@@ -61,7 +61,7 @@ internal sealed class NewCreateCommand : TemplateCommand
     public new Argument<string?> TemplateArgument => _options.TemplateArgument;
 
     protected override string HelpFooterHint =>
-        "Run `func new list` to browse installed templates or `func new <template> --help` to see template options.";
+        $"Run `{Constants.CliName} new list` to browse installed templates or `{Constants.CliName} new <template> --help` to see template options.";
 
     internal override void ValidateParseResult(ParseResult parseResult, IReadOnlyList<string> originalTokens)
     {
@@ -103,7 +103,7 @@ internal sealed class NewCreateCommand : TemplateCommand
     {
         if (HasReservedForceOption(parseResult))
         {
-            WriteError("The '--force' option of 'func new create' is reserved for future use.");
+            WriteError($"The '--force' option of '{Constants.CliName} new create' is reserved for future use.");
             return 1;
         }
 
@@ -128,7 +128,7 @@ internal sealed class NewCreateCommand : TemplateCommand
         TemplateCreationRequest request = Bind(parseResult);
         if (string.IsNullOrEmpty(request.Template))
         {
-            WriteError("Specify a template name after 'func new create'. Run 'func new list' to find installed templates.");
+            WriteError($"Specify a template name after '{Constants.CliName} new create'. Run '{Constants.CliName} new list' to find installed templates.");
             return 1;
         }
 
@@ -182,11 +182,11 @@ internal sealed class NewCreateCommand : TemplateCommand
             if (request.TemplateTokens.Count > 0)
             {
                 WriteError($"Unrecognized option '{request.TemplateTokens[0]}'. Specify the template before template options, "
-                    + "or run 'func new list' to find installed templates.");
+                    + $"or run '{Constants.CliName} new list' to find installed templates.");
             }
             else
             {
-                WriteError("Specify a template name after 'func new'. Run 'func new list' to find installed templates.");
+                WriteError($"Specify a template name after '{Constants.CliName} new'. Run '{Constants.CliName} new list' to find installed templates.");
             }
 
             return 1;
@@ -388,7 +388,7 @@ internal sealed class NewCreateCommand : TemplateCommand
                 "--stack can only be used when creating a project. Use --output <empty-directory> to create a new project.",
             _ when !requireProject => null,
             (_, null, _) => $"Missing '{CliConfigurationPathsOptions.ProjectConfigDisplayPath}'. "
-                + "Run 'func new app' in the project directory first to create a function.",
+                + $"Run '{Constants.CliName} new app' in the project directory first to create a function.",
             (_, { Error: { } projectError }, _) => projectError,
             ({ Language: { } requested }, { Item.Language: { } language }, _) when !language.IsMatch(requested) =>
                 $"--language '{requested}' does not match the project's language '{language.LanguageIdentifier}'.",
@@ -435,7 +435,7 @@ internal sealed class NewCreateCommand : TemplateCommand
             {
                 WriteError($"No installed template has the name or identity '{reference}'"
                     + (language is null ? string.Empty : fromProject ? $" for the project language '{language}'" : $" for language '{language}'")
-                    + ". Run 'func new list' to find installed templates.");
+                    + $". Run '{Constants.CliName} new list' to find installed templates.");
                 return null;
             }
 
@@ -500,8 +500,8 @@ internal sealed class NewCreateCommand : TemplateCommand
         _interaction.WriteHint(!languageFiltered && languagesDiffer
             ? "Tip: pass --language <language> to narrow the matches."
             : fullIdentitiesVisible
-                ? "Tip: copy an identity from the Identity column and run `func new \"<identity>\"`."
-                : "Tip: run 'func new details <template>' to see full template identities.");
+                ? $"Tip: copy an identity from the Identity column and run `{Constants.CliName} new \"<identity>\"`."
+                : $"Tip: run '{Constants.CliName} new details <template>' to see full template identities.");
     }
 
     private InlineLine CreateTemplateChoiceLabel(ITemplateInfo template, int languageWidth, int nameWidth)

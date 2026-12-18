@@ -7,13 +7,13 @@ launches a user-built Go executable (`bin/app`) at runtime.
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.Workers.Go
+azfunc workload install Azure.Functions.Cli.Workloads.Workers.Go
 # or by alias
-func workload install go-worker
+azfunc workload install go-worker
 ```
 
 Prerelease CLI builds resolve prerelease workload versions automatically. On a
-stable CLI build, `func workload install` resolves only stable versions by
+stable CLI build, `azfunc workload install` resolves only stable versions by
 default; if the version you need is a prerelease, pass `--prerelease`, pin the
 version, or set `FUNC_CLI_WORKLOADS_PRERELEASE=true`.
 

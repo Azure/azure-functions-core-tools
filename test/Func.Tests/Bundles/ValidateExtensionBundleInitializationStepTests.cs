@@ -215,8 +215,8 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
 
         ex.IsUserError.Should().BeTrue();
         ex.Message.Should().Contain("host.json is not valid JSON");
-        ex.Message.Should().Contain("Run 'func run' again after correcting the issue.");
-        ex.Message.Should().NotContain("func start");
+        ex.Message.Should().Contain("Run 'azfunc run' again after correcting the issue.");
+        ex.Message.Should().NotContain("azfunc start");
         await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, TestContext.Current.CancellationToken);
     }
 
@@ -232,8 +232,8 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
 
         ex.IsUserError.Should().BeTrue();
         ex.Message.Should().Contain("host.json extensionBundle must include");
-        ex.Message.Should().Contain("Run 'func run' again after correcting the issue.");
-        ex.Message.Should().NotContain("func start");
+        ex.Message.Should().Contain("Run 'azfunc run' again after correcting the issue.");
+        ex.Message.Should().NotContain("azfunc start");
         await resolver.DidNotReceiveWithAnyArgs().ResolveAsync(default!, TestContext.Current.CancellationToken);
     }
 
@@ -252,8 +252,8 @@ public class ValidateExtensionBundleInitializationStepTests : IDisposable
 
         ex.Message.Should().Contain(expectedError);
         ex.Message.Should().EndWith("Fix host.json.");
-        ex.Message.Should().NotContain("func run");
-        ex.Message.Should().NotContain("func start");
+        ex.Message.Should().NotContain("azfunc run");
+        ex.Message.Should().NotContain("azfunc start");
     }
 
     private static ValidateExtensionBundleInitializationStep NewStep(IExtensionBundleResolver resolver)

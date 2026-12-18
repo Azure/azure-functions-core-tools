@@ -37,8 +37,8 @@ jobs:
       targetPath: $(drop_path)
       artifactName: drop_cli
       itemPattern: |
-        **/func
-        **/func.exe
+        **/azfunc
+        **/azfunc.exe
         **/install.ps1
         **/install.sh
     - ${{ if eq(parameters.includeNpmPackage, true) }}:
@@ -65,7 +65,7 @@ jobs:
           platform: windows
           folderPath: $(drop_path)
           signPatterns: |
-            **/win-*/func.exe
+            **/win-*/azfunc.exe
             install.ps1
 
       - task: CopyFiles@2
@@ -131,9 +131,9 @@ jobs:
             $archivePath = '$(release_path)/func-${{ runtime }}.tar.gz'
             New-Item -ItemType Directory -Path '$(release_path)' -Force | Out-Null
 
-            $source = Get-Item "$dropDir/func"
-            chmod +x "$dropDir/func"
-            tar -czf $archivePath -C $dropDir func
+            $source = Get-Item "$dropDir/azfunc"
+            chmod +x $source.FullName
+            tar -czf $archivePath -C $dropDir $source.Name
             $archive = Get-Item $archivePath
 
             [PSCustomObject]@{ File = $source.Name; 'Size (MB)' = '{0:N2}' -f ($source.Length / 1MB) },
@@ -148,7 +148,7 @@ jobs:
             $archivePath = '$(release_path)/func-${{ runtime }}.zip'
             New-Item -ItemType Directory -Path '$(release_path)' -Force | Out-Null
 
-            $source = Get-Item "$dropDir/func.exe"
+            $source = Get-Item "$dropDir/azfunc.exe"
             Compress-Archive -Path $source.FullName -DestinationPath $archivePath
             $archive = Get-Item $archivePath
 

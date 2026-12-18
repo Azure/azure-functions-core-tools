@@ -10,7 +10,7 @@ using Azure.Functions.Cli.Workloads.Storage;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload uninstall &lt;packageId&gt; [--version &lt;v&gt;] [--all-versions] [--exact]</c>.
+/// <c>azfunc workload uninstall &lt;packageId&gt; [--version &lt;v&gt;] [--all-versions] [--exact]</c>.
 /// Removes one or all installed versions of a workload.
 /// </summary>
 internal sealed class WorkloadUninstallCommand : FuncCliCommand

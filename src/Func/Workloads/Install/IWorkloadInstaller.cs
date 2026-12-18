@@ -82,6 +82,15 @@ internal interface IWorkloadInstaller
         WorkloadStackRequirement? requiredStack = null, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Inspects the resolved package and, for a RID pointer, checks that the current platform's implementation is listed on the same source.
+    /// </summary>
+    /// <exception cref="WorkloadPackageNotFoundException">The package or the current platform's implementation is unavailable.</exception>
+    /// <exception cref="WorkloadCatalogException">Implementation metadata could not be read.</exception>
+    /// <exception cref="Discovery.InvalidWorkloadException">The resolved package fails trust, identity, or format checks.</exception>
+    /// <exception cref="InvalidOperationException">The current runtime identifier could not be determined.</exception>
+    public Task EnsureCatalogTargetAvailableAsync(ResolvedPackage target, bool allowUntrusted, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Returns the latest catalog version of <paramref name="packageId"/> when it is newer than
     /// <paramref name="version"/>, including later majors; <c>null</c> when none is newer or the catalog is unavailable.
     /// </summary>
@@ -145,7 +154,7 @@ internal interface IWorkloadInstaller
         WorkloadOwnershipKind ownership, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Removes an older side-by-side version for <c>func workload prune</c>, only if a newer version with the same
+    /// Removes an older side-by-side version for <c>azfunc workload prune</c>, only if a newer version with the same
     /// ownership is still installed when the registry lock is held.
     /// </summary>
     /// <returns><c>true</c> when the version was removed; <c>false</c> when no newer version remains or none existed.</returns>

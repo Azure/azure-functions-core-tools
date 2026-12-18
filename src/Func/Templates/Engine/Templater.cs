@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE in the project root for license information.
 
 using System.Runtime.CompilerServices;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Templates.Packages;
 using Microsoft.TemplateEngine.Abstractions;
 using Microsoft.TemplateEngine.Abstractions.Constraints;
@@ -17,7 +18,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Templates.Engine;
 
 /// <summary>
-/// Command-scoped entry point for discovering templates installed in the func template engine.
+/// Command-scoped entry point for discovering templates installed in the CLI template engine.
 /// </summary>
 internal sealed class Templater : IDisposable
 {
@@ -61,7 +62,7 @@ internal sealed class Templater : IDisposable
     }
 
     /// <summary>
-    /// Lists the templates installed in the func template engine.
+    /// Lists the templates installed in the CLI template engine.
     /// </summary>
     /// <exception cref="System.Text.Json.JsonException">A template's host configuration is invalid.</exception>
     /// <exception cref="IOException">A template source or host configuration could not be read.</exception>
@@ -392,8 +393,8 @@ internal sealed class Templater : IDisposable
             catch (Exception ex) when (ex is TemplatePackageException or IOException or UnauthorizedAccessException)
             {
                 return new(package.Identifier, package.Version, null,
-                    $"Could not repair the missing package archive. {ex.Message} Run 'func new install {package.Identifier} " +
-                    $"--version {package.Version} --source \"{package.Source}\"' to recover.", MissingArchive: missingArchive);
+                    $"Could not repair the missing package archive. {ex.Message} Run '{Constants.CliName} new install {package.Identifier} "
+                    + $"--version {package.Version} --source \"{package.Source}\"' to recover.", MissingArchive: missingArchive);
             }
 
             package = await FindPackageAsync(package.Identifier, cancellationToken)
@@ -453,8 +454,8 @@ internal sealed class Templater : IDisposable
         }
 
         return new(package.Identifier, package.Version, null,
-            $"{failure} The previous version may have been removed; run 'func new install {package.Identifier} " +
-            $"--version {package.Version} --source \"{package.Source}\"' to recover.", repaired, missingArchive);
+            $"{failure} The previous version may have been removed; run '{Constants.CliName} new install {package.Identifier} "
+            + $"--version {package.Version} --source \"{package.Source}\"' to recover.", repaired, missingArchive);
     }
 
     private async Task<TemplateNuGetPackage?> FindPackageAsync(string packageId, CancellationToken cancellationToken)

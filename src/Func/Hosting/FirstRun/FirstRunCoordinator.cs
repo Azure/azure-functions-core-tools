@@ -4,6 +4,7 @@
 using System.CommandLine;
 using Azure.Functions.Cli.Commands.New;
 using Azure.Functions.Cli.Commands.Setup;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Workloads.Catalog;
 using Microsoft.Extensions.Options;
@@ -24,29 +25,29 @@ internal sealed class FirstRunCoordinator(
     IOptions<WorkloadCatalogOptions> catalogOptions) : IFirstRunCoordinator
 {
     private const string PromptParagraph1 =
-        "Looks like this is your first time running func.";
+        $"Looks like this is your first time running {Constants.CliName}.";
 
     private const string PromptParagraph2 =
         "Azure Functions CLI uses workloads to install language stacks and the Functions host. "
-        + "Run `func setup` to choose a stack and install its development dependencies.";
+        + $"Run `{Constants.CliName} setup` to choose a stack and install its development dependencies.";
 
     private const string PromptParagraph3 =
-        "You can also discover stack packages later with `func workload search --stack`.";
+        $"You can also discover stack packages later with `{Constants.CliName} workload search --stack`.";
 
-    private const string PromptMessage = "Run `func setup` now?";
+    private const string PromptMessage = $"Run `{Constants.CliName} setup` now?";
 
     private const string BreadcrumbHint =
-        "Tip: run `func setup` to install your dev environment and language stack dependencies.";
+        $"Tip: run `{Constants.CliName} setup` to install your dev environment and language stack dependencies.";
 
     // Top-level command segments that should not trigger the first-run prompt
     // or breadcrumb. We deliberately do NOT skip on "help" / "unknown" here:
-    // those are what the resolver returns for a bare `func` invocation, which
+    // those are what the resolver returns for a bare `azfunc` invocation, which
     // is the canonical first-run trigger. Explicit `--help`/`-h` invocations
     // are handled by the token check below. "version" stays because it only
-    // arises from `func --verbose` with no subcommand, which is a CLI-
+    // arises from `azfunc --verbose` with no subcommand, which is a CLI-
     // inspection gesture, not a real first command. "update" must inspect its
     // installation metadata before any setup activity. "workload" covers every
-    // `func workload ...` subcommand: a user reaching for those is already
+    // `azfunc workload ...` subcommand: a user reaching for those is already
     // managing their setup directly. Only the default `new app` flow can
     // prompt for setup; other template commands provide their own guidance.
     private static readonly HashSet<string> _skippedRootCommands =
@@ -56,9 +57,9 @@ internal sealed class FirstRunCoordinator(
         [with(StringComparer.OrdinalIgnoreCase), "--help", "-h", "-?", "/?", "--version", "-v"];
 
     // CommandNameResolver returns these when the user didn't actually type a
-    // command name: "help" for bare `func`, "version" for `func --verbose`,
+    // command name: "help" for bare `azfunc`, "version" for `azfunc --verbose`,
     // "unknown" when the parse failed. We still want to prompt + run setup in
-    // those cases, but the post-setup "Re-run `func <name>`" hint doesn't make
+    // those cases, but the post-setup "Re-run `azfunc <name>`" hint doesn't make
     // sense (re-run what?), so we short-circuit with a generic message instead.
     private static readonly HashSet<string> _commandNameSentinels =
         [with(StringComparer.OrdinalIgnoreCase), "help", "version", "unknown"];
@@ -133,7 +134,7 @@ internal sealed class FirstRunCoordinator(
             }
         }
 
-        // Bare `func` (no tokens) is the canonical first-run trigger and
+        // Bare `azfunc` (no tokens) is the canonical first-run trigger and
         // must always be considered, even if the parser produced a
         // "Required command was not provided" error. For any other parse
         // error (typo, bad option), stay quiet until the user fixes their
@@ -179,7 +180,7 @@ internal sealed class FirstRunCoordinator(
         }
         else
         {
-            _interaction.WriteHint("Skipping setup. Run `func setup` later when you're ready.");
+            _interaction.WriteHint($"Skipping setup. Run `{Constants.CliName} setup` later when you're ready.");
         }
 
         await _stateStore.MarkCompleteAsync(cancellationToken);
@@ -192,20 +193,20 @@ internal sealed class FirstRunCoordinator(
         // stale metadata. Asking them to re-run is the only safe answer until
         // we add an in-process reload.
         //
-        // "help" (bare `func`), "version" (`func --verbose`), and "unknown"
+        // "help" (bare `azfunc`), "version" (`azfunc --verbose`), and "unknown"
         // (parse error) aren't real commands the user typed, so the generic
         // "setup complete" line is enough; we don't want to print
-        // "Re-run `func help`".
+        // "Re-run `azfunc help`".
         if (setupRan)
         {
             _interaction.WriteBlankLine();
             if (string.IsNullOrEmpty(commandName) || _commandNameSentinels.Contains(commandName))
             {
-                _interaction.WriteHint("Setup complete. Run `func <command>` to use the new stacks.");
+                _interaction.WriteHint($"Setup complete. Run `{Constants.CliName} <command>` to use the new stacks.");
             }
             else
             {
-                _interaction.WriteHint($"Setup complete. Re-run `func {commandName.ToLowerInvariant()}` to use the new stacks.");
+                _interaction.WriteHint($"Setup complete. Re-run `{Constants.CliName} {commandName.ToLowerInvariant()}` to use the new stacks.");
             }
 
             return 0;

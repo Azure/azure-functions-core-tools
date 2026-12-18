@@ -1,6 +1,6 @@
 # Implementation microbenchmarks
 
-This project uses BenchmarkDotNet directly, without Crank or a child `func`
+This project uses BenchmarkDotNet directly, without Crank or a child `azfunc`
 process. It references the CLI implementation and has access to its internal
 types. It follows the repository's normal build, signing, and package conventions.
 No benchmark cases are included yet.

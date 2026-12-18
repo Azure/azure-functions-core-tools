@@ -1,4 +1,4 @@
-# `func run` JSON output schema
+# `azfunc run` JSON output schema
 
 Host and worker log records, including their exception fields, are passed through
 without CLI redaction. Manage sensitive data at the source before sharing these
@@ -7,7 +7,7 @@ userinfo, queries, and fragments, including when they summarize a host exception
 When the host returns a nonzero exit code without reporting an exception,
 `--log-file` also records the exit code in a separate CLI failure entry.
 
-`func run --format=json` (`start` remains a command alias) emits one self-contained
+`azfunc run --format=json` (`start` remains a command alias) emits one self-contained
 JSON object per line on stdout (newline-delimited JSON, NDJSON / JSON Lines).
 Records are not wrapped in an array; there are no commas between them.
 See [`func-start-output-modes.md`](func-start-output-modes.md) for how JSON
@@ -64,7 +64,7 @@ they don't recognise.
 
 ### Start initialization records
 
-Before the host event stream starts, `func run` emits structured records for
+Before the host event stream starts, `azfunc run` emits structured records for
 profile/constraint resolution, workload validation, simulated installs, and
 host launch.
 
@@ -132,7 +132,7 @@ Kinds:
 A verbatim host log record. This is the lowest-level form and is emitted
 for every entry the host produces.
 
-For `func run . --port 0 --format json` (also available through `func start`),
+For `azfunc run . --port 0 --format json` (also available through `azfunc start`),
 wait for the `log` record with `event_name: "HostListening"`. Its
 `attributes["host.listen_uri"]` contains the actual local base URL, including
 the nonzero port assigned by the OS. The host emits this record after binding
@@ -323,7 +323,7 @@ actionable `recommendation` when one applies.
 | `code` | string | Stable identifier for the condition (e.g. `orphan_invocation`, `source_disconnected`, `renderer_downgrade`). |
 | `level` | string | `information`, `warning`, or `error`. |
 | `message` | string | Human-readable description. |
-| `recommendation` | string \| absent | Next-step hint when one applies (often references a `func` command or doc URL). |
+| `recommendation` | string \| absent | Next-step hint when one applies (often references an `azfunc` command or doc URL). |
 | Other fields | varies | Diagnostic-specific context (e.g. `file`, `command`). |
 
 ### `summary`

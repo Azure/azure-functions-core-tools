@@ -1,15 +1,15 @@
 # Azure Functions CLI – Python workload
 
-This workload extends the Azure Functions CLI (`func`) with Python project
-support: `func new app --stack python` template selection, template-owned options,
+This workload extends the Azure Functions CLI (`azfunc`) with Python project
+support: `azfunc new app --stack python` template selection, template-owned options,
 and (via the workload model) any future Python-only commands.
 
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.Python
+azfunc workload install Azure.Functions.Cli.Workloads.Python
 # or by alias
-func workload install python
+azfunc workload install python
 ```
 
 ## Status
@@ -30,7 +30,7 @@ discovery, not to function names or HTTP routes.
 
 ## Package managers
 
-When creating a project, `func new app --stack python` gives an explicit
+When creating a project, `azfunc new app --stack python` gives an explicit
 `--package-manager pip` or `--package-manager uv` choice precedence over
 project detection. It then preserves the package manager detected from an
 existing uv- or pip-managed project. When there is no existing project choice
@@ -47,7 +47,7 @@ use `--output` with a new or empty directory. Existing lock files can affect
 restoration and later package-manager detection; reconcile them when switching
 managers.
 
-`func run` (or `func start`) detects uv projects from `uv.lock` or uv project
+`azfunc run` (or `azfunc start`) detects uv projects from `uv.lock` or uv project
 configuration and syncs them with `uv sync --project <project-directory>`
 before starting the host. `[tool.uv] managed = false` opts out. uv project
 settings take precedence over `poetry.lock`; `[tool.uv.pip]` and
@@ -55,11 +55,11 @@ settings take precedence over `poetry.lock`; `[tool.uv.pip]` and
 pip-managed even if it has a stale `uv.lock`. When both `uv.lock` and
 `poetry.lock` exist, unambiguous project settings determine the manager;
 otherwise, remove the unused lockfile.
-`uv run func run` is also supported.
+`uv run azfunc run` is also supported.
 uv configuration and `UV_*` environment variables are honored, including
 `UV_PROJECT_ENVIRONMENT`; an unrelated activated environment is not used.
 
-After sync, func exports `requirements.txt` for pip-based builds without
+After sync, azfunc exports `requirements.txt` for pip-based builds without
 overwriting user-authored files, including files created while export is
 running. Exported dependency hashes are retained. If uv is unavailable, pip
 fallback requires a fully hashed `requirements.txt` and runs pip with
@@ -75,17 +75,17 @@ startup; use an independent project or exclude the app from workspace
 membership.
 
 On Windows, the Python 3.15 worker needs the base interpreter's
-`python315.dll`. For each run, func adds the selected environment's base Python
+`python315.dll`. For each run, azfunc adds the selected environment's base Python
 folder (`sys.base_prefix`) to the front of the host's `PATH`, moving it there if
 it's already listed later, so another Python's `python315.dll` can't be loaded
 instead. uv-managed Python or Python installed without "Add to PATH" works
 without manual `PATH` changes. Your shell
-`PATH` is unchanged. If func warns that it could not find `python315.dll`,
+`PATH` is unchanged. If azfunc warns that it could not find `python315.dll`,
 check that `<environment>\Scripts\python.exe -c "import sys; print(sys.base_prefix)"`
 prints a folder that contains `python315.dll`, or recreate the environment.
 
 The Python 3.15 worker restarts itself as a native executable that doesn't see
-the selected virtual environment. For each run, func adds the environment's
+the selected virtual environment. For each run, azfunc adds the environment's
 `site-packages` folder to the host's `PYTHONPATH`, ahead of any `PYTHONPATH`
 set in `local.settings.json` or your shell, so packages installed with uv or
 pip can be imported. Your shell `PYTHONPATH` is unchanged. Until the Python
@@ -98,12 +98,12 @@ Python versions remain on 3.15:
   aren't processed.
 
 On Windows, the Python worker can't load its files from a path longer than 259
-characters. Before starting the host, func checks the installed worker for the
+characters. Before starting the host, azfunc checks the installed worker for the
 selected Python version: Python, extension module, and DLL files for 3.15.
 Earlier versions can open long Python file paths only when Windows long paths
-are enabled (`LongPathsEnabled`, off by default), so func checks their Python
+are enabled (`LongPathsEnabled`, off by default), so azfunc checks their Python
 files only when it's off, and always checks extension modules and DLLs. If one
-is too long, func stops with an error naming the file and its length. Set
+is too long, azfunc stops with an error naming the file and its length. Set
 `FUNC_CLI_WORKLOADS_HOME` to a shorter folder, such as `C:\fwh`, reinstall the
 workloads there, and try again. Deep project or virtual environment folders can
 hit the same limit and aren't checked.
@@ -118,8 +118,8 @@ Template restore and host startup use the internal typed `GetProjectAttributesAs
 method. `PythonProjectAttributes.ToEnumerable()` supplies
 the template-facing attribute pairs through `IProjectStack`.
 
-`func run --offline` stops before uv sync or pip dependency installation.
-`func new app --offline` controls workload resolution, not uv networking.
+`azfunc run --offline` stops before uv sync or pip dependency installation.
+`azfunc new app --offline` controls workload resolution, not uv networking.
 Full pip template restore is tracked in [#6074](https://github.com/Azure/azure-functions-core-tools/issues/6074).
 
 ## Links

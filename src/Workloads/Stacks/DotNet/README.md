@@ -42,7 +42,7 @@ output directory is used, filtered by the literal `projectFileExtensions`.
 Multiple projects there are an error. Configured `targetFiles` with no matches
 fail. Processing stops at the first failure. Framework references are unsupported.
 
-Template-based `func new app` and `func new` both run these post actions after the
+Template-based `azfunc new app` and `azfunc new` both run these post actions after the
 template's files are created.
 
 The workload locates `dotnet` using `DOTNET_HOST_PATH`, the current process when
@@ -67,20 +67,20 @@ attempting package installation, so they remain visible if installation fails.
 The bundled C# and F# project templates target `net10.0` by default:
 
 ```shell
-func new app --output MyApp --stack dotnet --language fsharp
+azfunc new app --output MyApp --stack dotnet --language fsharp
 ```
 
 For C# projects, select .NET 11 explicitly:
 
 ```shell
-func new app --output MyApp --stack dotnet --language csharp --target-framework net11.0
+azfunc new app --output MyApp --stack dotnet --language csharp --target-framework net11.0
 ```
 
 The bundled F# project template supports .NET 10 only. .NET project creation
 requires a matching installed template and does not fall back to `dotnet new`.
 
 Creating .NET 11 projects requires a .NET 11 SDK. Existing projects are built
-with the installed `dotnet` SDK when running `func start` or `func run`;
+with the installed `dotnet` SDK when running `azfunc start` or `azfunc run`;
 `--no-build` uses the existing build output. It runs MSBuild's `GetTargetPath`
 target to locate that output without compiling. Successful lookups are silent;
 failed lookups include the captured diagnostics. The CLI and workload binaries

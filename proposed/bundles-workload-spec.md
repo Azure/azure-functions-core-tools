@@ -11,21 +11,21 @@
 
 ## 1. Goals
 
-- Move all bundle acquisition and on-disk layout out of the `func`
+- Move all bundle acquisition and on-disk layout out of the `azfunc`
   CLI binary and into a `kind: content` workload, mirroring how the
   host runtime ships today (Workload Spec §4.6).
 - Keep version selection (host.json ∩ profile intersection,
   highest-installed-wins) inside the CLI core. The bundles workload
   ships **only the bundle payload**; it contains no resolution code
   and registers no DI services.
-- Make `func start` resolution **deterministic and fully offline**.
+- Make `azfunc start` resolution **deterministic and fully offline**.
   The CLI performs no network I/O for bundles. All bundle payloads
   are obtained at workload **install** time (the payload ships
   inside the workload `.nupkg`).
 - Eliminate Core Tools' bespoke bundle download path
   (`ExtensionBundleHelper`, `DownloadBundleAction`, `func extensions
   install`). The bundles workload is the only acquisition mechanism
-  in v5, and acquisition is `func workload install` + nothing else.
+  in v5, and acquisition is `azfunc workload install` + nothing else.
 - Require no changes in the Functions runtime host. CT keeps using
   the existing `AzureFunctionsJobHost__extensionBundle__downloadPath`
   env var to point the host at the resolved bundle and to suppress
@@ -37,9 +37,9 @@
   `bundle.version` field in `.func/config.json`. Pinning is done by
   authoring a custom profile (cli-profiles §5.2) that sets
   `extensionBundle.version` to an exact range.
-- **Auto-install of the bundles workload on `func start`.** Follows
+- **Auto-install of the bundles workload on `azfunc start`.** Follows
   the host-workload rule (Workload Spec §4.5): a missing or
-  unsatisfying installed workload set causes `func start` to print
+  unsatisfying installed workload set causes `azfunc start` to print
   an install hint and exit non-zero. CT never installs workloads
   implicitly. Auto-install gated on profile opt-in is a separate
   cross-cutting concern (will apply to host runtime, bundles, and
@@ -70,11 +70,11 @@
 | Term | Meaning |
 |------|---------|
 | **Bundle id** | The `host.json` `extensionBundle.id` value. Three ids exist in v5: `Microsoft.Azure.Functions.ExtensionBundle` (stable), `Microsoft.Azure.Functions.ExtensionBundle.Preview`, and `Microsoft.Azure.Functions.ExtensionBundle.Experimental`. Each id is its own channel; experimental is **not** a label on the Preview id. |
-| **Bundle payload version** | The 3-part SemVer version of the extension bundle payload zip (e.g. `4.35.0`). This is the version the Functions runtime knows about and the version the user sees in `func` logs. It carries **no** prerelease label, even for the preview / experimental channels. |
+| **Bundle payload version** | The 3-part SemVer version of the extension bundle payload zip (e.g. `4.35.0`). This is the version the Functions runtime knows about and the version the user sees in `azfunc` logs. It carries **no** prerelease label, even for the preview / experimental channels. |
 | **Workload pkg version** | The version of the bundles workload `.nupkg`. Maps **1:1** to the bundle payload version: stable channel uses the bare 3-part version (e.g. `4.35.0`); preview / experimental channels use the bare 3-part version with a channel prerelease label (e.g. `4.35.0-preview`, `4.35.0-experimental`). See §4.1.1. |
 | **Bundles workload** | The single `kind: content` workload package id `Azure.Functions.Cli.Workloads.ExtensionBundles`. Each installed instance carries exactly **one** bundle payload, packaged at workload-build time. |
 | **Bundle workload install dir** | The directory the workload subsystem extracts an installed bundles workload into, per Workload Spec §6.1: `<workload-home>/workloads/azure.functions.cli.workloads.extensionbundles/<workload-pkg-version>/`. |
-| **Resolved bundle path** | The directory the CLI core returns to its bundle consumer (today: `func start`). It is a subdirectory of the bundle workload install dir whose contents match today's extension bundle zip layout exactly, so the Functions runtime host needs no changes to consume it. |
+| **Resolved bundle path** | The directory the CLI core returns to its bundle consumer (today: `azfunc start`). It is a subdirectory of the bundle workload install dir whose contents match today's extension bundle zip layout exactly, so the Functions runtime host needs no changes to consume it. |
 
 ## 4. Architecture
 
@@ -92,7 +92,7 @@ the version-nest contract) with no `entryPoint`. The workload
 subsystem records its registry row but does not load it (Workload
 Spec §6.2 step 3, §5.1 "non-`workload` kinds"). The CLI core
 resolves the install directory by package id and workload pkg
-version, in the same way `func start` resolves the host-runtime
+version, in the same way `azfunc start` resolves the host-runtime
 workload today (Workload Spec §4.6).
 
 #### 4.1.1 Version scheme
@@ -107,7 +107,7 @@ Two MSBuild props in `Directory.Version.props` drive
 
 - `$(BundleVersion)` (e.g. `4.35.0`): the 3-part SemVer version of
   the bundle payload. Drives the CDN URL (§5.3.2) and the
-  user-facing version in `func` logs.
+  user-facing version in `azfunc` logs.
 - `$(BundleChannel)` (`stable` | `preview` | `experimental`):
   selects the CDN bundle id at pack time (§5.3.1) and, for
   non-stable channels, the prerelease label appended to the
@@ -130,14 +130,14 @@ Rationale:
   4th-segment iteration counter would be cognitive cost with no
   payoff.
 - The prerelease label is NuGet's built-in "this is preview"
-  signal: `func workload install` won't pick up preview /
+  signal: `azfunc workload install` won't pick up preview /
   experimental rows without an explicit pin or `--prerelease`.
 - A workload-only republish (build pipeline change, packaging fix,
   etc.) bumps the bundle payload's patch version. If that case
   ever becomes common, we can introduce an iteration knob then.
 
 Multiple bundle versions coexist on disk by installing the workload
-multiple times with `func workload install --force` (Workload Spec
+multiple times with `azfunc workload install --force` (Workload Spec
 §4.6 already specifies this side-by-side model for the host-runtime
 workload; bundles use the same mechanism). Each install is a
 distinct row in the workload registry, keyed by workload pkg
@@ -181,7 +181,7 @@ prerelease label stripped) of each matching candidate.
 ### 4.3 CLI core ownership
 
 Because the bundles workload is content-only, **all** of the
-following live in the `func` CLI core (concretely: in
+following live in the `azfunc` CLI core (concretely: in
 `Azure.Functions.Cli` against `Func.Cli.Abstractions`):
 
 - Reading the workload registry to enumerate installed bundle
@@ -207,7 +207,7 @@ living in CT (not in the workload):
 |-----------|-------|----------------|
 | `IInstalledBundleWorkloads` | `Func.Cli.Abstractions` | Enumerates installed rows of the bundles content workload from the workload registry. Returns `(version, installDir)` pairs. Implementation wraps the existing workload subsystem (`IWorkloadStore` + `IWorkloadPaths`). |
 | `IExtensionBundleResolver` | `Func.Cli.Abstractions` | Runs the algorithm in §5.1. Pure function over `(ProjectContext, IInstalledBundleWorkloads)`; returns an `ExtensionBundleResolution` discriminated union. |
-| `ValidateExtensionBundleInitializationStep` | `Azure.Functions.Cli` (`func start` pipeline) | Sole consumer in v1. Calls the resolver, sets the env vars on success, prints the hint and exits non-zero on failure. Also unconditionally sets `AzureFunctionsJobHost__extensionBundle__ensureLatest=false` (see §4.4 step 6). |
+| `ValidateExtensionBundleInitializationStep` | `Azure.Functions.Cli` (`azfunc start` pipeline) | Sole consumer in v1. Calls the resolver, sets the env vars on success, prints the hint and exits non-zero on failure. Also unconditionally sets `AzureFunctionsJobHost__extensionBundle__ensureLatest=false` (see §4.4 step 6). |
 
 `ExtensionBundleResolution` is a closed discriminated union with
 four cases matching the outcomes in §5.1: `Resolved`,
@@ -230,8 +230,8 @@ than CT's internals. This keeps two doors open:
 - A future non-content bundles delivery model could provide its
   own `IInstalledBundleWorkloads` implementation without touching
   CT.
-- An alternative consumer (e.g. `func pack` validation) can reuse
-  `IExtensionBundleResolver` without depending on `func start`
+- An alternative consumer (e.g. `azfunc pack` validation) can reuse
+  `IExtensionBundleResolver` without depending on `azfunc start`
   pipeline internals.
 
 Neither door is exercised in v1; the abstractions cost is small
@@ -253,7 +253,7 @@ src/Cli/func/
     ExtensionBundleResolution.cs      # result union
     BundleHintBuilder.cs              # §5.4 copy
     BundleTelemetry.cs                # §7 event shape
-    ValidateExtensionBundleInitializationStep.cs  # func start consumer
+    ValidateExtensionBundleInitializationStep.cs  # azfunc start consumer
 src/Cli/Abstractions/
   Bundles/
     IInstalledBundleWorkloads.cs
@@ -261,7 +261,7 @@ src/Cli/Abstractions/
 ```
 
 `ValidateExtensionBundleInitializationStep` is registered into the
-`func start` initialization pipeline from its usual composition
+`azfunc start` initialization pipeline from its usual composition
 root, but the type itself lives under `Bundles/` so the whole
 feature is colocated. No other CT subsystem references types under
 `Bundles/` directly.
@@ -271,9 +271,9 @@ be lifted into a separate assembly (e.g. an
 `Azure.Functions.Cli.Bundles` library, or back into a `kind:
 workload`-style package) later without touching the rest of CT.
 
-### 4.4 `func start` responsibilities
+### 4.4 `azfunc start` responsibilities
 
-`func start` is the only v1 consumer. Its responsibilities:
+`azfunc start` is the only v1 consumer. Its responsibilities:
 
 1. Detect whether the project's `host.json` declares an
    `extensionBundle` section. If not, **skip** bundle resolution
@@ -286,7 +286,7 @@ workload`-style package) later without touching the rest of CT.
      ```
      This project requires an extension bundle but no bundles
      workload is installed. Install a version with:
-       func workload install Azure.Functions.Cli.Workloads.ExtensionBundles@<workload-pkg-version>
+       azfunc workload install Azure.Functions.Cli.Workloads.ExtensionBundles@<workload-pkg-version>
      ```
      e.g. `...@4.35.0` for stable or `...@4.35.0-preview` for
      preview. Exit non-zero.
@@ -352,7 +352,7 @@ worker runtime, active profile), the CLI core:
      version.
 6. If the active profile declares `supportedRuntimes` and the
    project's worker runtime is not listed, the result includes a
-   non-fatal warning. `func start` logs it and proceeds; mismatch
+   non-fatal warning. `azfunc start` logs it and proceeds; mismatch
    is informational for bundles and **must not** block start.
 
 The CLI core performs **no** network I/O.
@@ -380,7 +380,7 @@ in a directory named after the 3-part bundle payload version.
 #### 5.2.1 Resolved path and host probe contract
 
 The CLI core's bundle resolver returns the **parent** of the bundle
-version directory: `<install>/tools/any/`. The `func start` step
+version directory: `<install>/tools/any/`. The `azfunc start` step
 then sets:
 
 ```
@@ -449,7 +449,7 @@ For the first cut, while the workload still lives in
 bundles release schedule, MSBuild uses `DownloadFile` against the
 **public bundle CDN** as a quick-setup payload source. This is an
 implementation detail of the workload build and has no effect on
-the on-disk shape or on `func` runtime behavior.
+the on-disk shape or on `azfunc` runtime behavior.
 
 The pivot to build artifacts happens when:
 
@@ -470,9 +470,9 @@ Tracking this transition is open question §9.Q5.
 
 - The payload source is contacted by the **build pipeline that
   publishes the workload**, not by any user machine running
-  `func`.
+  `azfunc`.
 - A user's machine acquires the bundle through the normal
-  `func workload install` flow, which downloads the workload
+  `azfunc workload install` flow, which downloads the workload
   `.nupkg` from its catalog feed (Workload Spec §6.1).
 - Reproducibility: an installed workload version always carries
   the exact bundle payload that was packed at build time. There
@@ -502,7 +502,7 @@ Suggested pin versions in hints use the **workload pkg version**
   (id=<bundle-id>).
   Installed versions: <v1>, <v2>, ...
   Install a satisfying version with:
-    func workload install Azure.Functions.Cli.Workloads.ExtensionBundles@<workload-pkg-version> --force
+    azfunc workload install Azure.Functions.Cli.Workloads.ExtensionBundles@<workload-pkg-version> --force
   ```
   e.g. `...@4.35.0` for stable, `...@4.35.0-preview` for
   preview.
@@ -528,7 +528,7 @@ Suggested pin versions in hints use the **workload pkg version**
 
 ## 7. Telemetry
 
-On every `func start` that performs bundle resolution, CT emits a
+On every `azfunc start` that performs bundle resolution, CT emits a
 single `bundle-resolve` event:
 
 | Field | Value |
@@ -554,12 +554,12 @@ none there.
   ```
   'extensions install' is no longer supported. Extension bundles
   are delivered as a workload. Install a version with:
-    func workload install Azure.Functions.Cli.Workloads.ExtensionBundles@<version>
+    azfunc workload install Azure.Functions.Cli.Workloads.ExtensionBundles@<version>
   ```
 - **In-CLI bundle download code.** `ExtensionBundleHelper`,
   `DownloadBundleAction`, `ExtensionBundleConfigurationBuilder`,
   and the related code paths in `Startup` are removed from the
-  `func` binary in v5.
+  `azfunc` binary in v5.
 - **Profiles.** Built-in profiles (cli-profiles §6.1) carry
   `extensionBundle.version` ranges the bundles workload catalog is
   guaranteed to satisfy at publication time.

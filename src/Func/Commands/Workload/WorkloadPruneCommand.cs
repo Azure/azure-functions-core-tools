@@ -11,7 +11,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload prune [&lt;id&gt;] [--exact|-e]</c>. Removes inactive
+/// <c>azfunc workload prune [&lt;id&gt;] [--exact|-e]</c>. Removes inactive
 /// side-by-side installs per spec §4.1: for each in-scope <c>packageId</c>,
 /// keeps the highest installed version and uninstalls every older
 /// version. Local-only; never touches the catalog.

@@ -353,7 +353,7 @@ public sealed class CliHostFactoryTests : IDisposable
 
         rootCommand.Subcommands.Should().NotContain(c => string.Equals(c.Name, "hello-from-workload", StringComparison.Ordinal));
         interaction.Lines.Should().Contain(line => line.StartsWith("WARNING:", StringComparison.Ordinal)
-            && line.Contains("func workload update", StringComparison.Ordinal));
+            && line.Contains("azfunc workload update", StringComparison.Ordinal));
     }
 
     [Theory]

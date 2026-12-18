@@ -10,7 +10,7 @@ using Azure.Functions.Cli.Templates.Packages;
 namespace Azure.Functions.Cli.Commands.New;
 
 /// <summary>
-/// Installs one remote template package into the func hive.
+/// Installs one remote template package into the CLI hive.
 /// </summary>
 internal sealed class NewInstallCommand : FuncCliCommand
 {

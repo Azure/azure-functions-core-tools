@@ -19,7 +19,7 @@ internal static class WorkloadHomeResolver
     /// <summary>
     /// Returns <see cref="Constants.WorkloadsHomeEnvironmentVariable"/> if
     /// explicitly set to a non-whitespace value; otherwise falls back to the
-    /// general func CLI home (which itself honors
+    /// general Azure Functions CLI home (which itself honors
     /// <see cref="Abstractions.Common.Constants.FuncHomeEnvironmentVariable"/>
     /// and defaults to the user-profile path). Result is normalised with
     /// <see cref="Path.GetFullPath(string)"/>.

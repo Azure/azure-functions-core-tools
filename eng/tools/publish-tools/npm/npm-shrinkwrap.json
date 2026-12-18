@@ -21,8 +21,8 @@
       },
       "bin": {
         "azfun": "lib/main.js",
-        "azurefunctions": "lib/main.js",
-        "func": "lib/main.js"
+        "azfunc": "lib/main.js",
+        "azurefunctions": "lib/main.js"
       },
       "engines": {
         "node": ">=22"

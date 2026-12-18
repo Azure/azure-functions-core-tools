@@ -43,7 +43,7 @@ internal sealed record CatalogSearchResult(
 
     /// <summary>
     /// Release channel this row represents (e.g. <c>stable</c>, <c>preview</c>,
-    /// <c>experimental</c>). Set when <c>func workload search</c> expands a
+    /// <c>experimental</c>). Set when <c>azfunc workload search</c> expands a
     /// single package into one row per channel so users can install a
     /// non-latest channel. <see langword="null"/> when channel grouping was
     /// not requested.
