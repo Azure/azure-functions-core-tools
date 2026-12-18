@@ -1,40 +1,46 @@
 # Azure Functions CLI .NET workload
 
-The .NET workload adds C# and F# project and function templates to the Azure
-Functions CLI.
+This workload extends the Azure Functions CLI (`azfunc`) with C# and F#
+project and function templates.
 
 ## Install
 
 ```shell
-func workload install dotnet
+azfunc workload install dotnet
 ```
 
-## Create and run a project
+## Requirements
 
-Create a C# project targeting .NET 10:
+Use Azure Functions CLI v5. Install a .NET SDK that supports your app's target
+framework and make `dotnet` available on `PATH`. Projects target .NET 10 by
+default.
+
+## Usage
+
+### Getting started
+
+List the available templates, create a project, and add a function:
 
 ```shell
-func new app --output MyApp --stack dotnet --language csharp
+azfunc new list
+azfunc new app --language <csharp|fsharp> --output MyApp
 cd MyApp
-func setup
-func run
+azfunc new httptrigger --name Hello
 ```
 
-Use `--language fsharp` to create an F# project. The project templates also
-accept `--no-http` and `--no-telemetry`.
+Add `-?` to any `azfunc new` command to see its options, for example
+`azfunc new app --language csharp -?`.
 
-The F# templates include HTTP, Timer, Queue Storage, Event Grid, Event Grid
-Blob, Service Bus queue and topic, Event Hubs, and Cosmos DB triggers.
+### Run
 
-## Target frameworks
-
-The C# and F# templates target .NET 10 by default. To create a C# project
-targeting .NET 11, install the .NET 11 SDK and pass `--target-framework net11.0`:
+From the project directory, build and run the app:
 
 ```shell
-func new app --output MyApp --stack dotnet --language csharp --target-framework net11.0
+azfunc run
 ```
 
-The F# project template supports .NET 10 only. Existing projects are built
-with the installed .NET SDK when running `func run`; use `--no-build` to use
-existing build output.
+Run `azfunc run -?` for more options.
+
+## Learn more
+
+- [Azure Functions .NET isolated worker guide](https://learn.microsoft.com/azure/azure-functions/dotnet-isolated-process-guide)

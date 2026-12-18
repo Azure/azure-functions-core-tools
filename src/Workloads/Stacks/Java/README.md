@@ -1,71 +1,46 @@
-# Azure Functions CLI – Java workload
+# Azure Functions CLI Java workload
 
-This workload extends the Azure Functions CLI (`func`) with Java project
-support: `func new app --stack java` scaffolding (a Maven project), `func new`
-trigger templates, language detection for existing projects, and a `func run`
-flow that builds the project with Maven before launching the host.
+This workload extends the Azure Functions CLI (`azfunc`) with Maven-based Java
+project and function templates.
 
 ## Install
 
-```bash
-func workload install Azure.Functions.Cli.Workloads.Java
-# or by alias
-func workload install java
+```shell
+azfunc workload install java
 ```
 
-The Java worker payload ships separately in the `java-worker` workload and is
-acquired automatically the first time you run `func run`.
+## Requirements
 
-## Prerequisites
+Use Azure Functions CLI v5. Install JDK 21 and set `JAVA_HOME`. Install Apache
+Maven 3.6 or later and make `mvn` available on `PATH`, or use the project's
+`mvnw` wrapper.
 
-- JDK 21 (set `JAVA_HOME`)
-- Apache Maven 3.6+ (`mvn` on `PATH`, or a `mvnw` wrapper in the project)
+## Usage
 
-## Bundled templates
+### Getting started
 
-The workload includes TemplateEngine templates for a Maven project
-(`func-proj` or `java`) and these triggers: `blobtrigger`, `cosmosdbtrigger`,
-`eventgridblobtrigger`, `eventgridtrigger`, `eventhubtrigger`, `httptrigger`,
-`queuetrigger`, `servicebusqueuetrigger`, `servicebustopictrigger`, and
-`timertrigger`. The project name is normalized for the Maven
-artifact and Functions app; `--package-name` sets the Java package and Maven
-group ID (default `com.function`). Trigger templates accept the same package
-option, so use the project's package when adding functions. Package names are
-normalized for Java. Function and class names use upper camel case; generated
-classes use a `Function` prefix. Function names are case-insensitive, and names
-that normalize to the same value refer to the same function, so choose a unique
-name. The starter function is named
-`HelloWorldSample`.
-
-The project template supports omitting the sample HTTP function or extension
-bundle and selecting the bundle channel. HTTP items default to function-key
-authorization and also support anonymous and admin authorization. Generated
-projects use Azurite for local storage.
-
-`func new app` creates the project, and `func new` adds a function; its first
-argument is the item template's short name:
+List the available templates, create a project, and add a function:
 
 ```shell
-func new app --output MyApp --stack java
+azfunc new list
+azfunc new app --language java --output MyApp
 cd MyApp
-func new httptrigger --name Hello
-func new timertrigger --name Tick
+azfunc new httptrigger --name Hello
 ```
 
-## Build and deploy
+Add `-?` to any `azfunc new` command to see its options, for example
+`azfunc new app --language java -?`.
 
-Run `mvn clean package` to stage the app under
-`target/azure-functions/<functionAppName>`. To deploy, use
-`mvn clean package azure-functions:deploy`; the Maven plugin packages the
-staged app at the ZIP root and omits `local.settings.json`. Do not ZIP the
-project root or the staging directory directly: the project root has the wrong
-ZIP layout, and the staging directory contains local settings.
+### Run
 
-## Status
+From the project directory, build the app with Maven and run it:
 
-Preview.
+```shell
+azfunc run
+```
 
-## Links
+Run `azfunc run -?` for more options.
 
-- [Azure Functions CLI](https://github.com/Azure/azure-functions-core-tools)
-- [Workload spec](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/workload-spec.md)
+## Learn more
+
+- [Azure Functions Java developer guide](https://learn.microsoft.com/azure/azure-functions/functions-reference-java)

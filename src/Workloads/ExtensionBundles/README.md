@@ -1,39 +1,33 @@
-# Azure Functions CLI – Extension Bundles workload
+# Azure Functions CLI Extension Bundles workload
 
 This workload provides the Azure Functions extension bundles used by
-applications running with the `func` CLI.
-
-| Channel       | Workload pkg version   | host.json `extensionBundle.id`                                      |
-|---------------|------------------------|---------------------------------------------------------------------|
-| stable        | `4.39.1`               | `Microsoft.Azure.Functions.ExtensionBundle`                         |
-| preview       | `4.50.0-preview.1`      | `Microsoft.Azure.Functions.ExtensionBundle.Preview`                 |
-| experimental  | `4.8.0-experimental.1` | `Microsoft.Azure.Functions.ExtensionBundle.Experimental`            |
-
-## Channel selection in `func setup` and `func new app`
-
-`func setup` installs the **stable** bundle by default. When a project's
-`host.json` opts into a channel via `extensionBundle.id` (the `.Preview` or
-`.Experimental` id above), setup installs the matching channel for both the
-bundle and the script-stack templates (Node, Python). If that channel has
-nothing published, setup falls back to the stable channel and prints a
-warning rather than failing; the warning points at
-`func workload search bundles --prerelease` so you can see what is available.
-
-`func new app -s <stack> -c preview|experimental` scaffolds a `host.json` pinned
-to the chosen channel. If no bundle workload for that channel is installed, it
-prints a hint to run `func workload search bundles --prerelease`.
+applications running with the `azfunc` CLI.
 
 ## Install
 
-```bash
-func workload install bundles
+Run `azfunc setup` in your project to install the bundle, or install it directly:
+
+```shell
+azfunc workload install bundles
 ```
 
-To install a specific bundle package version, append `@<version>` to the
-workload alias. Multiple versions can be installed side by side.
+## Requirements
 
-## Links
+Use Azure Functions CLI v5 with an app whose `host.json` uses extension
+bundles.
 
-- [Azure Functions CLI](https://github.com/Azure/azure-functions-core-tools)
-- [Workload spec](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/workload-spec.md)
-- [Bundles workload spec](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/bundles-workload-spec.md)
+## Usage
+
+`azfunc setup` installs the bundle channel that the project's `host.json`
+requests, defaulting to stable. The host uses the installed bundle when you run
+the app:
+
+```shell
+azfunc run
+```
+
+Run `azfunc setup -?` for more options.
+
+## Learn more
+
+- [Azure Functions extension bundles](https://learn.microsoft.com/azure/azure-functions/extension-bundles)

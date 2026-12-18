@@ -1,29 +1,46 @@
-# Azure Functions CLI – Node workload
+# Azure Functions CLI Node.js workload
 
-This workload extends the Azure Functions CLI (`func`) with Node.js project
-support (JavaScript and TypeScript), including project scaffolding and
-language-specific options.
+This workload extends the Azure Functions CLI (`azfunc`) with JavaScript and
+TypeScript project and function templates.
 
 ## Install
 
-```bash
-func workload install Azure.Functions.Cli.Workloads.Node
-# or by alias
-func workload install node
+```shell
+azfunc workload install node
 ```
 
-## Bundled templates
+## Requirements
 
-The workload package includes JavaScript and TypeScript project templates and
-item templates for HTTP, timer, queue, blob, Event Grid, Event Grid blob, Event
-Hubs, Cosmos DB, and Service Bus queue and topic triggers under
-`content/templates`. `func new app --stack node` creates a project from them,
-and `func new` adds functions. HTTP triggers support function, anonymous, and
-admin authorization levels, defaulting to function; pass `--auth-level` (or
-`-a`) to `func new` to choose one.
-Project settings use Azurite for local storage so timer triggers can start locally.
+Use Azure Functions CLI v5. Install a
+[supported Node.js version](https://learn.microsoft.com/azure/azure-functions/functions-versions#languages)
+and npm.
 
-## Links
+## Usage
 
-- [Azure Functions CLI](https://github.com/Azure/azure-functions-core-tools)
-- [Workload spec](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/workload-spec.md)
+### Getting started
+
+List the available templates, create a project, and add a function:
+
+```shell
+azfunc new list
+azfunc new app --language <javascript|typescript> --output MyApp
+cd MyApp
+azfunc new httptrigger --name Hello
+```
+
+Add `-?` to any `azfunc new` command to see its options, for example
+`azfunc new app --language javascript -?`.
+
+### Run
+
+From the project directory, run the app:
+
+```shell
+azfunc run
+```
+
+Run `azfunc run -?` for more options.
+
+## Learn more
+
+- [Azure Functions Node.js developer guide](https://learn.microsoft.com/azure/azure-functions/functions-reference-node)

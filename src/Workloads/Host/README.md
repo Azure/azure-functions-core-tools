@@ -1,29 +1,31 @@
-# Azure Functions CLI - Host workload
+# Azure Functions CLI Host workload
 
-Content workload that ships a small Azure Functions host shell and the host
-payload consumed by the Azure Functions CLI when running function apps locally.
+This workload provides the Azure Functions host that the CLI uses to run
+Functions apps locally.
 
 ## Install
 
-```bash
-func workload install host
+```shell
+azfunc workload install host
 ```
 
-The CLI selects the package for the current runtime.
+`azfunc setup --features host` also installs the host for local runs.
 
-## Status
+## Requirements
 
-Preview.
+Use Azure Functions CLI v5. No separate Functions host or .NET runtime install
+is needed; the workload is self-contained.
 
-## Bind address
+## Usage
 
-Use `--address` to specify an IPv4 or IPv6 bind address, or set
-`Host.LocalHttpAddress` in the app's `local.settings.json`. The command-line
-option takes precedence over the setting. `func start` accepts the same option.
-The actual bound IP address is preserved in reported URLs, including loopback
-and wildcard addresses.
+From a Functions project directory, start the host:
 
-**Limitation:** The host may generate HTTPS extension webhook URLs even though
-the local listener uses HTTP when `--port 0` is used, because the authority is
-unknown before binding, or when a non-default `--address` is used. Default
-fixed-port runs are unaffected. See [#5889](https://github.com/Azure/azure-functions-core-tools/issues/5889).
+```shell
+azfunc run
+```
+
+Run `azfunc run -?` for more options.
+
+## Learn more
+
+- [Develop and run Azure Functions locally](https://learn.microsoft.com/azure/azure-functions/functions-run-local)

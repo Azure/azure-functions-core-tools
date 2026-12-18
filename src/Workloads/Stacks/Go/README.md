@@ -1,43 +1,45 @@
-# Azure Functions CLI – Go workload
+# Azure Functions CLI Go workload
 
-This workload extends the Azure Functions CLI (`func`) with Go project
-support: `func new app --stack go` scaffolding, `func new` trigger templates,
-language-specific options, and (via the workload model) any future Go-only
-commands.
+This workload extends the Azure Functions CLI (`azfunc`) with Go project and
+function templates.
 
 ## Install
 
-```bash
-func workload install Azure.Functions.Cli.Workloads.Go
-# or by alias
-func workload install go
+```shell
+azfunc workload install go
 ```
 
-## Templates
+## Requirements
 
-The workload includes TemplateEngine templates for a Go project (`func-proj` or `go`)
-and these triggers: `blobtrigger`, `cosmosdbtrigger`, `eventgridblobtrigger`,
-`eventgridtrigger`, `eventhubtrigger`, `httptrigger`, `queuetrigger`,
-`servicebusqueuetrigger`, `servicebustopictrigger`, and `timertrigger`. The
-project targets Go 1.25 or later and pins the Go worker SDK. Generated trigger
-files register with the project's shared `app` during package initialization;
-use a unique name for each function.
+Use Azure Functions CLI v5. Install Go 1.25 or later and make `go` available
+on `PATH`.
 
-`func new app` creates the project, and `func new` adds a function; its first
-argument is the item template's short name:
+## Usage
+
+### Getting started
+
+List the available templates, create a project, and add a function:
 
 ```shell
-func new app --output MyApp --stack go
+azfunc new list
+azfunc new app --language go --output MyApp
 cd MyApp
-func new httptrigger --name Hello
-func new timertrigger --name Tick
+azfunc new httptrigger --name Hello
 ```
 
-## Status
+Add `-?` to any `azfunc new` command to see its options, for example
+`azfunc new app --language go -?`.
 
-Preview.
+### Run
 
-## Links
+From the project directory, build and run the app:
+
+```shell
+azfunc run
+```
+
+Run `azfunc run -?` for more options.
+
+## Learn more
 
 - [Azure Functions CLI](https://github.com/Azure/azure-functions-core-tools)
-- [Workload spec](https://github.com/Azure/azure-functions-core-tools/blob/docs/proposed/workload-spec.md)

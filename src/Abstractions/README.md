@@ -1,20 +1,25 @@
 # Azure Functions CLI abstractions
 
 `Azure.Functions.Cli.Abstractions` contains the shared contracts used by the
-Azure Functions CLI and its workloads. These APIs let workload packages
+Azure Functions CLI (`azfunc`) and its workloads. These APIs let workload packages
 integrate with CLI services such as project stacks, templates, workers,
 filesystem access, and command handling.
 
-The package is intended for authors building workloads compatible with the
-Azure Functions CLI. Choose an abstractions package version compatible with the
-CLI/workload release you target; these contracts are not a standalone Functions
-runtime or general-purpose SDK.
+Use this package when authoring a CLI workload, not when building a Functions
+app. It is not a standalone Functions runtime.
 
 ## Install
 
 ```shell
-dotnet add package Azure.Functions.Cli.Abstractions
+dotnet package add Azure.Functions.Cli.Abstractions
 ```
 
-For examples of the workload model and supported CLI behavior, see the
-[Azure Functions CLI repository](https://github.com/Azure/azure-functions-core-tools).
+## Usage
+
+Use this package to create modular workloads that integrate with and can be
+installed by the Azure Functions CLI (`azfunc`).
+
+## Learn more
+
+- [Build a workload](https://github.com/Azure/azure-functions-core-tools/blob/main/docs/building-a-workload.md)
+- [Public contract source](https://github.com/Azure/azure-functions-core-tools/tree/main/src/Abstractions)
