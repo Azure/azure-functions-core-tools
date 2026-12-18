@@ -7,7 +7,7 @@
     "build": "npm run clean && tsc",
     "watch": "tsc -w",
     "clean": "rimraf dist",
-    "start": "func start",
+    "start": "azfunc start",
     "test": "echo \"No tests yet...\""
   },
   "dependencies": {

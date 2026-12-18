@@ -32,6 +32,7 @@
   <!-- Assembly name and namespace -->
   <PropertyGroup>
     <TopLevelNamespace Condition="'$(TopLevelNamespace)' == ''">Azure.Functions.Cli</TopLevelNamespace>
+    <_CliAssemblyName>azfunc</_CliAssemblyName>
     <AssemblyName>$(TopLevelNamespace).$(MSBuildProjectName)</AssemblyName>
     <RootNamespace Condition="'$(RootNamespace)' == ''">$(AssemblyName)</RootNamespace>
   </PropertyGroup>

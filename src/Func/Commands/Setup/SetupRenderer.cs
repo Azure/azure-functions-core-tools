@@ -3,6 +3,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Azure.Functions.Cli.Common;
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.Console;
 
@@ -156,7 +157,7 @@ internal sealed class SetupRenderer(IInteractionService interaction, SetupOutput
         }
 
         _interaction.WriteHint(
-            "No stacks selected. Nothing to install. Run `func setup` again, or `func setup --features <name>`, when you're ready.");
+            $"No stacks selected. Nothing to install. Run `{Constants.CliName} setup` again, or `{Constants.CliName} setup --features <name>`, when you're ready.");
     }
 
     public void SetupFailed(int failureCount)

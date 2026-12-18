@@ -17,7 +17,7 @@ public sealed class CliUpdaterTests
 {
     // Build paths through the same System.IO APIs the production code uses so
     // separators match on every platform (/ on Linux/macOS, \ on Windows).
-    private static readonly string _fakeProcessPath = Path.GetFullPath(Path.Combine("/fake", "install", "func"));
+    private static readonly string _fakeProcessPath = Path.GetFullPath(Path.Combine("/fake", "install", "azfunc"));
     private static readonly string _fakeInstallDir = Path.GetDirectoryName(_fakeProcessPath)!;
     private static readonly string _fakeBackupPath = _fakeProcessPath + ".old";
     private static readonly string _fakeTempWorkDir = Path.GetFullPath(Path.Combine(_fakeInstallDir, ".func-update-work"));
@@ -71,8 +71,8 @@ public sealed class CliUpdaterTests
     [Fact]
     public async Task UpdateAsync_ResolvedExecutablePath_UpdatesAndVerifiesTarget()
     {
-        string linkedProcessPath = Path.GetFullPath(Path.Combine("/fake", "links", "func"));
-        string resolvedProcessPath = Path.GetFullPath(Path.Combine("/fake", "packages", "func", "func"));
+        string linkedProcessPath = Path.GetFullPath(Path.Combine("/fake", "links", "azfunc"));
+        string resolvedProcessPath = Path.GetFullPath(Path.Combine("/fake", "packages", "azfunc", "azfunc"));
         string resolvedInstallDir = Path.GetDirectoryName(resolvedProcessPath)!;
         string resolvedTempWorkDir = Path.Combine(resolvedInstallDir, ".func-update-work");
         string resolvedExtractDir = Path.Combine(resolvedInstallDir, ".func-update-extract");
@@ -243,7 +243,7 @@ public sealed class CliUpdaterTests
 
         Assert.True(ex.IsUserError);
         Assert.Contains("Timed out", ex.Message, StringComparison.Ordinal);
-        Assert.Contains("run 'func update' again", ex.Message, StringComparison.Ordinal);
+        Assert.Contains("run 'azfunc update' again", ex.Message, StringComparison.Ordinal);
         Assert.Same(failure, ex.InnerException);
         fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), Arg.Any<string>());
         updateLock.Received(1).Dispose();
@@ -393,7 +393,7 @@ public sealed class CliUpdaterTests
     [Fact]
     public async Task UpdateAsync_VerificationFailure_RollsBackAllFiles()
     {
-        // Arrange — archive contains two files (e.g. func + a native dependency)
+        // Arrange — archive contains two files (e.g. azfunc + a native dependency)
         string fakeLib = Path.Combine(_fakeExtractDir, "libgrpc.so");
         string targetLib = Path.Combine(_fakeInstallDir, "libgrpc.so");
         string backupLib = targetLib + ".old";
@@ -472,6 +472,24 @@ public sealed class CliUpdaterTests
         Assert.Contains("empty", ex.Message, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Theory]
+    [InlineData("func", "azfunc")]
+    [InlineData("func.exe", "azfunc.exe")]
+    public async Task UpdateAsync_PreRenameArchive_DoesNotReplaceSiblingExecutable(string legacyExecutable, string currentExecutable)
+    {
+        var (updater, fileSystem, _) = CreateUpdater(SuccessDownloadHandler());
+        fileSystem.GetFiles(_fakeExtractDir).Returns([Path.Combine(_fakeExtractDir, legacyExecutable)]);
+        fileSystem.FileExists(Path.Combine(_fakeInstallDir, legacyExecutable)).Returns(true);
+
+        var exception = await Assert.ThrowsAsync<GracefulException>(
+            () => updater.UpdateAsync(_stableRelease, Path.Combine(_fakeInstallDir, currentExecutable), null, TestContext.Current.CancellationToken));
+
+        exception.IsUserError.Should().BeTrue();
+        exception.Message.Should().Contain(currentExecutable).And.Contain("installer");
+        fileSystem.DidNotReceive().MoveFile(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>());
+        fileSystem.DidNotReceive().CopyFile(Arg.Any<string>(), Arg.Any<string>());
+    }
+
     [Fact]
     public async Task UpdateAsync_PathTraversal_ThrowsGracefulBeforeSwap()
     {
@@ -481,7 +499,7 @@ public sealed class CliUpdaterTests
         (CliUpdater updater, IFileSystem fileSystem, IProcessRunner processRunner) = CreateUpdater(
             httpHandler: SuccessDownloadHandler());
 
-        fileSystem.GetFiles(_fakeExtractDir).Returns([maliciousPath]);
+        fileSystem.GetFiles(_fakeExtractDir).Returns([maliciousPath, _fakeExtractedBinary]);
 
         // Act + Assert
         GracefulException ex = await Assert.ThrowsAsync<GracefulException>(

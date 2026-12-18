@@ -155,7 +155,7 @@ public class NewAppCommandTests : IAsyncLifetime
         string description = cmd.StackOption.Description ?? string.Empty;
 
         description.Should().Contain("Set up a stack");
-        description.Should().Contain("func setup --features");
+        description.Should().Contain("azfunc setup --features");
     }
 
     [Theory]
@@ -195,7 +195,7 @@ public class NewAppCommandTests : IAsyncLifetime
             .InvokeAsync(new InvocationConfiguration { EnableDefaultExceptionHandler = false }, TestContext.Current.CancellationToken);
 
         (await invoke.Should().ThrowAsync<GracefulException>())
-            .Which.Message.Should().Be("The '--force' option of 'func new app' is reserved for future use.");
+            .Which.Message.Should().Be("The '--force' option of 'azfunc new app' is reserved for future use.");
         Directory.Exists(output).Should().BeFalse();
         stack.Selections.Should().BeEmpty();
     }
@@ -219,7 +219,7 @@ public class NewAppCommandTests : IAsyncLifetime
     {
         var cmd = CreateCommand([]).Subcommands.OfType<NewAppCommand>().Single();
 
-        (cmd.GetHelpFooterHint() ?? string.Empty).Should().Contain("func workload search --stack");
+        (cmd.GetHelpFooterHint() ?? string.Empty).Should().Contain("azfunc workload search --stack");
     }
 
     [Fact]
@@ -501,7 +501,7 @@ public class NewAppCommandTests : IAsyncLifetime
 
             exitCode.Should().Be(1);
             Directory.Exists(output).Should().BeFalse();
-            _interaction.AllOutput.Should().Contain("Missing.Project.Identity").And.Contain("func new install");
+            _interaction.AllOutput.Should().Contain("Missing.Project.Identity").And.Contain("azfunc new install");
         }
         finally
         {
@@ -1182,7 +1182,7 @@ public class NewAppCommandTests : IAsyncLifetime
             exitCode.Should().Be(1);
             _interaction.AllOutput.Should().Contain(
                 $"Azure.Functions.Cli.DotNet.Project.{(language == "csharp" ? "CSharp" : "FSharp")}")
-                .And.Contain("func new install").And.Contain("found 0");
+                .And.Contain("azfunc new install").And.Contain("found 0");
             dotnetCli!.ReceivedCalls().Should().BeEmpty();
             if (existingOutput)
             {
@@ -1964,7 +1964,7 @@ public class NewAppCommandTests : IAsyncLifetime
             int exitCode = await RunInitAsync(newDir, selectedStack, language: "python", stack: "python");
 
             exitCode.Should().Be(0);
-            _interaction.Lines.Should().Contain(line => line.Contains("func workload search bundles --prerelease", StringComparison.Ordinal));
+            _interaction.Lines.Should().Contain(line => line.Contains("azfunc workload search bundles --prerelease", StringComparison.Ordinal));
         }
         finally
         {
@@ -1988,7 +1988,7 @@ public class NewAppCommandTests : IAsyncLifetime
             int exitCode = await RunInitAsync(newDir, selectedStack, language: "python", stack: "python");
 
             exitCode.Should().Be(0);
-            _interaction.Lines.Should().NotContain(line => line.Contains("func workload search bundles --prerelease", StringComparison.Ordinal));
+            _interaction.Lines.Should().NotContain(line => line.Contains("azfunc workload search bundles --prerelease", StringComparison.Ordinal));
         }
         finally
         {
@@ -2010,7 +2010,7 @@ public class NewAppCommandTests : IAsyncLifetime
             int exitCode = await RunInitAsync(newDir, selectedStack, language: "python", stack: "python");
 
             exitCode.Should().Be(0);
-            _interaction.Lines.Should().NotContain(line => line.Contains("func workload search bundles --prerelease", StringComparison.Ordinal));
+            _interaction.Lines.Should().NotContain(line => line.Contains("azfunc workload search bundles --prerelease", StringComparison.Ordinal));
         }
         finally
         {
@@ -2258,7 +2258,7 @@ public class NewAppCommandTests : IAsyncLifetime
     [Fact]
     public async Task NewAppCommand_AdoptsExistingProject_WhenOnlyHostJsonPresent()
     {
-        // host.json without .func/config.json means a pre-v5 project. `func new app`
+        // host.json without .func/config.json means a pre-v5 project. `azfunc new app`
         // should adopt it: write .func/config.json, preserve host.json and any
         // user source, and skip scaffolding.
         var newDir = Path.Combine(Path.GetTempPath(), $"func-init-{Guid.NewGuid():N}");
@@ -2651,7 +2651,7 @@ public class NewAppCommandTests : IAsyncLifetime
             $"The project folder may now hold a partly created project: {Path.GetFullPath(projectFolder)}");
         lines[index + 2].Should().Be("HINT: To start over, run the same command with --output <empty-directory>.");
         lines.Should().NotContain(line => line.Contains("unexpected error", StringComparison.OrdinalIgnoreCase));
-        lines.Should().NotContain(line => line.TrimStart().StartsWith("func init", StringComparison.Ordinal));
+        lines.Should().NotContain(line => line.TrimStart().StartsWith("azfunc init", StringComparison.Ordinal));
     }
 
     private void AssertFolderFailureReported(string errorPrefix, string hint)
@@ -3642,7 +3642,7 @@ public class NewAppCommandTests : IAsyncLifetime
     [Theory]
     [InlineData(new[] { "--language", "ts" }, 0, "--no-http")]
     [InlineData(new[] { "--stack", "node" }, 0, "--no-http")]
-    [InlineData(new string[0], 0, "func new app --language <language> --help")]
+    [InlineData(new string[0], 0, "azfunc new app --language <language> --help")]
     [InlineData(new[] { "--language", "bogus" }, 1, "No installed stack supports language 'bogus'")]
     public async Task AppHelp_DescribesDefaultTemplateWhenLanguageIsKnown(string[] options, int expectedExit, string expectedOutput)
     {
@@ -4273,14 +4273,14 @@ public class NewAppCommandTests : IAsyncLifetime
         _interaction.AllOutput.Should().Contain(failure switch
         {
             "unknown" => "No installed template has the name or identity 'not-installed'.",
-            "item-template" => "Run 'func new app' in the project directory first to create a function.",
+            "item-template" => "Run 'azfunc new app' in the project directory first to create a function.",
             "unknown-option" => "Unrecognized option",
             "language-conflict" => "No installed template has the name or identity 'custom' for language 'TypeScript'.",
             _ => "No project template named 'custom' is compatible",
         });
         if (failure == "unknown")
         {
-            _interaction.AllOutput.Should().Contain("Run 'func new list'");
+            _interaction.AllOutput.Should().Contain("Run 'azfunc new list'");
         }
 
         python.Selections.Should().BeEmpty();

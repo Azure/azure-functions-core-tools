@@ -16,7 +16,7 @@ using NuGet.Versioning;
 namespace Azure.Functions.Cli.Commands.Workload;
 
 /// <summary>
-/// <c>func workload install &lt;package&gt;</c>. Resolves a workload package
+/// <c>azfunc workload install &lt;package&gt;</c>. Resolves a workload package
 /// id (or alias) through the configured catalog and installs it. Use
 /// <c>--source</c> to point at a local folder or alternate feed.
 /// </summary>
@@ -316,7 +316,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         {
             _interaction.WriteHint(
                 $"'{display}' is already installed at {installedVersion}. " +
-                $"Run 'func workload update {updateIdentifier}' to upgrade, or pass --force to install side-by-side.");
+                $"Run '{Constants.CliName} workload update {updateIdentifier}' to upgrade, or pass --force to install side-by-side.");
             return 1;
         }
 
@@ -370,12 +370,12 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         {
             if (entry.LogicalPackage is { } logical)
             {
-                commands.Add($"'func workload uninstall {logical.PackageId} --version {logical.PackageVersion} --exact'");
+                commands.Add($"'{Constants.CliName} workload uninstall {logical.PackageId} --version {logical.PackageVersion} --exact'");
             }
 
             if (!entry.IsImplicitlyInstalled)
             {
-                commands.Add($"'func workload uninstall {entry.PackageId} --version {entry.PackageVersion} --exact'");
+                commands.Add($"'{Constants.CliName} workload uninstall {entry.PackageId} --version {entry.PackageVersion} --exact'");
             }
         }
 
@@ -408,9 +408,9 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
             "Pass the workload ID instead.",
             isUserError: true);
 
-    // Delegate to the `func workload update` command (Parse + InvokeAsync) so
+    // Delegate to the `azfunc workload update` command (Parse + InvokeAsync) so
     // confirm-yes goes through exactly the same flow the user would hit if they
-    // had run `func workload update <id>` themselves: same options, same
+    // had run `azfunc workload update <id>` themselves: same options, same
     // validators, same output. Avoids forking the rendering or the underlying
     // installer call between install and update.
     private async Task<int> DispatchToUpdateAsync(
@@ -460,8 +460,8 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         };
     }
 
-    // Surfaces the higher-level `func setup --features <name>` command after a
-    // single-component install so users who reached for `func workload install`
+    // Surfaces the higher-level `azfunc setup --features <name>` command after a
+    // single-component install so users who reached for `azfunc workload install`
     // by mistake (e.g. issue #5214) discover the planner. Suppressed in
     // non-interactive contexts to keep CI / JSON output clean and only fires
     // when the installed package id maps to a known feature group.
@@ -487,7 +487,7 @@ internal sealed class WorkloadInstallCommand : FuncCliCommand
         _interaction.WriteHint(
             "Next steps:" + Environment.NewLine
             + $"  This installs a single workload. To install {scope}, run:" + Environment.NewLine
-            + $"    func setup --features {feature}");
+            + $"    {Constants.CliName} setup --features {feature}");
     }
 
     private bool EffectivePrerelease(bool? userOverride) => userOverride ?? _catalogOptions.IncludePrerelease;
