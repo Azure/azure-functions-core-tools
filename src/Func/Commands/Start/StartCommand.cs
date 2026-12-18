@@ -403,7 +403,12 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
         string runtime = failure.GetAttribute<string>(HostLogAttributeKeys.WorkerRuntime) ?? "language";
         string message = $"The {runtime} worker failed and could not be restarted, so the host stopped.";
 
-        return failure.ExceptionDetails is { } cause ? DiagnosticUrlRedactor.RedactText($"{message} Cause: {cause.FormatSummary()}") : message;
+        if (failure.ExceptionDetails is { } cause)
+        {
+            message += $" Cause: {cause.FormatSummary()}";
+        }
+
+        return DiagnosticUrlRedactor.RedactText(message);
     }
 
     private HostStartupOptions GetHostStartupOptions(DirectoryInfo projectDirectory)

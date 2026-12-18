@@ -447,8 +447,11 @@ public class StartCommandTests : IDisposable
         _interaction.Lines.Should().NotContain(line => line.Contains("func start", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public async Task StartCommand_WhenHostReportsFailure_ThrowsGracefulExceptionWithCause()
+    [Theory]
+    [InlineData("node", "node", true)]
+    [InlineData("https://feed.test/runtime?sig=runtime-secret", "https://feed.test/runtime", false)]
+    public async Task StartCommand_WhenHostReportsFailure_RedactsGracefulExceptionAndLogFileDiagnostic(
+        string runtime, string expectedRuntime, bool includeCause)
     {
         InMemoryHostEventStream source = new();
         source.Write(new HostLogEntry(
@@ -461,13 +464,15 @@ public class StartCommandTests : IDisposable
             new Dictionary<string, object?>
             {
                 [HostLogAttributeKeys.CliEventKind] = CliEventKinds.HostFailed,
-                [HostLogAttributeKeys.WorkerRuntime] = "node",
+                [HostLogAttributeKeys.WorkerRuntime] = runtime,
             })
         {
-            ExceptionDetails = new HostLogExceptionDetails(
-                "WorkerProcessExitException",
-                "node exited with code 1",
-                InnerException: new HostLogExceptionDetails("System.Exception", "See https://user:password@feed.test/index?sig=secret")),
+            ExceptionDetails = includeCause
+                ? new HostLogExceptionDetails(
+                    "WorkerProcessExitException",
+                    "node exited with code 1",
+                    InnerException: new HostLogExceptionDetails("System.Exception", "See https://user:password@feed.test/index?sig=secret"))
+                : null,
         });
         source.Complete();
         _initializationRunner.RunAsync(
@@ -487,14 +492,18 @@ public class StartCommandTests : IDisposable
         string logPath = Path.Combine(_tempDir, "run.log");
         var ex = (await FluentActions.Awaiting(() => root.Parse($"run \"{_tempDir}\" --format=plain --log-file \"{logPath}\"").InvokeAsync(config))
             .Should().ThrowAsync<GracefulException>()).Which;
-        ex.Message.Should().Contain("node worker failed");
-        ex.Message.Should().Contain("Cause: WorkerProcessExitException: node exited with code 1 ---> System.Exception: See https://feed.test/index")
-            .And.NotContain("sig=secret").And.NotContain("password");
+        string expectedMessage = $"The {expectedRuntime} worker failed and could not be restarted, so the host stopped.";
+        if (includeCause)
+        {
+            expectedMessage += " Cause: WorkerProcessExitException: node exited with code 1 ---> System.Exception: See https://feed.test/index";
+        }
+
+        ex.Message.Should().Be(expectedMessage);
         using var reader = new StreamReader(File.Open(logPath, FileMode.Open, FileAccess.Read, FileShare.None));
         string log = await reader.ReadToEndAsync(TestContext.Current.CancellationToken);
         log.Should().Contain("Host detail: https://feed.test/index?sig=host-log");
         string diagnostic = log.Split('\n').Should().ContainSingle(line => line.Contains("[error] Azure Functions CLI:", StringComparison.Ordinal)).Subject;
-        diagnostic.Should().Contain(ex.Message).And.NotContain("sig=secret").And.NotContain("password");
+        diagnostic.TrimEnd('\r').Should().Be($"[error] Azure Functions CLI: {expectedMessage}");
     }
 
     [Fact]
