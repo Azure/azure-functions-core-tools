@@ -20,6 +20,10 @@ parameters:
   type: object
   default:
   - azure-functions-core-tools
+# ReadyToRun dominates publish time; CI validation builds can skip it when their CLI binaries don't ship.
+- name: readyToRun
+  type: boolean
+  default: true
 
 jobs:
 - job: build
@@ -111,7 +115,8 @@ jobs:
     - ${{ if containsValue(parameters.artifacts, 'publish') }}:
       - script: >-
           dotnet build "$(build_solution)" -c ${{ parameters.configuration }} -v m --no-restore
-          -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" ${{ parameters.build_args }}
+          -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" -p:PublishReadyToRun=${{ parameters.readyToRun }}
+          ${{ parameters.build_args }}
         displayName: Publish All Runtimes
 
       - task: CopyFiles@2

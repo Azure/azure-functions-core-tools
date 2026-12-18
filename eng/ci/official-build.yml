@@ -68,4 +68,5 @@ extends:
           parameters:
             projects: Azure.Functions.Cli.slnx
             sign: ${{ variables.sign }}
+            readyToRun: false
             build_args: -p:TelemetryInstrumentationKey="$(TELEMETRY_INSTRUMENTATION_KEY)"
