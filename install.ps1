@@ -10,29 +10,19 @@
     already uses the nightly feed for workloads and allows prerelease workloads,
     so no FUNC_CLI_* variables are set.
 
-    With -AddAlias, it creates a 'func5' alias for the current PowerShell
-    session only, pointing at the installed nightly CLI. 'func' is not changed,
-    so Core Tools v4 keeps working. With -Python, it sets UV_DEFAULT_INDEX and
-    PIP_INDEX_URL to https://packagefeedproxy.microsoft.io/pypi/simple/ for the
-    current session, unless you already set them (a value left over from the old
-    upstream-public feed is replaced). The script never reads or writes your
-    PowerShell profile. The first time the .NET SDK runs, it may add its tools
-    folder to your user PATH; this script doesn't. Works in Windows PowerShell
-    5.1 and PowerShell 7+.
+    Run 'azfunc' after installing; the Core Tools v4 'func' command is not
+    changed. The script never reads or writes your PowerShell profile. The first
+    time the .NET SDK runs, it may add its tools folder to your user PATH; this
+    script doesn't. Works in Windows PowerShell 5.1 and PowerShell 7+.
 
     If FUNC_CLI_WORKLOADS_SOURCE is already set, it overrides the nightly feed,
     so the script warns about it (and leaves it set).
 
-    Run it in the terminal you will use for CLI commands (not with 'pwsh -File',
-    which would discard the alias when it exits):
-        iex "& { $(irm https://aka.ms/func-cli/nightly/install.ps1) } -AddAlias"
-        iex "& { $(irm https://aka.ms/func-cli/nightly/install.ps1) } -AddAlias -Python"
+    Install the nightly CLI:
+        irm https://aka.ms/func-cli/nightly/install.ps1 | iex
 
-.PARAMETER AddAlias
-    Create a 'func5' alias for this PowerShell session only, pointing at the
-    installed nightly CLI. 'func' is not changed. The alias is gone when the
-    terminal closes; to set it in another terminal without reinstalling, run the
-    Set-Alias line the script prints at the end.
+    To also set the Python package index, run this in the terminal you will use:
+        iex "& { $(irm https://aka.ms/func-cli/nightly/install.ps1) } -Python"
 
 .PARAMETER Python
     Also set UV_DEFAULT_INDEX and PIP_INDEX_URL to
@@ -46,14 +36,13 @@
 
 [CmdletBinding()]
 param(
-    [switch] $AddAlias,
     [switch] $Python
 )
 
 function Get-InstalledToolVersion {
     param([string] $PackageId)
 
-    # 'dotnet tool list --global' prints rows like: azure.functions.cli  5.0.0-rc.1.ci.26610.1  func
+    # 'dotnet tool list --global' prints rows like: azure.functions.cli  5.0.0-rc.2.ci.26618.0  azfunc
     $row = (& dotnet tool list --global 2>$null) -match ('^' + [regex]::Escape($PackageId.ToLowerInvariant()) + '\s') | Select-Object -First 1
     if ($row) { return ($row -split '\s+')[1] }
     return $null
@@ -72,8 +61,8 @@ function Get-NewestNightlyVersion {
     return $versions | Where-Object { $_.Contains('.ci.') } | Sort-Object -Property $sortKey | Select-Object -Last 1
 }
 
-function Install-FuncNightly {
-    param([bool] $AddAlias, [bool] $Python)
+function Install-AzfuncNightly {
+    param([bool] $Python)
 
     $ErrorActionPreference = 'Stop'
     $packageId = 'Azure.Functions.Cli'
@@ -85,14 +74,12 @@ function Install-FuncNightly {
     # Earlier versions of this script set this feed; a value equal to it is a leftover, not the user's choice.
     $oldPythonIndex = 'https://pkgs.dev.azure.com/azfunc/public/_packaging/upstream-public/pypi/simple/'
 
-    $onWindows = ($PSVersionTable.PSVersion.Major -lt 6) -or $IsWindows
-
     if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
         throw "The .NET SDK was not found. Install the .NET $minSdkMajor SDK or later from $dotnetDownload, then run this script again."
     }
 
     # Run dotnet from a neutral folder so a global.json in the current directory can't pin an older SDK.
-    $workDir = Join-Path ([IO.Path]::GetTempPath()) ('func-nightly-' + [Guid]::NewGuid().ToString('N'))
+    $workDir = Join-Path ([IO.Path]::GetTempPath()) ('azfunc-nightly-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $workDir -Force | Out-Null
     Push-Location $workDir
     # Native stderr (for example dotnet's first-run notice) must not become a terminating error in Windows PowerShell.
@@ -157,21 +144,6 @@ function Install-FuncNightly {
         Remove-Item $workDir -Recurse -Force -ErrorAction SilentlyContinue
     }
 
-    $cliHome = $env:DOTNET_CLI_HOME
-    if (-not $cliHome) { $cliHome = $HOME }
-    $toolsDir = Join-Path (Join-Path $cliHome '.dotnet') 'tools'
-    if ($onWindows) {
-        # Point at func.exe in the tool store, not the func.cmd shim, so Ctrl+C doesn't ask "Terminate batch job (Y/N)?".
-        $storeDir = Join-Path (Join-Path (Join-Path $toolsDir '.store') $packageId.ToLowerInvariant()) $after
-        $aliasTarget = Get-ChildItem -Path $storeDir -Recurse -Filter 'func.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
-        if (-not $aliasTarget) { $aliasTarget = Join-Path $toolsDir 'func.cmd' }
-    }
-    else {
-        $aliasTarget = Join-Path $toolsDir 'func'
-    }
-
-    $aliasLine = "Set-Alias -Name func5 -Value '$($aliasTarget -replace "'", "''")' -Scope Global"
-
     # These apply to this PowerShell session only; nothing is written to a profile.
     $settings = [ordered]@{}
     $pythonLine = $null
@@ -196,21 +168,14 @@ function Install-FuncNightly {
         }
     }
 
-    if ($settings.Count -gt 0 -or $AddAlias) {
+    if ($settings.Count -gt 0) {
         Write-Host ''
         Write-Host 'Set for this PowerShell session only (nothing was written to your profile):'
         foreach ($name in $settings.Keys) {
             Set-Item -Path "Env:$name" -Value $settings[$name]
         }
 
-        if ($pythonLine) {
-            Write-Host "  $pythonLine"
-        }
-
-        if ($AddAlias) {
-            Set-Alias -Name func5 -Value $aliasTarget -Scope Global
-            Write-Host "  func5 = $aliasTarget (alias; 'func' is not changed)"
-        }
+        Write-Host "  $pythonLine"
     }
     elseif ($pythonLine) {
         Write-Host ''
@@ -219,34 +184,17 @@ function Install-FuncNightly {
 
     if ($env:FUNC_CLI_WORKLOADS_SOURCE) {
         Write-Host ''
-        Write-Warning "FUNC_CLI_WORKLOADS_SOURCE is set ($env:FUNC_CLI_WORKLOADS_SOURCE), so it overrides the nightly feed and func gets older workloads. Remove it with: Remove-Item Env:FUNC_CLI_WORKLOADS_SOURCE"
-    }
-
-    if (-not $AddAlias) {
-        Write-Host ''
-        Write-Host "No alias was set, and 'func' was not changed. To run this nightly, run this script again with -AddAlias (it creates 'func5'), or run:"
-        Write-Host "  & '$($aliasTarget -replace "'", "''")'"
+        Write-Warning "FUNC_CLI_WORKLOADS_SOURCE is set ($env:FUNC_CLI_WORKLOADS_SOURCE), so it overrides the nightly workload feed used by azfunc. Remove it with: Remove-Item Env:FUNC_CLI_WORKLOADS_SOURCE"
     }
 
     Write-Host ''
     Write-Host 'This is a nightly build. It uses the nightly feed for workloads by default. Each nightly install has its own workloads and templates, so dotnet tool update resets them.'
     Write-Host ''
     Write-Host 'Next steps:'
-    if ($AddAlias) {
-        Write-Host '  func5 --version'
-        Write-Host '  func5 setup'
-    }
-    else {
-        Write-Host "  & '$($aliasTarget -replace "'", "''")' --version"
-        Write-Host "  & '$($aliasTarget -replace "'", "''")' setup"
-    }
-
+    Write-Host '  azfunc --version'
+    Write-Host '  azfunc setup'
     Write-Host ''
-    Write-Host 'To set func5 in another terminal without reinstalling, run:'
-    Write-Host "  $aliasLine"
-    if ($Python) {
-        Write-Host 'For the Python settings there too, run this script again with -Python. If no newer nightly is out, it doesn''t reinstall.'
-    }
+    Write-Host "If 'azfunc' is not found, add the .NET global tools directory (usually ~/.dotnet/tools) to PATH."
 }
 
-Install-FuncNightly -AddAlias $AddAlias.IsPresent -Python $Python.IsPresent
+Install-AzfuncNightly -Python $Python.IsPresent
