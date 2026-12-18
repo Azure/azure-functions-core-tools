@@ -34,6 +34,7 @@ internal sealed class DemoStartInitializationRunner(
     IHostProcessRunner hostProcessRunner,
     IProcessEnvironment processEnvironment,
     IManagedAzuriteOrchestrator managedAzuriteOrchestrator,
+    IHostSecretsDirectory hostSecretsDirectory,
     ILoggerFactory loggerFactory,
     TimeProvider? timeProvider = null)
     : IStartInitializationRunner
@@ -74,6 +75,9 @@ internal sealed class DemoStartInitializationRunner(
 
     private readonly IManagedAzuriteOrchestrator _managedAzuriteOrchestrator = managedAzuriteOrchestrator
         ?? throw new ArgumentNullException(nameof(managedAzuriteOrchestrator));
+
+    private readonly IHostSecretsDirectory _hostSecretsDirectory = hostSecretsDirectory
+        ?? throw new ArgumentNullException(nameof(hostSecretsDirectory));
 
     private readonly ILoggerFactory _loggerFactory = loggerFactory
         ?? throw new ArgumentNullException(nameof(loggerFactory));
@@ -137,7 +141,7 @@ internal sealed class DemoStartInitializationRunner(
                 _bundleResolver,
                 _bundleSectionReader,
                 _loggerFactory.CreateLogger<ValidateExtensionBundleInitializationStep>()),
-            new PrepareProjectHostRunInitializationStep(_localSettingsProvider, _processEnvironment, _interaction),
+            new PrepareProjectHostRunInitializationStep(_localSettingsProvider, _processEnvironment, _interaction, _hostSecretsDirectory),
             new EnsureAzuriteInitializationStep(_managedAzuriteOrchestrator, _processEnvironment),
             new StartHostInitializationStep(_hostProcessRunner, _time),
         ];

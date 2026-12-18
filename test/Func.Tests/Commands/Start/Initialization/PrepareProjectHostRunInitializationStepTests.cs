@@ -3,6 +3,7 @@
 
 using System.CommandLine;
 using System.Text.Json;
+using Azure.Functions.Cli.Commands.Start.Host;
 using Azure.Functions.Cli.Commands.Start.Initialization;
 using Azure.Functions.Cli.Commands.Start.Initialization.Rendering;
 using Azure.Functions.Cli.Common;
@@ -29,6 +30,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     private readonly IInteractionService _interaction = Substitute.For<IInteractionService>();
     private readonly IProcessEnvironment _processEnv = Substitute.For<IProcessEnvironment>();
     private readonly ILocalSettingsProvider _localSettings = Substitute.For<ILocalSettingsProvider>();
+    private readonly IHostSecretsDirectory _hostSecrets = Substitute.For<IHostSecretsDirectory>();
 
     public PrepareProjectHostRunInitializationStepTests()
     {
@@ -152,6 +154,38 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
         project.PrepareCalled.Should().BeFalse();
         context.State.HostRunContext.Should().BeNull();
         _interaction.ReceivedCalls().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SecretsPath_IsCreatedForProjectAndKeptOutOfProjectEnvironment()
+    {
+        string secretsPath = Path.Combine(_projectDir, "home", "host", "secrets", "app");
+        _hostSecrets.EnsureCreated(Path.GetFullPath(_projectDir)).Returns(secretsPath);
+        SetLocalSettings(new() { [HostSecretsDirectory.EnvironmentVariable] = "fromFile" });
+        StartInitializationStepContext context = NewContext();
+
+        await NewStep().ExecuteAsync(context, CancellationToken.None);
+
+        context.State.HostSecretsPath.Should().Be(secretsPath);
+        context.State.HostRunContext!.EnvironmentVariables.Values.Should().NotContain(secretsPath);
+    }
+
+    [Fact]
+    public async Task SecretsPath_CreationFails_ThrowsUserError()
+    {
+        var failure = new UnauthorizedAccessException("Access denied.");
+        _hostSecrets.EnsureCreated(Arg.Any<string>()).Returns(_ => throw failure);
+        SetLocalSettings([]);
+        var project = new FakeProject(_projectDir);
+        StartInitializationStepContext context = NewContext(project);
+
+        Func<Task> action = () => NewStep().ExecuteAsync(context, CancellationToken.None);
+
+        GracefulException exception = (await action.Should().ThrowExactlyAsync<GracefulException>()).Which;
+        exception.IsUserError.Should().BeTrue();
+        exception.InnerException.Should().BeSameAs(failure);
+        exception.Message.Should().Contain("Access denied.").And.Contain("FUNC_CLI_HOME");
+        project.PrepareCalled.Should().BeFalse();
     }
 
     [Fact]
@@ -400,7 +434,7 @@ public class PrepareProjectHostRunInitializationStepTests : IDisposable
     }
 
     private PrepareProjectHostRunInitializationStep NewStep()
-        => new(_localSettings, _processEnv, _interaction);
+        => new(_localSettings, _processEnv, _interaction, _hostSecrets);
 
     private StartInitializationStepContext NewContext(
         FunctionsProject? project = null,

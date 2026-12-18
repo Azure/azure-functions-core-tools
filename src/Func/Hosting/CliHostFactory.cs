@@ -106,6 +106,7 @@ internal static class CliHostFactory
         builder.Services.AddSingleton<IHostExecutableJunctions, WindowsHostExecutableJunctions>();
         builder.Services.AddSingleton<IHostProcessOutputParser, LineHostProcessOutputParser>();
         builder.Services.AddSingleton<IHostProcessRunner, DefaultHostProcessRunner>();
+        builder.Services.AddSingleton<IHostSecretsDirectory, HostSecretsDirectory>();
         builder.Services.AddSingleton<IStartInitializationRunner, DemoStartInitializationRunner>();
 
         builder.Services.AddSingleton<StartDashboardEventStreamFactory>();
