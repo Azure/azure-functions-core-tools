@@ -22,7 +22,7 @@ Publish a self-contained build for the current host runtime:
 
 ```shell
 dotnet publish src/Func/Func.csproj -c Release -r win-x64
-./out/pub/Func/release_win-x64/func --version
+./out/pub/Func/release_win-x64/azfunc --version
 ```
 
 ## Package as a .NET tool
@@ -33,7 +33,7 @@ output:
 ```shell
 dotnet pack src/Func/Func.csproj -c Release -p:PackFuncAsTool=true
 dotnet tool install --global Azure.Functions.Cli --source ./out/pkg/release --prerelease
-func --version
+azfunc --version
 ```
 
 Packing produces an `Azure.Functions.Cli` pointer package and a self-contained
@@ -60,7 +60,7 @@ Run the CLI against that workload home:
 
 ```shell
 $env:FUNC_CLI_WORKLOADS_HOME = "$PWD/.debug-workloads"
-./out/bin/Func/debug/func <args>
+./out/bin/Func/debug/azfunc <args>
 ```
 
 `eng/scripts/debug-workloads.ps1` can bootstrap all workloads or a selected

@@ -11,9 +11,10 @@ azfunc workload install python
 
 ## Requirements
 
-Use Azure Functions CLI v5. Install Python 3.11 or later. New projects use uv
-by default, so install [uv](https://docs.astral.sh/uv/getting-started/installation/)
-unless you choose pip.
+Use Azure Functions CLI v5. Install Python 3.11 or later; Windows ARM64
+supports Python 3.15 only. New projects use uv by default, so install
+[uv](https://docs.astral.sh/uv/getting-started/installation/) unless you choose
+pip.
 
 ## Usage
 
