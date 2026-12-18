@@ -26,6 +26,10 @@ azfunc run
 
 Run `azfunc run -?` for more options.
 
+When launching the host, `azfunc run` sets `FUNC_CLI_SECRETS_PATH` to the app's
+folder for file-based host secrets. The host requires an absolute path and
+ignores deferred worker settings that try to override it.
+
 ## Learn more
 
 - [Develop and run Azure Functions locally](https://learn.microsoft.com/azure/azure-functions/functions-run-local)

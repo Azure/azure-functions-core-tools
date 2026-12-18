@@ -1365,6 +1365,7 @@ public class StartInitializationTests : IDisposable
             hostProcessRunner,
             new ProcessEnvironment(),
             azuriteOrchestrator ?? CreateDisabledAzuriteOrchestrator(),
+            Substitute.For<IHostSecretsDirectory>(),
             NullLoggerFactory.Instance);
     }
 
