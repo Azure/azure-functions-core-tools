@@ -9,7 +9,6 @@ schedules:
   branches:
     include:
       - main
-      - vnext
   always: true
 
 pr: none

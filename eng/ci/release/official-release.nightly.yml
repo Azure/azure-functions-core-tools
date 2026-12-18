@@ -1,13 +1,5 @@
-# Nightly build of vnext: packs the func .NET tool, Abstractions, every workload, and each
+# Packs the func .NET tool, Abstractions, every workload, and each
 # extension bundle channel, then publishes them to the public nightly feed.
-
-schedules:
-- cron: "0 8 * * *"   # 12am PST
-  displayName: Nightly Release
-  branches:
-    include:
-    - vnext
-  always: false   # skip when vnext has no new commits since the last successful scheduled run
 
 trigger: none
 pr: none
