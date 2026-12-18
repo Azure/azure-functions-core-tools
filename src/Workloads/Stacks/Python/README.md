@@ -108,16 +108,6 @@ is too long, func stops with an error naming the file and its length. Set
 workloads there, and try again. Deep project or virtual environment folders can
 hit the same limit and aren't checked.
 
-The stack's `IProjectStack.ReadProjectAttributesAsync` reports `packageManager` as `pip` or `uv`
-when project manifests or lock files establish the manager, `uvWorkspace` as
-`member` for a non-root workspace app, and `programmingModel` as `v2` when
-the project has an unambiguous v2 entry point. Empty or nonexistent directories
-have no detected attributes; template creation defaults to uv for a fresh
-project, while runtime preparation defaults to pip when no manager is detected.
-Template restore and host startup use the internal typed `GetProjectAttributesAsync`
-method. `PythonProjectAttributes.ToEnumerable()` supplies
-the template-facing attribute pairs through `IProjectStack`.
-
 `func run --offline` stops before uv sync or pip dependency installation.
 `func new app --offline` controls workload resolution, not uv networking.
 Full pip template restore is tracked in [#6074](https://github.com/Azure/azure-functions-core-tools/issues/6074).

@@ -56,9 +56,6 @@ support `path` (the container, default `samples-workitems`) and `connection`. Th
 default local storage setting uses Azurite, which must be running when testing
 timer, queue, or blob triggers locally.
 
-Packaged script templates use a `.ps1.txt` suffix to avoid NuGet installation
-script handling. TemplateEngine renames them to `.ps1` during generation.
-
 ## Status
 
 Preview. Adoption only persists CLI configuration.

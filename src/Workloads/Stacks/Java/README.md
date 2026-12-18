@@ -61,18 +61,6 @@ staged app at the ZIP root and omits `local.settings.json`. Do not ZIP the
 project root or the staging directory directly: the project root has the wrong
 ZIP layout, and the staging directory contains local settings.
 
-## Template testing
-
-The template tests run with `dotnet test`. To also package a generated
-project with every trigger template, run the explicit Java integration test:
-
-```bash
-dotnet test test/Workloads/Templates/Java.Tests -- --explicit only --filter-trait Category=Java
-```
-
-The packaging test checks for JDK 21+ and Maven 3.6+, and needs access to Maven
-Central to download dependencies.
-
 ## Status
 
 Preview.
