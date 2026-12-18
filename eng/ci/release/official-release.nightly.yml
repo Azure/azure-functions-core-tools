@@ -4,6 +4,8 @@
 # separately in drop_nightly_workloads and drop_nightly_cli.
 
 schedules:
+# Azure Pipelines reads schedules from each branch's YAML; disable the schedule on
+# the mirrored vnext branch separately during cutover.
 - cron: "0 8 * * *"   # 12am PST
   displayName: Nightly Release
   branches:
@@ -76,6 +78,9 @@ extends:
         - name: build_solution
           readonly: true
           value: Azure.Functions.Cli.slnx
+        - name: workload_build_args
+          readonly: true
+          value: $(build_args) -p:UpdateBuildNumber=false
 
         templateContext:
           outputParentDirectory: $(Build.ArtifactStagingDirectory)
@@ -90,15 +95,15 @@ extends:
           parameters:
             sign: true
 
-        - script: dotnet restore "$(build_solution)" -v m $(build_args)
+        - script: dotnet restore "$(build_solution)" -v m $(workload_build_args)
           displayName: Restore
 
-        - script: dotnet build "$(build_solution)" -c release -v m --no-restore $(build_args)
+        - script: dotnet build "$(build_solution)" -c release -v m --no-restore $(workload_build_args)
           displayName: Build
 
         - script: >-
             dotnet test "$(build_solution)" -c release -v m --no-build
-            --report-azdo $(test_reporting_args) $(build_args)
+            --report-azdo $(test_reporting_args) $(workload_build_args)
           displayName: Unit tests
           env:
             SYSTEM_ACCESSTOKEN: $(System.AccessToken)
@@ -118,7 +123,7 @@ extends:
 
         - script: >-
             dotnet pack "$(build_solution)" -c release -v m --no-build
-            -o "$(pack_dir)" $(build_args)
+            -o "$(pack_dir)" $(workload_build_args)
           displayName: Pack workloads
 
         # The solution pack only produces the stable bundle channel.
@@ -126,7 +131,7 @@ extends:
             $ErrorActionPreference = 'Stop'
             foreach ($channel in 'preview', 'experimental') {
               dotnet pack src/Workloads/ExtensionBundles/Workloads.ExtensionBundles.csproj -c release -v m --no-build `
-                -o '$(pack_dir)' -p:BundleChannel=$channel $(build_args)
+                -o '$(pack_dir)' -p:BundleChannel=$channel $(workload_build_args)
               if ($LASTEXITCODE -ne 0) { throw "Packing the $channel extension bundle failed." }
             }
           displayName: Pack preview and experimental extension bundles
