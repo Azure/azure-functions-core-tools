@@ -4,6 +4,8 @@ Host and worker log records, including their exception fields, are passed throug
 without CLI redaction. Manage sensitive data at the source before sharing these
 records or a `--log-file` capture. CLI-generated failure diagnostics redact URL
 userinfo, queries, and fragments, including when they summarize a host exception.
+When the host returns a nonzero exit code without reporting an exception,
+`--log-file` also records the exit code in a separate CLI failure entry.
 
 `func run --format=json` (`start` remains a command alias) emits one self-contained
 JSON object per line on stdout (newline-delimited JSON, NDJSON / JSON Lines).

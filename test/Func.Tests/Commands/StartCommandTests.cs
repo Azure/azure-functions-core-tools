@@ -741,10 +741,12 @@ public class StartCommandTests : IDisposable
         completed.ExitCode.Should().Be(0);
     }
 
-    [Fact]
-    public async Task StartCommand_ReturnsHostLifecycleExitCode()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(11)]
+    public async Task StartCommand_ReturnsHostLifecycleExitCodeAndLogsNonzeroExit(int hostExitCode)
     {
-        var source = new CompletedLifecycleEventStream(exitCode: 11);
+        var source = new CompletedLifecycleEventStream(hostExitCode);
         StartInitializationResult initializationResult = CreateInitializationResult(source);
         _initializationRunner.RunAsync(
                 Arg.Any<StartInitializationContext>(),
@@ -760,18 +762,28 @@ public class StartCommandTests : IDisposable
             _shortcutLabels,
             _platform);
         var root = new RootCommand { cmd };
-        var result = root.Parse($"start \"{_tempDir}\" --format=plain");
+        string logPath = Path.Combine(_tempDir, "run.log");
+        var result = root.Parse($"start \"{_tempDir}\" --format=plain --log-file \"{logPath}\"");
 
         int exitCode = await result.InvokeAsync(
             new InvocationConfiguration { EnableDefaultExceptionHandler = false },
             TestContext.Current.CancellationToken);
 
-        exitCode.Should().Be(11);
+        exitCode.Should().Be(hostExitCode);
         TestFunctionsProject project = initializationResult.Project.Should().BeOfType<TestFunctionsProject>().Subject;
         FunctionsProjectHostRunCompletionContext completion = project.CompletionContexts.Should().ContainSingle().Subject;
         FunctionsProjectHostRunOutcome.Completed completed =
             completion.Outcome.Should().BeOfType<FunctionsProjectHostRunOutcome.Completed>().Subject;
-        completed.ExitCode.Should().Be(11);
+        completed.ExitCode.Should().Be(hostExitCode);
+        string[] log = await File.ReadAllLinesAsync(logPath, TestContext.Current.CancellationToken);
+        if (hostExitCode == 0)
+        {
+            log.Should().BeEmpty();
+        }
+        else
+        {
+            log.Should().Equal($"[error] Azure Functions CLI: The host exited with code {hostExitCode}.");
+        }
     }
 
     [Fact]

@@ -10,7 +10,7 @@ namespace Azure.Functions.Cli.Console;
 /// </summary>
 internal static partial class DiagnosticUrlRedactor
 {
-    [GeneratedRegex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+""")]
+    [GeneratedRegex("""[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"<>]+""")]
     private static partial Regex UrlPattern();
 
     public static string RedactText(string value)
@@ -22,6 +22,11 @@ internal static partial class DiagnosticUrlRedactor
             string candidate = match.Value;
             int end = candidate.Length;
             while (end > 0 && candidate[end - 1] is '.' or ',' or ';' or ':' or ')' or ']' or '}')
+            {
+                end--;
+            }
+
+            if (end > 0 && candidate[end - 1] == '\'' && match.Index > 0 && value[match.Index - 1] == '\'')
             {
                 end--;
             }

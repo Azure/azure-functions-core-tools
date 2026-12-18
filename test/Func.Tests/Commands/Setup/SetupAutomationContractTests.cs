@@ -372,6 +372,34 @@ public sealed class SetupAutomationContractTests
         stderr.ToString().Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Renderer_SatisfiedFallback_RedactsCatalogFailure(bool json)
+    {
+        TestInteractionService interaction = new();
+        SetupRenderer renderer = new(interaction, json ? SetupOutputMode.Json : SetupOutputMode.Plain);
+        var dependency = SetupDependency.Host(null);
+        var result = SetupDependencyResult.SatisfiedFallback(
+            dependency, dependency.PackageId, "1.0.0",
+            "Using the installed version because catalog resolution failed at https://feed.test/index?token=private.");
+
+        renderer.DependencyResult(SetupProfileScope.Unconstrained, dependency, result);
+
+        const string expectedMessage = "Using the installed version because catalog resolution failed at https://feed.test/index.";
+        if (json)
+        {
+            JsonElement item = ReadEvents(interaction.Lines).Should().ContainSingle().Subject;
+            EventType(item).Should().Be("dependency.result");
+            item.GetProperty("status").GetString().Should().Be("satisfied-fallback");
+            item.GetProperty("message").GetString().Should().Be(expectedMessage);
+        }
+        else
+        {
+            interaction.Lines.Should().Equal($"WARNING: {expectedMessage}");
+        }
+    }
+
     private static IAnsiConsole CreateConsole(StringWriter writer)
     {
         IAnsiConsole console = AnsiConsole.Create(new AnsiConsoleSettings

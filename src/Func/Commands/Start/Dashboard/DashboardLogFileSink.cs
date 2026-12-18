@@ -52,11 +52,10 @@ internal sealed class DashboardLogFileSink(TextWriter writer) : IDashboardEventS
         }
     }
 
-    public async Task WriteFailureAsync(Exception exception, CancellationToken cancellationToken)
+    public async Task WriteFailureAsync(string message, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(exception);
-        string message = DiagnosticUrlRedactor.RedactText(exception.Message);
-        await _writer.WriteLineAsync($"[error] Azure Functions CLI: {message}".AsMemory(), cancellationToken);
+        string redactedMessage = DiagnosticUrlRedactor.RedactText(message);
+        await _writer.WriteLineAsync($"[error] Azure Functions CLI: {redactedMessage}".AsMemory(), cancellationToken);
         await _writer.FlushAsync(cancellationToken);
     }
 

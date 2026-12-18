@@ -233,27 +233,54 @@ internal sealed class StartCommand : FuncCliCommand, IBuiltInCommand
 
         HostStartupOptions hostStartupOptions = GetHostStartupOptions(workingDirectory.Info);
         StartCommandOptions options = CreateStartOptions(parseResult, workingDirectory, mode, hostStartupOptions);
-        await using DashboardLogFileSink? eventSink = CreateLogFileSink(options.LogFilePath);
+        DashboardLogFileSink? eventSink = CreateLogFileSink(options.LogFilePath);
+        int? hostExitCode = null;
         try
         {
-            return await RunHostAsync(options, mode, eventSink, cancellationToken);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException && eventSink is not null)
-        {
-            try
+            int exitCode = await RunHostAsync(options, mode, eventSink, cancellationToken);
+            hostExitCode = exitCode;
+            if (exitCode != 0 && eventSink is not null)
             {
-                await eventSink.WriteFailureAsync(ex, cancellationToken);
-            }
-            catch (IOException writeFailure)
-            {
-                _interaction.WriteWarning($"Could not write the failure to the log file: {DiagnosticUrlRedactor.RedactText(writeFailure.Message)}");
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                // Keep the original failure if cancellation interrupts diagnostic output.
+                string message = string.Create(CultureInfo.InvariantCulture, $"The host exited with code {exitCode}.");
+                await TryWriteLogFileFailureAsync(eventSink, message, cancellationToken);
             }
 
+            return exitCode;
+        }
+        catch (Exception ex) when (hostExitCode is null && ex is not OperationCanceledException && eventSink is not null)
+        {
+            await TryWriteLogFileFailureAsync(eventSink, ex.Message, cancellationToken);
             throw;
+        }
+        finally
+        {
+            if (eventSink is not null)
+            {
+                try
+                {
+                    await eventSink.DisposeAsync();
+                }
+                catch (IOException ex) when (hostExitCode is not 0)
+                {
+                    _interaction.WriteWarning($"Could not close the log file: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
+                }
+            }
+        }
+    }
+
+    private async Task TryWriteLogFileFailureAsync(DashboardLogFileSink eventSink, string message, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await eventSink.WriteFailureAsync(message, cancellationToken);
+        }
+        catch (IOException ex)
+        {
+            _interaction.WriteWarning($"Could not write the failure to the log file: {DiagnosticUrlRedactor.RedactText(ex.Message)}");
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // Keep the original run failure if cancellation interrupts diagnostic output.
         }
     }
 

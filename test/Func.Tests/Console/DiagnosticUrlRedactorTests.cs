@@ -14,6 +14,18 @@ public sealed class DiagnosticUrlRedactorTests
     [InlineData(
         "See https://feed.test/a?token=first and https://user:password@other.test/b#secret.",
         "See https://feed.test/a and https://other.test/b.")]
+    [InlineData(
+        "Failed at https://feed.test/index?token=prefix'private-token.",
+        "Failed at https://feed.test/index.")]
+    [InlineData(
+        "Cannot reach 'https://reader:pa'ss@feed.test/index'.",
+        "Cannot reach 'https://feed.test/index'.")]
+    [InlineData(
+        "Cannot reach 'https://feed.test/index?token=prefix'private-token'.",
+        "Cannot reach 'https://feed.test/index'.")]
+    [InlineData(
+        "See 'https://aka.ms/help' or https://example.test/what's-new.",
+        "See 'https://aka.ms/help' or https://example.test/what's-new.")]
     public void RedactText_RemovesSensitiveUrlParts(string input, string expected)
     {
         string redacted = DiagnosticUrlRedactor.RedactText(input);

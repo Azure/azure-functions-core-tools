@@ -67,7 +67,7 @@ internal sealed class SetupRenderer(IInteractionService interaction, SetupOutput
 
     public void DependencyResult(SetupProfileScope profileScope, SetupDependency dependency, SetupDependencyResult result)
     {
-        string message = result.Status == SetupDependencyStatus.Failed
+        string message = result.Status is SetupDependencyStatus.Failed or SetupDependencyStatus.SatisfiedFallback
             ? DiagnosticUrlRedactor.RedactText(result.Message)
             : result.Message;
         string? warning = result.Warning is null ? null : DiagnosticUrlRedactor.RedactText(result.Warning);
@@ -103,7 +103,7 @@ internal sealed class SetupRenderer(IInteractionService interaction, SetupOutput
                 break;
 
             case SetupDependencyStatus.SatisfiedFallback:
-                _interaction.WriteWarning(result.Message);
+                _interaction.WriteWarning(message);
                 break;
 
             case SetupDependencyStatus.Skipped:
