@@ -4,12 +4,15 @@
 using Azure.Functions.Cli.Workloads.Discovery;
 using NuGet.Packaging;
 using NuGet.Packaging.Core;
+using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Workloads.Install;
 
 internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataReader, WorkloadRidPackageSelector ridPackageSelector)
     : IWorkloadPackageInspector
 {
+    private static readonly VersionRange _supportedContractVersionRange = VersionRange.Parse("[0.0,1.0]");
+
     private readonly IWorkloadMetadataReader _metadataReader = metadataReader ?? throw new ArgumentNullException(nameof(metadataReader));
     private readonly WorkloadRidPackageSelector _ridPackageSelector = ridPackageSelector ?? throw new ArgumentNullException(nameof(ridPackageSelector));
 
@@ -19,10 +22,15 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
 
         using PackageArchiveReader reader = OpenPackage(path);
         NuspecReader nuspec = reader.NuspecReader;
+        string packageId = nuspec.GetId();
+        string packageVersion = nuspec.GetVersion().ToNormalizedString();
+        IReadOnlyList<PackageType> packageTypes = ReadPackageTypes(nuspec, packageId, packageVersion);
+        ValidateContractVersion(packageTypes, packageId, packageVersion);
+
         WorkloadPackageIdentity identity = new(
-            nuspec.GetId(),
-            nuspec.GetVersion().ToNormalizedString(),
-            [.. nuspec.GetPackageTypes().Select(t => t.Name)],
+            packageId,
+            packageVersion,
+            [.. packageTypes.Select(t => t.Name)],
             WorkloadPackageTags.ParseValues(nuspec.GetTags(), WorkloadPackageTags.AliasPrefix),
             WorkloadPackageTags.ParseValues(nuspec.GetTags(), WorkloadPackageTags.RuntimeIdentifierPrefix),
             nuspec.GetTitle(),
@@ -76,6 +84,39 @@ internal sealed class WorkloadPackageInspector(IWorkloadMetadataReader metadataR
             throw new InvalidWorkloadException(
                 $"Resolved package '{expectedPackageId}' {expectedVersion} but the source returned " +
                 $"'{identity.PackageId}' {identity.Version}.");
+        }
+    }
+
+    private static IReadOnlyList<PackageType> ReadPackageTypes(NuspecReader nuspec, string packageId, string packageVersion)
+    {
+        try
+        {
+            return nuspec.GetPackageTypes();
+        }
+        catch (PackagingException ex)
+        {
+            throw new InvalidWorkloadException($"Package '{packageId}' {packageVersion} has invalid package type metadata: {ex.Message}", ex);
+        }
+    }
+
+    private static void ValidateContractVersion(IReadOnlyList<PackageType> packageTypes, string packageId, string packageVersion)
+    {
+        foreach (PackageType type in packageTypes)
+        {
+            if (!string.Equals(type.Name, WorkloadPackageTypes.Workload, StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(type.Name, WorkloadPackageTypes.RuntimeIdentifierPackage, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Version version = type.Version;
+            NuGetVersion contractVersion = new(version.Major, version.Minor, 0);
+            if (!_supportedContractVersionRange.Satisfies(contractVersion))
+            {
+                throw new InvalidWorkloadException(
+                    $"Package '{packageId}' {packageVersion} declares unsupported workload contract version {version} for '{type.Name}'. " +
+                    $"This CLI supports contract version range {_supportedContractVersionRange}. Update the CLI or choose a compatible workload version.");
+            }
         }
     }
 

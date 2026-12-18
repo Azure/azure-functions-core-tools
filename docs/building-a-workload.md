@@ -109,6 +109,8 @@ Search uses the `FuncCliWorkload` package type, not the optional `func-workload`
 
 Search reads metadata for the exact version and source. Installation captures the actual package manifest in that version's registry entry. Help and project commands use the installed descriptor without querying the feed. A preview can change its title while an installed stable version continues to show its own title.
 
+Before reading the workload manifest, installation checks the `.nuspec` package type version for `FuncCliWorkload` and `FuncCliWorkloadRidPackage`. This contract version is separate from the package release version. The CLI compares only the major and minor components, accepts `0.0` through `1.0` inclusive, and treats an omitted version as `0.0`.
+
 ### Runtime-specific workload packages
 
 Set `RuntimeIdentifiers` when a workload's payload differs by platform. The Workload SDK then produces one user-facing pointer package and one implementation package per RID:
