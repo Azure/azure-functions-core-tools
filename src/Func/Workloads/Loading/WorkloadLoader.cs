@@ -14,12 +14,22 @@ namespace Azure.Functions.Cli.Workloads.Loading;
 /// collectible <see cref="WorkloadLoadContext"/> so dependency versions
 /// don't collide across workloads.
 /// </summary>
-internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider) : IWorkloadLoader
+internal sealed class WorkloadLoader(
+    IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider, WorkloadAssemblyCompatibilityChecker compatibilityChecker)
+    : IWorkloadLoader
 {
     private readonly IWorkloadRuntimeIdentifierProvider _runtimeIdentifierProvider = runtimeIdentifierProvider
         ?? throw new ArgumentNullException(nameof(runtimeIdentifierProvider));
 
+    private readonly WorkloadAssemblyCompatibilityChecker _compatibilityChecker = compatibilityChecker
+        ?? throw new ArgumentNullException(nameof(compatibilityChecker));
+
     public WorkloadLoader() : this(new WorkloadRuntimeIdentifierProvider())
+    {
+    }
+
+    public WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeIdentifierProvider)
+        : this(runtimeIdentifierProvider, new WorkloadAssemblyCompatibilityChecker())
     {
     }
 
@@ -86,6 +96,8 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
             throw new InvalidWorkloadException(
                 $"[{entry.PackageId}] Could not load workload: assembly '{entryPoint.AssemblyPath}' was not found at '{installPath}'.");
         }
+
+        _compatibilityChecker.Validate(entry.PackageId, assemblyPath);
 
         WorkloadLoadContext loadContext = new(entry.PackageId, assemblyPath);
         Assembly assembly = loadContext.LoadFromAssemblyPath(assemblyPath);
