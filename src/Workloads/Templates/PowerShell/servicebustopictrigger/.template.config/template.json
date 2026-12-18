@@ -1,0 +1,53 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Microsoft",
+  "classifications": [ "Azure Functions", "Service Bus" ],
+  "identity": "Azure.Functions.Cli.PowerShell.ServiceBusTopicTrigger",
+  "groupIdentity": "Azure.Functions.Cli.ServiceBusTopicTrigger",
+  "name": "Azure Functions Service Bus topic trigger",
+  "description": "A Service Bus trigger using PowerShell that runs when a message is published to a topic subscription.",
+  "shortName": "servicebustopictrigger",
+  "defaultName": "ServiceBusTopicFunction",
+  "tags": {
+    "language": "PowerShell",
+    "stack": "powershell",
+    "type": "item"
+  },
+  "sourceName": "ServiceBusTopicFunction",
+  "symbols": {
+    "Connection": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "ServiceBusConnection",
+      "description": "The app setting that contains the Service Bus connection.",
+      "replaces": "ConnectionValue"
+    },
+    "TopicName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "mytopic",
+      "description": "The topic to monitor.",
+      "replaces": "TopicNameValue"
+    },
+    "SubscriptionName": {
+      "type": "parameter",
+      "datatype": "string",
+      "defaultValue": "mysubscription",
+      "description": "The topic subscription to monitor.",
+      "replaces": "SubscriptionNameValue"
+    }
+  },
+  "sources": [
+    {
+      "source": "./",
+      "target": "./",
+      "rename": {
+        "ServiceBusTopicFunction/run.ps1.txt": "ServiceBusTopicFunction/run.ps1"
+      }
+    }
+  ],
+  "primaryOutputs": [
+    { "path": "ServiceBusTopicFunction/run.ps1" },
+    { "path": "ServiceBusTopicFunction/function.json" }
+  ]
+}

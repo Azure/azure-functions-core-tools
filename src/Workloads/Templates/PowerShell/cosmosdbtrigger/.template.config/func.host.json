@@ -1,0 +1,7 @@
+{
+  "symbolInfo": {
+    "Connection": { "longName": "connection" },
+    "DatabaseName": { "longName": "database-name" },
+    "ContainerName": { "longName": "container-name" }
+  }
+}
