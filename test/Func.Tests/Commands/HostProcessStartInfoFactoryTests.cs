@@ -230,6 +230,23 @@ public class HostProcessStartInfoFactoryTests : IDisposable
         processFactory.DidNotReceive().Create(Arg.Any<ProcessStartInfo>());
     }
 
+    [Fact]
+    public async Task StartAsync_LaunchFailure_DisposesProcessAndReportsError()
+    {
+        var context = CreateContext(0, enableAuth: false);
+        var processFactory = Substitute.For<IHostProcessFactory>();
+        var process = Substitute.For<IHostProcess>();
+        processFactory.Create(Arg.Any<ProcessStartInfo>()).Returns(process);
+        process.When(p => p.Start()).Do(_ => throw new IOException("Host junction could not be created."));
+        var runner = new DefaultHostProcessRunner(new HostProcessStartInfoFactory(), Substitute.For<IHostPortAvailability>(), processFactory,
+            new LineHostProcessOutputParser(), Substitute.For<ILogger<DefaultHostProcessRunner>>());
+
+        Func<Task> act = async () => await runner.StartAsync(context, TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<GracefulException>().WithMessage("*Host junction could not be created.*");
+        await process.Received(1).DisposeAsync();
+    }
+
     private HostProcessStartContext CreateContext(
         int? port,
         bool enableAuth,

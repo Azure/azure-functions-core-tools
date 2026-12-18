@@ -381,6 +381,18 @@ The CLI persists configuration, profiles, caches, the version-check stamp, workl
 - `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
 - **Build-time**: `-p:FuncHomeBesideBinary=true` changes the default to the `func` executable's own directory (the .NET tool already installs each version into an isolated folder). Nightly builds use this so each installed version keeps isolated workloads and state, and `dotnet tool update` / `uninstall` removes them with the old version.
 
+On Windows, `func run` launches the host through a directory junction if the
+host executable path is 260 characters or longer. The junction is named
+`func-host-<hash>` under the current user's local application data directory,
+where the hash identifies the host workload directory it points to. Runs of the
+same host directory share the junction, and each run keeps it open so it can't
+be removed or retargeted while in use. The last run to release a junction
+removes it, and each `func run` on Windows also prunes any junction no run is
+using, such as one left behind by a run that was killed. This requires a filesystem that supports junctions and
+write access to the local application data directory. If the junction can't be
+used, set `FUNC_CLI_WORKLOADS_HOME` to a short, writable folder and reinstall
+the workloads there.
+
 ## Version Upgrade Check
 
 At startup, the CLI runs a non-blocking background check for newer v5 releases via the GitHub Releases API.
