@@ -1,16 +1,16 @@
 # Azure Functions CLI – PowerShell workload
 
-This workload extends the Azure Functions CLI (`func`) with PowerShell project
-support: `func new app --stack powershell` and `func new` template selection,
+This workload extends the Azure Functions CLI (`azfunc`) with PowerShell project
+support: `azfunc new app --stack powershell` and `azfunc new` template selection,
 template-owned options, and (via the workload model) any future PowerShell-only
 commands.
 
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.PowerShell
+azfunc workload install Azure.Functions.Cli.Workloads.PowerShell
 # or by alias
-func workload install powershell
+azfunc workload install powershell
 ```
 
 ## Templates
@@ -18,16 +18,16 @@ func workload install powershell
 The workload includes TemplateEngine templates for a PowerShell project
 (`func-proj` or `powershell`), HTTP trigger (`httptrigger`), timer trigger
 (`timertrigger`), queue trigger (`queuetrigger`), and blob trigger
-(`blobtrigger`). `func new app` creates the project, and `func new` adds a
+(`blobtrigger`). `azfunc new app` creates the project, and `azfunc new` adds a
 function; its first argument is the item template's short name:
 
 ```shell
-func new app --output MyApp --stack powershell
+azfunc new app --output MyApp --stack powershell
 cd MyApp
-func new httptrigger --name Hello
-func new timertrigger --name Tick
-func new queuetrigger --name ProcessOrders --queue-name orders
-func new blobtrigger --name ProcessUploads --path uploads
+azfunc new httptrigger --name Hello
+azfunc new timertrigger --name Tick
+azfunc new queuetrigger --name ProcessOrders --queue-name orders
+azfunc new blobtrigger --name ProcessUploads --path uploads
 ```
 
 Projects include `host.json`, `local.settings.json`, `profile.ps1`, `.funcignore`,

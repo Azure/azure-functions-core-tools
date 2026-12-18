@@ -1,12 +1,12 @@
-# `func setup` Design (Draft)
+# `azfunc setup` Design (Draft)
 
-This working draft records the goals and current implementation of `func setup` in the Azure Functions CLI (`func`). Readiness goals are distinct from the guarantees and limitations below.
+This working draft records the goals and current implementation of `azfunc setup` in the Azure Functions CLI (`azfunc`). Readiness goals are distinct from the guarantees and limitations below.
 
 ## 1. Identity
 
-`func setup` is a **dependency readiness orchestrator**. It reconciles selected CLI workloads in interactive and CI environments. Success does not guarantee that language SDKs, external tools, or every prerequisite needed to run a function are ready.
+`azfunc setup` is a **dependency readiness orchestrator**. It reconciles selected CLI workloads in interactive and CI environments. Success does not guarantee that language SDKs, external tools, or every prerequisite needed to run a function are ready.
 
-It is intentionally a small, thin command. Its interface is small ("ready this machine for func"), but behind that interface it sequences work across:
+It is intentionally a small, thin command. Its interface is small ("ready this machine for azfunc"), but behind that interface it sequences work across:
 
 - Host workload installation.
 - Setup feature expansion, where user-facing feature IDs such as `runtime`, `node`, or `dotnet-isolated` map to one or more lower-level workload installs.
@@ -16,8 +16,8 @@ It is intentionally a small, thin command. Its interface is small ("ready this m
 
 ### What it is *not*
 
-- **Not an alias for `func workload install`.** `workload install` is a sharp tool ("install this specific workload package"). `setup` is an orchestration verb ("ready this machine"). `setup --features node` may expand to multiple workload installs and should not be treated as a literal workload package ID.
-- **Not a project bootstrapper.** That is `func init`. `setup` may read selected project configuration for setup inputs, but it never writes to the project.
+- **Not an alias for `azfunc workload install`.** `workload install` is a sharp tool ("install this specific workload package"). `setup` is an orchestration verb ("ready this machine"). `setup --features node` may expand to multiple workload installs and should not be treated as a literal workload package ID.
+- **Not a project bootstrapper.** That is `azfunc new app`. `setup` may read selected project configuration for setup inputs, but it never writes to the project.
 - **Not a project detector.** Setup reads a declared runtime through the project configuration provider, including its local-settings projection. It does not infer a stack from source files or project manifests such as `package.json`, `requirements.txt`, `*.csproj`, or `pom.xml`.
 - **Not the telemetry owner.** Telemetry consent is a global first-CLI-invocation concern, not a `setup` concern.
 - **Not a profile authoring tool.** Profile authoring remains with profile configuration files and profile-specific commands.
@@ -26,7 +26,7 @@ It is intentionally a small, thin command. Its interface is small ("ready this m
 
 These are readiness goals, not guarantees of the current workload reconciliation flow. Section 14 describes its limits.
 
-- Give a new user a single command to go from "I installed `func`" to "I can run a function".
+- Give a new user a single command to go from "I installed `azfunc`" to "I can run a function".
 - Give CI a single command to bring a fresh runner to a known-ready state.
 - Be idempotent: safe to re-run on every CI job, on a developer's machine after adding new features, and after partial failures.
 - Keep responsibilities narrow: orchestrate, do not own. Each underlying subsystem remains the source of truth for its own state.
@@ -35,7 +35,7 @@ These are readiness goals, not guarantees of the current workload reconciliation
 ## 3. Command Surface
 
 ```text
-func setup [<path>] [--features <list>]...
+azfunc setup [<path>] [--features <list>]...
            [--profile <name>]... [--profiles <list>]
            [--install-policy <latest-compatible|if-needed>]
            [--source <nuget-feed>]
@@ -72,7 +72,7 @@ The current built-in stack list is fixed to Node, Python, Go, and .NET. Feature 
 | `dotnet`, also accepted as `dotnet-isolated` | Host and built-in .NET stack. No separate worker or extension bundle for this feature. Profile checks use `dotnet-isolated`. |
 | Other runtime names, including `java`, `powershell`, and `custom` | Host, optional worker, and the selected extension bundle. |
 
-Raw workload package installation belongs to `func workload install`. An unknown non-empty setup name is currently treated as a runtime, with an optional worker at `Azure.Functions.Cli.Workloads.Workers.<runtime>` and a bundle. It is not rejected merely for being unknown, and setup can succeed without that worker.
+Raw workload package installation belongs to `azfunc workload install`. An unknown non-empty setup name is currently treated as a runtime, with an optional worker at `Azure.Functions.Cli.Workloads.Workers.<runtime>` and a bundle. It is not rejected merely for being unknown, and setup can succeed without that worker.
 
 The `dotnet` setup name and its `dotnet-isolated` alias do not enable in-process .NET. `.net` and `dotnet-inprocess` are rejected.
 
@@ -278,13 +278,13 @@ The commands each own one verb:
 
 | Command | Verb |
 | --- | --- |
-| `func init` | Scaffold a project. |
-| `func setup` | Reconcile selected CLI workloads under profile constraints. |
-| `func start` | Run a project. |
-| `func workload install` | Install a specific workload package ID or alias. |
+| `azfunc new app` | Scaffold a project. |
+| `azfunc setup` | Reconcile selected CLI workloads under profile constraints. |
+| `azfunc start` | Run a project. |
+| `azfunc workload install` | Install a specific workload package ID or alias. |
 
 `setup` does not call `init` or `start`.
 
 `setup` may reuse the same lower-level resolvers as `start` for host, worker, profile, and extension bundle compatibility, but the setup reconciliation policy is different: setup can install or check the maximum compatible version according to `--install-policy`.
 
-`setup --features` is not a literal package installation interface. Its generic runtime fallback remains as described in section 4. Use `func workload install` for a package ID or alias.
+`setup --features` is not a literal package installation interface. Its generic runtime fallback remains as described in section 4. Use `azfunc workload install` for a package ID or alias.

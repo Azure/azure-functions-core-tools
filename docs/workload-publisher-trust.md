@@ -3,7 +3,7 @@
 Azure Functions CLI verifies every newly acquired workload archive before
 extracting its workload metadata or payload. This applies to local and catalog
 installations, updates, RID pointers, and their platform-specific implementations.
-Automatic acquisitions made by commands such as `func setup` and `func start`
+Automatic acquisitions made by commands such as `azfunc setup` and `azfunc start`
 use the same strict policy.
 
 ## Default policy
@@ -46,10 +46,10 @@ Locally built packages are normally unsigned. Inspect the source and package
 before explicitly opting out:
 
 ```console
-func workload install ./My.Workload.1.0.0.nupkg --allow-untrusted
-func workload install My.Workload --source https://example.test/v3/index.json --exact --allow-untrusted
-func workload update My.Workload --source https://example.test/v3/index.json --allow-untrusted
-func workload update --all --source https://example.test/v3/index.json --allow-untrusted
+azfunc workload install ./My.Workload.1.0.0.nupkg --allow-untrusted
+azfunc workload install My.Workload --source https://example.test/v3/index.json --exact --allow-untrusted
+azfunc workload update My.Workload --source https://example.test/v3/index.json --allow-untrusted
+azfunc workload update --all --source https://example.test/v3/index.json --allow-untrusted
 ```
 
 Catalog sources must be HTTP(S) NuGet V3 service indexes. For an archive on disk,
@@ -64,7 +64,7 @@ For a pointer install or update, the explicit choice applies to both newly
 acquired archives. It is also forwarded when an interactive `install` accepts
 the offer to run `update` instead.
 
-There is no trust-bypass option on consuming commands such as `func start`.
+There is no trust-bypass option on consuming commands such as `azfunc start`.
 Preinstall trusted development content explicitly, then run the consuming
 command. `FUNC_HOST_CONTENT_ROOT` still supports the existing local host-source
 development workflow.

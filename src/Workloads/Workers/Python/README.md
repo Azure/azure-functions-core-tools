@@ -6,9 +6,9 @@ Azure Functions CLI host.
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.Workers.Python
+azfunc workload install Azure.Functions.Cli.Workloads.Workers.Python
 # or by alias
-func workload install python-worker
+azfunc workload install python-worker
 ```
 
 ## Status

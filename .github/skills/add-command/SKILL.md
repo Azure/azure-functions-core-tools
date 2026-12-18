@@ -1,6 +1,6 @@
 ---
 name: add-command
-description: 'Use when adding a new top-level or subcommand to the func CLI. Walks through the file, registration, test, and doc updates required.'
+description: 'Use when adding a new top-level or subcommand to the Azure Functions CLI. Walks through the file, registration, test, and doc updates required.'
 ---
 
 # Add a New CLI Command

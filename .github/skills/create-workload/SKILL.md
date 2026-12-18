@@ -1,6 +1,6 @@
 ---
 name: create-workload
-description: 'Use when adding a new func CLI workload (e.g. Node, Python, Java). Scaffolds the source project, test project, solution entry, CI release pipeline, and docs.'
+description: 'Use when adding a new Azure Functions CLI workload (e.g. Node, Python, Java). Scaffolds the source project, test project, solution entry, CI release pipeline, and docs.'
 ---
 
 # Create a New Workload

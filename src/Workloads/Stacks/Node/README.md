@@ -1,16 +1,16 @@
 # Azure Functions CLI – Node workload
 
-This workload extends the Azure Functions CLI (`func`) with Node.js project
-support (JavaScript and TypeScript): `func new app --stack node` scaffolding,
+This workload extends the Azure Functions CLI (`azfunc`) with Node.js project
+support (JavaScript and TypeScript): `azfunc new app --stack node` scaffolding,
 language-specific options, and (via the workload model) any future Node-only
 commands.
 
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.Node
+azfunc workload install Azure.Functions.Cli.Workloads.Node
 # or by alias
-func workload install node
+azfunc workload install node
 ```
 
 ## Bundled templates
@@ -18,13 +18,14 @@ func workload install node
 The workload package includes JavaScript and TypeScript project templates and
 item templates for HTTP, timer, queue, blob, Event Grid, Event Grid blob, Event
 Hubs, Cosmos DB, and Service Bus queue and topic triggers under
-`content/templates`. `func new app --stack node` creates a project from them,
-and `func new` adds functions. HTTP triggers support function, anonymous, and
+`content/templates`. `azfunc new app --stack node` creates a project from them,
+and `azfunc new` adds functions. HTTP triggers support function, anonymous, and
 admin authorization levels, defaulting to function; pass `--auth-level` (or
-`-a`) to `func new` to choose one.
+`-a`) to `azfunc new` to choose one.
+Run `npm start` in the generated project to launch `azfunc start`.
 Project settings use Azurite for local storage so timer triggers can start locally.
 The project templates include a restore post-action that runs `npm install` in
-the generated project. It runs only under `func`; `dotnet new` skips it because
+the generated project. It runs only under `azfunc`; `dotnet new` skips it because
 it uses the same action ID for NuGet restore.
 
 ## Template testing

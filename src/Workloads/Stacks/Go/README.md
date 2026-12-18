@@ -1,16 +1,16 @@
 # Azure Functions CLI – Go workload
 
-This workload extends the Azure Functions CLI (`func`) with Go project
-support: `func new app --stack go` scaffolding, `func new` trigger templates,
+This workload extends the Azure Functions CLI (`azfunc`) with Go project
+support: `azfunc new app --stack go` scaffolding, `azfunc new` trigger templates,
 language-specific options, and (via the workload model) any future Go-only
 commands.
 
 ## Install
 
 ```bash
-func workload install Azure.Functions.Cli.Workloads.Go
+azfunc workload install Azure.Functions.Cli.Workloads.Go
 # or by alias
-func workload install go
+azfunc workload install go
 ```
 
 ## Templates
@@ -23,14 +23,14 @@ project targets Go 1.25 or later and pins the Go worker SDK. Generated trigger
 files register with the project's shared `app` during package initialization;
 use a unique name for each function.
 
-`func new app` creates the project, and `func new` adds a function; its first
+`azfunc new app` creates the project, and `azfunc new` adds a function; its first
 argument is the item template's short name:
 
 ```shell
-func new app --output MyApp --stack go
+azfunc new app --output MyApp --stack go
 cd MyApp
-func new httptrigger --name Hello
-func new timertrigger --name Tick
+azfunc new httptrigger --name Hello
+azfunc new timertrigger --name Tick
 ```
 
 ## Status
