@@ -41,7 +41,10 @@ public sealed class WorkloadPackageInspectorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("funccliworkloadridpackage", "1.1")]
+    [InlineData(WorkloadPackageTypes.Workload, "1.1")]
+    [InlineData(WorkloadPackageTypes.Workload, "2.0")]
+    [InlineData(WorkloadPackageTypes.RuntimeIdentifierPackage, "1.1")]
+    [InlineData(WorkloadPackageTypes.RuntimeIdentifierPackage, "2.0")]
     public async Task InspectAsync_UnsupportedContractVersion_RejectsPackageBeforeReadingManifest(string packageType, string contractVersion)
     {
         string path = CreatePackage(packageType, contractVersion);
