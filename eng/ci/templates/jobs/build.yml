@@ -61,11 +61,6 @@ jobs:
         artifact: drop_npm
 
   steps:
-    - ${{ if and(parameters.publishSmokeForPullRequests, containsValue(parameters.artifacts, 'publish'), eq(variables['Build.Reason'], 'PullRequest')) }}:
-      # Depth 2 includes both parents of GitHub's merge commit for changed-path classification.
-      - checkout: self
-        fetchDepth: 2
-
     - template: /eng/ci/templates/steps/setup-dependencies.yml@self
       parameters:
         sign: ${{ parameters.sign }}
