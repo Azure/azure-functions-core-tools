@@ -20,6 +20,10 @@ parameters:
   type: object
   default:
   - azure-functions-core-tools
+# Pull requests that cannot affect runtime-specific publishing publish only the agent's host runtime.
+- name: publishSmokeForPullRequests
+  type: boolean
+  default: false
 
 jobs:
 - job: build
@@ -57,6 +61,11 @@ jobs:
         artifact: drop_npm
 
   steps:
+    - ${{ if and(parameters.publishSmokeForPullRequests, containsValue(parameters.artifacts, 'publish'), eq(variables['Build.Reason'], 'PullRequest')) }}:
+      # Depth 2 includes both parents of GitHub's merge commit for changed-path classification.
+      - checkout: self
+        fetchDepth: 2
+
     - template: /eng/ci/templates/steps/setup-dependencies.yml@self
       parameters:
         sign: ${{ parameters.sign }}
@@ -109,10 +118,21 @@ jobs:
         displayName: Pack
 
     - ${{ if containsValue(parameters.artifacts, 'publish') }}:
-      - script: >-
-          dotnet build "$(build_solution)" -c ${{ parameters.configuration }} -v m --no-restore
-          -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" ${{ parameters.build_args }}
-        displayName: Publish All Runtimes
+      - ${{ if and(parameters.publishSmokeForPullRequests, eq(variables['Build.Reason'], 'PullRequest')) }}:
+        - pwsh: ./eng/scripts/select-pr-publish-runtimes.ps1 -VariableName publish_rids_arg
+          displayName: Select runtimes to publish
+
+        - script: >-
+            dotnet build "$(build_solution)" -c ${{ parameters.configuration }} -v m --no-restore
+            -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" $(publish_rids_arg)
+            ${{ parameters.build_args }}
+          displayName: Publish selected runtimes
+
+      - ${{ else }}:
+        - script: >-
+            dotnet build "$(build_solution)" -c ${{ parameters.configuration }} -v m --no-restore
+            -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" ${{ parameters.build_args }}
+          displayName: Publish All Runtimes
 
       - task: CopyFiles@2
         displayName: Copy files
