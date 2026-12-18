@@ -104,7 +104,7 @@ jobs:
   # Fails when the shards drift from the project's runtime list, rather than silently dropping a runtime.
   - pwsh: |
       $ErrorActionPreference = 'Stop'
-      $output = @(dotnet msbuild src/Func/Func.csproj -c ${{ parameters.configuration }} -getProperty:RuntimeIdentifiers)
+      $output = @(dotnet build src/Func/Func.csproj -c ${{ parameters.configuration }} --no-restore -getProperty:RuntimeIdentifiers)
       if ($LASTEXITCODE -ne 0) { throw 'Could not read the CLI runtime identifiers.' }
       $expected = @(($output | Where-Object { $_.Trim() } | Select-Object -Last 1) -split ';' | ForEach-Object Trim | Where-Object { $_ })
       if ($expected.Count -eq 0) { throw 'Could not read the CLI runtime identifiers.' }
