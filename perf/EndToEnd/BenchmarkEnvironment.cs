@@ -7,11 +7,13 @@ namespace Azure.Functions.Cli.Performance.EndToEnd;
 
 internal class BenchmarkEnvironment : IDisposable
 {
+    internal const string CliName = "azfunc";
+
     private string? _root;
 
     internal virtual ProcessStartInfo Prepare(CommandCase command)
     {
-        string executable = Path.Combine(AppContext.BaseDirectory, "cli", OperatingSystem.IsWindows() ? "func.exe" : "func");
+        string executable = Path.Combine(AppContext.BaseDirectory, "cli", OperatingSystem.IsWindows() ? CliName + ".exe" : CliName);
         if (!File.Exists(executable))
         {
             throw new FileNotFoundException("Publish and stage the runtime-specific self-contained CLI before benchmarking.", executable);

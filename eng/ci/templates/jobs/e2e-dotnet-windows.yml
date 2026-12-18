@@ -69,10 +69,10 @@ jobs:
           $testResults = @($resultsInReport | Where-Object testName -EQ $testName)
           $outcome = if ($testResults.Count -eq 0) { 'Not reported' } else { $testResults.outcome -join ', ' }
           $checks = if ($scenario -eq 'CLI version') {
-              '`func version`'
+              '`azfunc version`'
           }
           else {
-              '`dotnet pack`, `func workload install`, `func workload list --format json`, `func new app`, `func run`, HTTP response and listener shutdown'
+              '`dotnet pack`, `azfunc workload install`, `azfunc workload list --format json`, `azfunc new app`, `azfunc run`, HTTP response and listener shutdown'
           }
           $summary += "| $scenario | $checks | $outcome |"
       }
