@@ -12,6 +12,7 @@ using Azure.Functions.Cli.Workloads.Install;
 using Azure.Functions.Cli.Workloads.Storage;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
+using NuGet.Configuration;
 using NuGet.Versioning;
 
 namespace Azure.Functions.Cli.Tests.Commands.Workload;
@@ -20,6 +21,7 @@ public class WorkloadInstallCommandTests
 {
     private readonly TestInteractionService _interaction = new();
     private readonly IWorkloadInstaller _installer = Substitute.For<IWorkloadInstaller>();
+    private readonly IWorkloadCatalog _catalog = Substitute.For<IWorkloadCatalog>();
     private readonly IWorkloadStore _store = Substitute.For<IWorkloadStore>();
 
     private static readonly Microsoft.Extensions.Options.IOptions<WorkloadCatalogOptions> _testCatalogOptions
@@ -29,8 +31,12 @@ public class WorkloadInstallCommandTests
     // through this instance, so the same _installer / _store mocks back it.
     private WorkloadUpdateCommand UpdateCommand() => new(_interaction, _installer, _store, _testCatalogOptions);
 
+    private WorkloadPackageSource NewPackageSource() =>
+        new(_catalog, Substitute.For<IWorkloadPackageInspector>(), _testCatalogOptions);
+
     private WorkloadInstallCommand NewInstall() =>
-        new(_interaction, _installer, _store, UpdateCommand(), _testCatalogOptions, new WorkloadRuntimeIdentifierProvider());
+        new(_interaction, _installer, NewPackageSource(), _store, UpdateCommand(), _testCatalogOptions,
+            new WorkloadRuntimeIdentifierProvider());
 
     [Fact]
     public void Install_HasExpectedArgsAndOptions()
@@ -142,7 +148,8 @@ public class WorkloadInstallCommandTests
                 NoUpdateAvailable: false));
         var interaction = new InteractiveTestInteractionService();
         var update = new WorkloadUpdateCommand(interaction, _installer, _store, _testCatalogOptions);
-        var cmd = new WorkloadInstallCommand(interaction, _installer, _store, update, _testCatalogOptions, new WorkloadRuntimeIdentifierProvider());
+        var cmd = new WorkloadInstallCommand(
+            interaction, _installer, NewPackageSource(), _store, update, _testCatalogOptions, new WorkloadRuntimeIdentifierProvider());
 
         int exit = await InvokeAsync(cmd, "Test.Workload.win-x64", "--exact");
 
@@ -670,6 +677,7 @@ public class WorkloadInstallCommandTests
             new WorkloadEntry { PackageId = "Test.Workload", PackageVersion = "0.8.0", Aliases = ["test"] },
             new WorkloadEntry { PackageId = "Test.Workload", PackageVersion = "1.0.0", Aliases = ["test"] },
         ]);
+        StubCatalogAlias("test.workload", "0.9.0");
 
         var cmd = NewInstall();
         GracefulException error = (await FluentActions.Awaiting(() => InvokeAsync(cmd, "test", "--version", "0.9.0"))
@@ -685,8 +693,10 @@ public class WorkloadInstallCommandTests
             default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
     }
 
-    [Fact]
-    public async Task Install_OlderPhysicalPackageWithNewerLogicalOwnedCopy_RequiresUninstallBeforeInstalling()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Install_OlderPhysicalPackageWithNewerLogicalOwnedCopy_RequiresUninstallBeforeInstalling(bool exact)
     {
         _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
         [
@@ -695,20 +705,162 @@ public class WorkloadInstallCommandTests
                 PackageId = "Test.Workload.win-x64",
                 PackageVersion = "2.0.0",
                 IsImplicitlyInstalled = true,
-                LogicalPackage = new LogicalPackage { PackageId = "Test.Workload", PackageVersion = "2.0.0" },
+                LogicalPackage = new LogicalPackage { PackageId = "Test.Workload", PackageVersion = "0.9.0" },
             },
         ]);
+        var version = NuGetVersion.Parse("1.0.0");
+        _catalog.ResolveVersionAsync("Test.Workload.win-x64", version, null, Arg.Any<CancellationToken>())
+            .Returns(new ResolvedPackage("Test.Workload.win-x64", version, new PackageSource("https://example.test/v3/index.json")));
+        StubCatalogAlias("Test.Workload.win-x64", "1.0.0");
+        string[] args = exact
+            ? ["Test.Workload.win-x64", "--exact", "--version", "1.0.0"]
+            : ["test", "--version", "1.0.0"];
 
-        GracefulException error = (await FluentActions.Awaiting(
-                () => InvokeAsync(NewInstall(), "Test.Workload.win-x64", "--exact", "--version", "1.0.0"))
+        GracefulException error = (await FluentActions.Awaiting(() => InvokeAsync(NewInstall(), args))
             .Should().ThrowAsync<GracefulException>()).Which;
 
         error.IsUserError.Should().BeTrue();
-        error.Message.Should().Contain("azfunc workload uninstall Test.Workload --version 2.0.0 --exact")
+        error.Message.Should().Contain("azfunc workload uninstall Test.Workload --version 0.9.0 --exact")
             .And.Contain("then install 1.0.0")
             .And.NotContain("azfunc workload uninstall Test.Workload.win-x64");
         await _installer.DidNotReceiveWithAnyArgs().InstallFromCatalogAsync(
             default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("test", false)]
+    [InlineData("Test.Workload.win-x64", true)]
+    public async Task Install_OlderVersionNotInCatalog_ReportsMissingVersionInsteadOfUninstall(string identifier, bool exact)
+    {
+        const string version = "0.0.1-nope";
+        const string source = "https://example.test/v3/index.json";
+        var requestedVersion = NuGetVersion.Parse(version);
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+        [
+            new WorkloadEntry
+            {
+                PackageId = "Test.Workload.win-x64",
+                PackageVersion = "1.0.0-rc.1",
+                IsImplicitlyInstalled = true,
+                LogicalPackage = new LogicalPackage { PackageId = "Test.Workload", PackageVersion = "1.0.0-rc.1", Aliases = ["test"] },
+            },
+        ]);
+        _catalog.SearchVersionsAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>()).Returns([]);
+        _catalog.ResolveVersionAsync(identifier, requestedVersion, source, Arg.Any<CancellationToken>()).Returns((ResolvedPackage?)null);
+        string[] args = exact
+            ? [identifier, "--version", version, "--source", source, "--exact"]
+            : [identifier, "--version", version, "--source", source];
+
+        GracefulException error = (await FluentActions.Awaiting(() => InvokeAsync(NewInstall(), args))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Contain($"Version '{version}' was not found").And.NotContain("uninstall");
+        await _catalog.Received(1).ResolveVersionAsync(identifier, requestedVersion, source, Arg.Any<CancellationToken>());
+        await _installer.DidNotReceiveWithAnyArgs().InstallFromCatalogAsync(
+            default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Install_OlderRequestResolvesToDifferentPackage_DoesNotRequireUninstall()
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+            [new WorkloadEntry { PackageId = "Test.Workload", PackageVersion = "2.0.0", Aliases = ["test"] }]);
+        StubCatalogAlias("Other.Workload", "1.0.0");
+        StubCatalogResult(packageId: "Other.Workload");
+
+        int exit = await InvokeAsync(NewInstall(), "test", "--version", "1.0.0");
+
+        exit.Should().Be(0);
+        _interaction.Lines.Should().Contain(line => line.Contains("Installed workload 'Other.Workload' version '1.0.0'"));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Install_AliasResolvesToAnOlderVersionOfInstalledPackage_RequiresUninstall(bool logicalTarget, bool aliasAlreadyInstalled)
+    {
+        var target = new WorkloadEntry
+        {
+            PackageId = logicalTarget ? "Other.Workload.win-x64" : "Other.Workload",
+            PackageVersion = "3.0.0",
+            IsImplicitlyInstalled = logicalTarget,
+            LogicalPackage = logicalTarget ? new LogicalPackage { PackageId = "Other.Workload", PackageVersion = "3.0.0" } : null,
+        };
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+            aliasAlreadyInstalled
+                ? [new WorkloadEntry { PackageId = "Test.Workload", PackageVersion = "2.0.0", Aliases = ["test"] }, target]
+                : [target]);
+        StubCatalogAlias("other.workload", "1.0.0");
+        StubCatalogResult(packageId: "Other.Workload");
+
+        GracefulException error = (await FluentActions.Awaiting(
+                () => InvokeAsync(NewInstall(), "test", "--version", "1.0.0"))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Contain("azfunc workload uninstall Other.Workload --version 3.0.0 --exact")
+            .And.NotContain("azfunc workload uninstall Test.Workload");
+        await _installer.DidNotReceiveWithAnyArgs().InstallFromCatalogAsync(
+            default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Install_AliasWithNoNewerInstalledWorkload_DoesNotResolveBeforeInstalling()
+    {
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+            [new WorkloadEntry { PackageId = "Other.Workload", PackageVersion = "0.8.0" }]);
+        StubCatalogResult();
+
+        int exit = await InvokeAsync(NewInstall(), "test", "--version", "1.0.0");
+
+        exit.Should().Be(0);
+        await _catalog.DidNotReceive().SearchVersionsAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>());
+        await _installer.Received(1).InstallFromCatalogAsync(
+            "test", NuGetVersion.Parse("1.0.0"), null, (bool?)null, false, false,
+            Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Install_OlderVersionMissingRidImplementation_ReportsMissingImplementationInsteadOfUninstall()
+    {
+        var version = NuGetVersion.Parse("1.0.0");
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+            [new WorkloadEntry { PackageId = "Test.Workload", PackageVersion = "2.0.0" }]);
+        var target = new ResolvedPackage("Test.Workload", version, new PackageSource("https://example.test/v3/index.json"));
+        _catalog.ResolveVersionAsync("Test.Workload", version, null, Arg.Any<CancellationToken>()).Returns(target);
+        _installer.EnsureCatalogTargetAvailableAsync(target, true, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new WorkloadPackageNotFoundException("No implementation for win-arm64."));
+
+        GracefulException error = (await FluentActions.Awaiting(
+                () => InvokeAsync(NewInstall(), "Test.Workload", "--exact", "--version", "1.0.0", "--allow-untrusted"))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Be("No implementation for win-arm64.");
+        await _installer.DidNotReceiveWithAnyArgs().InstallFromCatalogAsync(
+            default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task Install_OlderVersionWithUnknownRid_ReportsGracefulErrorInsteadOfStackTrace()
+    {
+        var version = NuGetVersion.Parse("1.0.0");
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(
+            [new WorkloadEntry { PackageId = "Test.Workload", PackageVersion = "2.0.0" }]);
+        var target = new ResolvedPackage("Test.Workload", version, new PackageSource("https://example.test/v3/index.json"));
+        _catalog.ResolveVersionAsync("Test.Workload", version, null, Arg.Any<CancellationToken>()).Returns(target);
+        _installer.EnsureCatalogTargetAvailableAsync(target, true, Arg.Any<CancellationToken>())
+            .ThrowsAsync(new InvalidOperationException("Unable to determine the current runtime identifier."));
+
+        GracefulException error = (await FluentActions.Awaiting(
+                () => InvokeAsync(NewInstall(), "Test.Workload", "--exact", "--version", "1.0.0", "--allow-untrusted"))
+            .Should().ThrowAsync<GracefulException>()).Which;
+
+        error.IsUserError.Should().BeTrue();
+        error.Message.Should().Be("Unable to determine the current runtime identifier.");
     }
 
     [Theory]
@@ -856,6 +1008,11 @@ public class WorkloadInstallCommandTests
         _interaction.Lines.Should().Contain(l => l == "PROGRESS: Registering workload 'test.workload' 1.0.0");
     }
 
+    private void StubCatalogAlias(string packageId, string version) =>
+        _catalog.SearchVersionsAsync(Arg.Any<CatalogSearchQuery>(), Arg.Any<CancellationToken>())
+            .Returns([new CatalogSearchResult(
+                packageId, NuGetVersion.Parse(version), null, null, ["test"], new PackageSource("https://example.test/v3/index.json"))]);
+
     private void StubCatalogResult(bool alreadyInstalled = false, string packageId = "test.workload") =>
         _installer.InstallFromCatalogAsync(
                 Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(),
@@ -889,13 +1046,14 @@ public class WorkloadInstallNextStepsHintTests
 {
     private readonly InteractiveTestInteractionService _interaction = new();
     private readonly IWorkloadInstaller _installer = Substitute.For<IWorkloadInstaller>();
+    private readonly IWorkloadPackageSource _packageSource = Substitute.For<IWorkloadPackageSource>();
     private readonly IWorkloadStore _store = Substitute.For<IWorkloadStore>();
 
     private static readonly Microsoft.Extensions.Options.IOptions<WorkloadCatalogOptions> _testCatalogOptions
         = Microsoft.Extensions.Options.Options.Create(new WorkloadCatalogOptions());
 
     private WorkloadInstallCommand NewInstall() => new(
-        _interaction, _installer, _store, new WorkloadUpdateCommand(_interaction, _installer, _store, _testCatalogOptions),
+        _interaction, _installer, _packageSource, _store, new WorkloadUpdateCommand(_interaction, _installer, _store, _testCatalogOptions),
         _testCatalogOptions, new WorkloadRuntimeIdentifierProvider());
 
     [Theory]
@@ -966,7 +1124,7 @@ public class WorkloadInstallNextStepsHintTests
         var nonInteractive = new TestInteractionService();
         StubInstall("Azure.Functions.Cli.Workloads.Workers.go");
         var cmd = new WorkloadInstallCommand(
-            nonInteractive, _installer, _store, new WorkloadUpdateCommand(nonInteractive, _installer, _store, _testCatalogOptions),
+            nonInteractive, _installer, _packageSource, _store, new WorkloadUpdateCommand(nonInteractive, _installer, _store, _testCatalogOptions),
             _testCatalogOptions, new WorkloadRuntimeIdentifierProvider());
 
         await InvokeAsync(cmd, "Azure.Functions.Cli.Workloads.Workers.go");

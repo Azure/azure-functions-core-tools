@@ -636,8 +636,16 @@ install` / `uninstall`.
    `--version`.
 1. **Existence check.** If any other version of `packageId` is already
    installed (registry contains at least one row for that `packageId`)
-   and `--force|-f` was not passed, reject requests for older versions
-   with version-specific uninstall guidance. For other requests, prompt:
+   and `--force|-f` was not passed, resolve an explicitly requested older
+   version against the selected catalog source before recommending
+   uninstall. Also resolve an unmatched pinned alias if any installed
+   version is newer than the request, and check the resolved package for
+   newer installed versions. Before recommending uninstall, inspect the
+   resolved package and verify that a RID pointer has an implementation
+   for the current platform on the same source. Report a missing version
+   or implementation without uninstall guidance. If an alias resolves to
+   a different package without a newer installed version, continue
+   installing that package. For other requests, prompt:
    `'<packageId>' is already installed at <listed versions>. Install
    <new version> side-by-side? [y/N]:` Default: no.
    - **No** (or non-interactive context, e.g. no TTY) → exit non-zero
@@ -645,8 +653,8 @@ install` / `uninstall`.
      existing version, or pass --force to install side-by-side.`
    - **Yes** or `--force` → continue.
 
-   This check runs **before** download to avoid wasted network round-
-   trips on a likely-cancelled install.
+   This check runs before deployment. The downgrade check downloads the
+   requested package for inspection but does not deploy it.
 2. Resolve `<package>` to a package via the catalog (NuGet by default),
    filtered to packages declaring the `FuncCliWorkload` package type:
    - **Alias path** (default): the resolver queries the catalog for
