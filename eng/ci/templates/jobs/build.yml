@@ -124,9 +124,10 @@ jobs:
           displayName: Publish selected runtimes
 
       - ${{ else }}:
+        # EXPERIMENT ONLY: force the routine-PR host-RID publish so a manual run can time it.
         - script: >-
             dotnet build "$(build_solution)" -c ${{ parameters.configuration }} -v m --no-restore
-            -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" ${{ parameters.build_args }}
+            -t:PublishAllRids "-p:AllRuntimesPublishRoot=$(publish_dir)" -p:AllRuntimesPublishRids=linux-x64 ${{ parameters.build_args }}
           displayName: Publish All Runtimes
 
       - task: CopyFiles@2
