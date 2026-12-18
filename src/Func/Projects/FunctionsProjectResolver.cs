@@ -4,6 +4,7 @@
 using Azure.Functions.Cli.Configuration;
 using Azure.Functions.Cli.IO;
 using Azure.Functions.Cli.Workloads;
+using Constants = Azure.Functions.Cli.Common.Constants;
 
 namespace Azure.Functions.Cli.Projects;
 
@@ -78,7 +79,7 @@ internal sealed class FunctionsProjectResolver(
 
             if (match is not null)
             {
-                return ProjectResolutionResults.NotResolved($"The directory was recognized by both '{match.Project.Stack.Descriptor.Identifier}' and '{stack.Descriptor.Identifier}'. Specify the project's stack with 'func new app --stack <id>'.");
+                return ProjectResolutionResults.NotResolved($"The directory was recognized by both '{match.Project.Stack.Descriptor.Identifier}' and '{stack.Descriptor.Identifier}'. Specify the project's stack with '{Constants.CliName} new app --stack <id>'.");
             }
 
             if (created.Project.Language is { } detected)
@@ -98,6 +99,6 @@ internal sealed class FunctionsProjectResolver(
         }
 
         return (ProjectResolutionResult?)match ?? ProjectResolutionResults.Unrecognized(
-            "No installed workload recognized this directory as an Azure Functions project. Run 'func setup' to set up your local environment for your chosen stack.");
+            $"No installed workload recognized this directory as an Azure Functions project. Run '{Constants.CliName} setup' to set up your local environment for your chosen stack.");
     }
 }

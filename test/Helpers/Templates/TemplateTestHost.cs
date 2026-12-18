@@ -13,7 +13,7 @@ using Microsoft.TemplateEngine.Edge.Template;
 namespace Azure.Functions.Cli.TestHelpers.Templates;
 
 /// <summary>
-/// Hosts the func template engine over a templates directory in an isolated temporary home, for template tests.
+/// Hosts the CLI template engine over a templates directory in an isolated temporary home, for template tests.
 /// </summary>
 /// <remarks>
 /// Templates are surfaced through the same workload template provider used in production, so they are discovered

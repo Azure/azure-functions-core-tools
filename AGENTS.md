@@ -122,7 +122,7 @@ and rationale that isn't visible from the surrounding code.
 
 ## CLI Conventions
 
-This repo ships **one product**: the `func` CLI. Treat it as a CLI first and a
+This repo ships **one product**: the `azfunc` CLI. Treat it as a CLI first and a
 .NET app second.
 
 ### Branding
@@ -208,7 +208,7 @@ we don't read app-style settings files.
 
 - Every command and option needs a one-line description suitable for `--help`.
 - Error messages should tell the user **what to do next**, not just what went
-  wrong (`Run 'func init' to create a new project.`).
+  wrong (`Run 'azfunc new app' to create a new project.`).
 - Prefer subcommands over flag overloading when behaviour diverges
   significantly.
 
@@ -319,7 +319,7 @@ dotnet test --filter-class "*ClassName"  # Run specific tests (VSTest --filter a
   - e.g.: `Func/Func.csproj`, `Abstractions/Abstractions.csproj`, `Workloads/<kind>/<Name>/Workloads.<Name>.csproj`.
 - **Assembly/namespace names**: omit by default, will be built from project name with a top-level namespace `Azure.Functions.Cli` prefixed by msbuild props.
   - e.g.: `Workloads.<Name>.csproj` will automatically become `Azure.Functions.Cli.Workloads.<Name>.dll` and namespace of `Azure.Functions.Cli.Workloads.<Name>`.
-  - Manually setting is only done when that convention is not desired. e.g.: `Func.csproj` manually sets `<AssemblyName>func</AssemblyName>` and `<RootNamespace>$(TopLevelNamespace)</RootNamespace>`.
+  - Manually setting is only done when that convention is not desired. e.g.: `Func.csproj` uses `$(_CliAssemblyName)` (`azfunc`) and `<RootNamespace>$(TopLevelNamespace)</RootNamespace>`.
 - **`Func.` prefix is reserved**: only the entry-point binary (`Func/Func.csproj`) and its primary test project (`Func.Tests/Func.Tests.csproj`) may start with `Func.`. All other projects, including test fixtures, should use a folder/csproj name that starts with the structural area (e.g. `Workloads.Tests.Fixtures.Default`), so the default `<AssemblyName>` and `<RootNamespace>` from `eng/build/Engineering.props` produce a clean `Azure.Functions.Cli.<name>`.
 - **Path separators**: use forward slashes (`/`) in MSBuild paths (csproj/props/targets/slnx), not backslashes. MSBuild normalises both, but `/` is portable across Windows/macOS/Linux and matches the rest of the repo.
 - **Package IDs**: omit by default, will be based on assembly name.
@@ -353,8 +353,8 @@ via symlinks under `.claude/skills/`. Available skills:
 - `add-command` — adding a new CLI command.
 - `create-workload` — scaffolding a new workload (Node, Python, Java, ...).
 - `build-workloads` — pack every workload and publish to a local NuGet feed
-  (Docker) for end-to-end `func workload install` testing.
-- `setup-local-cli` — publish func for the host RID + refresh the local workloads
+  (Docker) for end-to-end `azfunc workload install` testing.
+- `setup-local-cli` — publish azfunc for the host RID + refresh the local workloads
   feed, then print a paste-ready `f5` alias / env-var snippet for hand
   testing.
 - `dotnet-design-pattern-review` — design pattern review checklist.

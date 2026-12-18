@@ -5,7 +5,7 @@ namespace Azure.Functions.Cli.Hosting.FirstRun;
 
 /// <summary>
 /// Tracks whether the user has been through the first-run experience.
-/// Backed by a marker file under the func home directory so the answer
+/// Backed by a marker file under the CLI home directory so the answer
 /// survives across invocations.
 /// </summary>
 internal interface IFirstRunStateStore

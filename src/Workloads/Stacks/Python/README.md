@@ -23,13 +23,13 @@ List the available templates, create a project, and add a function:
 
 ```shell
 azfunc new list
-azfunc new app --language python --output MyApp
+azfunc new app --stack python --output MyApp
 cd MyApp
 azfunc new httptrigger --name hello
 ```
 
 Add `-?` to any `azfunc new` command to see its options, for example
-`azfunc new app --language python -?`.
+`azfunc new app --stack python -?`.
 
 ### Run
 

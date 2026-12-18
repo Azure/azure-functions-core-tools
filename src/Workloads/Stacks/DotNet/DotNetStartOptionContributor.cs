@@ -7,7 +7,7 @@ using Azure.Functions.Cli.Projects;
 namespace Azure.Functions.Cli.Workloads.DotNet;
 
 /// <summary>
-/// Contributes the .NET-specific <c>func start</c>/<c>func run</c> options that existed in
+/// Contributes the .NET-specific <c>azfunc start</c>/<c>azfunc run</c> options that existed in
 /// Core Tools v4: worker debug wait, JSON line output, and JSON output file capture. Each maps
 /// to the environment variables/startup hook the .NET worker reads.
 /// </summary>

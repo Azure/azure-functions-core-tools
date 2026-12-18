@@ -5,7 +5,7 @@
     code or assemblies), so the pkg version maps 1:1 to the bundle payload
     version it carries:
       $(BundleVersion)  - the bundle payload version. Drives the CDN URL
-                          and the user-facing version in func logs. Bare
+                          and the user-facing version in azfunc logs. Bare
                           three-part SemVer. Defaults to the channel's
                           pinned value in
                           eng/build/Workloads/Workloads.ExtensionBundles.Version.props.

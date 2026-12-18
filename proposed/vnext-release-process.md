@@ -23,7 +23,7 @@ the signal; the props file is the source of truth.
 
 | Component         | Tag prefix          | Example                              |
 | ----------------- | ------------------- | ------------------------------------ |
-| CLI (`func`)      | _(none)_            | `v5.0.0`                             |
+| CLI (`azfunc`)    | _(none)_            | `v5.0.0`                             |
 | Host              | `host/`             | `host/v4.1048.200-preview.1`         |
 | Bundles           | `bundles/`          | `bundles/v4.35.0`                    |
 | Node worker       | `node-worker/`      | `node-worker/v3.13.0-preview.1`      |
@@ -68,7 +68,7 @@ Rules:
    - Leave it unchecked to publish only to the internal feed for testing.
 6. **Verify CI**: the pipeline packs the workload and publishes the
    `.nupkg` to the selected feed.
-7. **Smoke test** the published package via `func workload install` against
+7. **Smoke test** the published package via `azfunc workload install` against
    the feed.
 
 [release-pipelines]: https://azfunc.visualstudio.com/internal/_build?definitionScope=%5Cazure%5Cazure-functions-core-tools%5Cvnext%5Crelease
@@ -114,7 +114,7 @@ in `eng/build/Workloads/Workloads.ExtensionBundles.Version.props`.
 3. The pipeline parses the tag's prerelease suffix, sets
    `-p:BundleChannel=preview` (or `experimental`) for the pack, and
    publishes the workload with the matching version.
-4. **Smoke test** with `func workload install bundles --version <tag-version>`.
+4. **Smoke test** with `azfunc workload install bundles --version <tag-version>`.
 
 > Increment prerelease tags per release (`-preview.1`, `-preview.2`, ...).
 > Do not reuse a prerelease tag.

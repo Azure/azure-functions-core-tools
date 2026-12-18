@@ -527,7 +527,7 @@ public class WorkloadInstallCommandTests
             Arg.Any<string>(), Arg.Any<NuGetVersion?>(), Arg.Any<string?>(),
             Arg.Any<bool?>(), Arg.Any<bool>(), Arg.Any<bool>(), Arg.Any<IProgress<WorkloadInstallProgress>?>(), cancellationToken: Arg.Any<CancellationToken>());
         _interaction.Lines.Should().Contain(l =>
-            l.StartsWith("HINT:") && l.Contains("func workload update Test.Workload"));
+            l.StartsWith("HINT:") && l.Contains("azfunc workload update Test.Workload"));
     }
 
     [Fact]
@@ -551,7 +551,7 @@ public class WorkloadInstallCommandTests
             l.StartsWith("HINT:")
             && l.Contains("alias1")
             && l.Contains("1.2.3")
-            && l.Contains("func workload update Test.Workload"));
+            && l.Contains("azfunc workload update Test.Workload"));
     }
 
     [Fact]
@@ -580,7 +580,7 @@ public class WorkloadInstallCommandTests
         exit.Should().Be(1);
         _interaction.Lines.Should().Contain(line =>
             line.StartsWith("HINT:", StringComparison.Ordinal)
-            && line.Contains("func workload update Test.Workload", StringComparison.Ordinal)
+            && line.Contains("azfunc workload update Test.Workload", StringComparison.Ordinal)
             && line.Contains("1.2.3", StringComparison.Ordinal));
     }
 
@@ -676,11 +676,11 @@ public class WorkloadInstallCommandTests
             .Should().ThrowAsync<GracefulException>()).Which;
 
         error.IsUserError.Should().BeTrue();
-        error.Message.Should().Contain("func workload uninstall Test.Workload --version 1.0.0 --exact")
+        error.Message.Should().Contain("azfunc workload uninstall Test.Workload --version 1.0.0 --exact")
             .And.Contain("then install 0.9.0")
             .And.Contain("If other versions remain installed, retry with --force")
             .And.NotContain("0.8.0")
-            .And.NotContain("func workload update");
+            .And.NotContain("azfunc workload update");
         await _installer.DidNotReceiveWithAnyArgs().InstallFromCatalogAsync(
             default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
     }
@@ -704,9 +704,9 @@ public class WorkloadInstallCommandTests
             .Should().ThrowAsync<GracefulException>()).Which;
 
         error.IsUserError.Should().BeTrue();
-        error.Message.Should().Contain("func workload uninstall Test.Workload --version 2.0.0 --exact")
+        error.Message.Should().Contain("azfunc workload uninstall Test.Workload --version 2.0.0 --exact")
             .And.Contain("then install 1.0.0")
-            .And.NotContain("func workload uninstall Test.Workload.win-x64");
+            .And.NotContain("azfunc workload uninstall Test.Workload.win-x64");
         await _installer.DidNotReceiveWithAnyArgs().InstallFromCatalogAsync(
             default!, default, default, default, default, default, default, cancellationToken: TestContext.Current.CancellationToken);
     }
@@ -762,13 +762,13 @@ public class WorkloadInstallCommandTests
         exit.Should().Be(0);
         _interaction.Lines.Should().ContainSingle(l => l.StartsWith("WARNING:")
             && l.Contains("won't load 1.0.0 while a newer compatible version is installed")
-            && l.Contains("func workload uninstall Test.Workload --version 2.0.0 --exact")
-            && l.Contains("func workload uninstall Test.Workload.win-x64 --version 2.0.0 --exact")
-            && l.Contains("func workload uninstall Test.Workload.win-x64 --version 1.1.0 --exact")
-            && l.Contains("func workload uninstall Test.Workload --version 1.2.0 --exact")
-            && !l.Contains("func workload uninstall Test.Workload.win-x64 --version 1.2.0 --exact")
+            && l.Contains("azfunc workload uninstall Test.Workload --version 2.0.0 --exact")
+            && l.Contains("azfunc workload uninstall Test.Workload.win-x64 --version 2.0.0 --exact")
+            && l.Contains("azfunc workload uninstall Test.Workload.win-x64 --version 1.1.0 --exact")
+            && l.Contains("azfunc workload uninstall Test.Workload --version 1.2.0 --exact")
+            && !l.Contains("azfunc workload uninstall Test.Workload.win-x64 --version 1.2.0 --exact")
             && !l.Contains("3.0.0"));
-        _interaction.Lines.Should().NotContain(l => l.Contains("func workload update"));
+        _interaction.Lines.Should().NotContain(l => l.Contains("azfunc workload update"));
         await _installer.DidNotReceiveWithAnyArgs().FindNewerVersionAsync(default!, default!, default, default, TestContext.Current.CancellationToken);
     }
 
@@ -790,7 +790,7 @@ public class WorkloadInstallCommandTests
         exit.Should().Be(0);
         _interaction.Lines.Should().Contain(l => l.StartsWith("HINT:")
             && l.Contains("newer version of 'test.workload' is available: 2.0.0"));
-        _interaction.Lines.Should().NotContain(l => l.Contains("func workload update"));
+        _interaction.Lines.Should().NotContain(l => l.Contains("azfunc workload update"));
     }
 
     [Fact]
@@ -910,7 +910,7 @@ public class WorkloadInstallNextStepsHintTests
         _interaction.Lines.Should().Contain(l =>
             l.StartsWith("HINT:", StringComparison.Ordinal)
             && l.Contains("Next steps:", StringComparison.Ordinal)
-            && l.Contains($"func setup --features {expectedFeature}", StringComparison.Ordinal));
+            && l.Contains($"azfunc setup --features {expectedFeature}", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -922,7 +922,7 @@ public class WorkloadInstallNextStepsHintTests
 
         _interaction.Lines.Should().Contain(l =>
             l.StartsWith("HINT:", StringComparison.Ordinal)
-            && l.Contains("func setup --features runtime", StringComparison.Ordinal));
+            && l.Contains("azfunc setup --features runtime", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -935,7 +935,7 @@ public class WorkloadInstallNextStepsHintTests
 
         _interaction.Lines.Should().Contain(l =>
             l.StartsWith("HINT:", StringComparison.Ordinal)
-            && l.Contains("func setup --features host", StringComparison.Ordinal));
+            && l.Contains("azfunc setup --features host", StringComparison.Ordinal));
     }
 
     [Fact]

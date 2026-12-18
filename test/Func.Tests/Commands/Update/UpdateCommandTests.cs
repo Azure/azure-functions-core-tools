@@ -20,7 +20,7 @@ public sealed class UpdateCommandTests
 {
     private static readonly Release _newerRelease = CreateRelease("5.2.0");
     private static readonly Release _sameRelease = CreateRelease("5.1.0");
-    private static readonly string _executablePath = Path.GetFullPath(Path.Combine("fake", "install", "func"));
+    private static readonly string _executablePath = Path.GetFullPath(Path.Combine("fake", "install", "azfunc"));
 
     public static TheoryData<string> ReaderFailureCategories =>
     [
@@ -95,9 +95,9 @@ public sealed class UpdateCommandTests
     [Fact]
     public async Task ExecuteAsync_SymlinkRetargetedAfterMetadataRead_UpdatesOriginalTarget()
     {
-        string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "func"));
-        string originalTarget = Path.GetFullPath(Path.Combine("fake", "install-a", "func"));
-        string newTarget = Path.GetFullPath(Path.Combine("fake", "install-b", "func"));
+        string linkPath = Path.GetFullPath(Path.Combine("fake", "links", "azfunc"));
+        string originalTarget = Path.GetFullPath(Path.Combine("fake", "install-a", "azfunc"));
+        string newTarget = Path.GetFullPath(Path.Combine("fake", "install-b", "azfunc"));
         string metadataPath = Path.Combine(Path.GetDirectoryName(originalTarget)!, InstallationMetadataReader.MetadataFileName);
         IFileSystem fileSystem = Substitute.For<IFileSystem>();
         fileSystem.ResolveFinalLinkTarget(linkPath).Returns(originalTarget);

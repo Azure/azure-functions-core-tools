@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Azure.Functions.Cli.Hosting;
 
 /// <summary>
-/// Registers <c>func new</c> and its subcommands.
+/// Registers <c>azfunc new</c> and its subcommands.
 /// </summary>
 internal static class NewCommandRegistration
 {

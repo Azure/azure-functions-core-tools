@@ -82,7 +82,7 @@ function download(url, destination, redirectCount = 0) {
 }
 
 function extractExecutable(archivePath, destination) {
-    const expectedEntry = os.platform() === 'win32' ? 'func.exe' : 'func';
+    const expectedEntry = path.basename(destination);
 
     return new Promise((resolve, reject) => {
         yauzl.open(archivePath, { lazyEntries: true }, (openError, archive) => {
@@ -129,7 +129,7 @@ async function install() {
     const binDirectory = path.join(packageRoot, 'bin');
     const archiveName = `Azure.Functions.Cli.${runtimeIdentifier}.${version}.zip`;
     const archivePath = path.join(binDirectory, archiveName);
-    const executablePath = path.join(binDirectory, os.platform() === 'win32' ? 'func.exe' : 'func');
+    const executablePath = path.join(binDirectory, os.platform() === 'win32' ? 'azfunc.exe' : 'azfunc');
     const endpoint = `https://cdn.functions.azure.com/public/cli/v5/${version}/${archiveName}`;
 
     fs.rmSync(binDirectory, { recursive: true, force: true });

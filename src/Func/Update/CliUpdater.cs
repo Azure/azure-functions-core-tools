@@ -31,7 +31,7 @@ internal sealed partial class CliUpdater(
 
         if (binaryPath.Length == 0)
         {
-            throw new GracefulException("Could not determine the current func installation path.", isUserError: true);
+            throw new GracefulException($"Could not determine the current {Constants.CliName} installation path.", isUserError: true);
         }
 
         string installDir = Path.GetDirectoryName(binaryPath)!;
@@ -44,8 +44,8 @@ internal sealed partial class CliUpdater(
         if (preflight.ExitCode is not 0)
         {
             throw new GracefulException(
-                "Could not run the current func executable before updating. " +
-                "Check that 'func --version' runs successfully and try again.",
+                $"Could not run the current {Constants.CliName} executable before updating. "
+                + $"Check that '{Constants.CliName} --version' runs successfully and try again.",
                 isUserError: true);
         }
 
@@ -75,7 +75,7 @@ internal sealed partial class CliUpdater(
             catch (InvalidDataException ex)
             {
                 throw new GracefulException(
-                    $"Failed to extract the downloaded package for func {release.Version}. The archive may be corrupt. Try running 'func update' again.",
+                    $"Failed to extract the downloaded package for {Constants.CliName} {release.Version}. The archive may be corrupt. Try running '{Constants.CliName} update' again.",
                     ex,
                     isUserError: true);
             }
@@ -84,7 +84,17 @@ internal sealed partial class CliUpdater(
             if (extractedFiles.Count == 0)
             {
                 throw new GracefulException(
-                    $"The downloaded archive for func {release.Version} is empty.",
+                    $"The downloaded archive for {Constants.CliName} {release.Version} is empty.",
+                    isUserError: true);
+            }
+
+            // Earlier previews shipped a different executable. Do not overwrite a sibling installation.
+            string executableName = Path.GetFileName(binaryPath);
+            StringComparer pathComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            if (!extractedFiles.Contains(Path.Combine(extractDir.Path, executableName), pathComparer))
+            {
+                throw new GracefulException(
+                    $"The archive for version {release.Version} does not contain '{executableName}'. Use the installer for that release instead.",
                     isUserError: true);
             }
 
@@ -199,7 +209,7 @@ internal sealed partial class CliUpdater(
             if (!response.IsSuccessStatusCode)
             {
                 throw new GracefulException(
-                    $"CDN returned {(int)response.StatusCode} while downloading func {release.Version}. Try again later.",
+                    $"CDN returned {(int)response.StatusCode} while downloading {Constants.CliName} {release.Version}. Try again later.",
                     isUserError: true);
             }
 
@@ -216,14 +226,14 @@ internal sealed partial class CliUpdater(
         catch (HttpRequestException ex)
         {
             throw new GracefulException(
-                $"Could not reach the CDN to download func {release.Version}. Check your connection and run 'func update' again.",
+                $"Could not reach the CDN to download {Constants.CliName} {release.Version}. Check your connection and run '{Constants.CliName} update' again.",
                 ex,
                 isUserError: true);
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             throw new GracefulException(
-                $"Timed out while downloading func {release.Version}. Check your connection and run 'func update' again.",
+                $"Timed out while downloading {Constants.CliName} {release.Version}. Check your connection and run '{Constants.CliName} update' again.",
                 ex,
                 isUserError: true);
         }
@@ -236,9 +246,9 @@ internal sealed partial class CliUpdater(
         if (!string.Equals(actual, release.Sha256Checksum, StringComparison.OrdinalIgnoreCase))
         {
             throw new GracefulException(
-                $"Checksum mismatch for func {release.Version}. " +
-                $"Expected '{release.Sha256Checksum}' but got '{actual}'. " +
-                "Try running 'func update' again.",
+                $"Checksum mismatch for {Constants.CliName} {release.Version}. "
+                + $"Expected '{release.Sha256Checksum}' but got '{actual}'. "
+                + $"Try running '{Constants.CliName} update' again.",
                 isUserError: true);
         }
 
@@ -254,8 +264,8 @@ internal sealed partial class CliUpdater(
         if (outcome.ExitCode is not 0 || !VersionOutputMatches(outcome.StandardOutput, release.Version))
         {
             throw new GracefulException(
-                $"Verification failed after installing func {release.Version}. " +
-                $"The binary reported: '{outcome.StandardOutput.Trim()}'.",
+                $"Verification failed after installing {Constants.CliName} {release.Version}. "
+                + $"The binary reported: '{outcome.StandardOutput.Trim()}'.",
                 isUserError: true);
         }
     }
@@ -311,7 +321,7 @@ internal sealed partial class CliUpdater(
 
     private static partial class Log
     {
-        [LoggerMessage(LogLevel.Information, "Downloading func {Version}.")]
+        [LoggerMessage(LogLevel.Information, "Downloading " + Constants.CliName + " {Version}.")]
         public static partial void DownloadingVersion(ILogger logger, object version);
 
         [LoggerMessage(LogLevel.Information, "Extracting update package.")]
@@ -320,7 +330,7 @@ internal sealed partial class CliUpdater(
         [LoggerMessage(LogLevel.Information, "Updating {Count} file(s).")]
         public static partial void UpdatingFiles(ILogger logger, int count);
 
-        [LoggerMessage(LogLevel.Information, "func {Version} installed successfully.")]
+        [LoggerMessage(LogLevel.Information, Constants.CliName + " {Version} installed successfully.")]
         public static partial void InstalledSuccessfully(ILogger logger, object version);
 
         [LoggerMessage(LogLevel.Debug, "Could not remove {File}; it will be overwritten on the next update.")]

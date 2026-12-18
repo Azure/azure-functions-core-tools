@@ -23,13 +23,13 @@ List the available templates, create a project, and add a function:
 
 ```shell
 azfunc new list
-azfunc new app --language java --output MyApp
+azfunc new app --stack java --output MyApp
 cd MyApp
 azfunc new httptrigger --name Hello
 ```
 
 Add `-?` to any `azfunc new` command to see its options, for example
-`azfunc new app --language java -?`.
+`azfunc new app --stack java -?`.
 
 ### Run
 

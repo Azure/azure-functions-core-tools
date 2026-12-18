@@ -4,7 +4,7 @@
 namespace Azure.Functions.Cli.Workloads.Install;
 
 /// <summary>
-/// Thrown when an alias provided to <c>func workload install</c> matches
+/// Thrown when an alias provided to <c>azfunc workload install</c> matches
 /// more than one package id in the catalog (spec §6.1 step 2). The user
 /// must re-run with <c>--exact</c> and a specific package id.
 /// </summary>

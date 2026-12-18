@@ -41,7 +41,7 @@ internal sealed class WorkloadLoader(IWorkloadRuntimeIdentifierProvider runtimeI
                 throw new InvalidWorkloadException(
                     $"{ex.Message} The installed implementation targets runtime identifier '{entry.RuntimeIdentifier}', " +
                     $"but this machine uses '{_runtimeIdentifierProvider.Current}'. " +
-                    $"Run 'func workload update {logicalPackageId}' to install the matching implementation.",
+                    $"Run '{Constants.CliName} workload update {logicalPackageId}' to install the matching implementation.",
                     ex);
             }
         }
