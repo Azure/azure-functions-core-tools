@@ -83,7 +83,16 @@ A packable NuGet library (`Azure.Functions.Cli.Abstractions`) hosting the public
 
 Until GA, record the API (including nullable annotations) in `PublicAPI.Unshipped.txt`; `PublicAPI.Shipped.txt` contains only `#nullable enable`. To add an API, use the IDE code fix for RS0016 or run `dotnet format analyzers src/Abstractions/Abstractions.csproj --diagnostics RS0016`, then review the diff. If an API is removed before GA, delete its entry from Unshipped. After GA, mark removals from Shipped with the `*REMOVED*` prefix in Unshipped.
 
-At GA and each subsequent release, manually apply `*REMOVED*` entries to Shipped, move the remaining Unshipped entries to Shipped, and reset Unshipped to `#nullable enable`. The analyzer does not provide a promotion command. See the [Public API Analyzer guide](https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/PublicApiAnalyzers/PublicApiAnalyzers.Help.md) for details.
+At GA and each subsequent release, run the promotion script (not during preview development):
+
+```powershell
+pwsh ./eng/scripts/mark-api-shipped.ps1 -WhatIf
+pwsh ./eng/scripts/mark-api-shipped.ps1
+```
+
+The script defaults to `src/Abstractions` regardless of the current directory. It merges and deduplicates entries in ordinal order, applies `*REMOVED*` entries, and preserves `#nullable enable` as the first line in both files. Unshipped is reset to just that header. Both input files must already have the header. It prints the number of API additions and removals, including under `-WhatIf`. Review the resulting diff before committing it. Use `-ProjectDirectory <directory>` to target another baseline pair.
+
+See the [Public API Analyzer guide](https://github.com/dotnet/roslyn/blob/main/src/RoslynAnalyzers/PublicApiAnalyzers/PublicApiAnalyzers.Help.md) for details.
 
 | File / Type | Role |
 |-------------|------|
