@@ -111,6 +111,42 @@ public sealed class TemplateTestHost : IAsyncDisposable
             cancellationToken: cancellationToken);
     }
 
+    /// <summary>
+    /// Generates <paramref name="template"/> into <paramref name="outputDirectory"/> inside the project at
+    /// <paramref name="projectDirectory"/>, with the same project host parameters that <c>azfunc new</c> provides.
+    /// </summary>
+    /// <param name="template">The template to generate.</param>
+    /// <param name="name">The name passed to the template, also used as the fallback name.</param>
+    /// <param name="projectDirectory">The project root directory.</param>
+    /// <param name="outputDirectory">The output directory, at or under <paramref name="projectDirectory"/>.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The template creation result.</returns>
+    public async Task<ITemplateCreationResult> InstantiateInProjectAsync(
+        ITemplateInfo template,
+        string name,
+        string projectDirectory,
+        string outputDirectory,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(projectDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
+
+        TemplateEngineContext context = new(
+            WorkingDirectory.FromExplicit(outputDirectory),
+            new TemplateEngineProjectContext(WorkingDirectory.FromExplicit(projectDirectory), stack: null));
+        using Templater templater = _services.GetRequiredService<ITemplaterFactory>().Create(context);
+        TemplateCreator creator = new(templater.Settings);
+        return await creator.InstantiateAsync(
+            template,
+            name,
+            name,
+            outputDirectory,
+            new Dictionary<string, string?>(),
+            cancellationToken: cancellationToken);
+    }
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
