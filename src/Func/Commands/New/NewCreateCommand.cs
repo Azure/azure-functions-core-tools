@@ -126,6 +126,11 @@ internal sealed class NewCreateCommand : TemplateCommand
         }
 
         TemplateCreationRequest request = Bind(parseResult);
+        if (IsBareInvocation(parseResult, request))
+        {
+            return await base.ExecuteAsync(parseResult, cancellationToken);
+        }
+
         if (string.IsNullOrEmpty(request.Template))
         {
             WriteError($"Specify a template name after '{Constants.CliName} new create'. Run '{Constants.CliName} new list' to find installed templates.");

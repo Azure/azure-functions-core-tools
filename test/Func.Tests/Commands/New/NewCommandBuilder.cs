@@ -29,6 +29,7 @@ internal static class NewCommandBuilder
         TemplateCatalog catalog = new(Options.Create(new TemplateCatalogOptions()), _ => throw new InvalidOperationException());
         return new(
             interaction,
+            new NewOverview(interaction, templaterFactory),
             new NewAppCommand(appTemplateHandler, stacks ?? []),
             new NewCreateCommand(interaction, projectResolver, templaterFactory, configuration, appTemplateHandler,
                 new InstalledProjectStackCatalog(stacks ?? []), new SystemFileSystem()),
