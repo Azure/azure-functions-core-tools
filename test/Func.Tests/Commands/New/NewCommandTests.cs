@@ -755,22 +755,87 @@ public sealed class NewCommandTests : IDisposable
             "  ./HttpFunction.cs");
     }
 
+    [Fact]
+    public async Task BareCommand_ShowsSameLimitedOverviewWithOrWithoutOutput()
+    {
+        WriteHiddenTemplate();
+        for (int i = 0; i < 8; i++)
+        {
+            TemplateFixtures.WriteFunctionTemplate(
+                _packages, $"Func.Tests.Overview{i}", "C#", name: $"Example {i}", shortName: $"example{i}");
+        }
+
+        // The project templates sort after the row cap, and share their usable short name.
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Func.Tests.ZetaProject.CSharp", "Zeta project", ["list", "zeta-proj"], language: "C#", type: "project");
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Func.Tests.ZetaProject.FSharp", "Zeta project", ["zeta-proj"], language: "F#", type: "project");
+
+        await InstallAsync();
+        ScriptedInteractionService withOutput = new();
+        string destination = Path.Combine(_root, "missing");
+
+        int bareExit = await InvokeAsync(CreateCommand(_interaction), []);
+        int outputExit = await InvokeAsync(CreateCommand(withOutput), ["-o", destination]);
+
+        bareExit.Should().Be(0);
+        outputExit.Should().Be(0);
+        withOutput.Lines.Should().Equal(_interaction.Lines);
+        _interaction.Lines.Count(line => line.StartsWith("  ROW:", StringComparison.Ordinal)).Should().Be(6);
+        _interaction.Lines.Should().ContainInOrder(
+            "HINT: Create from a specific template outside any existing Functions project.",
+            "  azfunc new zeta-proj --language C# --output <new-or-empty-directory>",
+            "HINT: Add a function inside an initialized project using that language.",
+            "  azfunc new example0 --language C#");
+        _interaction.AllOutput.Should().NotContain("Hidden trigger").And.NotContain("Example 6")
+            .And.NotContain("Zeta project").And.NotContain("INPUT:");
+        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
+        Directory.Exists(destination).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task BareCommand_AliasAlsoMatchesHiddenTemplateInSameLanguage_ShowsPlaceholder()
+    {
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Func.Tests.Project", "Example project", ["example"], language: "C#", type: "project");
+        TemplateFixtures.WriteFunctionTemplate(
+            _packages, "Func.Tests.Hidden", "C#", name: "example", shortName: "hidden", hostJson: """{"isHidden":true}""");
+        await InstallAsync();
+
+        int exitCode = await InvokeAsync(CreateCommand(_interaction), []);
+
+        exitCode.Should().Be(0);
+        _interaction.AllOutput.Should().Contain("azfunc new <project-template> --language <language> --output <new-or-empty-directory>")
+            .And.NotContain("azfunc new example --language C#");
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task BareCommand_RequiresTemplate(bool create)
+    public async Task BareCommand_WithoutAvailableExamples_ShowsStaticGuidance(bool unreadable)
     {
         ScriptedInteractionService interaction = new();
-        ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
+        ITemplaterFactory factory = TemplateFixtures.CreateTemplaterFactory(_home);
+        if (unreadable)
+        {
+            factory = Substitute.For<ITemplaterFactory>();
+            factory.CreateForCheckOnly(Arg.Any<TemplateEngineContext>()).Returns(_ => throw new IOException("Template data unavailable."));
+        }
 
-        int exitCode = await InvokeAsync(CreateCommand(interaction, templaterFactory), create ? ["create"] : []);
+        int exitCode = await InvokeAsync(CreateCommand(interaction, factory), []);
 
-        exitCode.Should().Be(1);
-        interaction.Lines.Should().Equal(create
-            ? "ERROR: Specify a template name after 'azfunc new create'. Run 'azfunc new list' to find installed templates."
-            : "ERROR: Specify a template name after 'azfunc new'. Run 'azfunc new list' to find installed templates.");
-        await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
-        templaterFactory.DidNotReceiveWithAnyArgs().Create(default!);
+        exitCode.Should().Be(0);
+        interaction.AllOutput.Should().Contain("azfunc new <project-template> --language <language> --output <new-or-empty-directory>")
+            .And.Contain("azfunc new <item-template> --language <language>")
+            .And.Contain("azfunc new <template> --help")
+            .And.Contain("azfunc new list").And.Contain("azfunc new search <term>").And.Contain("azfunc new --help");
+        if (!unreadable)
+        {
+            interaction.AllOutput.Should().Contain("Install templates with 'azfunc workload install <id>' or 'azfunc new install <package-id>'.");
+        }
+
+        interaction.AllOutput.Contains("WARNING:", StringComparison.Ordinal).Should().Be(unreadable);
+        Directory.Exists(_home).Should().BeFalse();
     }
 
     [Theory]
@@ -789,7 +854,7 @@ public sealed class NewCommandTests : IDisposable
         ITemplaterFactory templaterFactory = Substitute.For<ITemplaterFactory>();
         string output = existingProject ? _project : Path.Combine(_root, "missing");
         string[] args = [.. (create ? (string[])["create"] : []), "--output", output,
-            .. (nonInteractive ? (string[])["--non-interactive"] : [])];
+            .. (nonInteractive ? (string[])["--non-interactive=false"] : ["--name", "Example"])];
 
         int exitCode = await InvokeAsync(CreateCommand(interaction, templaterFactory), args);
 
@@ -799,6 +864,7 @@ public sealed class NewCommandTests : IDisposable
             : "ERROR: Specify a template name after 'azfunc new'. Run 'azfunc new list' to find installed templates.");
         await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         templaterFactory.DidNotReceiveWithAnyArgs().Create(default!);
+        templaterFactory.DidNotReceiveWithAnyArgs().CreateForCheckOnly(default!);
         if (existingProject)
         {
             AssertOnlyProjectConfig();

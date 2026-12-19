@@ -27,11 +27,13 @@ internal static class NewCommandBuilder
         IEnumerable<IProjectStack>? stacks = null)
     {
         TemplateCatalog catalog = new(Options.Create(new TemplateCatalogOptions()), _ => throw new InvalidOperationException());
+        InstalledProjectStackCatalog stackCatalog = new(stacks ?? []);
         return new(
             interaction,
+            new NewOverview(interaction, templaterFactory, stackCatalog),
             new NewAppCommand(appTemplateHandler, stacks ?? []),
             new NewCreateCommand(interaction, projectResolver, templaterFactory, configuration, appTemplateHandler,
-                new InstalledProjectStackCatalog(stacks ?? []), new SystemFileSystem()),
+                stackCatalog, new SystemFileSystem()),
             new NewListCommand(templaterFactory, interaction),
             new NewSearchCommand(new TemplateSearch(Substitute.For<ITemplateSearchCatalog>()), interaction),
             new NewDetailsCommand(templaterFactory, interaction),

@@ -126,6 +126,11 @@ internal sealed class NewCreateCommand : TemplateCommand
         }
 
         TemplateCreationRequest request = Bind(parseResult);
+        if (IsBareInvocation(parseResult, request))
+        {
+            return await base.ExecuteAsync(parseResult, cancellationToken);
+        }
+
         if (string.IsNullOrEmpty(request.Template))
         {
             WriteError($"Specify a template name after '{Constants.CliName} new create'. Run '{Constants.CliName} new list' to find installed templates.");
@@ -416,11 +421,7 @@ internal sealed class NewCreateCommand : TemplateCommand
             return (null, false);
         }
 
-        string language = _catalog.Stacks.SelectMany(stack => stack.SupportedLanguages)
-            .FirstOrDefault(language => language.IsMatch(requestedLanguage)) is { } installed
-            ? TemplateLanguage.ToTemplateTag(installed)
-            : requestedLanguage.Trim();
-        return (language, false);
+        return (TemplateLanguage.ResolveTemplateTag(requestedLanguage, _catalog), false);
     }
 
     private async Task<FuncTemplateInfo?> ResolveNamedTemplateAsync(
