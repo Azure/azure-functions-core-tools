@@ -421,11 +421,7 @@ internal sealed class NewCreateCommand : TemplateCommand
             return (null, false);
         }
 
-        string language = _catalog.Stacks.SelectMany(stack => stack.SupportedLanguages)
-            .FirstOrDefault(language => language.IsMatch(requestedLanguage)) is { } installed
-            ? TemplateLanguage.ToTemplateTag(installed)
-            : requestedLanguage.Trim();
-        return (language, false);
+        return (TemplateLanguage.ResolveTemplateTag(requestedLanguage, _catalog), false);
     }
 
     private async Task<FuncTemplateInfo?> ResolveNamedTemplateAsync(

@@ -6,6 +6,7 @@ Use `azfunc new app --language <language> --output my-app` for a default project
 
 Template-driven project initialization and function generation are implemented but not release-qualified.
 Run `azfunc new` (with or without `--output <dir>`) for an overview and examples from installed templates, without creating any files. Bare `azfunc new create` shows its command help.
+The named-project example shows how to select a language and direct output to a new or empty directory outside an existing Functions project. Run function-template examples from an initialized project that uses the indicated language.
 Use `azfunc new list` to browse all visible installed templates. For a named project template, look for rows with Type `project` and pass a value
 from the **Short names** column to `azfunc new`. Creation reserves `--force` and does not offer a JSON format.
 

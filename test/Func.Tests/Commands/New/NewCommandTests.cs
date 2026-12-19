@@ -765,8 +765,11 @@ public sealed class NewCommandTests : IDisposable
                 _packages, $"Func.Tests.Overview{i}", "C#", name: $"Example {i}", shortName: $"example{i}");
         }
 
-        // Sorts after the row cap, and its first short name collides with a subcommand.
-        TemplateFixtures.WriteListedTemplate(_packages, "Func.Tests.ZetaProject", "Zeta project", ["list", "zeta-proj"], type: "project");
+        // The project templates sort after the row cap, and share their usable short name.
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Func.Tests.ZetaProject.CSharp", "Zeta project", ["list", "zeta-proj"], language: "C#", type: "project");
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Func.Tests.ZetaProject.FSharp", "Zeta project", ["zeta-proj"], language: "F#", type: "project");
 
         await InstallAsync();
         ScriptedInteractionService withOutput = new();
@@ -779,13 +782,31 @@ public sealed class NewCommandTests : IDisposable
         outputExit.Should().Be(0);
         withOutput.Lines.Should().Equal(_interaction.Lines);
         _interaction.Lines.Count(line => line.StartsWith("  ROW:", StringComparison.Ordinal)).Should().Be(6);
-        _interaction.Lines.Should().Contain([
-            "  azfunc new zeta-proj    Create a project from a specific template.",
-            "  azfunc new example0    Add a function to an existing project."]);
+        _interaction.Lines.Should().ContainInOrder(
+            "HINT: Create from a specific template outside any existing Functions project.",
+            "  azfunc new zeta-proj --language C# --output <new-or-empty-directory>",
+            "HINT: Add a function inside an initialized project using that language.",
+            "  azfunc new example0 --language C#");
         _interaction.AllOutput.Should().NotContain("Hidden trigger").And.NotContain("Example 6")
             .And.NotContain("Zeta project").And.NotContain("INPUT:");
         await _projectResolver.DidNotReceiveWithAnyArgs().ResolveProjectAsync(default!, TestContext.Current.CancellationToken);
         Directory.Exists(destination).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task BareCommand_AliasAlsoMatchesHiddenTemplateInSameLanguage_ShowsPlaceholder()
+    {
+        TemplateFixtures.WriteListedTemplate(
+            _packages, "Func.Tests.Project", "Example project", ["example"], language: "C#", type: "project");
+        TemplateFixtures.WriteFunctionTemplate(
+            _packages, "Func.Tests.Hidden", "C#", name: "example", shortName: "hidden", hostJson: """{"isHidden":true}""");
+        await InstallAsync();
+
+        int exitCode = await InvokeAsync(CreateCommand(_interaction), []);
+
+        exitCode.Should().Be(0);
+        _interaction.AllOutput.Should().Contain("azfunc new <project-template> --language <language> --output <new-or-empty-directory>")
+            .And.NotContain("azfunc new example --language C#");
     }
 
     [Theory]
@@ -804,7 +825,8 @@ public sealed class NewCommandTests : IDisposable
         int exitCode = await InvokeAsync(CreateCommand(interaction, factory), []);
 
         exitCode.Should().Be(0);
-        interaction.AllOutput.Should().Contain("azfunc new <project-template>").And.Contain("azfunc new <item-template>")
+        interaction.AllOutput.Should().Contain("azfunc new <project-template> --language <language> --output <new-or-empty-directory>")
+            .And.Contain("azfunc new <item-template> --language <language>")
             .And.Contain("azfunc new <template> --help")
             .And.Contain("azfunc new list").And.Contain("azfunc new search <term>").And.Contain("azfunc new --help");
         if (!unreadable)
