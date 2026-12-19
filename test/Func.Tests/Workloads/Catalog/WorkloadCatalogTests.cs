@@ -105,7 +105,7 @@ public sealed class WorkloadCatalogTests
             foreach (int i in Enumerable.Range(skip, Math.Min(pageSize, hitCount - skip)))
             {
                 var hit = new JObject { ["id"] = $"Package.{i}", ["version"] = "1.0.0" };
-                if (allWorkloads || i == 0)
+                if (allWorkloads || i == 0 || (!reportsTotal && i == hitCount - 1))
                 {
                     hit["packageTypes"] = new JArray("FuncCliWorkload");
                 }
@@ -131,6 +131,22 @@ public sealed class WorkloadCatalogTests
             await act.Should().ThrowExactlyAsync<WorkloadCatalogException>().WithMessage("*FuncCliWorkload*--exact*");
             requests.Should().Be(reportsTotal ? 1 : 3);
         }
+    }
+
+    [Fact]
+    public async Task SearchAsync_LegacySourceWithoutManifests_ReportsFilteringUnavailable()
+    {
+        var index = new ServiceIndexResourceV3(JObject.Parse("""
+            {"version":"3.0.0","resources":[
+                {"@id":"https://legacy.test/query","@type":"SearchQueryService/3.0.0-beta"}
+            ]}
+            """), DateTime.UtcNow);
+        var client = new FakeClient(TestRepository.Build(_defaultSource, index), SearchResponse(("untagged", "1.0.0")));
+        var catalog = NewCatalog((_defaultSource, client));
+
+        var act = () => catalog.SearchAsync(new(), TestContext.Current.CancellationToken);
+
+        await act.Should().ThrowExactlyAsync<WorkloadCatalogException>().WithMessage("*does not provide package manifests*--exact*");
     }
 
     [Theory]
@@ -612,13 +628,12 @@ public sealed class WorkloadCatalogTests
     {
         // Minimal V3 service index that advertises a SearchQueryService URL.
         // The URL itself is irrelevant since FakeClient short-circuits the
-        // actual HTTP fetch; what matters is that TryBuildV3SearchUriAsync
-        // resolves a non-null URI and routes through FetchSearchResponseAsync.
+        // actual HTTP fetch; advertise server-side filtering so fixtures need no manifests.
         var json = JObject.Parse("""
             {
               "version": "3.0.0",
               "resources": [
-                { "@id": "https://search.test/query", "@type": "SearchQueryService" }
+                { "@id": "https://search.test/query", "@type": "SearchQueryService/3.5.0" }
               ]
             }
             """);
