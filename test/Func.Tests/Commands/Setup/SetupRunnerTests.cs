@@ -6,6 +6,7 @@ using Azure.Functions.Cli.Bundles;
 using Azure.Functions.Cli.Commands.Setup;
 using Azure.Functions.Cli.Console;
 using Azure.Functions.Cli.Hosting.FirstRun;
+using Azure.Functions.Cli.Projects;
 using Azure.Functions.Cli.Profiles;
 using Azure.Functions.Cli.Workloads;
 using Azure.Functions.Cli.Workloads.Catalog;
@@ -1415,6 +1416,41 @@ public sealed class SetupRunnerTests : IDisposable
         interactive.Lines.Should().Contain(line => line.Contains("[✓] node (Node.js)", StringComparison.Ordinal));
         interactive.Lines.Should().NotContain(line => line.StartsWith("MULTISELECT:", StringComparison.Ordinal) && line.Contains("Node.js", StringComparison.Ordinal));
         interactive.MultiSelectionChoices.SelectMany(g => g).Should().NotContain(c => c.Value == "node");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ResolveFeaturesAsync_InstalledStackHasAnotherOwner_ReportsConflict(bool otherOwnerInstalled)
+    {
+        const string firstPartyPackageId = "Azure.Functions.Cli.Workloads.Node";
+        const string thirdPartyPackageId = "Contoso.DevKit";
+        StackDescriptor stack = new("node", "node", "Node.js");
+        WorkloadEntry thirdParty = new() { PackageId = thirdPartyPackageId, PackageVersion = "1.0.0", Stack = stack };
+        WorkloadEntry firstParty = new() { PackageId = firstPartyPackageId, PackageVersion = "1.0.0", Stack = stack };
+        WorkloadEntry[] installed = otherOwnerInstalled ? [thirdParty, firstParty] : [thirdParty];
+        _store.GetWorkloadsAsync(Arg.Any<CancellationToken>()).Returns(installed);
+        CatalogSearchResult[] available = otherOwnerInstalled ? [] : [SetupTestInventory.Row(firstPartyPackageId, "node", "node", "Node.js")];
+        InteractiveTestInteractionService interactive = new();
+        SetupFeatureResolver resolver = new(interactive, SetupTestInventory.StackPackages(_store, SetupTestInventory.Catalog(available)),
+            SetupTestInventory.Configuration());
+        SetupCommandOptions options = new(
+            new DirectoryInfo(_tempDir),
+            Features: [],
+            ProfileNames: [],
+            Source: null,
+            SetupInstallPolicy.LatestCompatible,
+            IncludePrerelease: false,
+            NonInteractive: false,
+            AssumeYes: false,
+            Check: false,
+            SetupOutputMode.Plain);
+
+        Func<Task> act = () => resolver.ResolveFeaturesAsync(options, TestContext.Current.CancellationToken);
+
+        (await act.Should().ThrowExactlyAsync<SetupConfigurationException>())
+            .WithMessage("*packages claim the 'node' stack*");
+        interactive.MultiSelectionChoices.Should().BeEmpty();
     }
 
     [Fact]

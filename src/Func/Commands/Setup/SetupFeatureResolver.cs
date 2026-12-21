@@ -231,7 +231,19 @@ internal sealed class SetupFeatureResolver(
 
     private static StackPackage RequireSingleOwner(IEnumerable<StackPackage> packages, string value)
     {
-        IReadOnlyList<StackPackage> matches = FirstPartyWorkloadPackage.PreferFirstParty([.. packages], p => p.PackageId);
+        StackPackage[] candidates = [.. packages];
+        foreach (IGrouping<string, StackPackage> stack in candidates.GroupBy(p => p.Stack.Identifier, StringComparer.OrdinalIgnoreCase))
+        {
+            string[] owners = [.. stack.Select(p => p.PackageId).Distinct(StringComparer.OrdinalIgnoreCase)];
+            if (owners.Length > 1 && stack.Any(p => p.Installed))
+            {
+                throw new SetupConfigurationException(
+                    $"Multiple packages claim the '{stack.Key}' stack: {string.Join(", ", owners)}. "
+                    + $"Run '{Constants.CliName} workload list' and uninstall the conflicting provider before setup.");
+            }
+        }
+
+        IReadOnlyList<StackPackage> matches = FirstPartyWorkloadPackage.PreferFirstParty(candidates, p => p.PackageId);
         return matches.Count == 1 ? matches[0]
             : throw new SetupConfigurationException($"'{value}' is ambiguous. Matching stack packages: {string.Join(", ", matches.Select(p => $"{p.PackageId} ({p.Stack.Identifier})"))}.");
     }
