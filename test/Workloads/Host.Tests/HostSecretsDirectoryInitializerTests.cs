@@ -68,5 +68,26 @@ public sealed class HostSecretsDirectoryInitializerTests : IDisposable
         File.GetUnixFileMode(Path.GetDirectoryName(path)!).Should().Be(UserOnly);
     }
 
+    [Fact]
+    [UnsupportedOSPlatform("windows")]
+    public void EnsureCreatedIfRequired_OnUnix_PreservesOwnerPermissionsAndRemovesOthers()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Unix file modes are not supported on Windows.");
+        }
+
+        string path = GetSecretsPath();
+        Directory.CreateDirectory(path);
+        string parentPath = Path.GetDirectoryName(path)!;
+        File.SetUnixFileMode(parentPath, UserOnly | UnixFileMode.GroupRead | UnixFileMode.GroupExecute);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute | UnixFileMode.GroupRead);
+
+        _initializer.EnsureCreatedIfRequired(path, secretsEnabled: true, storageType: "files");
+
+        File.GetUnixFileMode(parentPath).Should().Be(UserOnly);
+        File.GetUnixFileMode(path).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserExecute);
+    }
+
     private string GetSecretsPath() => Path.Combine(_root.FullName, "host", "secrets", "app");
 }

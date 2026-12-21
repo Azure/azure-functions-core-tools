@@ -24,14 +24,8 @@ internal sealed class HostSecretsDirectoryInitializer : IHostSecretsDirectoryIni
 
         string parentPath = Path.GetDirectoryName(secretsPath)
             ?? throw new ArgumentException("The secrets path must have a parent directory.", nameof(secretsPath));
-        EnsureUserOnly(parentPath);
-        Directory.CreateDirectory(secretsPath, UserOnly);
-
-        // CreateDirectory keeps an existing directory's mode, so tighten folders left with broader permissions.
-        if ((File.GetUnixFileMode(secretsPath) & ~UserOnly) != 0)
-        {
-            File.SetUnixFileMode(secretsPath, UserOnly);
-        }
+        RestrictToOwner(parentPath);
+        RestrictToOwner(secretsPath);
     }
 
     internal static bool RequiresLocalFiles(bool secretsEnabled, string? storageType)
@@ -40,14 +34,16 @@ internal sealed class HostSecretsDirectoryInitializer : IHostSecretsDirectoryIni
             && !string.Equals(storageType, "containerapps", StringComparison.OrdinalIgnoreCase);
 
     [UnsupportedOSPlatform("windows")]
-    private static void EnsureUserOnly(string directoryPath)
+    private static void RestrictToOwner(string directoryPath)
     {
         Directory.CreateDirectory(directoryPath, UserOnly);
 
-        // CreateDirectory keeps an existing directory's mode, so tighten folders left with broader permissions.
-        if ((File.GetUnixFileMode(directoryPath) & ~UserOnly) != 0)
+        // Remove non-owner bits without granting owner permissions that were not already present.
+        UnixFileMode mode = File.GetUnixFileMode(directoryPath);
+        UnixFileMode restrictedMode = mode & UserOnly;
+        if (mode != restrictedMode)
         {
-            File.SetUnixFileMode(directoryPath, UserOnly);
+            File.SetUnixFileMode(directoryPath, restrictedMode);
         }
     }
 }
