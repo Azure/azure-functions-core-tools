@@ -61,6 +61,7 @@ public sealed class ProgramTests
             process.StartInfo.Environment["FUNCTIONS_WORKER_RUNTIME"] = "python";
             process.StartInfo.Environment["languageWorkers__python__workerDirectory"] = directory.FullName;
             process.StartInfo.Environment["AzureWebJobsSecretStorageType"] = "files";
+            process.StartInfo.Environment[FunctionsHostRunner.SecretsPathEnvironmentVariable] = Path.Combine(directory.FullName, "secrets");
             process.StartInfo.Environment["AzureWebJobsStorage"] = string.Empty;
             process.StartInfo.Environment["TEMP"] = directory.FullName;
             process.StartInfo.Environment["TMP"] = directory.FullName;
@@ -156,6 +157,20 @@ public sealed class ProgramTests
         };
 
         Program.ReadDeferredWorkerEnvironment(environment).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("FUNCTIONS_CORETOOLS_DEFER_ENV__FUNC_CLI_SECRETS_PATH")]
+    [InlineData("FUNCTIONS_CORETOOLS_DEFER_ENV__func_cli_secrets_path")]
+    public void ReadDeferredWorkerEnvironment_SkipsSecretsPath(string key)
+    {
+        var environment = new Dictionary<string, string>
+        {
+            [key] = "/tmp/other",
+            ["FUNCTIONS_CORETOOLS_DEFER_ENV__DOTNET_gcServer"] = "0",
+        };
+
+        Program.ReadDeferredWorkerEnvironment(environment).Should().Equal([("DOTNET_gcServer", "0")]);
     }
 
     private sealed class BlockingTextReader : TextReader

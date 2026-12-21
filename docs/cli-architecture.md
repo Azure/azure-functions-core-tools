@@ -392,6 +392,7 @@ The CLI persists configuration, profiles, caches, the version-check stamp, workl
 - The env var is read directly (not via `IConfiguration`) so host config, global config, or project `.func/config.json` can't redirect it.
 - `FUNC_CLI_WORKLOADS_HOME` overrides the workloads root independently of `FUNC_CLI_HOME`.
 - **Build-time**: `-p:FuncHomeBesideBinary=true` changes the default to the `azfunc` executable's own directory (the .NET tool already installs each version into an isolated folder). Nightly builds use this so each installed version keeps isolated workloads and state, and `dotnet tool update` / `uninstall` removes them with the old version.
+- **Host secrets**: `azfunc run` passes a per-app folder for file-based secrets at `host/secrets/<app-key>/`, where `<app-key>` is a SHA-256 hash of the project's full path. The CLI sets `FUNC_CLI_SECRETS_PATH` on the host process last, so project settings and deferred worker variables can't override it, and the host fails to start if it's missing. The host creates the folder only when its configured secrets backend uses local files, including sentinel files; runs with no secrets backend don't create it. On Unix, newly created `host/secrets/` and app folders use mode `0700`; existing folders have non-owner and special permission bits removed without changing their owner permission bits. On Windows they inherit the CLI home's permissions.
 
 On Windows, `azfunc run` launches the host through a directory junction if the
 host executable path is 260 characters or longer. The junction is named
@@ -501,4 +502,4 @@ go to the requested directory, which the template engine creates if missing afte
 
 Creation rejects `--force` and does not offer a JSON format. Use `azfunc new list` to browse templates. A failed or
 unsupported post action exits 1; a declined script does not fail the command. The hidden `azfunc init` command only
-reports migration guidance, and `func templates` has been removed.
+reports migration guidance, and `azfunc templates` has been removed.
