@@ -226,12 +226,34 @@ internal sealed class SetupFeatureResolver(
     {
         StackPackage[] matches = [.. packages.Where(p => string.Equals(byRuntime ? p.Stack.WorkerRuntime : p.Stack.Identifier,
             value, StringComparison.OrdinalIgnoreCase))];
-        return matches.Length == 0 ? null : RequireSingleOwner(matches, value);
+        if (matches.Length == 0)
+        {
+            return null;
+        }
+
+        if (byRuntime)
+        {
+            ValidateInstalledOwnerConflicts(matches);
+            matches = [.. matches.GroupBy(p => p.Stack.Identifier, StringComparer.OrdinalIgnoreCase)
+                .SelectMany(stack => FirstPartyWorkloadPackage.PreferFirstParty([.. stack], p => p.PackageId))];
+        }
+
+        return RequireSingleOwner(matches, value, preferFirstParty: !byRuntime);
     }
 
-    private static StackPackage RequireSingleOwner(IEnumerable<StackPackage> packages, string value)
+    private static StackPackage RequireSingleOwner(IEnumerable<StackPackage> packages, string value, bool preferFirstParty = true)
     {
         StackPackage[] candidates = [.. packages];
+        ValidateInstalledOwnerConflicts(candidates);
+        IReadOnlyList<StackPackage> matches = preferFirstParty
+            ? FirstPartyWorkloadPackage.PreferFirstParty(candidates, p => p.PackageId)
+            : candidates;
+        return matches.Count == 1 ? matches[0]
+            : throw new SetupConfigurationException($"'{value}' is ambiguous. Matching stack packages: {string.Join(", ", matches.Select(p => $"{p.PackageId} ({p.Stack.Identifier})"))}.");
+    }
+
+    private static void ValidateInstalledOwnerConflicts(IReadOnlyList<StackPackage> candidates)
+    {
         foreach (IGrouping<string, StackPackage> stack in candidates.GroupBy(p => p.Stack.Identifier, StringComparer.OrdinalIgnoreCase))
         {
             string[] owners = [.. stack.Select(p => p.PackageId).Distinct(StringComparer.OrdinalIgnoreCase)];
@@ -242,10 +264,6 @@ internal sealed class SetupFeatureResolver(
                     + $"Run '{Constants.CliName} workload list' and uninstall the conflicting provider before setup.");
             }
         }
-
-        IReadOnlyList<StackPackage> matches = FirstPartyWorkloadPackage.PreferFirstParty(candidates, p => p.PackageId);
-        return matches.Count == 1 ? matches[0]
-            : throw new SetupConfigurationException($"'{value}' is ambiguous. Matching stack packages: {string.Join(", ", matches.Select(p => $"{p.PackageId} ({p.Stack.Identifier})"))}.");
     }
 
     private static string NoRecipeMessage(StackPackage package)
